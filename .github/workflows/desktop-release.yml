@@ -30,7 +30,8 @@ jobs:
       - name: Version, test and build
         run: |
           node --test release/version.test.mjs
-          node release/version.mjs "$GITHUB_RUN_NUMBER"
+          # Run 1 was a compatibility check that failed before publishing.
+          node release/version.mjs "$((GITHUB_RUN_NUMBER - 1))"
           bash release/runtime.sh
           PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
           npm run build --prefix desktop

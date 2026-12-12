@@ -7,6 +7,10 @@ assets=(out/ryoni-linux-x86_64.tar.gz{,.sha256} "out/ryoni-$version-1-x86_64.pkg
 (cd out && sha256sum -c ryoni-linux-x86_64.tar.gz.sha256 "ryoni-$version-1-x86_64.pkg.tar.zst.sha256")
 if existing=$(gh release view "$tag" --json isDraft,targetCommitish 2>/dev/null); then
     if [[ $(jq -r .isDraft <<< "$existing") == false ]]; then
+        [[ $(gh api "repos/{owner}/{repo}/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]] || {
+            echo "Version conflict: $tag is already in use by another commit." >&2
+            exit 1
+        }
         echo "Already published $tag"
         exit 0
     fi

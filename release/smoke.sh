@@ -16,6 +16,14 @@ archive="$PWD/out/ryoni-linux-x86_64.tar.gz"
 bash install.sh --archive "$archive"
 desktop-file-validate "$XDG_DATA_HOME/applications/ryoku-ryoni.desktop"
 [[ -x $HOME/.local/bin/ryoni ]]
+(
+  mkdir "$work/example"
+  cd "$work/example"
+  prowl="$XDG_DATA_HOME/ryoni/app/runtime/prowl"
+  printf 'package example\nfunc Greet() string {return "Hello"}\n' > main.go
+  "$prowl" init --no-input --integrations none
+  "$prowl" find Greet --format json | jq -e 'any(.[]; .file == "main.go" and .name == "Greet")'
+)
 "$engine" get | jq -e '(.workspace.bots | map(.id)) == ["controller"] and .workspace.tasks == [] and .workspace.routines == []'
 printf '%s' '{"op":"omp-library","kind":"skills"}' | "$engine" rpc | jq -e '
   [.ompLibrary.skills[] | select(.origin == "preinstalled" and (.name | startswith("ryoni-"))) | .name] | sort

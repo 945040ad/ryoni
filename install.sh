@@ -71,7 +71,7 @@ version=$("$app/runtime/node" -p 'require(process.argv[1]).version' "$app/deskto
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -x $app/bin/ryoku-ryoni && -x $app/electron/electron ]] || fail "Incomplete release."
 "$app/runtime/omp" --version
 "$app/runtime/prowl" version
-"$app/electron/electron" --version >/dev/null || fail "Install Electron's desktop libraries and enable unprivileged user namespaces."
+ELECTRON_RUN_AS_NODE=1 "$app/electron/electron" -p 'process.versions.electron' >/dev/null || fail "Install Electron's desktop libraries."
 installPath="$base/releases/$version-${digest:0:16}"
 if [[ ! -d $installPath ]]; then mv -- "$app" "$installPath"; fi
 old=$(readlink "$current" || :)

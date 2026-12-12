@@ -35,7 +35,7 @@ The installer never reads the developer's home to populate the package. Skills a
 
 ### Builds
 
-Use Node 24+, npm, Go 1.26+, librsvg, desktop-file-utils, jq and the dependencies above. From the project root run these commands.
+Use Node 24+, npm, Go 1.26.4+, a C/C++ toolchain with static glibc, librsvg, desktop-file-utils, jq and the dependencies above. From the project root run these commands.
 
 ```sh
 npm ci --prefix desktop
@@ -50,6 +50,8 @@ bash release/arch.sh
 
 The unsigned local Arch package and Linux archive in `out/` each have a SHA-256 sidecar. Hub validates the tag, package identity, architecture and hash. Download only from this repository. To test a specific build use `bash install.sh --archive out/ryoni-linux-x86_64.tar.gz`.
 
-The push-only [desktop workflow](../.github/workflows/desktop-release.yml) uses the workflow run number. Retries of a failed run keep its number. A failed push that is never retried leaves a gap. Keep this workflow identity stable. The build stamps the manifests in CI, so the source baseline stays at 0.1.0 without another version commit. Release assets and About are authoritative for installed versions.
+The push-only [desktop workflow](../.github/workflows/desktop-release.yml) counts pushes from run 2, the first release build. Retries of a failed run keep its number. A failed push that is never retried leaves a gap. Keep this workflow identity stable. The build stamps the manifests in CI, so the source baseline stays at 0.1.0 without another version commit. Release assets and About are authoritative for installed versions.
+
+Prowl is statically built from its pinned v0.17.3 source archive so its math library also works on Ubuntu 24.04. The installer test indexes a small project with the packaged executable and looks up a symbol.
 
 The bundled OMP v19.5.1 comes from the [official installer](https://omp.sh/install), saved as [an unchanged snapshot](../release/omp-install.sh). Its signed manifest and checksums are verified before activation. The default is manual. Automatic checks run on startup and daily while the desktop is open. An update is staged in a user-owned directory and applied to future sessions. System OMP installations remain untouched. Refresh the reviewed installer hash and runtime pins together when changing the build baseline. Prowl v0.17.3 and Node v24.24.0 are digest-pinned. The desktop lockfile pins Electron. The included [Ryoku appearance adapter](../native) comes from the Ryoku desktop's Lithic Go library.
