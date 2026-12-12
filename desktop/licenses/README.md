@@ -17,6 +17,6 @@
 ## Runtime and native integration
 
 - [OMP](https://github.com/can1357/oh-my-pi) and the official installer. [MIT license](omp.txt)
-- [Prowl](https://github.com/Ryoku-dev/prowl) and its agent entry point. [MIT license](prowl.txt)
+- [Prowl Engine](https://github.com/neur0map/prowl-engine) powers local code search, source references and project indexing. [MIT license](prowl.txt)
 - The Ryoku appearance bridge and palette sources come from [Ryoku](https://github.com/Ryoku-dev/ryoku). [License](../../LICENSE)
 - Packaged builds include Node's license under runtime, Electron and Chromium notices in electron, and dependency notices alongside this file.

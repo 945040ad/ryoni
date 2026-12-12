@@ -17,7 +17,7 @@ bash ryoni-install.sh
 
 Run the installer again to update. Use `bash ryoni-install.sh --remove` to uninstall while keeping your workspace.
 
-Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP and Prowl are included. Choose automatic or manual OMP updates in **Settings → About**.
+Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP and [Prowl Engine](https://github.com/neur0map/prowl-engine) are included. Choose automatic or manual OMP updates in **Settings → About**.
 
 ![Ryoni welcome screen](docs/welcome.png)
 
