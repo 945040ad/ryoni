@@ -100,7 +100,7 @@ async function loadOverview(): Promise<Overview> {
   const indexes = new Map<string, string>();
   if (!await prowlAvailable()) return { snapshot: { projects: [] }, indexes };
   const cwd = await standaloneFolder();
-  const version = (await cli(["version"], cwd, 3500).catch(() => "")).match(/v?\d+\.\d+\.\d+(?:[\w.-]+)?/)?.[0];
+  const version = (await cli(["--version"], cwd, 3500).catch(() => "")).match(/v?\d+\.\d+\.\d+(?:[\w.-]+)?/)?.[0];
   const { worktrees, partial } = await projectList(cwd);
   const known = new Map<string, RegisteredProject>();
   for (const [path, entry] of worktrees) {

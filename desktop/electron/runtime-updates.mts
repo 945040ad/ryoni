@@ -80,7 +80,7 @@ export function registerUpdates(renderer: string) {
       await write;
     } else if (action === "check") await check();
     else if (action !== "read") throw new Error("Invalid update option.");
-    const [omp, prowl] = await Promise.all([version("omp", "--version"), version("prowl", "version")]);
+    const [omp, prowl] = await Promise.all([version("omp", "--version"), version("prowl", "--version")]);
     return { version: app.getVersion(), omp, prowl, automatic, pending: !!pending, lastCheck, message };
   });
 }

@@ -70,7 +70,7 @@ app="$stage/ryoni"
 version=$("$app/runtime/node" -p 'require(process.argv[1]).version' "$app/desktop/package.json")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -x $app/bin/ryoku-ryoni && -x $app/electron/electron ]] || fail "Incomplete release."
 "$app/runtime/omp" --version
-"$app/runtime/prowl" version
+"$app/runtime/prowl" --version
 ELECTRON_RUN_AS_NODE=1 "$app/electron/electron" -p 'process.versions.electron' >/dev/null || fail "Install Electron's desktop libraries."
 installPath="$base/releases/$version-${digest:0:16}"
 if [[ ! -d $installPath ]]; then mv -- "$app" "$installPath"; fi
