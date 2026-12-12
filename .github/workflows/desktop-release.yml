@@ -39,6 +39,8 @@ jobs:
         run: |
           bash release/stage.sh
           bash release/smoke.sh
+      - name: Upgrade the original per-user v0.1.1 installation
+        run: bash release/upgrade.sh
       - name: Package for Ryoku Hub
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \

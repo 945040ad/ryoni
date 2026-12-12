@@ -23,6 +23,22 @@ The desktop targets glibc-based Linux on x86-64 with a graphical session, GTK 3,
 
 The script installs under `$XDG_DATA_HOME/ryoni` (normally `~/.local/share/ryoni`) with links in `~/.local/bin`. An existing launcher owned by a different installation is left alone. Use one installation method per machine. Workspace and desktop state live under `$XDG_STATE_HOME/ryoku`. A fresh profile uses `~/.omp/profiles/ryoni/agent`. Explicit OMP profile variables and existing Ryoni workspaces keep their current OMP configuration. A local OMP installation may discover the recipient's own skills, project context or credentials. File access depends on the permissions granted to the local process. Review access before running a task.
 
+### Launcher conflicts
+
+The v0.1.1 per-user installer creates `~/.local/bin/ryoni` and `~/.local/bin/ryoku-ryoni` pointing to `~/.local/share/ryoni/app/bin/ryoku-ryoni` by default. A third link, `ryoku-ryoni-engine`, starts the local engine. The installer checks all three before it changes the active release.
+
+If the installer says a launcher would be overwritten, keep it in place. These commands only inspect the current paths.
+
+```sh
+printf 'Data directory is %s\n' "${XDG_DATA_HOME:-$HOME/.local/share}"
+ls -l "$HOME/.local/bin/ryoni" "$HOME/.local/bin/ryoku-ryoni" "$HOME/.local/bin/ryoku-ryoni-engine"
+readlink -e "$HOME/.local/bin/ryoni"
+```
+
+For an install made with the default data directory, retry with `env -u XDG_DATA_HOME bash ryoni-install.sh`. For a custom location, set `XDG_DATA_HOME` to the original **parent** of the `ryoni` directory. Use the latest installer from the README. Versions through v0.1.3 compared the link text literally, so even an extra slash could trigger the warning.
+
+If the path points to another installation, update through its original installer or Ryoku Hub. If ownership is unclear or the link is broken, stop and report the installer version and redacted paths. Keep the original launcher and workspace intact.
+
 ### Included skills
 
 | Skill | Purpose |
@@ -44,11 +60,14 @@ PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
 npm run build --prefix desktop
 bash release/stage.sh
 bash release/smoke.sh
+bash release/upgrade.sh
 # On Arch with base-devel, as an unprivileged user
 bash release/arch.sh
 ```
 
 The unsigned local Arch package and Linux archive in `out/` each have a SHA-256 sidecar. Hub validates the tag, package identity, architecture and hash. Download only from this repository. To test a specific build use `bash install.sh --archive out/ryoni-linux-x86_64.tar.gz`.
+
+The upgrade test downloads the pinned v0.1.1 installer and archive, verifies both, and runs in a disposable home with default data paths. It checks that a different data directory blocks the update, then upgrades the original install and verifies the launcher, engine, unsent draft and edited skill. The smoke test also checks relative links, pinned links and conflicting launchers. For a run using cached downloads, set `RYONI_V011_DIR` to a directory containing the original `install.sh` and `ryoni-linux-x86_64.tar.gz`. Both installer tests accept a candidate archive path as their first argument.
 
 The push-only [desktop workflow](../.github/workflows/desktop-release.yml) counts pushes from run 2, the first release build. Retries of a failed run keep its number. A failed push that is never retried leaves a gap. Keep this workflow identity stable. The build stamps the manifests in CI, so the source baseline stays at 0.1.0 without another version commit. Release assets and About are authoritative for installed versions.
 

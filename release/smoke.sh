@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
 export HOME="$work/test user"
 export XDG_STATE_HOME="$HOME/.local/state" XDG_DATA_HOME="$HOME/.local/share" XDG_RUNTIME_DIR="$work/run"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus"
 unset OMP_PROFILE PI_PROFILE PI_CODING_AGENT_DIR PI_CONFIG_DIR RYONI_ENGINE_HOME RYONI_TUNNEL_SOCKET
 export PROWL_BRAIN_HOME="$XDG_DATA_HOME/prowl-agent/brain"
 mkdir -m700 "$HOME" "$XDG_RUNTIME_DIR"
@@ -13,7 +14,7 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-archive="$PWD/out/ryoni-linux-x86_64.tar.gz"
+archive=${1:-"$PWD/out/ryoni-linux-x86_64.tar.gz"}
 bash install.sh --archive "$archive"
 desktop-file-validate "$XDG_DATA_HOME/applications/ryoku-ryoni.desktop"
 [[ -x $HOME/.local/bin/ryoni ]]
@@ -39,9 +40,35 @@ cp "$archive.sha256" "$work/bad.sha256"
 echo "invalid" > "$work/bad"
 if bash install.sh --archive "$work/bad"; then exit 1; fi
 [[ -x $engine ]]
-bash install.sh --archive "$archive"
+# The same owned binaries may be spelled as relative or resolved paths.
+bin="$HOME/.local/bin"
+ln -sfn ../share/ryoni/app/bin/ryoku-ryoni "$bin/ryoni"
+ln -sfn "$(readlink -e "$bin/ryoku-ryoni")" "$bin/ryoku-ryoni"
+XDG_DATA_HOME="$XDG_DATA_HOME/" bash install.sh --archive "$archive"
+[[ -x $bin/ryoni && $bin/ryoni -ef $bin/ryoku-ryoni ]]
 "$engine" ensure
 grep -q "Owner edit" "$skill"
+current="$XDG_DATA_HOME/ryoni/app"
+active=$(readlink -e "$current")
+conflict() {
+  if bash install.sh --archive "$archive" > "$work/conflict" 2>&1; then exit 1; fi
+  grep -Fq "Existing $bin/ryoni would be overwritten" "$work/conflict"
+  [[ $(readlink -e "$current") == "$active" ]]
+}
+# Exercise the refusal path independently of the happy-path migration.
+mv "$bin/ryoni" "$work/owned"
+printf 'another program\n' > "$bin/ryoni"
+conflict
+grep -Fxq 'another program' "$bin/ryoni"
+mv "$bin/ryoni" "$work/other"
+ln -s "$work/other" "$bin/ryoni"
+conflict
+[[ $(readlink "$bin/ryoni") == "$work/other" ]]
+mv "$work/other" "$work/unavailable"
+conflict
+[[ -L $bin/ryoni && ! -e $bin/ryoni ]]
+mv -Tf "$work/owned" "$bin/ryoni"
 bash install.sh --remove
-[[ ! -e $engine && ! -e $XDG_DATA_HOME/applications/ryoku-ryoni.desktop && -e $skill ]]
+[[ ! -L $engine && ! -L $bin/ryoni && ! -L $bin/ryoku-ryoni ]]
+[[ ! -e $XDG_DATA_HOME/applications/ryoku-ryoni.desktop && -e $skill ]]
 echo "Clean install, engine, damaged download, reinstall and removal passed."

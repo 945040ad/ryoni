@@ -15,7 +15,11 @@ curl -fL https://github.com/Ryoku-dev/ryoni/releases/latest/download/install.sh 
 bash ryoni-install.sh
 ```
 
-Run the installer again to update. Use `bash ryoni-install.sh --remove` to uninstall while keeping your workspace.
+**Updating a per-user install, including v0.1.1** · Quit Ryoni, then run both commands above again as the same user with the original `XDG_DATA_HOME`. If you used the default, leave it unset. Your workspace and edited skills stay in place. For a Hub installation, update through Hub.
+
+If you see **“Existing …/bin/ryoni would be overwritten”**, leave the launcher in place. The installer couldn't confirm that the link belongs to this installation. [Check the install location](docs/RELEASE.md#launcher-conflicts) before retrying.
+
+Use `bash ryoni-install.sh --remove` to uninstall a per-user copy while keeping your workspace.
 
 Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP and [Prowl Engine](https://github.com/neur0map/prowl-engine) are included. Choose automatic or manual OMP updates in **Settings → About**.
 

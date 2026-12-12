@@ -6,6 +6,7 @@ fail() { printf 'Ryoni: %s\n' "$*" >&2; exit 1; }
 [[ $EUID != 0 ]] || fail "Run as your desktop user, without sudo."
 [[ $(uname -sm) == 'Linux x86_64' ]] || fail "This release requires Linux x86-64."
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
+data=${data%/}
 base="$data/ryoni"
 bin="$HOME/.local/bin"
 entry="$data/applications/ryoku-ryoni.desktop"
@@ -13,40 +14,61 @@ icon="$data/icons/hicolor/256x256/apps/ryoni.png"
 current="$base/app"
 links=(ryoni ryoku-ryoni ryoku-ryoni-engine)
 target() { if [[ $1 == ryoku-ryoni-engine ]]; then echo "$current/bin/$1"; else echo "$current/bin/ryoku-ryoni"; fi; }
+owned_link() {
+    local link="$bin/$1" expected
+    [[ -n $old && -L $link ]] || return 1
+    expected=$(target "$1")
+    # A relative link or one pinned to the active release can name the same binary.
+    [[ $(readlink -e -- "$link") == "$old/bin/${expected##*/}" ]]
+}
+check_links() {
+    local name
+    for name in "${links[@]}"; do
+        if [[ -e $bin/$name || -L $bin/$name ]]; then
+            owned_link "$name" || fail "Existing $bin/$name would be overwritten. Left it in place. Use the original install method and XDG_DATA_HOME."
+        fi
+    done
+}
 refresh() {
     if command -v update-desktop-database >/dev/null; then update-desktop-database "$data/applications" || true; fi
 }
 owned() { [[ -f $entry ]] && grep -Fqx 'X-Ryoni-Installer=user' "$entry"; }
+[[ $base == /* && $base != *[$'\r\n"%`$\\']* ]] || fail "Use an absolute data directory without special characters."
+[[ ! -L $base/releases ]] || fail "Cannot verify the release directory at $base/releases."
+old=
+if [[ -e $current || -L $current ]]; then
+    [[ -L $current && -f $base/.installed && ! -L $base/.installed ]] || fail "An existing $current is not managed by this installer."
+    old=$(readlink -e -- "$current" || :)
+    [[ -d $old && ${old%/*} -ef $base/releases && ${old##*/} =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}$ ]] ||
+        fail "Cannot verify the installed release at $current. Leave the launcher in place and check the original installation."
+fi
 if [[ ${1:-} == --remove ]]; then
-    [[ -L $current && -f $base/.installed ]] || fail "No per-user installation found."
+    [[ -n $old ]] || fail "No per-user installation found."
     if command -v systemctl >/dev/null && [[ $(systemctl --user show -p FragmentPath --value ryoni-runtime.service 2>/dev/null || :) == "$base/"* ]]; then
         systemctl --user disable --now ryoni-runtime.service
     fi
     if [[ -x $current/bin/ryoku-ryoni-engine ]]; then "$current/bin/ryoku-ryoni-engine" stop; fi
+    launchers=()
     for name in "${links[@]}"; do
-        if [[ -L $bin/$name && $(readlink "$bin/$name") == "$(target "$name")" ]]; then rm -- "$bin/$name"; fi
+        if owned_link "$name"; then launchers+=("$bin/$name"); fi
     done
+    if (( ${#launchers[@]} )); then rm -- "${launchers[@]}"; fi
     if owned; then rm -f -- "$entry" "$icon"; fi
     rm -f -- "$current" "$base/.installed"
-    rm -rf -- "$base/releases"
+    rm -rf -- "$old"
+    rmdir -- "$base/releases" 2>/dev/null || true
     if [[ -f $base/omp/omp ]]; then rm -- "$base/omp/omp"; fi
     refresh
     echo "Removed Ryoni. Your workspace and settings are preserved."
     exit 0
 fi
 [[ $# == 0 || ( $# == 2 && $1 == --archive ) ]] || fail "Usage: install.sh [--remove | --archive FILE]"
-[[ $base == /* && $base != *[$'\r\n"%`$\\']* ]] || fail "Use an absolute data directory without special characters."
 for tool in sha256sum tar gzip flock curl git ffmpeg ffprobe gio xdg-open openssl; do
     command -v "$tool" >/dev/null || fail "Install $tool with your package manager first."
 done
 [[ ! -e $entry ]] || owned || fail "An existing desktop entry is managed separately at $entry."
 [[ ! -e /opt/ryoni/bin/ryoku-ryoni ]] || fail "Use Ryoku Hub to manage the system installation."
-[[ ! -e $current || ( -L $current && -f $base/.installed ) ]] || fail "An existing $current is not managed by this installer."
-for name in "${links[@]}"; do
-    if [[ -e $bin/$name || -L $bin/$name ]]; then
-        [[ -L $bin/$name && $(readlink "$bin/$name") == "$(target "$name")" ]] || fail "Existing $bin/$name would be overwritten."
-    fi
-done
+check_links
 mkdir -p "$base/releases" "$bin" "${entry%/*}" "${icon%/*}"
 stage=$(mktemp -d "$base/.setup.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -73,8 +95,10 @@ version=$("$app/runtime/node" -p 'require(process.argv[1]).version' "$app/deskto
 "$app/runtime/prowl" --version
 ELECTRON_RUN_AS_NODE=1 "$app/electron/electron" -p 'process.versions.electron' >/dev/null || fail "Install Electron's desktop libraries."
 installPath="$base/releases/$version-${digest:0:16}"
+# A different installer may have claimed a launcher during the download.
+check_links
+[[ ! -L $installPath ]] || fail "An existing $installPath is a symbolic link."
 if [[ ! -d $installPath ]]; then mv -- "$app" "$installPath"; fi
-old=$(readlink "$current" || :)
 ln -s "$installPath" "$stage/app"
 mv -Tf "$stage/app" "$current"
 touch "$base/.installed"
@@ -91,7 +115,7 @@ install -m644 "$current/ryoni.png" "$icon"
     echo X-Ryoni-Installer=user
 } > "$stage/entry"
 mv -f "$stage/entry" "$entry"
-if [[ $old == "$base/releases/"* && $old != "$installPath" && ${old##*/} =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}$ ]]; then
+if [[ -n $old && ! $old -ef $installPath ]]; then
     rm -rf -- "$old"
 fi
 refresh
