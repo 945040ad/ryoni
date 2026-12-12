@@ -1,0 +1,98 @@
+import { useEffect, useMemo, useState } from "react";
+import { initialWorkspace, loadWorkspace } from "./fixtures";
+import type { EngineRequest, EngineResponse } from "./engine-api";
+import type { ConversationApproval } from "./conversation-tools-api";
+import type { Workspace } from "./model";
+
+type Edit = (workspace: Workspace) => Workspace;
+
+export function useWorkspace() {
+  const [initial] = useState(() => window.ryoni?.currentEnvironment() ? initialWorkspace() : loadWorkspace());
+  const [workspace, showWorkspace] = useState(initial);
+  const [active, setActive] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [conversationApprovals, setConversationApprovals] = useState<ConversationApproval[]>([]);
+  const backend = useMemo(() => {
+    let confirmed: EngineResponse | undefined;
+    let connecting: Promise<EngineResponse> | undefined;
+    let writes = Promise.resolve();
+    const pending: Edit[] = [];
+
+    function render() {
+      showWorkspace(pending.reduce((value, edit) => edit(value), confirmed?.workspace ?? initial));
+      if (confirmed) setActive(confirmed.active);
+    }
+
+    async function request(action: EngineRequest) {
+      if (!window.ryoni) throw new Error("Open Ryoni from its desktop launcher to connect the local service.");
+      return window.ryoni.engine(action);
+    }
+
+    function receive(response: EngineResponse) {
+      if (!confirmed || response.revision >= confirmed.revision) confirmed = response;
+      setConversationApprovals(response.conversationApprovals ?? []);
+      render();
+      setError("");
+      return response;
+    }
+
+    function connect() {
+      if (confirmed) return Promise.resolve(confirmed);
+      return connecting ??= request({ op: "init", workspace: initial }).then(receive).finally(() => { connecting = undefined; });
+    }
+
+    function report(cause: unknown) {
+      setError(cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Ryoni is unavailable.");
+    }
+
+    function queue<T>(job: () => Promise<T>) {
+      const saved = writes.then(job);
+      writes = saved.then(() => undefined, () => undefined);
+      return saved;
+    }
+
+    return {
+      refresh: async () => {
+        try { if (confirmed) receive(await request({ op: "get" })); else await connect(); }
+        catch (cause) { report(cause); }
+      },
+      edit: (edit: Edit) => {
+        pending.push(edit);
+        render();
+        void queue(async () => {
+          try {
+            let base = await connect();
+            for (let attempt = 0; attempt < 6; attempt++) {
+              if (confirmed && confirmed.revision >= base.revision) base = confirmed;
+              const value = edit(base.workspace);
+              if (value === base.workspace) return;
+              const next = await request({ op: "update", revision: base.revision, workspace: value });
+              if (!confirmed || next.revision >= confirmed.revision) confirmed = next;
+              if (!next.conflict) { setError(""); return; }
+              base = next;
+            }
+            throw new Error("The workspace changed while this edit was saving. Try again.");
+          } catch (cause) { report(cause); }
+          finally { pending.splice(pending.indexOf(edit), 1); render(); }
+        });
+      },
+      call: (action: EngineRequest) => {
+        if (action.op === "mention-search" || action.op === "ryoku-agent-reference" || action.op === "bot-model-preview" || action.op === "bot-files" || action.op.startsWith("bot-file-") || action.op === "bot-effective-prompt" || action.op === "bot-timer" || action.op === "bot-apps-list" || action.op === "bot-apps-tools" || action.op.startsWith("usage-") || action.op.startsWith("prowl-") || action.op.startsWith("forge-") || (action.op.startsWith("omp-") && action.op !== "omp-project-add" && action.op !== "omp-project-remove" && action.op !== "omp-chat-organize" && action.op !== "omp-chat-draft" && action.op !== "omp-chat-access")) {
+          return request(action).catch(cause => { report(cause); return undefined; });
+        }
+        return queue(async () => {
+        try { await connect(); return receive(await request(action)); }
+        catch (cause) { report(cause); return undefined; }
+        });
+      },
+    };
+  }, [initial]);
+
+  useEffect(() => {
+    void backend.refresh();
+    const timer = window.setInterval(() => { if (!document.hidden) void backend.refresh(); }, 1000);
+    return () => window.clearInterval(timer);
+  }, [backend]);
+
+  return { workspace, active, error, conversationApprovals, setWorkspace: backend.edit, call: backend.call };
+}

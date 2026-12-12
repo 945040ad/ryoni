@@ -1,0 +1,17 @@
+[Unit]
+Description=Ryoni background runtime
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env ryoku-ryoni-engine serve
+Environment=RYONI_SYSTEMD_UNIT=%n
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+Restart=on-failure
+RestartSec=3s
+RestartPreventExitStatus=75
+TimeoutStopSec=12s
+UMask=0077
+
+[Install]
+WantedBy=default.target

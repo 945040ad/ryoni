@@ -1,0 +1,10 @@
+.chat-usage-badge { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 5px; border-radius: 5px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chat-usage-badge:is(:hover, :focus-visible, [data-popup-open]) { background: var(--hover); color: var(--ink); }
+.chat-usage-positioner { z-index: 30; }
+.chat-usage-popover { min-width: 220px; display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 7px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 20px var(--scrim); font-size: 11px; }
+.chat-usage-popover strong { font-size: 12px; font-weight: 610; }
+.chat-usage-popover dl { display: grid; gap: 4px; }
+.chat-usage-popover dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 13px; }
+.chat-usage-popover dt { color: var(--muted); }
+.chat-usage-popover dd { font-variant-numeric: tabular-nums; }
+.chat-usage-total { border-top: 1px solid var(--line); padding-top: 4px; }

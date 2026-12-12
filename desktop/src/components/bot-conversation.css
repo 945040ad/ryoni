@@ -1,0 +1,35 @@
+.bot-conversation .reading-thread, .bot-conversation .composer-footer {
+  width: min(100%, 844px);
+  padding-inline: clamp(14px, 4%, 23px);
+}
+.bot-conversation .reading-thread { gap: 14px; }
+.bot-conversation .bot-message { gap: 9px; }
+.bot-conversation .bot-message > .bot-portrait { --portrait-size: 28px; margin-inline-start: -2px; }
+.bot-conversation .message-body { flex: 1; min-width: 0; max-width: 71ch; }
+.bot-conversation .message-meta { min-height: 18px; align-content: center; margin-bottom: 3px; }
+.bot-conversation .message-meta strong { font-size: 13px; }
+.bot-conversation .message-content, .bot-conversation .user-bubble > p { font-size: 14px; line-height: 1.58; }
+.bot-conversation .user-bubble { padding: 7px 10px; }
+.bot-conversation .message-task { gap: 6px; padding: 3px 6px; border-radius: var(--control-radius); background: var(--surface); }
+.bot-conversation .message-task .text-link { font-size: 12px; }
+.bot-conversation .message-event[data-failed] > svg { color: var(--danger); }
+.bot-conversation .bot-chat-intro { padding-top: 12px; }
+.bot-conversation .bot-chat-intro > .bot-portrait { --portrait-size: 72px; }
+.bot-conversation .bot-chat-intro > h2 { margin-block: 5px 3px; }
+.bot-conversation .bot-chat-intro > p { max-width: 48ch; margin: 0 auto 9px; font-size: 13px; }
+.bot-reply-pending-copy { display: flex; align-items: center; gap: 3px; min-height: 19px; color: var(--muted); font-size: 12px; }
+.bot-reply-pending-copy > span { margin-inline-end: 3px; }
+.bot-reply-pending-copy > i { width: 3px; height: 3px; border-radius: 50%; background: var(--signal-quiet); }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-reply-pending-copy > i { animation: bot-reply-indicator 1s ease-in-out infinite alternate; }
+  .bot-reply-pending-copy > i:nth-child(3) { animation-delay: 140ms; }
+  .bot-reply-pending-copy > i:nth-child(4) { animation-delay: 280ms; }
+  @keyframes bot-reply-indicator { from { opacity: .3; } to { opacity: 1; } }
+}
+.bot-conversation .live-turn-status {
+  padding: 1px 8px;
+  border-inline-start: 2px solid var(--signal-quiet);
+  background: color-mix(in srgb, var(--signal-wash) 55%, var(--paper));
+  border-radius: var(--control-radius);
+}
+.bot-conversation .live-turn-status[data-waiting] { border-inline-start-color: var(--warning); }

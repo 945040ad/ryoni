@@ -1,0 +1,219 @@
+import type { Assignment, TeamGoal, WorkerTeam } from "./team-api";
+import type { BotCharacter } from "./bot-characters";
+import type { OmpThreadState } from "./omp-thread-state";
+import type { OmpTranscriptMessage } from "./omp-transcript-api";
+import type { ChatImageRef } from "./chat-images-api";
+import type { VisualBrowserPreferences } from "./visual-browser-api";
+import type { RyokuPreferences } from "./ryoku-native-api";
+
+export const icons = ["bot", "disk", "memory", "radar", "focus", "shield", "terminal", "wrench", "network", "book", "flame", "compass"] as const;
+export type IconName = typeof icons[number];
+export interface ModelSelection { provider: string; model: string; thinkingLevel?: string }
+export const sharedModel: ModelSelection = { provider: "auto", model: "" };
+const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "Ollama"], ["openai", "OpenAI"],
+  ["openai-codex", "OpenAI Codex"], ["anthropic", "Anthropic"], ["google", "Google"], ["github-copilot", "GitHub Copilot"]]);
+
+export function providerName(id: string) {
+  return commonProviderNames.get(id) ?? id.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+export const knowledgeSources = {
+  prowl: ["Prowl", "Code discovery and source references"],
+  vault: ["Ryoku vault", "Machine context and Ryoku guidance"],
+  commands: ["Command help", "Documentation from installed commands"],
+} as const;
+export const capabilityLabels = {
+  system: "System status",
+  storage: "Storage summaries",
+  packages: "Package information",
+  knowledge: "Ryoku documentation",
+} as const;
+export type Capability = keyof typeof capabilityLabels;
+export const permissionLabels = { "read-only": "Read-only tools", ask: "Ask for approval", full: "Full access" } as const;
+export type Permission = keyof typeof permissionLabels;
+export type ProjectChatAccess = Exclude<Permission, "read-only">;
+export interface Preferences {
+  sharedModel: ModelSelection;
+  knowledge: Record<keyof typeof knowledgeSources, boolean>;
+  ompAutoSettleDays?: number | null;
+  prowlEnabled?: boolean;
+  visualBrowser?: VisualBrowserPreferences;
+  ryoku?: RyokuPreferences;
+}
+
+export const defaultPreferences: Preferences = {
+  sharedModel,
+  knowledge: { prowl: false, vault: false, commands: false },
+  prowlEnabled: true,
+};
+
+export const controllerBotId = "controller";
+
+// Earlier versions stored read-only on Controller but prompted for every management action.
+export const botAccess = (bot: Bot) => bot.id === controllerBotId && bot.permission === "read-only" ? "ask" : bot.permission;
+
+export interface Bot extends ModelSelection {
+  id: string;
+  name: string;
+  jobTitle?: string;
+  purpose: string;
+  icon: IconName;
+  character?: BotCharacter;
+  instructions: string;
+  systemPrompt: string;
+  memory: string;
+  permission: Permission;
+  capabilities: Capability[];
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  size: number;
+  path?: string;
+}
+
+export interface Message {
+  id: string;
+  role: "user" | "bot" | "event";
+  text: string;
+  at: number;
+  files?: Attachment[];
+  images?: ChatImageRef[];
+  taskId?: string;
+  approvalId?: string;
+  workerIds?: string[];
+  preview?: boolean;
+  source?: "agent" | "connector";
+  model?: { provider: string; id: string };
+  tool?: "storage-review";
+  run?: "manual" | "scheduled" | "connector";
+  failed?: boolean;
+}
+
+export interface Thread {
+  id: string;
+  botId: string;
+  title: string;
+  messages: OmpTranscriptMessage[];
+  draft: string;
+  files: Attachment[];
+  permission?: Permission;
+}
+
+export const taskStatusLabels = {
+  planned: "Planned", working: "In progress", waiting: "Waiting",
+  review: "Needs review", done: "Done", canceled: "Canceled",
+} as const;
+export type TaskStatus = keyof typeof taskStatusLabels;
+export interface Task {
+  assignment?: Assignment;
+  id: string;
+  botId: string;
+  title: string;
+  detail: string;
+  status: TaskStatus;
+  threadId?: string;
+  messageId?: string;
+  action?: "storage-review" | "prompt";
+}
+
+export const cadences = ["Hourly", "Daily", "Weekdays", "Weekly", "Once", "Cron", "RRULE"] as const;
+export type Cadence = typeof cadences[number];
+export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+export interface Routine {
+  sourceChatId?: string;
+  goalId?: string;
+  id: string;
+  botId: string;
+  taskId: string;
+  cadence: Cadence;
+  time: string;
+  day: string;
+  paused: boolean;
+  startsOn?: string;
+  expression?: string;
+  destination?: "thread" | "new";
+  nextAt?: number;
+  completed?: boolean;
+}
+
+export interface Run {
+  id: string;
+  botId: string;
+  taskId: string;
+  threadId: string;
+  at: number;
+  routineId?: string;
+  failed?: boolean;
+}
+
+export interface Approval {
+  id: string;
+  botId: string;
+  title: string;
+  detail: string;
+  status: "pending" | "allowed" | "denied";
+}
+
+export interface Workspace {
+  teams?: WorkerTeam[];
+  archivedRooms?: Pick<WorkerTeam, "id" | "name" | "members" | "posts">[];
+  goals?: TeamGoal[];
+  version: 2;
+  bots: Bot[];
+  threads: Thread[];
+  tasks: Task[];
+  routines: Routine[];
+  runs: Run[];
+  approvals: Approval[];
+  selectedBot: string;
+  selectedThreads: Record<string, string>;
+  theme: "dark" | "light";
+  preferences: Preferences;
+  ompProjects?: string[];
+  hiddenOmpProjects?: string[];
+  ompThreadStates?: Record<string, OmpThreadState>;
+  ompChatAccess?: Record<string, ProjectChatAccess>;
+  ompDrafts?: Record<string, string>;
+}
+
+export function newBot(): Bot {
+  return {
+    id: crypto.randomUUID(), name: "", purpose: "", icon: "bot",
+    instructions: "", systemPrompt: "", memory: "", capabilities: ["system", "knowledge"],
+    ...sharedModel, permission: "read-only",
+  };
+}
+
+export function newThread(botId: string): Thread {
+  return { id: crypto.randomUUID(), botId, title: "New conversation", messages: [], draft: "", files: [] };
+}
+
+export function newTask(botId: string): Task {
+  return { id: crypto.randomUUID(), botId, title: "", detail: "", status: "planned" };
+}
+
+export function newRoutine(botId: string, taskId = ""): Routine {
+  return { id: crypto.randomUUID(), botId, taskId, cadence: "Daily", time: "09:00", day: "Monday", paused: false };
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+export function formatTime(at: number) {
+  return timeFormat.format(at);
+}
+
+export function routineLabel(routine: Routine) {
+  if (routine.cadence === "Hourly") return "Every hour";
+  if (routine.cadence === "Cron" || routine.cadence === "RRULE") return routine.cadence;
+  if (routine.cadence === "Once") return `${routine.startsOn ?? "Once"} at ${routine.time}`;
+  const at = new Date(`2000-01-01T${routine.time}`).getTime();
+  const schedule = routine.cadence === "Weekly" ? routine.day : routine.cadence;
+  return Number.isFinite(at) ? `${schedule} at ${formatTime(at)}` : schedule;
+}
+
+export function replaceById<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some(existing => existing.id === item.id)
+    ? items.map(existing => existing.id === item.id ? item : existing)
+    : [...items, item];
+}

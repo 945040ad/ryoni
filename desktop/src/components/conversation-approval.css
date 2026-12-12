@@ -1,0 +1,8 @@
+.conversation-approval { position: fixed; z-index: 31; right: 15px; bottom: 39px; width: min(350px, calc(100% - 30px)); display: grid; border: 1px solid var(--edge); border-radius: 9px; box-shadow: 0 9px 28px var(--scrim); background: var(--surface); font-size: 12px; }
+.conversation-approval > header { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.conversation-approval > header svg { color: var(--focus); flex: none; }
+.conversation-approval > header small { margin-inline-start: auto; }
+.conversation-approval small { color: var(--muted); font-size: 11px; }
+.conversation-approval-body { display: grid; gap: 3px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
+.conversation-approval-detail { color: var(--ink); white-space: pre-wrap; max-height: min(156px, 26vh); overflow: auto; padding: 5px 7px; margin-top: 3px; border-radius: 4px; background: var(--raised); }
+.conversation-approval > footer { display: flex; justify-content: flex-end; gap: 4px; padding: 2px 8px 7px; }

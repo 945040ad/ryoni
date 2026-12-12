@@ -1,0 +1,14 @@
+.live-turn-status { display: flex; align-items: center; gap: 7px; min-height: 28px; margin-block: 0 4px; color: var(--signal); font-size: 11px; }
+.live-turn-status > svg { flex: none; }
+.live-turn-copy { display: flex; align-items: baseline; min-width: 0; gap: 7px; }
+.live-turn-copy strong { flex: none; font-weight: 630; }
+.live-turn-copy > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.live-turn-copy > span::before { content: "·"; margin-inline-end: 7px; color: var(--subtle); }
+.live-turn-times { display: flex; gap: 8px; margin-inline-start: auto; padding-inline-end: 2px; flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+.live-turn-idle { color: var(--subtle); }
+.live-turn-status[data-waiting] { color: var(--warning); }
+@media (max-width: 620px) { .live-turn-idle { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .live-turn-status:not([data-waiting]) > svg { animation: live-turn-spin 1.4s linear infinite; }
+  @keyframes live-turn-spin { to { transform: rotate(360deg); } }
+}

@@ -1,7 +1,0 @@
-module Ryoku.Ui.Singletons
-singleton Bus 1.0 Bus.qml
-singleton ShellSettings 1.0 ShellSettings.qml
-singleton Tokens 1.0 Tokens.qml
-singleton StylePalette 1.0 StylePalette.qml
-singleton I18n 1.0 I18n.qml
-singleton Wm 1.0 Wm.qml

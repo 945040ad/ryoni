@@ -1,0 +1,78 @@
+import { controllerBotId, type Bot, type ModelSelection, type Thread } from "../../desktop/src/model";
+import { openOmp, OmpError, type OmpFrame } from "./omp";
+import { botSessionDirectory, openBotHome } from "./bot-home";
+import { formatStorage, reviewStorage } from "./storage";
+import { installHostTools, type HostTool } from "./omp-host-tools";
+import { readBotDocuments } from "./bot-files";
+import { botSystemPrompt } from "./bot-prompt";
+import { botModelSelection, openBotSession } from "./omp-connections";
+import { watchBotToolApprovals } from "./bot-tool-approval";
+import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
+
+const storageTool = {
+  name: "review_downloads_storage", label: "Review Downloads", loadMode: "essential",
+  description: "Read totals by file type from Downloads and free space on the home filesystem. Makes no changes.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+};
+
+export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
+  toolsForHome?: (home: string) => HostTool[], modelContext?: string,
+  live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
+  visual?: { context: string; interactiveHost: boolean; desktop: boolean; automation?: boolean;
+    team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
+  const manager = bot.id === controllerBotId;
+  const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
+  const choice = botModelSelection(bot, shared);
+  const documents = await readBotDocuments(bot);
+  const context = botSystemPrompt(bot, documents, inbound ? "connector" : !toolsForHome || visual?.automation ? "automation" : "chat", direct);
+  const toolAccess = !manager && direct && !inbound && bot.permission !== "read-only";
+  const approvalUi = toolAccess || !!(direct && !inbound && visual?.interactiveHost);
+  const home = await openBotHome(bot.id);
+  const directory = await botSessionDirectory(home, thread.id);
+  live?.signal.throwIfAborted();
+  live?.phase("Connecting to OMP");
+  const flags = ["--session-dir", directory, "--system-prompt", visual ? `${context}\n\n${visual.context}` : context];
+  if (toolAccess) flags.push("--tools", `read,grep,glob,edit,write,bash${visual?.desktop ? ",eval" : ""}`, "--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
+  else if (visual?.team?.web && !manager) flags.push("--tools", "web_search");
+  else if (approvalUi) flags.push("--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
+  else if (visual?.automation) flags.push("--approval-mode", "yolo");
+  const client = await openOmp(home, flags, approvalUi ? "bot-tools" : "restricted", visual?.team?.web);
+  const canceled = new AbortController();
+  const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
+  const unsubscribe = live && client.subscribe(live.frame);
+  const stopApprovals = approvalUi ? watchBotToolApprovals(client, bot, thread, stop) : undefined;
+  let scan: Promise<string> | undefined;
+  let reviewedStorage = false;
+  try {
+    stop.throwIfAborted();
+    await client.request("set_event_filter", { events: null, messageUpdates: "delta" }, 2500).catch(() => undefined);
+    const session = await openBotSession(client, choice, directory);
+    const { model } = session;
+    const tools = toolsForHome?.(home) ?? [];
+    if (allowStorage) tools.push({ ...storageTool, loadMode: "essential", run: async () => {
+      scan ??= reviewStorage(stop).then(formatStorage);
+      const report = await scan.catch(() => { throw new OmpError("Ryoni could not finish the storage review."); });
+      reviewedStorage = true;
+      return report;
+    } });
+    if (tools.length) await installHostTools(client, tools);
+    const earlier = !requireStorage && thread.messages.at(-1)?.role === "user" && thread.messages.at(-1)?.text === text ? thread.messages.slice(0, -1) : thread.messages;
+    const history = !session.resumed ? earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
+      .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n") : "";
+    const expanded = modelContext ? `${text}\n\n<ryoni-mentions>\n${modelContext}\n</ryoni-mentions>` : text;
+    const prompt = history ? `Earlier Ryoni conversation for context:\n${history}\n\nCurrent message:\n${expanded}`
+      : text.trimStart().startsWith("/") ? `User message: ${expanded}` : expanded;
+    await visual?.team?.beforePrompt(model.provider);
+    stop.throwIfAborted();
+    live?.phase("Waiting for model");
+    const answer = await client.prompt(prompt, stop, images?.length ? images : undefined) || (scan && reviewedStorage ? await scan : undefined);
+    if (requireStorage && !reviewedStorage) throw new OmpError("The model did not run the Downloads tool. Choose a model that supports tool calls and try again.");
+    if (!answer) throw new OmpError("The model finished without a reply. Try a different model in Bot settings.");
+    return { text: answer, reviewedStorage, model: { provider: model.provider, id: model.id } };
+  } finally {
+    canceled.abort();
+    unsubscribe?.();
+    stopApprovals?.();
+    await client.close();
+  }
+}

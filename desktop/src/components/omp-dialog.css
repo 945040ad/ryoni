@@ -1,0 +1,68 @@
+.omp-dialog {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 9px;
+  min-width: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: var(--control-radius);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.omp-dialog-title { display: flex; gap: 7px; align-items: baseline; }
+.omp-dialog-title > svg { flex: none; align-self: center; color: var(--muted); }
+.omp-dialog[data-approval] .omp-dialog-title > svg { color: var(--warning); }
+.omp-dialog-title h3 { margin: 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.omp-dialog-description, .omp-dialog-url, .omp-dialog-error {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.omp-dialog-url { font-family: ui-monospace, monospace; font-size: 11px; }
+.omp-dialog-error { color: var(--danger); }
+.omp-dialog form { display: grid; min-width: 0; gap: 7px; }
+.omp-dialog-fields { display: grid; gap: 10px; max-height: min(44vh, 350px); overflow: auto; padding: 2px; }
+.omp-dialog-field { display: grid; gap: 5px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.omp-dialog-field legend { margin-bottom: 4px; }
+.omp-dialog-control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 7px;
+  border: 1px solid var(--edge);
+  border-radius: var(--control-radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.omp-dialog-control:focus-visible,
+.omp-dialog-choice input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.omp-dialog-control:is(textarea) { resize: vertical; }
+.omp-dialog-control:is([type="range"]) { padding: 0; border: 0; background: transparent; }
+.omp-dialog-options { display: grid; gap: 2px; max-height: min(36vh, 280px); overflow: auto; padding: 2px; }
+.omp-dialog-options .omp-dialog-option {
+  justify-content: space-between;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.omp-dialog-option:focus-visible { outline-offset: -2px; }
+.omp-dialog-option small,
+.omp-dialog-choice small { display: block; font: inherit; font-size: 11px; color: var(--muted); }
+.omp-dialog-choices { display: grid; gap: 1px; }
+.omp-dialog-choice {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  padding: 3px 4px;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.omp-dialog-choice:hover { background: var(--hover); }
+.omp-dialog-choice input { flex: none; align-self: center; accent-color: var(--action); }
+.omp-dialog-choice:has(:disabled) { color: var(--subtle); cursor: default; }
+.omp-dialog-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }

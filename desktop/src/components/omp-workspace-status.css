@@ -1,0 +1,53 @@
+.omp-workspace-strip {
+  position: relative; display: flex; justify-content: safe flex-end; align-items: center; gap: 3px; flex: 0 0 27px; min-width: 0;
+  padding-inline: 8px; border-top: 1px solid var(--line); background: var(--sidebar); color: var(--muted);
+  white-space: nowrap; font-size: 11px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain;
+}
+.omp-workspace-item {
+  display: inline-flex; align-items: center; flex: none; min-width: 0; gap: 5px; height: 21px; padding-inline: 5px;
+  border-radius: calc(var(--control-radius) - 2px); line-height: 1; text-align: start;
+}
+.omp-workspace-item > svg { flex: none; }
+.omp-workspace-item > span:not(.omp-workspace-counts), .omp-workspace-files li > span:first-child, .omp-workspace-ports button span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.omp-workspace-item:is(button):is(:hover, :focus-visible, [data-popup-open]) { color: var(--ink); background: var(--hover); }
+.omp-workspace-item:is(button):focus-visible { outline-offset: -1px; }
+.omp-workspace-host { max-width: 14ch; }
+.omp-workspace-folder { min-width: 26px; flex: 0 1 auto; max-width: min(40%, 325px); }
+.omp-workspace-branch-name { max-width: min(26vw, 28ch); }
+.omp-workspace-hash { color: var(--subtle); font-size: 10px; }
+.omp-workspace-lineage { max-width: min(28vw, 25ch); }
+.omp-workspace-counts { display: inline-flex; flex: none; gap: 5px; font-variant-numeric: tabular-nums; }
+.omp-workspace-added { color: var(--color-status-success); }
+.omp-workspace-removed { color: var(--danger); }
+.omp-workspace-positioner { z-index: 30; }
+.omp-workspace-popover {
+  display: grid; color: var(--ink); background: var(--surface); border: 1px solid var(--edge); border-radius: 8px;
+  box-shadow: 0 8px 25px var(--scrim); width: min(330px, var(--available-width)); max-height: min(300px, var(--available-height));
+  font-size: 12px; overflow: auto; overscroll-behavior: contain; transform-origin: var(--transform-origin);
+}
+.omp-workspace-popover h2 {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px;
+  padding: 5px 9px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 620;
+}
+.omp-workspace-popover > p { padding: 7px 9px; color: var(--muted); }
+.omp-workspace-git-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 9px; padding: 7px 9px; margin: 0; }
+.omp-workspace-git-details dt { color: var(--muted); }
+.omp-workspace-git-details dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.omp-workspace-files, .omp-workspace-ports { display: grid; margin: 0; padding: 4px; list-style: none; min-width: 0; }
+.omp-workspace-files > li, .omp-workspace-ports button {
+  display: flex; align-items: center; min-width: 0; gap: 8px; padding: 4px 5px; width: 100%; text-align: start;
+}
+.omp-workspace-files > li > :last-child { margin-inline-start: auto; }
+.omp-workspace-files > li > small, .omp-workspace-file-limit, .omp-workspace-ports button span { color: var(--muted); }
+.omp-workspace-ports button { border-radius: calc(var(--control-radius) - 2px); }
+.omp-workspace-ports button > svg { margin-inline-start: auto; flex: none; color: var(--muted); }
+.omp-workspace-ports button:is(:hover, :focus-visible) { background: var(--hover); }
+.omp-workspace-ports li > span { display: block; padding: 4px 5px; }
+
+@media (max-width: 720px) {
+  .omp-workspace-strip { gap: 1px; padding-inline: 4px; }
+  .omp-workspace-folder { max-width: 30%; }
+  .omp-workspace-hash, .omp-workspace-diff > .omp-workspace-counts { display: none; }
+}

@@ -1,0 +1,73 @@
+.prowl-settings-panel { min-width: 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--surface); }
+.prowl-dashboard-card {
+  min-width: 0; padding: 14px 16px 11px; border-inline-start: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--signal-wash) 34%, var(--surface));
+}
+.prowl-dashboard-card > header, .prowl-settings-panel > header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.prowl-dashboard-card h2 { font-size: 16px; font-weight: 640; line-height: 1.2; }
+.prowl-settings-panel h3 { font-size: 13px; font-weight: 640; margin: 0; }
+.prowl-dashboard-card > header small { display: block; font-size: 11px; color: var(--muted); }
+.prowl-dashboard-card > header > button, .prowl-settings-panel > header > button { margin-inline-start: auto; white-space: nowrap; }
+.prowl-metrics { display: grid; margin-block: 10px 8px; border-block: 1px solid var(--line); }
+.prowl-metrics > div { padding: 7px 0; min-width: 0; }
+.prowl-metrics > div + div { border-block-start: 1px solid var(--line); }
+.prowl-metrics dt { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
+.prowl-metrics dd { margin: 0; font-size: 25px; font-weight: 575; letter-spacing: -.04em; line-height: 1.13; font-variant-numeric: tabular-nums; }
+.prowl-metrics > div:first-child dd { color: var(--signal); font-size: 32px; }
+.prowl-metrics small, .prowl-dashboard-card > footer, .prowl-empty { color: var(--muted); font-size: 11px; }
+.prowl-dashboard-card > footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: first baseline; gap: 3px 10px; }
+.prowl-dashboard-card > footer > span:last-child { font-weight: 600; }
+.prowl-empty { margin: 10px 0 0; }
+.prowl-dashboard-projects { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; }
+.prowl-dashboard-projects > summary, .prowl-native-command-list > summary { cursor: pointer; width: fit-content; color: var(--muted); }
+.prowl-dashboard-projects ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 230px; overflow: auto; }
+.prowl-dashboard-projects li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; padding: 4px 2px; border-top: 1px solid var(--line); }
+.prowl-dashboard-projects li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prowl-dashboard-projects li > small { color: var(--muted); }
+.prowl-dashboard-projects li > strong { font-variant-numeric: tabular-nums; font-weight: 580; }
+
+.prowl-settings { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.prowl-settings-panel > header { min-height: 39px; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+.prowl-project-controls { display: grid; gap: 7px; padding: 9px 10px; min-width: 0; }
+.prowl-settings .prowl-toolkit-form .choice-select { width: 100%; }
+.prowl-settings :is(.prowl-toolkit-form input:not([type="checkbox"]), textarea) { width: 100%; min-width: 0; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; }
+.prowl-settings .prowl-project-controls small, .prowl-toolkit-actions small { color: var(--muted); font-size: 11px; }
+.prowl-project-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(75px, 1fr)); gap: 0; margin: 0; border-block: 1px solid var(--line); }
+.prowl-project-stats > div { padding: 5px 8px; border-inline-start: 1px solid var(--line); }
+.prowl-project-stats > div:first-child { border-inline-start: 0; }
+.prowl-project-stats dt { color: var(--muted); font-size: 10px; }
+.prowl-project-stats dd { font-size: 15px; margin: 0; font-weight: 640; }
+.prowl-index-progress { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; font-size: 11px; }
+.prowl-index-progress progress { width: 100%; height: 6px; appearance: none; overflow: hidden; border-radius: 4px; }
+.prowl-index-progress progress::-webkit-progress-bar { background: var(--line); }
+.prowl-index-progress progress::-webkit-progress-value { background: var(--signal); }
+.prowl-toolkit-tabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 9px; border-bottom: 1px solid var(--line); }
+.prowl-toolkit-tabs > button { padding: 4px 6px; font-size: 11px; border-radius: 5px; color: var(--muted); }
+.prowl-toolkit-tabs > button:hover { background: var(--hover); color: var(--ink); }
+.prowl-toolkit-tabs > button[aria-pressed="true"] { background: var(--selection); color: var(--signal); }
+.prowl-toolkit-form { display: grid; gap: 7px; padding: 8px 10px; }
+.prowl-toolkit-form > .field { display: grid; gap: 3px; }
+.prowl-field-input { display: flex; align-items: center; gap: 5px; }
+.prowl-field-input > button { flex: none; }
+.prowl-check, .prowl-toolkit-actions, .prowl-toolkit-confirm { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.prowl-toolkit-confirm { flex-wrap: wrap; }
+.prowl-toolkit-confirm > span { margin-inline-end: auto; }
+.prowl-operation-result { margin: 0 9px 9px; padding: 6px 8px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.prowl-operation-result > div { max-height: 290px; overflow: auto; }
+.prowl-operation-error { color: var(--danger); padding: 1px 10px 8px; font-size: 12px; }
+.prowl-result-list { margin: 0; }
+.prowl-result-list > div { display: grid; grid-template-columns: minmax(72px, 24%) minmax(0, 1fr); gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.prowl-result-list dt { color: var(--muted); }
+.prowl-result-list dd { margin: 0; }
+.prowl-output-value, .prowl-operation-result pre, .prowl-native-command-list pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prowl-native-command-list { font-size: 11px; padding: 2px 4px; }
+.prowl-native-command-list pre { max-height: 220px; overflow: auto; color: var(--muted); }
+@container (max-width: 770px) {
+  .prowl-dashboard-card { border-inline-start: 0; border-block-start: 1px solid var(--edge); }
+  .prowl-metrics { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+  .prowl-metrics > div + div { border-block-start: 0; border-inline-start: 1px solid var(--line); padding-inline-start: 11px; }
+}
+@container (max-width: 360px) {
+  .prowl-dashboard-card { padding-inline: 12px; }
+  .prowl-metrics dd, .prowl-metrics > div:first-child dd { font-size: 23px; }
+}

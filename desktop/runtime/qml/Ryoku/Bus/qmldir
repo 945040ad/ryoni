@@ -1,2 +1,0 @@
-module Ryoku.Bus
-singleton BusClient 1.0 BusClient.qml

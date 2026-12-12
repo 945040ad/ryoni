@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Ryoni</title>
+  <defs>
+    <linearGradient id="tide" x2=".28" y2="1"><stop stop-color="#287584"/><stop offset="1" stop-color="#103b44"/></linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="32" fill="url(#tide)"/>
+  <path d="M23 103V43l19-19h44l19 19v13L86 75H64l28 28H69L41 75v28H23Zm18-45h38l9-9-9-9H49l-8 8v10Z" fill="#e3fff5" fill-rule="evenodd"/>
+  <path d="M83 83h22v22Z" fill="#ffbc53"/>
+</svg>

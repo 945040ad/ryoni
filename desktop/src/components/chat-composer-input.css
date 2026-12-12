@@ -1,0 +1,15 @@
+.composer-group .composer-inline-input { display: block; width: 100%; min-width: 0; }
+.composer-inline-input .ProseMirror {
+  min-height: 29px; max-height: 145px; overflow-y: auto; outline: 0; padding: 9px 10px 2px;
+  font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.composer-inline-input .ProseMirror p { margin: 0; }
+.composer-inline-input .ProseMirror[data-empty=true]::before { content: attr(data-placeholder); color: var(--subtle); position: absolute; pointer-events: none; }
+.composer-group:has(.composer-inline-input .ProseMirror:focus-visible) { border-color: var(--focus); }
+.composer-inline-image { display: inline-block; max-width: 100%; margin-inline: 3px; vertical-align: baseline; line-height: 1; }
+.composer-inline-image-open { display: inline-flex; align-items: center; gap: 4px; max-width: min(100%, 210px); vertical-align: -2px; color: var(--signal); white-space: nowrap; cursor: pointer; }
+.composer-inline-image-open img { display: block; width: 19px; height: 13px; border-radius: 2px; object-fit: cover; }
+.composer-inline-image-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.composer-inline-image-open small { font-size: 10px; font-variant-numeric: tabular-nums; }
+.composer-inline-image-open:is(:hover, :focus-visible) .composer-inline-image-name { text-decoration: underline; }
+.composer-inline-image.ProseMirror-selectednode { outline-color: var(--focus); outline-width: 1px; }

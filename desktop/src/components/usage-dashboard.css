@@ -1,0 +1,135 @@
+.usage-dashboard {
+  --usage-accent: var(--signal);
+  --usage-bar: var(--signal-quiet);
+  --usage-tint: var(--signal-wash);
+  --usage-plot-line: var(--line);
+  display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; background: var(--paper);
+  container-type: inline-size;
+}
+.usage-dashboard-bar { display: flex; flex: none; min-height: 42px; gap: 10px; align-items: center; justify-content: space-between; padding-inline: 15px 10px; border-bottom: 1px solid var(--line); }
+.usage-dashboard-bar h1 { font-size: 15px; font-weight: 650; }
+.usage-dashboard-scroll { flex: 1; overflow: auto; scrollbar-gutter: stable; }
+.usage-dashboard-grid { display: grid; gap: 18px; width: min(100%, 1216px); margin-inline: auto; padding: 17px 18px 22px; }
+.usage-dashboard-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 21px; }
+.usage-dashboard-column { display: grid; min-width: 0; gap: 16px; }
+.usage-overview {
+  display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(258px, 1fr); min-width: 0; align-items: stretch;
+  border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; background: var(--surface);
+}
+
+.usage-model-card { min-width: 0; padding-block-end: 3px; }
+.usage-model-header { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 15px 16px 10px; }
+.usage-model-header h2 { font-size: 16px; font-weight: 640; line-height: 1.2; }
+.usage-model-header p { margin-block-start: 3px; color: var(--muted); font-size: 11px; line-height: 1.2; }
+.usage-metric-toggle { display: flex; gap: 2px; align-self: flex-start; margin-inline-start: auto; padding: 2px; border: 1px solid var(--edge); border-radius: var(--control-radius); }
+.usage-metric-toggle button { min-height: 25px; padding-inline: 8px; border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.usage-metric-toggle button:is(:hover, :focus-visible) { color: var(--ink); background: var(--hover); }
+.usage-metric-toggle button[aria-pressed=true] { color: var(--usage-accent); background: var(--usage-tint); }
+.usage-metric-toggle button:focus-visible { outline: 2px solid var(--usage-accent); outline-offset: 2px; }
+.usage-totals { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, .85fr) minmax(0, 1.2fr); margin: 0 16px 10px; padding-block: 9px; border-block: 1px solid var(--line); }
+.usage-totals > div { display: grid; gap: 1px; align-content: start; padding-inline: 10px 5px; border-inline-start: 1px solid var(--usage-plot-line); }
+.usage-totals > div:first-child { border: 0; padding-inline-start: 0; }
+.usage-totals dt { color: var(--muted); font-size: 11px; }
+.usage-totals dd { overflow: hidden; margin: 0; font-size: clamp(20px, 3.5cqi, 32px); font-weight: 580; font-variant-numeric: tabular-nums; letter-spacing: -.045em; line-height: 1.13; text-overflow: ellipsis; }
+.usage-totals [data-metric-active] dd { color: var(--usage-accent); }
+
+.usage-chart { --usage-chart-height: 135px; display: grid; gap: 5px; margin: 1px 16px 9px; }
+.usage-chart-caption { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 20px; color: var(--muted); font-size: 11px; }
+.usage-chart-caption > span { display: flex; align-items: center; gap: 6px; }
+.usage-chart-caption i { width: 7px; height: 7px; background: var(--usage-bar); }
+.usage-chart-inspection { min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.usage-chart-inspection strong { color: var(--usage-accent); font-weight: 650; }
+.usage-chart-plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; }
+.usage-chart-scale { display: flex; height: var(--usage-chart-height); flex-direction: column; justify-content: space-between; color: var(--muted); padding-block: 0 1px; text-align: end; }
+.usage-chart-scale, .usage-chart-dates { font-size: 10px; font-variant-numeric: tabular-nums; }
+.usage-chart-bars {
+  display: flex; gap: 3px; align-items: stretch; height: var(--usage-chart-height); margin: 0; padding: 0 2px; list-style: none;
+  border-block: 1px solid var(--usage-plot-line);
+  background: linear-gradient(to bottom, transparent calc(50% - .5px), var(--usage-plot-line) calc(50% - .5px), var(--usage-plot-line) calc(50% + .5px), transparent calc(50% + .5px));
+}
+.usage-chart-bars li { display: flex; flex: 1; min-width: 0; }
+.usage-chart-bars button { display: flex; width: 100%; min-width: 0; align-items: end; justify-content: center; outline: none; }
+.usage-chart-bars button:is([data-inspected], :focus-visible) { background: color-mix(in srgb, var(--usage-accent) 12%, transparent); }
+.usage-chart-bars button:focus-visible { outline: 1px solid var(--usage-accent); outline-offset: -1px; }
+.usage-chart-bar {
+  display: block; max-width: 24px; width: 86%; border-radius: 1px 1px 0 0;
+  background: var(--usage-bar);
+  transition: height 180ms ease-out, background-color 120ms ease-out;
+}
+.usage-chart-bar[data-populated] { min-height: 2px; }
+.usage-chart-bars button[data-inspected] .usage-chart-bar { background: var(--usage-accent); }
+.usage-chart-dates { display: flex; justify-content: space-between; padding-top: 3px; color: var(--muted); }
+.usage-plot-empty { display: grid; height: 118px; place-content: center; justify-items: center; gap: 7px; padding-inline: 14px; color: var(--muted); font-size: 12px; text-align: center; }
+.usage-plot-empty svg { color: var(--usage-accent); }
+.usage-caption { margin: 0; padding: 0 16px 10px; color: var(--muted); font-size: 10px; }
+
+.usage-card { min-width: 0; border-block-end: 1px solid var(--edge); }
+.usage-card > header { display: flex; min-height: 34px; gap: 7px; align-items: center; padding: 1px 6px 3px; border-bottom: 1px solid var(--edge); }
+.usage-card h2 { flex: 1; min-width: 0; font-size: 14px; font-weight: 640; }
+.usage-card > header > button { flex: none; }
+.usage-card > ul { margin: 0; }
+.usage-provider-list { padding: 1px 6px; }
+.usage-provider-row { display: flex; min-width: 0; min-height: 32px; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.usage-provider-row + .usage-provider-row { border-top: 1px solid var(--line); }
+.usage-provider-row > :is(strong,div) { flex: 1; min-width: 0; }
+.usage-provider-row > span { flex: none; }
+.usage-provider-row > div { display: grid; }
+.usage-provider-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 575; }
+.usage-provider-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.usage-provider-icon { display: grid; width: 17px; height: 22px; place-items: center; color: var(--ink); }
+.usage-provider-cost { min-width: 66px; text-align: end; color: var(--ink); }
+.usage-show-providers { margin: 2px 2px 4px; }
+.usage-show-providers[aria-expanded="true"] > svg { rotate: 180deg; }
+
+.usage-quota { padding: 6px; }
+.usage-quota + .usage-quota { border-top: 1px solid var(--line); }
+.usage-quota .usage-provider-row { min-height: 25px; }
+.usage-quota .usage-provider-icon { height: 25px; }
+.usage-quota-value { font-size: 11px; color: var(--muted); }
+.usage-quota-value strong { font-size: 13px; font-weight: 680; color: var(--usage-accent); }
+.usage-quota[data-depleted] .usage-quota-value strong { color: var(--danger); }
+.usage-meter { position: relative; margin-block: 6px 4px; }
+.usage-meter::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: 3px;
+  background: repeating-linear-gradient(to right, transparent 0 calc(10% - 1px), color-mix(in srgb, var(--surface) 72%, transparent) calc(10% - 1px) 10%);
+}
+.usage-meter progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--usage-tint); accent-color: var(--usage-accent); }
+.usage-meter progress::-webkit-progress-bar { background: var(--usage-tint); }
+.usage-meter progress::-webkit-progress-value { border-radius: 3px; background: var(--usage-accent); }
+.usage-quota-meta { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; color: var(--muted); font-size: 10px; }
+.usage-quota-meta > span:not(:last-child) { margin-inline-end: auto; }
+
+.usage-empty { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 12px; }
+.usage-error { display: flex; gap: 6px; align-items: center; color: var(--danger); font-size: 11px; }
+.usage-work-list li + li { border-top: 1px solid var(--line); }
+.usage-work-list button { display: flex; width: 100%; min-height: 35px; align-items: center; gap: 8px; padding: 5px 6px; text-align: start; font-size: 12px; }
+.usage-work-list button:is(:hover, :focus-visible) { background: var(--hover); }
+.usage-work-list button > span { display: grid; flex: 1; min-width: 0; }
+.usage-work-list button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 580; }
+.usage-work-list button :is(small, svg) { color: var(--muted); font-size: 10px; }
+.usage-work-list button > small { flex: none; }
+.usage-work-list button .usage-task-status { padding: 1px 5px; border-radius: 4px; background: var(--raised); }
+.usage-work-list button .usage-task-status:is([data-state=working], [data-state=review]) { color: var(--usage-accent); background: var(--usage-tint); }
+
+@container (max-width: 770px) {
+  .usage-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 650px) {
+  .usage-dashboard-grid { gap: 10px; padding: 11px; }
+  .usage-dashboard-columns, .usage-dashboard-column { gap: 10px; }
+  .usage-chart { --usage-chart-height: 121px; margin-inline: 12px; }
+  .usage-model-header { padding-inline: 12px; }
+  .usage-totals { margin-inline: 12px; }
+  .usage-provider-row { gap: 5px; }
+  .usage-provider-cost { min-width: 0; }
+}
+@container (max-width: 515px) {
+  .usage-dashboard-columns { grid-template-columns: minmax(0, 1fr); }
+  .usage-dashboard-column { display: contents; }
+  .usage-allowance-card { grid-row: 1; }
+}
+@container (max-width: 380px) {
+  .usage-totals dd { font-size: clamp(15px, 5.3cqi, 20px); }
+  .usage-totals > div { padding-inline: 6px 3px; }
+}
+@media (prefers-reduced-motion: reduce) { .usage-chart-bar { transition: none; } }

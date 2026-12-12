@@ -1,0 +1,76 @@
+import type { BotFilesReply, BotFilesRequest } from "./bot-files-api";
+import type { BotAppsReply, BotAppsRequest } from "./connector-app-api";
+import type { ChatImageRef, OmpImage } from "./chat-images-api";
+import type { BotConnectorReply, BotConnectorRequest } from "./bot-connectors-api";
+import type { OmpProjectReply, OmpProjectRequest } from "./omp-project-api";
+import type { OmpAuthReply, OmpAuthRequest } from "./omp-auth-api";
+import type { Attachment, ModelSelection, Workspace } from "./model";
+import type { OmpChatModel, OmpChatReply, OmpChatRequest } from "./omp-chat-api";
+import type { OmpLibraryReply, OmpLibraryRequest } from "./omp-library-api";
+import type { OmpSettingsCatalog, OmpSettingsRequest } from "./omp-settings-api";
+import type { ForgeRequest, ForgeReply } from "./source-control-api";
+import type { OmpWorkspaceStatusRequest, OmpWorkspaceStatusReply } from "./omp-workspace-api";
+import type { ConversationToolsReply, ConversationToolsRequest } from "./conversation-tools-api";
+import type { ComposerMentionRef, ComposerMentionReply, ComposerMentionRequest } from "./composer-mentions-api";
+import type { UsageReply, UsageRequest } from "./usage-api";
+import type { ProwlReply, ProwlRequest } from "./prowl-api";
+import type { BotAutomationReply, BotAutomationRequest } from "./bot-automation-api";
+import type { VisualBrowserReply, VisualBrowserRequest } from "./visual-browser-api";
+import type { RyoportReply, RyoportRequest } from "./ryoku-native-api";
+import type { RyokuAgentReply, RyokuAgentRequest } from "./ryoku-agent-api";
+import type { OmpTranscriptMessage } from "./omp-transcript-api";
+
+export interface AgentProvider {
+  id: string;
+  name: string;
+  connected: boolean;
+  modelCount: number;
+}
+
+export interface Snapshot {
+  revision: number;
+  workspace: Workspace;
+  active: string[];
+}
+
+export type EngineRequest =
+  | import("./team-api").TeamRequest
+  | OmpSettingsRequest | OmpLibraryRequest | OmpChatRequest | OmpAuthRequest | OmpProjectRequest | ForgeRequest | OmpWorkspaceStatusRequest | ConversationToolsRequest
+  | ComposerMentionRequest | UsageRequest | ProwlRequest | BotAutomationRequest | BotConnectorRequest | BotFilesRequest | BotAppsRequest
+  | VisualBrowserRequest | RyoportRequest | RyokuAgentRequest
+  | { op: "get" }
+  | { op: "init"; workspace: Workspace }
+  | { op: "update"; revision: number; workspace: Workspace }
+  | { op: "draft"; botId: string; threadId?: string; text: string; files?: Attachment[]; background?: boolean }
+  | { op: "send"; botId: string; threadId?: string; text: string; files?: Attachment[]; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
+  | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
+  | { op: "omp-prompt-history"; chatId: string; prompt: string }
+  | { op: "omp-chat-access"; chatId: string; permission: "default" | "ask" | "full" }
+  | { op: "bot-chat-access"; botId: string; threadId: string; permission: "default" | "read-only" | "ask" | "full" }
+  | { op: "bot-home"; botId: string }
+  | { op: "bot-cancel"; threadId: string }
+  | { op: "run"; taskId: string }
+  | { op: "providers" }
+  | { op: "bot-model-preview"; selection: ModelSelection; botId?: string }
+  | { op: "provider-models"; provider: string }
+  | { op: "background-release" }
+  | { op: "stop" };
+
+export interface EngineResponse extends Snapshot, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, ConversationToolsReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
+  ompPromptHistory?: OmpTranscriptMessage[];
+  chatImage?: string;
+  teamId?: string;
+  goalId?: string;
+  teamError?: string;
+  conflict?: boolean;
+  threadId?: string;
+  messageId?: string;
+  botTurnBusy?: "conversation" | "automation";
+  botHome?: string;
+  providers?: AgentProvider[];
+  botModel?: OmpChatModel;
+  models?: { id: string; name: string }[];
+  ompSettings?: OmpSettingsCatalog;
+}
+
+export type EngineCall = (request: EngineRequest) => Promise<EngineResponse | undefined>;

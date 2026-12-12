@@ -1,0 +1,23 @@
+:root[data-ryoku-look] :is(.settings-modal-popup, [data-slot="settings-group"], .machine-create, .visual-stage) {
+  border-radius: var(--native-panel-radius);
+}
+:root[data-ryoku-look] :is(.settings-modal-popup, .machine-create, .visual-stage) { border-color: var(--native-pane-stroke); }
+:root[data-ryoku-look] [data-slot="settings-group"] { background: var(--surface); border-color: var(--native-card-stroke); }
+:root[data-ryoku-look="lithic"] {
+  --native-chamfer: polygon(var(--native-cut) 0, calc(100% - var(--native-cut)) 0,
+    100% var(--native-cut), 100% calc(100% - var(--native-cut)), calc(100% - var(--native-cut)) 100%, var(--native-cut) 100%,
+    0 calc(100% - var(--native-cut)), 0 var(--native-cut));
+}
+:root[data-ryoku-look="lithic"] :is(.settings-modal-popup, [data-slot="settings-group"], .machine-create, .visual-stage, .composer-group) {
+  border-radius: 0;
+  clip-path: var(--native-chamfer);
+}
+:root[data-ryoku-look] :is(.visual-panel-header, .workspace-bar, .workspace-status-strip) { border-color: var(--native-pane-stroke); }
+:root[data-ryoku-reduced-motion] *, :root[data-ryoku-reduced-motion] *::before, :root[data-ryoku-reduced-motion] *::after {
+  animation-duration: .01ms !important;
+  transition-duration: .01ms !important;
+  scroll-behavior: auto !important;
+}
+.ryoku-source-row > span { min-width: 0; }
+.ryoku-source-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ryoku-source-row > .row-actions { flex: none; }

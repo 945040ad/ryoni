@@ -1,0 +1,45 @@
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { initialWorkspace, normalizeWorkspace } from "../../desktop/src/fixtures";
+import type { Workspace } from "../../desktop/src/model";
+import { engineHome } from "./paths";
+
+interface State { revision: number; workspace: Workspace; imported: boolean; sessions?: Record<string, unknown> }
+type Change<T> = (state: State) => { workspace?: Workspace; imported?: boolean; result: T };
+
+export async function openStore() {
+  await mkdir(engineHome, { recursive: true, mode: 0o700 });
+  const path = join(engineHome, "workspace.json");
+  let state: State = { revision: 0, workspace: initialWorkspace(), imported: false };
+  try {
+    const raw = JSON.parse(await readFile(path, "utf8")) as State;
+    const workspace = normalizeWorkspace(raw.workspace);
+    if (!workspace || !Number.isSafeInteger(raw.revision)) throw new Error("Ryoni could not read the saved workspace.");
+    state = { ...raw, workspace };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  let queue = Promise.resolve();
+  return {
+    read: () => state,
+    write<T>(change: Change<T>) {
+      const job = queue.then(async () => {
+        const { workspace, imported, result } = change(state);
+        if (workspace || imported !== undefined) {
+          const next = { ...state, revision: state.revision + 1, workspace: workspace ?? state.workspace, imported: imported ?? state.imported };
+          const temporary = path + ".new";
+          try {
+            await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flush: true });
+            await rename(temporary, path);
+            state = next;
+          } finally {
+            await rm(temporary, { force: true });
+          }
+        }
+        return result;
+      });
+      queue = job.then(() => undefined, () => undefined);
+      return job;
+    },
+  };
+}

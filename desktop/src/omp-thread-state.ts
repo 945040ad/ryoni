@@ -1,0 +1,67 @@
+// Settlement and snooze rules adapted from T3 Code (MIT), see licenses/t3code-MIT.txt.
+
+export const defaultAutoSettleDays = 1;
+const day = 86_400_000;
+export const indefiniteSnooze = Date.UTC(9999, 11, 31, 23, 59, 59);
+
+export interface OmpThreadState {
+  settledAt?: number;
+  snoozedAt?: number;
+  snoozedUntil?: number;
+  resumedAt?: number;
+  keepActive?: true;
+}
+
+export interface OmpThreadActivity {
+  working?: boolean;
+  attention?: boolean;
+  changedAt?: number;
+}
+
+export type OmpThreadAction = "settle" | "reopen" | "snooze" | "wake" | "keep-active" | "auto-settle";
+export type OmpThreadSection = "active" | "working" | "snoozed" | "settled";
+
+export function threadActivityTime(updated: number, state?: OmpThreadState, activity?: OmpThreadActivity, now = Date.now()) {
+  const timedWake = state?.snoozedUntil && state.snoozedUntil <= now ? state.snoozedUntil : 0;
+  return Math.max(updated, state?.resumedAt ?? 0, timedWake, activity?.changedAt ?? 0);
+}
+
+export function threadSection(updated: number, state: OmpThreadState | undefined, activity: OmpThreadActivity | undefined,
+  autoSettleDays: number | null, now: number): OmpThreadSection {
+  if (activity?.attention) return "active";
+  if (state?.snoozedUntil && state.snoozedUntil > now) return "snoozed";
+  if (activity?.working) return "working";
+  if (state?.settledAt) return "settled";
+  if (!state?.keepActive && autoSettleDays !== null && threadActivityTime(updated, state, activity, now) < now - autoSettleDays * day) return "settled";
+  return "active";
+}
+
+export function snoozeChoices(now: number) {
+  const today = new Date(now);
+  function at(days: number, hours: number) {
+    return new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hours).getTime();
+  }
+  return [
+    { label: "In 1 hour", until: now + 3_600_000 },
+    { label: "In 3 hours", until: now + 10_800_000 },
+    { label: "This evening", until: at(0, 18) },
+    { label: "Tomorrow morning", until: at(1, 9) },
+    { label: "Next Monday", until: at((8 - today.getDay()) % 7 || 7, 9) },
+    { label: "Indefinitely", until: indefiniteSnooze },
+  ].filter(item => item.until > now).sort((left, right) => left.until - right.until);
+}
+
+export function normalizeOmpThreadStates(value: unknown): Record<string, OmpThreadState> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const states: Record<string, OmpThreadState> = {};
+  for (const [id, raw] of Object.entries(value)) {
+    if (!/^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) || !raw || typeof raw !== "object") continue;
+    const state: OmpThreadState = {};
+    for (const key of ["settledAt", "snoozedAt", "snoozedUntil", "resumedAt"] as const) {
+      if (Number.isSafeInteger(raw[key]) && raw[key] > 0 && raw[key] <= indefiniteSnooze) state[key] = raw[key];
+    }
+    if (raw.keepActive === true) state.keepActive = true;
+    if (Object.keys(state).length) states[id] = state;
+  }
+  return states;
+}

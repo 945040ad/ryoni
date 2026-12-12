@@ -1,0 +1,43 @@
+.credential-setup { display: grid; gap: 10px; padding: 10px 14px 13px; }
+.credential-setup-header, .credential-setup-actions, .credential-state, .credential-account {
+  display: flex; align-items: center; gap: 8px;
+}
+.credential-setup-header { justify-content: space-between; }
+.credential-setup-header h3, .credential-account strong { font-size: 13px; font-weight: 610; }
+.credential-setup p, .credential-setup-form label, .credential-notice, .credential-accounts p, .credential-account small {
+  color: var(--muted); font-size: 12px; overflow-wrap: anywhere;
+}
+.credential-setup p { white-space: pre-wrap; }
+.credential-state svg { flex: none; }
+.credential-setup-actions { flex-wrap: wrap; }
+.credential-setup-actions:empty { display: none; }
+.credential-manual-code summary { width: fit-content; cursor: pointer; font-size: 12px; color: var(--muted); }
+.credential-manual-code form { margin-block-start: 8px; }
+.credential-setup-form { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.credential-setup-form label { display: grid; flex: 1 1 135px; min-width: 0; gap: 4px; }
+.credential-setup-form input {
+  border: 1px solid var(--line); border-radius: 6px; min-height: 32px; padding: 0 8px; width: 100%; color: var(--ink);
+}
+.credential-setup-form input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.credential-endpoint-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.credential-endpoint-form .credential-setup-actions { grid-column: 1 / -1; }
+.credential-browse-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.credential-browse-tools .credential-search { flex: 1 1 160px; }
+.credential-notice { margin-inline: 14px; }
+.credential-unavailable { text-align: end; }
+.credential-accounts { display: grid; border-block-start: 1px solid var(--line); background: var(--surface); }
+.credential-accounts p { padding: 8px 14px; }
+.credential-account { flex-wrap: wrap; padding: 6px 12px 6px 15px; }
+.credential-account + .credential-account { border-block-start: 1px solid var(--line); }
+.credential-account > span { flex: 1; min-width: 115px; }
+.credential-account strong, .credential-account small { display: block; overflow-wrap: anywhere; }
+
+@media (max-width: 570px) { .credential-endpoint-form { grid-template-columns: minmax(0, 1fr); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .credential-setup, .credential-accounts { animation: credential-expand 150ms ease-out both; }
+  @keyframes credential-expand {
+    from { opacity: 0; transform: translateY(-3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}

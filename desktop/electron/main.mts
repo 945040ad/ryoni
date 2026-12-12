@@ -1,0 +1,477 @@
+import { registerUpdates } from "./runtime-updates.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, shell, type WebContents } from "electron";
+import { parseRyoniChatLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
+import { desktopRecovery } from "./recovery-store.mjs";
+import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
+import { githubAssetUrl } from "./github-asset-url.mjs";
+import { interactivePrompts } from "./ssh-prompts.mjs";
+import { SshVoice } from "./ssh-voice.mjs";
+import { SshFileTransfer } from "./ssh-file-transfer.mjs";
+import { SshEnvironments } from "./ssh-environments.mjs";
+import { clipboardVideo, sampleVideo, type VideoSource } from "./video-frames.mjs";
+import { registerVoiceIpc } from "./voice.mjs";
+
+const directory = import.meta.dirname;
+const index = fileURLToPath(new URL("../dist/index.html", import.meta.url));
+const rendererUrl = pathToFileURL(index).href;
+
+let window: BrowserWindow | null = null;
+let selected = getTarget(process.argv);
+const checkoutLauncher = fileURLToPath(new URL("../../bin/ryoku-ryoni-engine", import.meta.url));
+const launcher = process.env.RYONI_ENGINE_LAUNCHER || checkoutLauncher;
+const watchers = new Map<string, { key: number; cancel: () => void }>();
+
+function watchEngine(sender: WebContents, channel: string, key: number, args: string[]) {
+  watchers.get(channel)?.cancel();
+  let stop = () => {};
+  const watcher = { key, cancel: () => stop() };
+  watchers.set(channel, watcher);
+  function forward(value?: unknown) {
+    if (watchers.get(channel) === watcher && !sender.isDestroyed()) sender.send(channel, key, value);
+  }
+  function finish() {
+    forward();
+    if (watchers.get(channel) === watcher) watchers.delete(channel);
+  }
+  void ssh.socket().then(socket => {
+    if (watchers.get(channel) !== watcher || sender.isDestroyed()) return;
+    const child = spawn(launcher, args, { stdio: ["ignore", "pipe", "ignore"], env: launchEnvironment(socket) });
+    const lines = createInterface({ input: child.stdout });
+    stop = () => { lines.close(); child.kill(); };
+    lines.on("line", line => {
+      try { forward(JSON.parse(line)); } catch { watcher.cancel(); }
+    });
+    child.on("error", finish);
+    child.once("close", finish);
+  }, finish);
+}
+
+function unwatchEngine(channel: string, key: unknown) {
+  const watcher = watchers.get(channel);
+  if (watcher?.key !== key) return;
+  watchers.delete(channel);
+  watcher?.cancel();
+}
+
+app.setName("Ryoni");
+app.setDesktopName("ryoku-ryoni.desktop");
+app.commandLine.appendSwitch("class", "ryoku-ryoni");
+app.setPath("userData", join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "ryoku", "ryoni-desktop"));
+const ssh = new SshEnvironments(app.getPath("userData"), launcher);
+const sshPrompts = interactivePrompts(prompt => window?.webContents.send("ryoni:ssh-prompt", prompt));
+let remoteFolder: { id: number; resolve: (path?: string) => void } | undefined;
+let nextFolder = 0;
+
+function chooseRemoteFolder(sender: WebContents, path?: string, readOnly = false, kind: "folder" | "iso" = "folder") {
+  remoteFolder?.resolve();
+  return new Promise<string | undefined>(resolve => {
+    const id = ++nextFolder;
+    remoteFolder = { id, resolve };
+    sender.send("ryoni:remote-folder", { id, path, readOnly, kind });
+  });
+}
+
+function launchEnvironment(socket?: string) {
+  return socket ? { ...process.env, RYONI_TUNNEL_SOCKET: socket } : process.env;
+}
+
+
+function getId(args: string[], flag: string) {
+  const id = args.find(arg => arg.startsWith(flag))?.slice(flag.length) ?? "";
+  return /^[a-z0-9:-]{1,90}$/i.test(id) ? id : "";
+}
+
+function getTarget(args: string[]): RyoniLaunchTarget | undefined {
+  const link = args.find(arg => /^ryoni:\/\//i.test(arg));
+  if (link) return parseRyoniChatLink(link);
+  const botId = getId(args, "--bot=");
+  if (botId) return { kind: "bot", botId, id: getId(args, "--thread=") };
+}
+
+function presentTarget(target?: RyoniLaunchTarget) {
+  if (target) {
+    selected = target;
+    window?.webContents.send("ryoni:target", target);
+  }
+  if (window?.isMinimized()) window.restore();
+  window?.focus();
+}
+
+async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
+  const environment = scope ? scope.id : ssh.active;
+  const remote = !!environment;
+  const input = JSON.stringify(remote && request?.op === "init" ? { op: "get" } : request);
+  if (!input || input.length > 12 * 1024 * 1024 || !request?.op || request.op === "stop") {
+    throw new Error("Invalid workspace request.");
+  }
+  const timeout = request.op === "forge-worktree" ? 130_000 : request.op === "omp-skill-registry-action" ? 60_000
+    : request.op === "omp-skill-search" || request.op === "omp-send" || request.op === "omp-cancel" || request.op === "omp-chat-queue" || request.op === "prowl-overview" || request.op.startsWith("forge-") ? 34_000 : 22_000;
+  const socket = remote ? scope?.socket ?? await ssh.socket() : undefined;
+  if (environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");
+  return new Promise<{ ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
+    botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string } >((resolve, reject) => {
+    const child = execFile(launcher, ["rpc"], { timeout, maxBuffer: 16 * 1024 * 1024, env: launchEnvironment(socket) }, (error, stdout, stderr) => {
+      if (error) { reject(new Error(stderr.trim().slice(0, 500) || "Ryoni is unavailable.")); return; }
+      try { resolve(JSON.parse(stdout)); } catch { reject(new Error("Ryoni returned an incomplete response.")); }
+    });
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(input);
+  });
+}
+
+async function openProviderPage(value?: string) {
+  if (!value || value.length > 8192) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    await shell.openExternal(url.href);
+    return true;
+  } catch { return false; }
+}
+
+function openWindow() {
+  window = new BrowserWindow({
+    title: "Ryoni",
+    icon: join(directory, "../../ryoni.png"),
+    width: 1180,
+    height: 750,
+    minWidth: 540,
+    minHeight: 440,
+    backgroundColor: "#151821",
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(directory, "preload.cjs"),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", event => event.preventDefault());
+  window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    (String(permission) === "display-capture" || (permission === "media" && details.mediaType === "audio")) &&
+    contents === window?.webContents && details.isMainFrame && details.requestingUrl === rendererUrl);
+  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const display = permission === "display-capture" ||
+      (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 0);
+    const microphone = permission === "media" && "mediaTypes" in details &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio";
+    callback((display || microphone) && contents === window?.webContents &&
+      details.isMainFrame && details.requestingUrl === rendererUrl);
+  });
+  window.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
+    const parent = window;
+    if (!parent || request.frame?.url !== rendererUrl || !request.userGesture || !request.videoRequested || request.audioRequested) {
+      callback({});
+      return;
+    }
+    async function choose(owner: BrowserWindow) {
+      const sourcesForDisplay = () => desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } });
+      let sources = await sourcesForDisplay().catch(() => []);
+      if (!sources.length && !process.env.WAYLAND_DISPLAY) {
+        await delay(200);
+        sources = await sourcesForDisplay();
+      }
+      if (!sources.length || owner.isDestroyed()) return;
+      if (sources.length === 1) return sources[0];
+      const choices = sources.slice(0, 12);
+      const { response } = await dialog.showMessageBox(owner, { title: "Share desktop with Ryoni", type: "question",
+        message: "Choose a window or display", detail: "Ryoni will show a local live preview in this chat.",
+        buttons: ["Cancel", ...choices.map(source => source.name.slice(0, 70))], defaultId: 0, cancelId: 0, noLink: true });
+      if (response > 0) return choices[response - 1];
+    }
+    void choose(parent).catch(() => undefined).then(source => { callback(source ? { video: source } : {}); }).catch(() => undefined);
+  });
+  window.once("ready-to-show", () => window?.show());
+  window.on("closed", () => {
+    for (const watcher of watchers.values()) watcher.cancel();
+    watchers.clear();
+    window = null;
+  });
+  void window.loadFile(index);
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_event, args) => presentTarget(getTarget(args)));
+  app.on("open-url", (event, value) => {
+    const target = parseRyoniChatLink(value);
+    if (target || value === "ryoni://open") { event.preventDefault(); presentTarget(target); }
+  });
+
+  ipcMain.on("ryoni:desktop-recovery", (event, key: unknown, value?: unknown) => {
+    event.returnValue = event.senderFrame?.url === rendererUrl ? desktopRecovery(key, value, ssh.active) : false;
+  });
+  ipcMain.on("ryoni:current-environment", event => {
+    event.returnValue = event.senderFrame?.url === rendererUrl ? ssh.current ?? null : null;
+  });
+  ipcMain.handle("ryoni:environment", async (event, action: unknown, value: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof action !== "string") throw new Error("The workspace request was denied.");
+    const before = ssh.active;
+    const result = await ssh.action(action, value, action === "test" || action === "connect" ? sshPrompts.ask : undefined);
+    if (before !== ssh.active) {
+      for (const watcher of watchers.values()) watcher.cancel();
+      watchers.clear();
+      remoteFolder?.resolve();
+      remoteFolder = undefined;
+      selected = undefined;
+      setImmediate(() => window?.webContents.reload());
+    }
+    return result;
+  });
+  ipcMain.on("ryoni:ssh-answer", (event, id: unknown, answer: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || typeof id !== "string") return;
+    if (answer === null || typeof answer === "string" && answer.length <= 4096 && !/[\r\n\0]/.test(answer)) sshPrompts.answer(id, answer);
+  });
+  ipcMain.handle("ryoni:ssh-identity", async event => {
+    if (event.senderFrame?.url !== rendererUrl || !window) return;
+    const result = await dialog.showOpenDialog(window, {
+      title: "Choose SSH private key", defaultPath: join(homedir(), ".ssh"), properties: ["openFile", "showHiddenFiles"],
+    });
+    return result.canceled ? undefined : result.filePaths[0];
+  });
+  ipcMain.handle("ryoni:remote-folders", (event, path: unknown, kind: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || (path !== undefined && typeof path !== "string")) return;
+    return ssh.folders(path, kind === "iso");
+  });
+  ipcMain.on("ryoni:remote-folder-result", (event, id: unknown, path: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || id !== remoteFolder?.id || !remoteFolder) return;
+    remoteFolder.resolve(typeof path === "string" && path.length <= 4096 && isAbsolute(path) ? path : undefined);
+    remoteFolder = undefined;
+  });
+  ipcMain.handle("ryoni:initial-target", event => event.senderFrame?.url === rendererUrl ? selected : undefined);
+  ipcMain.handle("ryoni:engine", (event, request: { op?: string }) => {
+    if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
+    return engine(request);
+  });
+
+  ipcMain.on("ryoni:watch-omp-chat", (event, chatId: unknown, key: unknown, kind: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof chatId !== "string" || !/^[a-z0-9][a-z0-9-]{5,89}$/i.test(chatId)
+      || typeof key !== "number" || !Number.isSafeInteger(key)) return;
+    watchEngine(event.sender, "ryoni:omp-live", key, ["watch-chat", chatId, ...(kind === "bot" ? ["bot"] : [])]);
+  });
+
+  ipcMain.on("ryoni:unwatch-omp-chat", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:omp-live", key);
+  });
+  ipcMain.on("ryoni:watch-visual", (event, scope: unknown, key: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof scope !== "string" || !/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(scope) ||
+      typeof key !== "number" || !Number.isSafeInteger(key)) return;
+    watchEngine(event.sender, "ryoni:visual-live", key, ["watch-visual", scope]);
+  });
+  ipcMain.on("ryoni:unwatch-visual", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:visual-live", key);
+  });
+  ipcMain.on("ryoni:watch-machine", (event, name: unknown, key: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof name !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,62}$/i.test(name) ||
+      typeof key !== "number" || !Number.isSafeInteger(key)) return;
+    watchEngine(event.sender, "ryoni:machine-live", key, ["watch-machine", name]);
+  });
+  ipcMain.on("ryoni:unwatch-machine", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:machine-live", key);
+  });
+
+  const savedScreenshots = new Set<string>();
+  ipcMain.handle("ryoni:save-browser-shot", async (event, data: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof data !== "string" || data.length > 12_000_000 || !data.startsWith("/9j/")) return;
+    const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    if (image.isEmpty()) return;
+    const directory = join(app.getPath("pictures"), "Ryoni");
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const file = join(directory, "Browser-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 6) + ".png");
+    await writeFile(file, image.toPNG(), { mode: 0o600, flag: "wx" });
+    if (savedScreenshots.size >= 100) savedScreenshots.delete(savedScreenshots.values().next().value!);
+    savedScreenshots.add(file);
+    return file;
+  });
+  ipcMain.handle("ryoni:reveal-browser-shot", (event, file: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof file !== "string" || !savedScreenshots.has(file)) return false;
+    shell.showItemInFolder(file);
+    return true;
+  });
+
+  ipcMain.handle("ryoni:copy-text", (event, text: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof text !== "string" || text.length > 100_000) return false;
+    clipboard.writeText(text);
+    return true;
+  });
+
+  ipcMain.handle("ryoni:clipboard-image", event => {
+    if (event.senderFrame?.url !== rendererUrl) return;
+    const image = clipboard.readImage();
+    if (image.isEmpty()) return;
+    const { width, height } = image.getSize();
+    const largest = Math.max(width, height);
+    return (largest > 1920 ? image.resize(width >= height ? { width: 1920 } : { height: 1920 }) : image).toPNG();
+  });
+  ipcMain.handle("ryoni:video-frames", async (event, source: VideoSource | string | null) => {
+    if (event.senderFrame?.url !== rendererUrl) return;
+    const environment = ssh.active;
+    const video = source === null ? await clipboardVideo([
+      clipboard.readBuffer("x-special/gnome-copied-files").toString(),
+      clipboard.readBuffer("text/uri-list").toString(),
+    ]) : typeof source === "string" ? await clipboardVideo([source]) : source;
+    if (!video) return;
+    const result = await sampleVideo(video, environment ? undefined : join(app.getPath("userData"), "videos"));
+    if (environment === ssh.active) return result;
+  });
+
+  ipcMain.handle("ryoni:open-document-link", async (event, value: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof value !== "string" || value.length > 3000) return false;
+    try {
+      const url = new URL(value);
+      if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return false;
+      await shell.openExternal(url.href);
+      return true;
+    } catch { return false; }
+  });
+
+  ipcMain.handle("ryoni:open-github-page", async (event, value: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof value !== "string" || value.length > 3000) return false;
+    try {
+      const target = new URL(value);
+      const isGitHub = target.protocol === "https:" && target.hostname === "github.com"
+        && !target.port && !target.username && !target.password;
+      if (!isGitHub && !githubAssetUrl(value)) return false;
+      await shell.openExternal(target.href);
+      return true;
+    } catch { return false; }
+  });
+
+  ipcMain.handle("ryoni:workspace-editors", async event =>
+    event.senderFrame?.url === rendererUrl && !ssh.active ? workspaceEditors() : []);
+  ipcMain.handle("ryoni:edit-workspace", async (event, name: unknown, value: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || ssh.active || typeof name !== "string" ||
+      typeof value !== "string" || value.length > 4096 || !isAbsolute(value)) return false;
+    return editWorkspace(name, value);
+  });
+
+  ipcMain.handle("ryoni:reveal-workspace", async (event, value: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof value !== "string" || value.length > 4096 || !isAbsolute(value)) return false;
+    if (ssh.active) { await chooseRemoteFolder(event.sender, value, true); return true; }
+    return revealFolder(value);
+  });
+
+  ipcMain.handle("ryoni:open-workspace-port", async (event, port: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof port !== "number" || !Number.isSafeInteger(port) || port < 1 || port > 65535) return false;
+    try { await shell.openExternal(`http://127.0.0.1:${await ssh.forwardPort(port)}/`); return true; }
+    catch { return false; }
+  });
+
+  ipcMain.handle("ryoni:open-auth-link", async (event, flowId: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof flowId !== "string" || flowId.length > 100) return false;
+    const { ompAuthFlow } = await engine({ op: "omp-auth-status", flowId });
+    return openProviderPage(ompAuthFlow?.browserUrl);
+  });
+
+  ipcMain.handle("ryoni:open-connector-link", async (event, botId: unknown, flowId: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || botId !== undefined && (typeof botId !== "string" || botId.length > 90) ||
+      typeof flowId !== "string" || flowId.length > 90) return false;
+    const { botAppFlow } = await engine({ op: "bot-apps-status", botId, flowId });
+    return openProviderPage(botAppFlow?.browserUrl);
+  });
+
+  ipcMain.handle("ryoni:open-omp-link", async (event, chatId: unknown, dialogId: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof chatId !== "string" || typeof dialogId !== "string"
+      || chatId.length > 100 || dialogId.length > 180) return false;
+    const { ompBrowserUrl } = await engine({ op: "omp-dialog-link", chatId, dialogId });
+    return openProviderPage(ompBrowserUrl);
+  });
+
+  ipcMain.handle("ryoni:select-omp-directory", async (event, purpose: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || !window) return undefined;
+    if (ssh.active) return chooseRemoteFolder(event.sender);
+    const result = await dialog.showOpenDialog(window, {
+      title: purpose === "ryoku-source" ? "Choose the Ryoku source checkout" : "Choose a folder for the conversation", properties: ["openDirectory"],
+    });
+    if (!result.canceled) return result.filePaths[0];
+  });
+
+  ipcMain.handle("ryoni:select-iso", async event => {
+    if (event.senderFrame?.url !== rendererUrl || !window) return;
+    if (ssh.active) return chooseRemoteFolder(event.sender, undefined, false, "iso");
+    const result = await dialog.showOpenDialog(window, { title: "Choose a bootable ISO", properties: ["openFile"],
+      filters: [{ name: "Disk image", extensions: ["iso"] }] });
+    if (!result.canceled) return result.filePaths[0];
+  });
+
+  ipcMain.handle("ryoni:import-bot-files", async (event, botId: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || !window || typeof botId !== "string" || !/^[a-z0-9:-]{1,90}$/i.test(botId)) return;
+    const id = ssh.active;
+    const result = await dialog.showOpenDialog(window, {
+      title: id ? "Upload files to remote bot workspace" : "Import files to bot workspace", properties: ["openFile", "multiSelections"],
+    });
+    if (result.canceled || !result.filePaths.length) return;
+    if (id !== ssh.active) throw new Error("The workspace changed while choosing files.");
+    if (!id) return engine({ op: "bot-file-import", botId, sources: result.filePaths }, { id });
+    if (result.filePaths.length > 24) throw new Error("Choose up to 24 files to upload.");
+    const session = await ssh.connection();
+    if (!session || id !== ssh.active) throw new Error("The SSH workspace changed.");
+    return SshFileTransfer.withStage(session, async files => {
+      const sources: string[] = [], skipped: string[] = [];
+      for (const local of result.filePaths) {
+        try { sources.push(await files.upload(local)); }
+        catch { skipped.push(basename(local)); }
+      }
+      if (!sources.length) return { botFileImport: { imported: [], skipped } };
+      const response = await engine({ op: "bot-file-import", botId, sources }, { id, socket: session.socket });
+      if (response.botFileImport) response.botFileImport.skipped.push(...skipped);
+      return response;
+    });
+  });
+
+  ipcMain.handle("ryoni:background-runtime", (event, action: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || (action !== "status" && action !== "enable" && action !== "disable")) return;
+    return new Promise((resolve, reject) => {
+      execFile(launcher, ["background", action], { timeout: 26_000, maxBuffer: 6000 }, (error, stdout, stderr) => {
+        if (error) { reject(new Error(stderr.trim().slice(0, 270) || "The background service could not be changed.")); return; }
+        try { resolve(JSON.parse(stdout)); } catch { reject(new Error("The service status was unavailable.")); }
+      });
+    });
+  });
+
+  ipcMain.handle("ryoni:export-omp-chat", async (event, chatId: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || !window || typeof chatId !== "string" || chatId.length > 100) return false;
+    const id = ssh.active;
+    const result = await dialog.showSaveDialog(window, {
+      title: "Export conversation", defaultPath: "OMP conversation.html", filters: [{ name: "HTML document", extensions: ["html"] }],
+    });
+    if (result.canceled || !result.filePath) return undefined;
+    const outputPath = result.filePath.toLowerCase().endsWith(".html") ? result.filePath : `${result.filePath}.html`;
+    if (id !== ssh.active) throw new Error("The workspace changed while choosing the export location.");
+    if (!id) await engine({ op: "omp-chat-export", chatId, outputPath }, { id });
+    else {
+      const session = await ssh.connection();
+      if (!session || id !== ssh.active) throw new Error("The SSH workspace changed.");
+      await SshFileTransfer.withStage(session, async files => {
+        const name = "conversation.html";
+        await engine({ op: "omp-chat-export", chatId, outputPath: files.path(name) }, { id, socket: session.socket });
+        await files.download(name, outputPath);
+      });
+    }
+    return true;
+  });
+
+  const fresh = existsSync(join(app.getPath("userData"), "use-ryoni-profile")) || !existsSync(join(app.getPath("userData"), "../ryoni-engine/workspace.json"));
+  ipcMain.on("ryoni:welcome", event => {
+    event.returnValue = event.senderFrame?.url === rendererUrl && fresh && !selected;
+  });
+  void app.whenReady().then(() => {
+    registerUpdates(rendererUrl);
+    registerVoiceIpc(rendererUrl, new SshVoice(ssh));
+    openWindow();
+  });
+  app.on("will-quit", () => { sshPrompts.close(); ssh.dispose(); });
+  app.on("window-all-closed", () => app.quit());
+}

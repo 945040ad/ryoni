@@ -1,0 +1,284 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { open, readdir, lstat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join, normalize } from "node:path";
+import { createInterface } from "node:readline";
+import { promisify } from "node:util";
+import type { OmpChat, OmpSubagent } from "../../desktop/src/omp-chat-api";
+import type { OmpTranscriptMessage } from "../../desktop/src/omp-transcript-api";
+import type { ChatImageRef } from "../../desktop/src/chat-images-api";
+import { OmpError } from "./omp";
+import { composeTranscript, displayUserText, transcriptEntry } from "./omp-transcript";
+import { nativeModel } from "./omp-chat-events";
+import { retireStagedOmpChats, stagedOmpChats } from "./omp-staged-chats";
+import { chatImageBlock, chatImageReference, maxToolImageBytes } from "./chat-images";
+
+type RecordEntry = {
+  id?: string; type?: string; title?: string; name?: string; cwd?: string; parentId?: string; timestamp?: string;
+  mode?: string; data?: { goal?: { objective?: string } };
+  parentSession?: string; forkTrigger?: string; continuationOf?: string;
+  model?: unknown;
+  message?: { role?: string; content?: string | { type: string; text?: string }[]; timestamp?: number; provider?: string; model?: string; stopReason?: string };
+};
+export type Entry = OmpChat & { path: string };
+type ScannedChat = { entry: Entry; parent?: string; createdAt?: number };
+
+const exec = promisify(execFile);
+const sessionId = /^[a-z0-9][a-z0-9-]{5,89}$/i;
+let catalog: Entry[] = [];
+let checked = 0;
+let loading: Promise<Entry[]> | undefined;
+const unsaved = new Map<string, Entry>();
+const transcripts = new Map<string, { stamp: string; messages: OmpTranscriptMessage[] }>();
+const missingParent = "Unavailable conversation";
+
+function parse(line: string): RecordEntry {
+  try { return JSON.parse(line) as RecordEntry || {}; } catch { return {}; }
+}
+
+function sessionModel(entry?: RecordEntry & { provider?: string; modelId?: string }) {
+  const route = typeof entry?.model === "string" ? /^([\w.-]+)\/(.+)$/.exec(entry.model) : undefined;
+  return nativeModel(entry?.model) ?? nativeModel({ provider: entry?.provider ?? route?.[1], id: entry?.modelId ?? route?.[2] });
+}
+
+function transcriptText(message?: RecordEntry["message"]) {
+  return displayUserText((typeof message?.content === "string" ? message.content : Array.isArray(message?.content)
+    ? message.content.filter(block => block?.type === "text" && typeof block.text === "string").map(block => block.text).join("\n") : "").trim());
+}
+
+async function sessionMetadata(path: string) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const data = Buffer.alloc(24576);
+    const { bytesRead } = await file.read(data);
+    return data.subarray(0, bytesRead).toString("utf8").split("\n").map(parse);
+  } finally { await file.close(); }
+}
+
+function forkParent(header?: RecordEntry) {
+  if (!header || header.continuationOf || (header.forkTrigger && header.forkTrigger !== "fork")) return;
+  return typeof header.parentSession === "string" && header.parentSession ? header.parentSession : undefined;
+}
+
+function parentId(parent: string) {
+  if (sessionId.test(parent)) return parent;
+  if (!isAbsolute(parent)) return;
+  const file = basename(parent, ".jsonl");
+  const id = file.slice(file.lastIndexOf("_") + 1);
+  return sessionId.test(id) ? id : undefined;
+}
+
+function creationTime(header?: RecordEntry) {
+  const value = typeof header?.timestamp === "string" ? Date.parse(header.timestamp) : NaN;
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function forkOrigin(id: string, parent: string | undefined, createdAt: number | undefined,
+  byId: ReadonlyMap<string, Entry>, byPath: ReadonlyMap<string, Entry>): OmpChat["forkedFrom"] {
+  if (!parent) return;
+  const entryAtPath = isAbsolute(parent) ? byPath.get(normalize(parent)) : undefined;
+  const sourceId = entryAtPath?.id ?? parentId(parent);
+  if (!sourceId || sourceId === id) return;
+  const source = byId.get(sourceId) ?? entryAtPath;
+  return { id: sourceId, title: source?.title ?? missingParent, createdAt };
+}
+
+async function item(path: string, updated: number): Promise<ScannedChat | undefined> {
+  const records = await sessionMetadata(path);
+  const header = records.find(entry => entry.type === "session");
+  if (!header?.id || !sessionId.test(header.id) || !header.cwd || !isAbsolute(header.cwd)) return;
+  const parent = forkParent(header);
+  const first = records.find(entry => entry.message?.role === "user");
+  const titleRecord = records.findLast(entry => entry.type === "session_info" || entry.type === "title");
+  const goal = records.find(row => row.type === "mode_change" && row.mode === "goal")?.data?.goal?.objective;
+  const title = titleRecord?.name || titleRecord?.title || header.title || transcriptText(first?.message) || (typeof goal === "string" ? goal : "");
+  const reply = records.findLast(entry => entry.message?.role === "assistant")?.message;
+  const model = sessionModel(records.findLast(entry => entry.type === "model_change")) ?? nativeModel({ id: reply?.model, provider: reply?.provider });
+  if (!first && !title && !parent) return;
+  return { parent, createdAt: creationTime(header), entry: { id: header.id, cwd: header.cwd, local: header.cwd === homedir(), updated, path, model,
+    title: (title || "OMP conversation").split("\n")[0].slice(0, 120) } };
+}
+
+export async function ompSessionRoots() {
+  let config: string;
+  try { config = (await exec("omp", ["config", "path"], { timeout: 4500, maxBuffer: 32_768 })).stdout.trim(); }
+  catch { throw new OmpError("Ryoni could not find OMP’s session directory. Check that OMP is on your PATH."); }
+  if (!isAbsolute(config)) throw new OmpError("OMP returned an unavailable session directory.");
+  const xdgRoot = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "omp");
+  const profile = /\/profiles\/([a-z0-9._-]+)\/agent\/?$/i.exec(config)?.[1];
+  return [...new Set([join(config, "sessions"), join(xdgRoot, ...(profile ? ["profiles", profile, "sessions"] : ["sessions"]))])];
+}
+
+async function discover() {
+  const roots = await ompSessionRoots();
+  const files = (await Promise.all([...roots].map(async root => {
+    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+    const buckets = entries.filter(entry => entry.isDirectory());
+    const paths = await Promise.all(buckets.map(async bucket => {
+      const direct = await readdir(join(root, bucket.name), { withFileTypes: true }).catch(() => []);
+      return direct.filter(entry => entry.isFile() && entry.name.endsWith(".jsonl")).map(entry => join(root, bucket.name, entry.name));
+    }));
+    return [...paths.flat(), ...entries.filter(entry => entry.isFile() && entry.name.endsWith(".jsonl")).map(entry => join(root, entry.name))];
+  }))).flat();
+  const candidates = (await Promise.all(files.map(async path => {
+    const stat = await lstat(path).catch(() => undefined);
+    return { path, updated: stat?.isFile() ? stat.mtimeMs : 0 };
+  }))).filter(file => file.updated > 0).sort((left, right) => right.updated - left.updated);
+  const unique = new Map<string, ScannedChat>();
+  const entriesByPath = new Map<string, Entry>();
+  for (let offset = 0; offset < candidates.length; offset += 30) {
+    const batch = await Promise.all(candidates.slice(offset, offset + 30).map(({ path, updated }) => item(path, updated).catch(() => undefined)));
+    for (const row of batch) {
+      if (!row) continue;
+      const { entry } = row;
+      entriesByPath.set(normalize(entry.path), entry);
+      if (!unique.has(entry.id)) unique.set(entry.id, row);
+    }
+  }
+  const entriesById = new Map(Array.from(unique, ([id, { entry }]) => [id, entry]));
+  checked = Date.now();
+  return catalog = Array.from(unique.values(), ({ entry, parent, createdAt }) => {
+    const forkedFrom = forkOrigin(entry.id, parent, createdAt, entriesById, entriesByPath);
+    return forkedFrom ? { ...entry, forkedFrom } : entry;
+  });
+}
+
+function list(refresh = false) {
+  if (!refresh && Date.now() - checked < 3500) return Promise.resolve(catalog);
+  return loading ??= discover().finally(() => { loading = undefined; });
+}
+
+export async function ompChats(refresh = false): Promise<OmpChat[]> {
+  const [entries, staged] = await Promise.all([list(refresh), stagedOmpChats()]);
+  if (staged.size) void retireStagedOmpChats(entries).catch(() => undefined);
+  for (const entry of entries) {
+    const pending = unsaved.get(entry.id);
+    if (pending && (pending.updated <= entry.updated ||
+      (pending.path === entry.path && pending.title === entry.title && pending.forkedFrom?.id === entry.forkedFrom?.id))) unsaved.delete(entry.id);
+  }
+  const known = new Map(staged);
+  for (const entry of entries) known.set(entry.id, entry);
+  for (const entry of unsaved.values()) known.set(entry.id, entry);
+  return [...known.values()].sort((left, right) => right.updated - left.updated).map(({ path: _path, ...chat }) => {
+    if (!chat.forkedFrom) return chat;
+    const title = known.get(chat.forkedFrom.id)?.title ?? chat.forkedFrom.title;
+    return title === chat.forkedFrom.title ? chat : { ...chat, forkedFrom: { ...chat.forkedFrom, title } };
+  });
+}
+
+export async function findOmpChat(id: string) {
+  if (typeof id !== "string" || !sessionId.test(id)) throw new OmpError("This OMP chat is unavailable.");
+  const chat = unsaved.get(id) ?? catalog.find(item => item.id === id) ?? (await list()).find(item => item.id === id) ?? (await stagedOmpChats()).get(id);
+  if (!chat) throw new OmpError("This OMP chat is unavailable. Refresh the session list.");
+  return chat;
+}
+
+export function rememberOmpChat(entry: Entry) { unsaved.set(entry.id, entry); }
+
+export async function loadOmpForkOrigin(path: string, id: string, prior: Entry): Promise<OmpChat["forkedFrom"]> {
+  const records = await sessionMetadata(path).catch(() => []);
+  const header = records.find(record => record.type === "session" && record.id === id);
+  const parent = forkParent(header);
+  if (!parent) return;
+  const entries = [...catalog, ...unsaved.values(), prior];
+  return forkOrigin(id, parent, creationTime(header), new Map(entries.map(entry => [entry.id, entry])),
+    new Map(entries.map(entry => [normalize(entry.path), entry])));
+}
+
+export async function readOmpMessages(path: string, promptId?: string, before?: string): Promise<OmpTranscriptMessage[]> {
+  const metadata = await lstat(path).catch(error => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!metadata?.isFile()) return [];
+  const stamp = `${metadata.ino}:${metadata.size}:${metadata.mtimeMs}`;
+  const cached = transcripts.get(path);
+  if (!promptId && !before && cached?.stamp === stamp) return cached.messages;
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const file = handle.createReadStream();
+  const rows = createInterface({ input: file, crlfDelay: Infinity });
+  type TranscriptRow = NonNullable<ReturnType<typeof transcriptEntry>>;
+  const branch = new Map<string, { parent?: string; row?: TranscriptRow }>();
+  let leaf: string | undefined;
+  try {
+    for await (const line of rows) {
+      const entry = parse(line);
+      if (!entry.id || entry.type === "session") continue;
+      leaf = entry.id;
+      const parent = entry.parentId || undefined;
+      branch.set(leaf, { parent, row: entry.type === "message" ? transcriptEntry(entry, "history", branch.size, 18000) : undefined });
+    }
+  } finally { file.destroy(); }
+  const records: TranscriptRow[] = [];
+  if (before) {
+    if (!branch.has(before)) return [];
+    leaf = branch.get(before)?.parent;
+  }
+  const visited = new Set<string>();
+  let found = false;
+  while (leaf && !visited.has(leaf) && (promptId ? !found || records.length < 65 : records.length < 600)) {
+    visited.add(leaf);
+    const entry = branch.get(leaf);
+    if (entry?.row) {
+      if (promptId && entry.row.type === "message" && entry.row.value.promptId === promptId) found = true;
+      if (promptId && !found && records.length >= 23) records.shift();
+      records.push(entry.row);
+    }
+    leaf = entry?.parent;
+  }
+  if (promptId) return found ? composeTranscript(records.reverse()) : [];
+  const messages = composeTranscript(records.reverse());
+  if (before) return messages;
+  if (transcripts.size >= 6) transcripts.delete(transcripts.keys().next().value!);
+  transcripts.set(path, { stamp, messages });
+  return messages;
+}
+
+export async function readNativeChatImage(chatId: string, ref: ChatImageRef, agentId?: string) {
+  const chat = await findOmpChat(chatId).catch(() => undefined);
+  if (!chat) return;
+  const path = agentId ? (await childSessions(chat.path)).get(agentId)?.path : chat.path;
+  if (!path) return;
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
+  if (!handle) return;
+  if (!(await handle.stat()).isFile()) { await handle.close(); return; }
+  const file = handle.createReadStream();
+  const rows = createInterface({ input: file, crlfDelay: Infinity });
+  try {
+    for await (const line of rows) {
+      const entry = parse(line);
+      if (!entry.message || !["user", "toolResult"].includes(entry.message.role ?? "") || !Array.isArray(entry.message.content)) continue;
+      for (const item of entry.message.content) {
+        const block = item.type === "image" && chatImageBlock(item, entry.message.role === "toolResult" ? maxToolImageBytes : undefined);
+        if (block && block.mimeType === ref.mimeType && chatImageReference(block, "").id === ref.id) return block.data;
+      }
+    }
+  } finally { file.destroy(); }
+}
+
+// OMP retires completed children from the RPC registry. Accept only its own task sessions
+// directly under this chat, with a matching parent header, never a renderer-supplied path.
+export async function childSessions(parent: string, depth = 0, parentId?: string) {
+  const children = new Map<string, { path: string; agent: OmpSubagent }>();
+  const root = parent.replace(/\.jsonl$/, "");
+  if (depth > 5 || root === parent || !(await lstat(root).catch(() => undefined))?.isDirectory()) return children;
+  const files = await readdir(root, { withFileTypes: true }).catch(() => []);
+  for (const file of files) {
+    if (!file.isFile() || !/^[\w.-]{1,180}\.jsonl$/.test(file.name)) continue;
+    const path = join(root, file.name);
+    const entries = await sessionMetadata(path).catch(() => []);
+    const header = entries.find(row => row.type === "session");
+    if (!header || header.forkTrigger !== "task" || header.parentSession !== parent) continue;
+    const id = basename(file.name, ".jsonl");
+    const model = sessionModel(entries.findLast(row => row.type === "model_change"));
+    const assignment = transcriptText(entries.find(row => row.message?.role === "user")?.message)
+      .replace(/^Complete assignment thoroughly:\s*/, "").slice(0, 800);
+    const agent: OmpSubagent = { id, name: id, status: "archived", assignment, parentId,
+      startedAt: Date.parse(header.timestamp ?? "") || undefined,
+      model };
+    children.set(id, { path, agent });
+    for (const [child, value] of await childSessions(path, depth + 1, id)) children.set(child, value);
+  }
+  return children;
+}

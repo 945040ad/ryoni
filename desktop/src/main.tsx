@@ -1,0 +1,12 @@
+import "@fontsource-variable/ibm-plex-sans";
+import { IconContext } from "@phosphor-icons/react";
+import { createRoot } from "react-dom/client";
+import { TooltipProvider } from "./ui/tooltip";
+import { App } from "./app";
+import "./styles.css";
+
+createRoot(document.getElementById("root")!).render(
+  <IconContext.Provider value={{ weight: "regular", "aria-hidden": true }}>
+    <TooltipProvider delay={475} closeDelay={50} timeout={0}><App /></TooltipProvider>
+  </IconContext.Provider>,
+);

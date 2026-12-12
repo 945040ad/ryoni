@@ -1,0 +1,22 @@
+pkgname=ryoni
+pkgver=${RYONI_VERSION:?set RYONI_VERSION}
+pkgrel=1
+pkgdesc='Local agent workspace for chats, bots and automations'
+arch=('x86_64')
+url='https://github.com/Ryoku-dev/ryoni'
+license=('GPL-3.0-only')
+depends=('bash' 'coreutils' 'curl' 'openssl' 'ca-certificates' 'git' 'ffmpeg' 'glib2' 'gtk3' 'nss' 'alsa-lib' 'libxss' 'libxkbcommon' 'mesa' 'util-linux' 'xdg-utils' 'libnotify' 'libcups')
+optdepends=('openssh: remote environments' 'github-cli: GitHub tasks' 'chromium: local visual browsing')
+options=('!strip' '!debug' '!purge')
+package() {
+    install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+    cp -a "${RYONI_BUNDLE:?set RYONI_BUNDLE}" "$pkgdir/opt/ryoni"
+    ln -s /opt/ryoni/bin/ryoku-ryoni "$pkgdir/usr/bin/ryoni"
+    for name in ryoku-ryoni ryoku-ryoni-engine; do
+        ln -s "/opt/ryoni/bin/$name" "$pkgdir/usr/bin/$name"
+    done
+    install -Dm644 "$RYONI_BUNDLE/ryoku-ryoni.desktop" "$pkgdir/usr/share/applications/ryoku-ryoni.desktop"
+    sed -i -E 's|^((Try)?Exec)=ryoku-ryoni|\1=/usr/bin/ryoni|' "$pkgdir/usr/share/applications/ryoku-ryoni.desktop"
+    install -Dm644 "$RYONI_BUNDLE/ryoni.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/ryoni.png"
+    install -Dm644 "$RYONI_BUNDLE/LICENSE" "$pkgdir/usr/share/licenses/ryoni/LICENSE"
+}

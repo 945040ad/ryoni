@@ -1,0 +1,55 @@
+# Ryoni release plan
+
+The desktop and its local engine ship together from this repository. The first public desktop release is **v0.1.0** for x86-64 Linux. Preserve the old project's history and downloads. Use the separate tag series `ryoni-vX.Y.Z` so existing tags keep their meaning.
+
+## What reaches a machine
+
+- Bundle the Electron app, Node runtime, engine, Ryoku appearance adapter, Prowl, OMP from its official binary installer, the optional user service, icons, notices and three reviewed starter skills. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
+- A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
+- Include only the reviewed project tour, work planning and file handling skills. Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
+- Ryoku Hub consumes a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
+- Other Linux users run the installer for the current user. Verify the archive before activation, register the launcher, and leave conversations and settings intact on removal. Updates replace application files independently of personal data.
+
+## Release gates
+
+1. Export the reviewed desktop, engine and native sources. Audit tracked files, dependency licenses, screenshots and the final package. Run type checks, tests and a clean build.
+2. Test with an isolated home. Inspect onboarding, About, launcher discovery and an empty dashboard. Exercise installation, updates and removal, including a bad checksum. Verify the Hub release contract independently.
+3. Publish a normal replacement commit to main. Each push to main reserves one version. Re-running the same commit reuses it. After patch 30 advance the minor and reset the patch. After minor 100 and patch 30 advance the major and reset both. Build the version into About, the archive and the Arch package.
+4. Publish only complete, checksummed builds. Download the public release, recheck its contents and launch it. If a release fails, retain the last working download, repair and retry. For rollback, select a previously verified release and restore that build while preserving user state.
+
+## Linux requirements
+
+The desktop targets glibc-based Linux on x86-64 with a graphical session, GTK 3, NSS, ALSA, Mesa, CUPS libraries, libnotify, X11 or Wayland support and sandboxed Electron. The installer checks for Bash, coreutils, gzip, tar, flock, curl, OpenSSL, Git, FFmpeg including ffprobe, GIO and xdg-utils. On systems that restrict user namespaces, allow Electron's sandbox through your distribution's supported setup. Ryoku Hub uses the Arch package on pacman systems. An SSH environment, local Chromium, GitHub CLI, speech models and a systemd user session are optional for their respective features.
+
+The script installs under `$XDG_DATA_HOME/ryoni` (normally `~/.local/share/ryoni`) with links in `~/.local/bin`. An existing launcher owned by a different installation is left alone. Use one installation method per machine. Workspace and desktop state live under `$XDG_STATE_HOME/ryoku`. A fresh profile uses `~/.omp/profiles/ryoni/agent`. Explicit OMP profile variables and existing Ryoni workspaces keep their current OMP configuration. A local OMP installation may discover the recipient's own skills, project context or credentials. File access depends on the permissions granted to the local process. Review access before running a task.
+
+### Included skills
+
+| Skill | Purpose |
+| --- | --- |
+| [Project tour](../skills/ryoni-project-tour/SKILL.md) | Find entry points and tests with Prowl. |
+| [Plan work](../skills/ryoni-plan-work/SKILL.md) | Assign clear deliverables and verify completed tasks. |
+| [File care](../skills/ryoni-file-care/SKILL.md) | Process original attachments and preserve source files. |
+
+The installer never reads the developer's home to populate the package. Skills are seeded once for a new Ryoni profile. Edits and removals persist. The optional sample dashboard exists only in memory. Credentials, connector authorizations, usage, custom bots, jobs and user memories are not release inputs.
+
+### Builds
+
+Use Node 24+, npm, Go 1.26+, librsvg, desktop-file-utils, jq and the dependencies above. From the project root run these commands.
+
+```sh
+npm ci --prefix desktop
+bash release/runtime.sh
+PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
+npm run build --prefix desktop
+bash release/stage.sh
+bash release/smoke.sh
+# On Arch with base-devel, as an unprivileged user
+bash release/arch.sh
+```
+
+The unsigned local Arch package and Linux archive in `out/` each have a SHA-256 sidecar. Hub validates the tag, package identity, architecture and hash. Download only from this repository. To test a specific build use `bash install.sh --archive out/ryoni-linux-x86_64.tar.gz`.
+
+The push-only [desktop workflow](../.github/workflows/desktop-release.yml) uses the workflow run number. Retries of a failed run keep its number. A failed push that is never retried leaves a gap. Keep this workflow identity stable. The build stamps the manifests in CI, so the source baseline stays at 0.1.0 without another version commit. Release assets and About are authoritative for installed versions.
+
+The bundled OMP v19.5.1 comes from the [official installer](https://omp.sh/install), saved as [an unchanged snapshot](../release/omp-install.sh). Its signed manifest and checksums are verified before activation. The default is manual. Automatic checks run on startup and daily while the desktop is open. An update is staged in a user-owned directory and applied to future sessions. System OMP installations remain untouched. Refresh the reviewed installer hash and runtime pins together when changing the build baseline. Prowl v0.17.3 and Node v24.24.0 are digest-pinned. The desktop lockfile pins Electron. The included [Ryoku appearance adapter](../native) comes from the Ryoku desktop's Lithic Go library.

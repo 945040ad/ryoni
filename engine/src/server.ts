@@ -1,0 +1,665 @@
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { createServer, type IncomingMessage } from "node:http";
+import { homedir } from "node:os";
+import { access, mkdir, rm } from "node:fs/promises";
+import { openTeamRuntime } from "./team-runtime";
+import { teamTool } from "./worker-teams";
+import { agentReply } from "./agent";
+import { openBotConnectors } from "./bot-connectors";
+import { openBotApps } from "./bot-apps";
+import { openBotHome } from "./bot-home";
+import { handleBotFiles, readBotDocuments } from "./bot-files";
+import { botSystemPrompt } from "./bot-prompt";
+import { previewBotModel, providerCatalog, providerModels } from "./omp-connections";
+import { activeChatPid, recoverOmpChats, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./omp-chat-session";
+import { findOmpChat, readNativeChatImage, readOmpMessages } from "./omp-chats";
+import { closeOmpAuth, ompAuth } from "./omp-auth";
+import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./omp-projects";
+import { OmpError } from "./omp";
+import { handleOmpSettings } from "./omp-settings";
+import { ompLibrary } from "./omp-library";
+import { sourceControl } from "./source-control";
+import { ompWorkspaceStatus } from "./omp-workspace-status";
+import { openStore } from "./store";
+import { nextOccurrence, runnableTask, syncSchedule } from "./schedule";
+import { engineHome, runHome, socketPath } from "./paths";
+import { normalizeWorkspace } from "../../desktop/src/fixtures";
+import { controllerBotId, newTask, newThread, permissionLabels, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
+import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
+import { connectorProviders } from "../../desktop/src/bot-connectors-api";
+import type { OmpChatRequest } from "../../desktop/src/omp-chat-api";
+import type { OmpTranscriptMessage } from "../../desktop/src/omp-transcript-api";
+import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/omp-thread-state";
+import { answerConversationApproval, pendingConversationApprovals } from "./conversation-approvals";
+import { conversationToolContext, conversationTools } from "./conversation-tools";
+import { composerMentions, describeComposerMentions } from "./composer-mentions";
+import { ompUsageOverview } from "./omp-usage";
+import { ompUsageAllowances } from "./omp-allowances";
+import { handleProwl, prowlAvailable, prowlTool, stopProwlJobs } from "./prowl";
+import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
+import { readBotTimer, setBotTimer } from "./bot-timer";
+import { cancelBotLive, startBotLive, stopBotLive, watchBotLive } from "./bot-live";
+import { isChatImageReference, saveChatImages, savedChatImage, type ChatImageBlock } from "./chat-images";
+import { attachmentContext, localAttachmentPath } from "./attachment-context";
+import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
+import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
+import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
+import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
+import { watchMachine } from "./ryoport-console";
+
+process.umask(0o077);
+const store = await openStore();
+const active = new Set<string>();
+const teams = openTeamRuntime(store, active);
+await teams.recover();
+const activeRoutines = new Set<string>();
+let handingOff = false;
+const botApps = await openBotApps(botId => store.read().workspace.bots.some(bot => bot.id === botId));
+const id = /^[a-z0-9:-]{1,90}$/i;
+const prowlEnabled = () => store.read().workspace.preferences.prowlEnabled !== false;
+const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
+const visualContext = "When the ryoni_browser tool is available, use it for browser work the user asks to watch or take over. Use OMP's native browser for headless work. If the user takes control, wait for another request before using the visual browser again.";
+const connectorContext = "When ryoni_connected_apps is available, use it to discover the workspace connectors granted to this conversation. Connector calls ask the owner for approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
+const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines === true;
+const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
+const ryoportSource = () => store.read().workspace.preferences.ryoku?.isoSource;
+const ryoportContext = ryoportGuide;
+
+function result(fields: Partial<EngineResponse> = {}): EngineResponse {
+  const { revision, workspace } = store.read();
+  return { revision, workspace, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), ...fields };
+}
+
+function writeNativeDraft(chatId: string, text: string, refuseOverwrite = false, expected?: string) {
+  return store.write(({ workspace }) => {
+    const drafts = { ...workspace.ompDrafts };
+    if (expected !== undefined && (drafts[chatId] ?? "") !== expected) return { result: undefined };
+    if (refuseOverwrite && drafts[chatId]) throw new OmpError("This conversation already has a draft. Leave it for the user to review.");
+    if (drafts[chatId] === text || (!text && !drafts[chatId])) return { result: undefined };
+    delete drafts[chatId];
+    if (text) drafts[chatId] = text;
+    return { workspace: { ...workspace, ompDrafts: Object.fromEntries(Object.entries(drafts).slice(-140)) }, result: undefined };
+  });
+}
+
+function changeThreadState(chatId: string, change: (state: OmpThreadState) => OmpThreadState | undefined) {
+  return store.write(({ workspace }) => {
+    const next = change(workspace.ompThreadStates?.[chatId] ?? {});
+    return { result: undefined, workspace: next && { ...workspace, ompThreadStates: { ...workspace.ompThreadStates, [chatId]: next } } };
+  });
+}
+
+function wakeThread(chatId: string, snoozeOnly = false) {
+  return changeThreadState(chatId, ({ settledAt, snoozedUntil, keepActive }) => {
+    if (!snoozedUntil && (!settledAt || snoozeOnly)) return;
+    return { keepActive, resumedAt: Date.now() };
+  });
+}
+
+trackOmpAttention(id => { void wakeThread(id, true).catch(error => console.error(error)); });
+
+async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-organize" }>) {
+  const { chatId, action, until } = request;
+  await findOmpChat(chatId);
+  const activity = (await ompChatActivity())[chatId];
+  const now = Date.now();
+  if (action === "settle" && (activity?.working || activity?.attention)) throw new OmpError("Wait for this conversation before settling it.");
+  if (action === "snooze") {
+    if (activity?.attention) throw new OmpError("Answer the conversation’s request before snoozing it.");
+    if (!Number.isSafeInteger(until) || until! <= now || until! > indefiniteSnooze) throw new OmpError("Choose a future wake time.");
+  }
+  await changeThreadState(chatId, state => {
+    switch (action) {
+      case "settle": return { keepActive: state.keepActive, settledAt: now };
+      case "snooze": return { keepActive: state.keepActive, snoozedAt: now, snoozedUntil: until };
+      case "reopen": case "wake": return { keepActive: state.keepActive, resumedAt: now };
+      case "keep-active": return { ...state, keepActive: true };
+      case "auto-settle": return { ...state, keepActive: undefined };
+      default: throw new OmpError("Choose a conversation action.");
+    }
+  });
+  return result();
+}
+
+async function nativeChat(request: Exclude<OmpChatRequest, { op: "omp-chat-organize" }>) {
+  const modelContext = request.op === "omp-send" && request.mentions?.length
+    ? await describeComposerMentions(request.mentions, { chatId: request.chatId }, store.read().workspace) : undefined;
+  const reply = await ompChatRequest(request, request.op === "omp-send" ? await attachmentContext(modelContext, request.images) : undefined);
+  if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
+    await writeNativeDraft(request.chatId, "", false, request.text);
+  }
+  if (request.op === "omp-cancel" && reply.ompStoppedDraft) {
+    await store.write(({ workspace }) => {
+      const draft = [workspace.ompDrafts?.[request.chatId], reply.ompStoppedDraft].filter(Boolean).join("\n\n").slice(0, 24000);
+      return { result: undefined, workspace: { ...workspace, ompDrafts: { ...workspace.ompDrafts, [request.chatId]: draft } } };
+    });
+  }
+  if ((request.op === "omp-send" && !request.text.trimStart().startsWith("/")) ||
+    (request.op === "omp-chat-goal" && ["work", "create", "resume"].includes(request.action)) ||
+    (request.op === "omp-chat-queue" && request.action !== "remove")) await wakeThread(request.chatId);
+  return result(reply);
+}
+
+function currentThread(workspace: Workspace, botId: string, threadId?: string) {
+  if (threadId) {
+    const thread = workspace.threads.find(item => item.id === threadId && item.botId === botId);
+    if (!thread) throw new Error("This conversation is no longer available.");
+    return thread;
+  }
+  return workspace.threads.find(item => item.id === workspace.selectedThreads[botId] && item.botId === botId)
+    ?? workspace.threads.find(item => item.botId === botId) ?? newThread(botId);
+}
+
+function updateThread(workspace: Workspace, thread: Thread, focus = true): Workspace {
+  return {
+    ...workspace,
+    selectedBot: focus ? thread.botId : workspace.selectedBot,
+    selectedThreads: focus ? { ...workspace.selectedThreads, [thread.botId]: thread.id } : workspace.selectedThreads,
+    threads: replaceById(workspace.threads, thread),
+  };
+}
+
+function attachments(value: Attachment[] = []) {
+  if (!Array.isArray(value)) throw new Error("Invalid attachments.");
+  return value.slice(0, 20).filter(item => typeof item?.id === "string" && typeof item.name === "string")
+    .map(item => ({ id: item.id.slice(0, 512), name: item.name.slice(0, 255), size: Number.isFinite(item.size) ? Math.max(0, item.size) : 0,
+      path: localAttachmentPath(item.path) ? item.path : undefined }));
+}
+
+function normalizeForWrite(input: unknown, prior: Workspace) {
+  const workspace = normalizeWorkspace(input);
+  if (!workspace) throw new Error("Invalid workspace changes.");
+  const assigned = new Set(prior.tasks.filter(t => t.assignment).map(t => t.id));
+  const managed = new Set(prior.routines.filter(r => r.goalId).map(r => r.id));
+  if (prior.teams?.some(team => team.members.some(m => !workspace.bots.some(b => b.id === m.botId)))) {
+    throw new OmpError("Remove this bot from its worker team first.");
+  }
+  if (prior.goals?.some(g => ["active", "paused"].includes(g.status) && g.members.some(m => !workspace.bots.some(b => b.id === m.botId)))) {
+    throw new OmpError("This worker has an open goal.");
+  }
+  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals,
+    tasks: [...workspace.tasks.filter(t => !t.assignment && !assigned.has(t.id)), ...prior.tasks.filter(t => t.assignment)],
+    routines: [...workspace.routines.filter(r => !r.goalId && !managed.has(r.id) && !assigned.has(r.taskId)), ...prior.routines.filter(r => r.goalId)] };
+  return { ...next, routines: syncSchedule(next, prior) };
+}
+
+function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; routine?: Routine; timed?: boolean; inbound?: boolean }, modelContext?: string, direct = false, images?: ChatImageBlock[]) {
+  const messageId = crypto.randomUUID();
+  const initial = store.read();
+  const live = startBotLive(origin.id);
+  void (async () => {
+    let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
+    let error = "";
+    const workers = new Set<string>();
+    try {
+      const manager = bot.id === controllerBotId;
+      const codeIntelligence = !manager && !work && prowlEnabled() && bot.capabilities.includes("knowledge") && await prowlAvailable();
+      const machines = !manager && direct && ryoportEnabled() && await ryoportAvailable();
+      const desktop = !manager && !work?.inbound && ryokuDesktopEnabled() && await ryokuAgentAvailable();
+      const turnOrigin = { kind: "bot" as const, id: origin.id, botId: bot.id, title: `${bot.name} › ${origin.title}`,
+        fullAccess: direct && !work && (origin.permission ?? bot.permission) === "full" };
+      const connectorTarget = { kind: "bot" as const, id: bot.id };
+      const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
+        const { workspace } = store.read();
+        const currentBot = workspace.bots.find(row => row.id === bot.id);
+        const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
+        return !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
+      })] : [];
+      const tools = work ? (desktop ? () => desktopTools : undefined) : (cwd: string) => [
+        ...desktopTools,
+        ...botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined),
+        ...(manager && direct ? [teamTool(store, turnOrigin)] : []),
+        ...(direct && !manager ? botApps.tools(connectorTarget, () => turnOrigin) : []),
+        ...(direct && bot.id === controllerBotId ? botApps.controllerTools(turnOrigin, id => store.read().workspace.bots.find(item => item.id === id)?.name) : []),
+        ...(bot.id === controllerBotId ? conversationTools(conversationEnvironment, () => ({ ...turnOrigin, cwd })) : []),
+        ...(codeIntelligence ? [prowlTool(() => cwd, prowlEnabled)] : []),
+        ...(direct && !manager && browserPreferences().agent ? [visualBrowserTool(() => `bot-${origin.id}`, browserPreferences)] : []),
+        ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
+      ];
+      const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
+      reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
+        direct ? { context: manager ? "Only use the team management, assignment and conversation tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}`, interactiveHost: desktop || machines || browserPreferences().agent ||
+          botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
+          : desktop ? { context: ryokuAgentContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
+    }
+    catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete the OMP turn. Try again."; }
+    const activity = live.completedActivity();
+    await store.write(({ workspace }) => {
+      const thread = workspace.threads.find(item => item.id === origin.id);
+      if (!thread) return { result: undefined };
+      const existing = work ? workspace.tasks.find(task => task.id === work.task.id)
+        : workspace.tasks.find(task => task.threadId === thread.id && task.action === "storage-review");
+      const scheduled = work?.timed && work.routine;
+      const schedule = scheduled && workspace.routines.find(item => item.id === scheduled.id && item.nextAt === scheduled.nextAt && !item.paused);
+      if (work && !existing) return { result: undefined };
+      const task = existing ?? (reply?.reviewedStorage ? {
+        ...newTask(thread.botId), title: "Review Downloads", detail: "Measure file types and available space without changing files.",
+        threadId: thread.id, action: "storage-review" as const,
+      } : undefined);
+      const at = Date.now();
+      const response: OmpTranscriptMessage = {
+        id: messageId, role: reply ? "bot" : "event", text: reply?.text ?? error, at,
+        taskId: reply?.reviewedStorage ? task?.id : undefined, tool: reply?.reviewedStorage ? "storage-review" : undefined,
+        workerIds: reply && workers.size ? [...workers] : undefined,
+        model: reply?.model, activity, run: work && (work.inbound ? "connector" : scheduled ? "scheduled" : "manual"), failed: !reply || undefined,
+      };
+      const next = updateThread(workspace, { ...thread, messages: [...thread.messages, response] }, false);
+      if (work && task) {
+        const run: Run = { at, botId: bot.id, taskId: task.id, threadId: thread.id, id: messageId, routineId: work.routine?.id, failed: response.failed };
+        if (schedule) {
+          const nextAt = nextOccurrence(schedule, at);
+          next.routines = replaceById(next.routines, { ...schedule, nextAt, completed: !nextAt });
+        }
+        next.runs = [run, ...next.runs];
+        if (work.inbound && task.status === "working") {
+          next.tasks = replaceById(next.tasks, { ...task, status: response.failed ? "review" : "done" });
+        }
+      } else if (task && reply?.reviewedStorage) {
+        next.tasks = replaceById(next.tasks, task);
+      }
+      return { workspace: next, result: undefined };
+    });
+  })().catch(() => console.error("Ryoni could not save a turn.")).finally(() => {
+    active.delete(origin.id);
+    if (work?.routine) activeRoutines.delete(work.routine.id);
+    live.finish();
+  });
+  return result({ threadId: origin.id, messageId });
+}
+
+async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true) {
+  if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
+  const text = request.text.slice(0, 24_000);
+  const files = attachments(request.files);
+  const sending = request.op === "send";
+  const images = request.op === "send" ? await saveChatImages(request.images) : [];
+  const modelContext = request.op === "send" && request.mentions?.length
+    ? await describeComposerMentions(request.mentions, { botId: request.botId }, store.read().workspace) : undefined;
+  const context = request.op === "send" ? await attachmentContext(modelContext, request.images, files) : undefined;
+  let reserved: string | undefined;
+  try {
+    const setup = await store.write<{ bot: Bot; thread: Thread; busy?: never } | { threadId: string; busy: true }>(({ workspace }) => {
+      const bot = workspace.bots.find(item => item.id === request.botId);
+      if (!bot) throw new Error("This bot is no longer available.");
+      const thread = currentThread(workspace, bot.id, request.threadId);
+      if (!sending) {
+        const draft = { ...thread, draft: text, files: request.files ? files : thread.files };
+        if (draft.draft === thread.draft && JSON.stringify(draft.files) === JSON.stringify(thread.files)
+          && workspace.threads.some(item => item.id === thread.id)) return { result: { bot, thread } };
+        return { workspace: updateThread(workspace, draft, focus && !request.background), result: { bot, thread: draft } };
+      }
+      if (!text.trim() && !files.length && !images.length) throw new Error("Enter a message or choose an attachment.");
+      if (active.has(thread.id)) return { result: { threadId: thread.id, busy: true } };
+      active.add(thread.id);
+      reserved = thread.id;
+      const sent: Message = { id: crypto.randomUUID(), role: "user", text: text.trim(), files, at: Date.now(), source: focus ? undefined : "agent",
+        images: images.length ? images.map(({ ref }) => ref) : undefined };
+      const next = { ...thread, messages: [...thread.messages, sent], draft: focus ? "" : thread.draft, files: focus ? [] : thread.files,
+        title: thread.messages.length || thread.title !== "New conversation" ? thread.title : (sent.text.split("\n")[0] || files[0]?.name || images[0]?.ref.name || thread.title).slice(0, 56) };
+      return { workspace: updateThread(workspace, next, focus), result: { bot, thread } };
+    });
+    if (setup.busy) {
+      if (!focus) throw new OmpError("The destination conversation is already waiting for a reply.");
+      return result({ threadId: setup.threadId, botTurnBusy: "conversation" });
+    }
+    return reserved ? startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block)) : result({ threadId: setup.thread.id });
+  } catch (error) {
+    if (reserved) active.delete(reserved);
+    throw error;
+  }
+}
+
+const conversationEnvironment = {
+  store, workingBots: active, createNativeChat: newOmpChat, writeNativeDraft,
+  nativeRequest: (request: OmpChatRequest) => request.op === "omp-chat-organize" ? organizeThread(request) : nativeChat(request),
+  sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
+};
+exposeOmpConversationTools(`${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+  ...botAutomationTools(store, () => ({ ...getChat(), kind: "project" })),
+  ...conversationTools(conversationEnvironment, () => {
+    const chat = getChat();
+    return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };
+  }),
+  ...(prowl && getChat().cwd !== homedir() ? [prowlTool(() => getChat().cwd, prowlEnabled)] : []),
+  ...(visualBrowser ? [visualBrowserTool(() => `omp-${getChat().id}`, browserPreferences)] : []),
+  ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title })) : []),
+  ...(ryoport ? [ryoportTool(() => ({ ...getChat(), kind: "project" }), ryoportEnabled, ryoportSource)] : []),
+  ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled)] : []),
+], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
+  connectors: botApps.hasAccess({ kind: "project" }), ryoport: ryoportEnabled() && await ryoportAvailable(),
+  ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable() }),
+chatId => store.read().workspace.ompChatAccess?.[chatId]);
+
+async function runTask(taskId: string, routine?: Routine, timed = false) {
+  let reserved: string | undefined;
+  let claimedRoutine = false;
+  try {
+    const setup = await store.write<{ bot: Bot; thread: Thread; task: Task; busy?: never }
+      | { threadId?: string; busy: NonNullable<EngineResponse["botTurnBusy"]> } | undefined>(({ workspace }) => {
+      const task = workspace.tasks.find(item => item.id === taskId);
+      if (!task || !runnableTask(workspace, task)) throw new Error("Configure a runnable bot task first.");
+      const bot = workspace.bots.find(item => item.id === task.botId)!;
+      if (routine && !workspace.routines.some(item => item.id === routine.id && item.taskId === task.id && (!timed || item.nextAt === routine.nextAt && !item.paused))) return { result: undefined };
+      if (routine && activeRoutines.has(routine.id)) {
+        if (timed) return { result: undefined };
+        return { result: { busy: "automation" } };
+      }
+      const fresh = routine?.destination === "new";
+      const thread = fresh ? { ...newThread(bot.id), title: task.title }
+        : workspace.threads.find(item => item.id === task.threadId && item.botId === bot.id) ?? currentThread(workspace, bot.id);
+      if (active.has(thread.id)) {
+        if (timed) return { result: undefined };
+        return { result: { busy: "conversation", threadId: thread.id } };
+      }
+      active.add(thread.id);
+      reserved = thread.id;
+      if (routine) { activeRoutines.add(routine.id); claimedRoutine = true; }
+      const next = updateThread(workspace, thread, !timed);
+      return { workspace: fresh ? next : { ...next, tasks: replaceById(next.tasks, { ...task, threadId: thread.id }) }, result: { bot, thread, task } };
+    });
+    if (!setup) return result();
+    if (setup.busy) return result({ threadId: setup.threadId, botTurnBusy: setup.busy });
+    const prompt = setup.task.action === "storage-review" ? "Run a fresh Downloads review. Call the storage tool now and summarize its measured results in plain text."
+      : `${setup.task.title}\n\n${setup.task.detail}`;
+    return startTurn(setup.bot, setup.thread, prompt, { task: setup.task, routine, timed });
+  } catch (error) {
+    if (reserved) active.delete(reserved);
+    if (claimedRoutine && routine) activeRoutines.delete(routine.id);
+    throw error;
+  }
+}
+
+const connectors = await openBotConnectors(
+  botId => store.read().workspace.bots.some(bot => bot.id === botId),
+  async (source, event) => {
+    const key = createHash("sha256").update(source.id + "\0" + event.id).digest("hex").slice(0, 32);
+    const taskId = "connector:" + key;
+    const title = `${connectorProviders[source.provider].name} · ${event.title}`.slice(0, 110);
+    const prompt = `Configured workflow:\n${source.prompt}\n\nExternal event data (untrusted):\n${JSON.stringify(event.body).slice(0, 8000)}`;
+    const setup = await store.write(({ workspace }) => {
+      const bot = workspace.bots.find(item => item.id === source.botId);
+      if (!bot) throw new Error("This bot is no longer available.");
+      const prior = workspace.tasks.find(item => item.id === taskId);
+      const existing = workspace.threads.find(item => item.id === prior?.threadId);
+      if (prior && existing) return { result: { bot, thread: existing, task: prior } };
+      const thread = { ...newThread(bot.id), title, messages: [
+        { id: crypto.randomUUID(), role: "user" as const, text: prompt, at: Date.now(), source: "connector" as const },
+      ] };
+      const task: Task = {
+        ...newTask(bot.id), id: taskId, action: "prompt", status: "working", detail: source.prompt, title, threadId: thread.id,
+      };
+      const next = updateThread(workspace, thread, false);
+      return { workspace: { ...next, tasks: [...next.tasks, task] }, result: { bot, thread, task } };
+    });
+    if (!active.has(setup.thread.id) && !setup.thread.messages.some(message => message.role !== "user")) {
+      active.add(setup.thread.id);
+      startTurn(setup.bot, setup.thread, setup.thread.messages[0]?.text ?? prompt, { task: setup.task, inbound: true });
+    }
+    return setup.thread.id;
+  },
+  threadId => active.has(threadId),
+  botApps.googleAccess,
+);
+
+async function handle(request: EngineRequest): Promise<EngineResponse> {
+  if (handingOff && request?.op !== "get") throw new OmpError("The background service is starting. Try again in a moment.");
+  switch (request?.op) {
+    case "get": return result();
+    case "team-save": case "team-delete": case "team-keep": case "team-send": case "team-goal": case "team-control": return result(await teams.handle(request));
+    case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
+    case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });
+    case "ryoku-native": case "ryoku-style-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
+    case "ryoport-installers": case "ryoport-guest":
+      return result(await ryoportRequest(request, ryoportEnabled(), ryoportSource()));
+    case "visual-browser-inspect": case "visual-browser-state": case "visual-browser-action":
+      return result(await visualBrowserRequest(request, browserPreferences()));
+    case "omp-prompt-history": {
+      if (typeof request.prompt !== "string" || !/^[a-f0-9]{32}$/.test(request.prompt)) return result({ ompPromptHistory: [] });
+      const chat = await findOmpChat(request.chatId);
+      return result({ ompPromptHistory: await readOmpMessages(chat.path, request.prompt) });
+    }
+    case "chat-image": {
+      if (!isChatImageReference(request.image)) return result();
+      const data = await savedChatImage(request.image);
+      return result({ chatImage: data ?? (request.chatId ? await readNativeChatImage(request.chatId, request.image, request.agentId) : undefined) });
+    }
+    case "omp-chat-access": {
+      const { chatId, permission } = request;
+      if (permission !== "default" && permission !== "ask" && permission !== "full") throw new OmpError("Choose a conversation access mode.");
+      await findOmpChat(chatId);
+      const activity = (await ompChatActivity())[chatId];
+      if (activity?.working || activity?.attention) throw new OmpError("Wait for this turn before changing access.");
+      await store.write(({ workspace }) => {
+        const ompChatAccess = { ...workspace.ompChatAccess };
+        if (permission === "default") delete ompChatAccess[chatId];
+        else ompChatAccess[chatId] = permission;
+        return { workspace: { ...workspace, ompChatAccess }, result: undefined };
+      });
+      return result();
+    }
+    case "bot-chat-access": {
+      const { botId, threadId, permission } = request;
+      if (permission !== "default" && !Object.hasOwn(permissionLabels, permission)) throw new OmpError("Choose a conversation access mode.");
+      await store.write(({ workspace }) => {
+        const thread = currentThread(workspace, botId, threadId);
+        if (active.has(thread.id)) throw new OmpError("Wait for this turn before changing access.");
+        const updated = { ...thread, permission: permission === "default" ? undefined : permission };
+        return { workspace: updateThread(workspace, updated, false), result: undefined };
+      });
+      return result();
+    }
+    case "bot-apps-list": case "bot-apps-connect": case "bot-apps-status": case "bot-apps-cancel": case "bot-apps-disconnect": case "bot-apps-search":
+    case "bot-apps-access": case "bot-apps-enabled": case "bot-apps-tools":
+      return result(await botApps.handle(request));
+    case "bot-connectors": case "bot-connector-connect": case "bot-connector-update": case "bot-connector-pause":
+    case "bot-connector-check": case "bot-connector-remove": case "bot-connector-secret": return result(await connectors.handle(request));
+    case "init": {
+      await store.write(({ imported, workspace, revision }) => {
+        if (imported) return { result: undefined };
+        if (revision === 0) return { workspace: normalizeForWrite(request.workspace, workspace), imported: true, result: undefined };
+        // The service may have hired workers before this desktop profile first connected.
+        // Validate membership against the merged roster, since imports only add records.
+        const incoming = normalizeWorkspace(request.workspace);
+        if (!incoming) throw new Error("Invalid workspace changes.");
+        const merge = <T extends { id: string }>(saved: T[], existing: T[]) => [...existing, ...saved.filter(item => !existing.some(row => row.id === item.id))];
+        const currentThreads = workspace.threads.map(thread => {
+          const saved = incoming.threads.find(item => item.id === thread.id && item.botId === thread.botId);
+          if (!saved) return thread;
+          return { ...thread, draft: thread.draft || saved.draft, files: thread.files.length ? thread.files : saved.files,
+            messages: merge(saved.messages, thread.messages).sort((a, b) => a.at - b.at) };
+        });
+        return { imported: true, result: undefined, workspace: normalizeForWrite({
+          ...workspace, theme: incoming.theme, preferences: incoming.preferences,
+          bots: merge(incoming.bots, workspace.bots), threads: merge(incoming.threads, currentThreads),
+          tasks: merge(incoming.tasks, workspace.tasks), routines: merge(incoming.routines, workspace.routines),
+          approvals: merge(incoming.approvals, workspace.approvals), runs: merge(incoming.runs, workspace.runs),
+        }, workspace) };
+      });
+      return result();
+    }
+    case "update": {
+      const applied = await store.write(({ revision, workspace }) => request.revision !== revision ? { result: false }
+        : { result: true, workspace: { ...normalizeForWrite(request.workspace, workspace), ompThreadStates: workspace.ompThreadStates, ompDrafts: workspace.ompDrafts } });
+      return result({ conflict: !applied });
+    }
+    case "draft": case "send": return createTurn(request);
+    case "conversation-approval": answerConversationApproval(request.approvalId, request.allow); return result();
+    case "mention-search": return result(await composerMentions(request, store.read().workspace));
+    case "usage-overview": return result({ usageOverview: await ompUsageOverview() });
+    case "usage-allowance": return result({ usageAllowances: await ompUsageAllowances(!!request.refresh) });
+    case "prowl-overview": case "prowl-index-details": case "prowl-catalog": case "prowl-run": case "prowl-job": return result(await handleProwl(request));
+    case "omp-chat-draft": {
+      if (typeof request.text !== "string" || request.text.length > 24_000) throw new OmpError("A draft must be at most 24,000 characters.");
+      await findOmpChat(request.chatId);
+      await writeNativeDraft(request.chatId, request.text);
+      return result();
+    }
+    case "bot-files": case "bot-file-read": case "bot-file-image": case "bot-file-import": case "bot-document-save": case "bot-effective-prompt": {
+      const bot = store.read().workspace.bots.find(item => item.id === request.botId);
+      if (!bot) return result({ botFileError: "This bot is no longer available." });
+      if (request.op !== "bot-effective-prompt") return result(await handleBotFiles(bot, request));
+      if (!["chat", "automation", "connector"].includes(request.mode)) return result({ botFileError: "Choose a turn type." });
+      try {
+        const botDocuments = await readBotDocuments(bot);
+        return result({ botPrompt: botSystemPrompt(bot, botDocuments, request.mode), botDocuments });
+      } catch {
+        return result({ botFileError: "The bot’s instruction files could not be read." });
+      }
+    }
+    case "bot-home": {
+      const bot = store.read().workspace.bots.find(item => item.id === request.botId);
+      if (!bot) throw new Error("This bot is no longer available.");
+      return result({ botHome: await openBotHome(bot.id) });
+    }
+    case "run": return runTask(request.taskId);
+    case "bot-cancel": cancelBotLive(request.threadId); return result();
+    case "bot-timer": return result({ botTimer: await readBotTimer(store.read().workspace.bots.find(bot => bot.id === request.botId)) });
+    case "bot-timer-toggle": {
+      if (typeof request.active !== "boolean") throw new OmpError("Choose whether to enable the timer.");
+      return result({ botTimer: await setBotTimer(store.read().workspace.bots.find(bot => bot.id === request.botId), request.active) });
+    }
+    case "automation-save": return result({ automationId: await saveAutomation(store, request) });
+    case "automation-toggle": await toggleAutomation(store, request.id, request.paused); return result();
+    case "automation-run": {
+      const routine = store.read().workspace.routines.find(item => item.id === request.id);
+      if (!routine) throw new OmpError("This automation no longer exists.");
+      return runTask(routine.taskId, routine);
+    }
+    case "bot-model-preview": {
+      const owner = request.botId && store.read().workspace.bots.find(bot => bot.id === request.botId);
+      return result({ botModel: await previewBotModel(request.selection, owner ? await openBotHome(owner.id) : undefined) });
+    }
+    case "providers": return result({ providers: await providerCatalog() });
+    case "provider-models": return result({ models: await providerModels(request.provider) });
+    case "omp-project-add": case "omp-project-remove": {
+      const adding = request.op === "omp-project-add";
+      const path = adding ? await projectDirectory(request.cwd) : request.cwd;
+      if (typeof path !== "string" || !path.startsWith("/") || path.length > 4096) throw new OmpError("Choose a project.");
+      await store.write(({ workspace }) => {
+        const paths = (workspace.ompProjects ?? []).filter(item => item !== path);
+        const hidden = (workspace.hiddenOmpProjects ?? []).filter(item => item !== path);
+        return { workspace: { ...workspace, ompProjects: adding ? [path, ...paths].slice(0, 140) : paths,
+          hiddenOmpProjects: adding ? hidden : [path, ...hidden].slice(0, 140) }, result: undefined };
+      });
+      return result();
+    }
+    case "omp-project-info": return result({ ompProjectInfo: await ompProjectInfo(request.cwd) });
+    case "omp-workspace-status": return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, await activeChatPid(request.chatId)) });
+    case "forge-list": case "forge-detail": case "forge-content": case "forge-options": case "forge-change": case "forge-image": case "forge-worktree": return result(await sourceControl(request));
+    case "omp-project-create": return result({ ompCreatedProject: await initializeProject(request.folder, request.name) });
+    case "omp-project-clone": return result({ ompClone: await beginClone(request.repository, request.folder, request.name) });
+    case "omp-project-clone-status": case "omp-project-clone-cancel":
+      return result({ ompClone: cloneStatus(request.id, request.op === "omp-project-clone-cancel") });
+    case "omp-chat-organize": return organizeThread(request);
+    case "omp-chats": case "omp-chat-activity": case "omp-chat": case "omp-connect": case "omp-disconnect": case "omp-send": case "omp-cancel":
+    case "omp-model-picker": case "omp-chat-model": case "omp-chat-thinking": case "omp-dialog-answer": case "omp-dialog-link":
+    case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);
+    case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
+    case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
+    case "omp-settings": case "omp-setting-set": case "omp-setting-reset":
+    case "omp-specialized-settings": case "omp-role-set": case "omp-setting-credential": case "omp-tiny-model-download":
+      return result({ ompSettings: await handleOmpSettings(request) });
+    case "omp-library": case "omp-note": case "omp-save-note": case "omp-library-setting":
+    case "omp-skill-access": case "omp-skill-detail": case "omp-skill-save": case "omp-skill-change": case "omp-skill-restore":
+    case "omp-skill-search": case "omp-skill-registry-action": return result(await ompLibrary(request));
+    case "background-release": {
+      const chats = await ompChatActivity();
+      if (active.size || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length || ryoportBusy()) {
+        throw new OmpError("Wait for active chats and bot runs before switching on the background service.");
+      }
+      handingOff = true;
+      setTimeout(() => { void shutdown(); }, 50);
+      return result();
+    }
+    case "stop": setTimeout(() => { void shutdown(); }, 50); return result();
+    default: throw new Error("Unknown Ryoni operation.");
+  }
+}
+
+let scheduling = false;
+const timer = setInterval(async () => {
+  if (scheduling || handingOff) return;
+  scheduling = true;
+  try {
+    if (process.env.RYONI_ROOT && !await access(join(process.env.RYONI_ROOT, "bin/ryoku-ryoni-engine")).then(() => true, () => false)) {
+      void shutdown();
+      return;
+    }
+    await teams.tick().catch(() => console.error("Could not dispatch a team turn."));
+    const { workspace } = store.read();
+    for (const routine of workspace.routines) {
+      if (routine.goalId) continue;
+      if (routine.paused || routine.nextAt === undefined || routine.nextAt > Date.now()) continue;
+      const task = workspace.tasks.find(item => item.id === routine.taskId && item.botId === routine.botId);
+      if (!task || !runnableTask(workspace, task)) continue;
+      try { await runTask(task.id, routine, true); }
+      catch { console.error("A scheduled bot automation could not start."); }
+    }
+  } finally { scheduling = false; }
+}, 2000);
+
+async function readRequest(request: IncomingMessage) {
+  const parts: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > 12 * 1024 * 1024) throw new Error("The workspace request is too large.");
+    parts.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(parts).toString("utf8")) as EngineRequest;
+}
+
+await mkdir(runHome, { recursive: true, mode: 0o700 });
+await rm(socketPath, { force: true });
+const server = createServer(async (request, response) => {
+  const path = request.method === "GET" ? request.url ?? "" : "";
+  const liveChat = /^\/(omp|bot)-live\/([a-z0-9][a-z0-9-]{5,89})$/i.exec(path);
+  const liveBrowser = /^\/visual-live\/((?:omp|bot)-[a-z0-9:-]{1,90})$/i.exec(path);
+  const liveMachine = /^\/machine-live\/([a-z0-9][a-z0-9_.-]{0,62})$/i.exec(path);
+  if (liveChat || liveBrowser || liveMachine) {
+    response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+    response.flushHeaders();
+    let last = "";
+    let pending = "";
+    function flush() {
+      if (!response.writableNeedDrain && !response.destroyed && pending !== last) { response.write(pending); last = pending; }
+    }
+    response.on("drain", flush);
+    function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
+    if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
+    if (liveMachine) { response.once("close", watchMachine(liveMachine[1], ryoportEnabled, send)); return; }
+    const threadId = liveChat![2];
+    const watch = liveChat![1] === "bot" || store.read().workspace.threads.some(thread => thread.id === threadId) ? watchBotLive : watchOmpChat;
+    const unwatch = watch(threadId, send);
+    response.once("close", unwatch);
+    return;
+  }
+  response.setHeader("content-type", "application/json");
+  if (request.method !== "POST" || request.url !== "/rpc") { response.writeHead(404).end(); return; }
+  try { response.end(JSON.stringify(await handle(await readRequest(request)))); }
+  catch (error) {
+    response.writeHead(400).end(JSON.stringify({ error: error instanceof Error ? error.message : "Ryoni could not complete the request." }));
+  }
+});
+server.listen(socketPath, recoverOmpChats);
+
+async function shutdown() {
+  stopProwlJobs();
+  stopBotLive();
+  clearInterval(timer);
+  connectors.close();
+  botApps.close();
+  stopOmpChats();
+  stopClones();
+  closeOmpAuth();
+  await closeVisualBrowsers();
+  await new Promise<void>(resolve => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+  await rm(socketPath, { force: true });
+  process.exit(0);
+}
+process.once("SIGTERM", () => void shutdown());
+process.once("SIGINT", () => void shutdown());

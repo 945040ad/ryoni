@@ -1,0 +1,33 @@
+.bot-transcript-viewport { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
+.bot-transcript-viewport > .conversation-scroll { min-width: 0; }
+.message-timeline-dock {
+  position: absolute; z-index: 4; inset-inline-start: 7px; inset-block-start: 50%; transform: translateY(-50%);
+  width: 24px; pointer-events: none;
+}
+.message-timeline {
+  position: relative; height: 100%; display: flex; align-items: stretch; padding: 4px 2px;
+  border-radius: 4px; outline-offset: 2px; cursor: ns-resize; touch-action: none; pointer-events: auto;
+}
+.message-timeline:focus { outline: none; }
+.message-timeline[data-keyboard]:focus-visible { outline: 1px solid var(--focus); }
+.message-timeline-ticks { flex: 1; display: flex; flex-direction: column; align-items: start; justify-content: space-between; min-height: 0; }
+.message-timeline-ticks:has(> i:only-child) { justify-content: center; }
+.message-timeline-ticks > i {
+  display: block; width: 9px; height: 2px; flex: 0 1 2px; border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.message-timeline-ticks > i[data-current] { width: 14px; background: var(--signal); }
+.message-timeline-ticks > i[data-preview] { width: 18px; background: var(--ink); }
+.message-timeline-preview {
+  position: absolute; inset-inline-start: 23px; width: max-content; max-width: min(310px, calc(100vw - 105px));
+  transform: translateY(-50%); padding: 5px 8px; border: 1px solid var(--edge); border-radius: 6px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 3px 14px var(--scrim);
+  font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .message-timeline-dock { inset-inline-start: 2px; width: 16px; }
+  .message-timeline-ticks > i { width: 6px; }
+  .message-timeline-ticks > i[data-current], .message-timeline-ticks > i[data-preview] { width: 10px; }
+  .message-timeline-preview { inset-inline-start: 17px; }
+  :is(.omp-transcript-viewport, .bot-transcript-viewport):has(.message-timeline-dock) .reading-thread { padding-inline-start: 18px; }
+}

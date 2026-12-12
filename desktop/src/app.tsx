@@ -1,0 +1,644 @@
+import {
+  ArrowLeftIcon, CaretRightIcon as ChevronRight, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight,
+  PlusIcon as Plus, MagnifyingGlassIcon as Search, NotePencilIcon as SquarePen,
+} from "@phosphor-icons/react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { RemoteFolderPicker } from "./components/remote-folder-picker";
+import { showWelcome, Welcome } from "./components/release-settings";
+import { AppSettings } from "./components/app-settings";
+import { BotDirectory } from "./components/bot-directory";
+import { BotHome } from "./components/bot-home";
+import { BotSettingsPanel } from "./components/bot-settings";
+import { BotFileViewer } from "./components/bot-file-viewer";
+import { NewBotDialog } from "./components/new-bot-dialog";
+import { ChooseChatBot } from "./components/choose-chat-bot";
+import { Conversation } from "./components/conversation";
+import { ConversationApprovalNotice } from "./components/conversation-approval";
+import { ThreadCopyMenu } from "./components/thread-copy-menu";
+import type { ComposerMentionRef } from "./composer-mentions-api";
+import type { OmpImage } from "./chat-images-api";
+import type { EngineRequest } from "./engine-api";
+import type { RyoniLaunchTarget } from "./chat-links-api";
+import type { UserTimer } from "./bot-automation-api";
+import type { ConversationApproval } from "./conversation-tools-api";
+
+import { RoutineEditor, TaskEditor } from "./components/edit-work";
+import { SearchWorkspace } from "./components/search";
+import { RoutineCalendar } from "./components/routine-calendar";
+import { ActivityRail, Sidebar, type Activity } from "./components/sidebar";
+import { Goals, type GoalView } from "./components/goals";
+import { TaskBoard } from "./components/task-board";
+import { readLastView, saveLastView } from "./chat-recovery";
+import { useWorkspace } from "./use-workspace";
+import { RyokuHost, useRyokuNative } from "./use-ryoku-native";
+import { dayKey, weekday } from "./lib/calendar";
+import {
+  controllerBotId, newBot, newRoutine, newTask, newThread, replaceById,
+  type Approval, type Bot, type Message, type Routine, type Run, type Task, type Thread,
+} from "./model";
+import { nextCharacters } from "./bot-characters";
+import { BotPortrait, characterOf } from "./ui/bot-portrait";
+import { Button } from "./ui/button";
+import { Overlay } from "./ui/overlay";
+
+const OmpChatsView = lazy(() => import("./components/omp-chats").then(module => ({ default: module.OmpChatsView })));
+const UsageDashboard = lazy(() => import("./components/usage-dashboard").then(module => ({ default: module.UsageDashboard })));
+
+type BotEditor = { type: "bot"; bot: Bot; initialTab?: string };
+type Editor = BotEditor
+  | { type: "task"; task: Task }
+  | { type: "routine"; routine: Routine; back?: BotEditor; chooseBot?: boolean }
+  | { type: "settings"; section?: string }
+  | { type: "search" | "choose-chat" };
+
+export function App() {
+  const { workspace, setWorkspace, active, error, conversationApprovals, call } = useWorkspace();
+  const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
+  const host = useRyokuNative(workspace.preferences.ryoku, workspace.theme);
+  const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
+  const [environment] = useState(() => window.ryoni?.currentEnvironment());
+  const [goalView, setGoalView] = useState<GoalView>();
+  const [boardGoal, setBoardGoal] = useState("");
+  const [activity, setActivity] = useState<Activity>(() => readLastView().activity);
+  const [previousActivity, setPreviousActivity] = useState<Activity>("omp");
+  const [ompChat, setOmpChat] = useState(() => readLastView().chat);
+  useLayoutEffect(() => { saveLastView(activity, ompChat); }, [activity, ompChat]);
+  const [linkedChat, setLinkedChat] = useState<Extract<RyoniLaunchTarget, { kind: "omp" }>>();
+  const [ompProject, setOmpProject] = useState<string>();
+  const [credentialsChanged, setCredentialsChanged] = useState(false);
+  const [editor, setEditor] = useState<Editor>();
+  const [file, setFile] = useState<{ botId: string; path: string }>();
+  const switchFile = useCallback((path: string) => setFile(current => current && { ...current, path }), []);
+  const [confirm, setConfirm] = useState<{ title: string; description: string; accept: () => void }>();
+  const [navOpen, setNavOpen] = useState(false);
+  const [wide, setWide] = useState(() => matchMedia("(min-width: 1080px)").matches);
+  const [desktopHome, setDesktopHome] = useState(true);
+  const [botDetailsOpen, setBotDetailsOpen] = useState(false);
+  const [workHome, setWorkHome] = useState(false);
+  const [compactHome, setCompactHome] = useState(false);
+  const [target, setTarget] = useState<string>();
+  const [notice, setNotice] = useState("");
+  const pendingSends = useRef(new Set<string>());
+  const [sending, setSending] = useState<string[]>([]);
+  const [timers, setTimers] = useState<Record<string, UserTimer | undefined>>({});
+  const [timerPending, setTimerPending] = useState(false);
+  const [scheduleBot, setScheduleBot] = useState("");
+  const bot = workspace.bots.find(item => item.id === workspace.selectedBot);
+  const thread = workspace.threads.find(item => item.id === workspace.selectedThreads[bot?.id ?? ""])
+    ?? workspace.threads.find(item => item.botId === bot?.id);
+  const tasks = workspace.tasks.filter(task => task.botId === bot?.id);
+  const routines = workspace.routines.filter(routine => routine.botId === bot?.id);
+  const runs = workspace.runs.filter(run => run.botId === bot?.id);
+  const approvals = workspace.approvals.filter(approval => approval.botId === bot?.id);
+  const showingChat = activity === "chats";
+  const showingBots = activity === "bots";
+  const showingWork = activity === "tasks" || activity === "routines" || activity === "goals";
+  const scheduleScope = workspace.bots.some(profile => profile.id === scheduleBot) ? scheduleBot : "";
+  const showBotHome = !showingWork || activity === "routines" && !!scheduleScope;
+  const homeOpen = showBotHome && (wide ? (showingWork ? workHome : showingBots ? botDetailsOpen : desktopHome) : compactHome);
+  const homeLabel = showingBots ? "Bot details" : "Bot home";
+  const timerBot = editor?.type === "bot" ? editor.bot.id : bot?.id;
+  const timerScope = showingBots || activity === "routines" || activity === "tasks" ? workspace.bots.map(profile => profile.id).join("\0") : timerBot ?? "";
+  const timer = bot && timers[bot.id];
+
+  useEffect(() => {
+    if (!timerScope || timerPending || activity === "omp" && editor?.type !== "bot") return;
+    let active = true;
+    let pending = false;
+    const botIds = timerScope.split("\0");
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const updates = await Promise.all(botIds.map(async botId => {
+          const response = await call({ op: "bot-timer", botId });
+          return response ? [[botId, response.botTimer] as const] : [];
+        }));
+        if (active) setTimers(previous => ({ ...previous, ...Object.fromEntries(updates.flat()) }));
+      } finally { pending = false; }
+    };
+    void refresh();
+    const interval = window.setInterval(() => { if (!document.hidden) void refresh(); }, 20_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [activity, call, editor?.type, timerScope, timerPending]);
+
+  useEffect(() => {
+    const query = matchMedia("(min-width: 1080px)");
+    const update = () => setWide(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let generation = 0;
+    const open = async (link?: RyoniLaunchTarget) => {
+      if (!active || !link) return;
+      const request = ++generation;
+      if (link.kind === "omp") {
+        setLinkedChat(link);
+        setActivity("omp");
+        setEditor(undefined);
+        return;
+      }
+      const { botId, id: threadId } = link;
+      const latest = await call({ op: "get" });
+      if (!active || request !== generation || !latest) return;
+      const destination = latest?.workspace.threads.find(item => item.botId === botId && item.id === threadId);
+      if (!latest.workspace.bots.some(item => item.id === botId) || (threadId && !destination)) {
+        setNotice("This linked bot conversation is unavailable on this machine.");
+        return;
+      }
+      setWorkspace(state => {
+        if (!state.bots.some(item => item.id === botId)) return state;
+        const known = state.threads.some(item => item.botId === botId && item.id === threadId);
+        return { ...state, selectedBot: botId,
+          selectedThreads: known ? { ...state.selectedThreads, [botId]: threadId } : state.selectedThreads };
+      });
+      setActivity("chats");
+      setFile(undefined);
+      const prompt = link.prompt && destination?.messages.find(message => message.id === link.prompt && message.role === "user");
+      setTarget(prompt ? prompt.id : destination?.messages.at(-1)?.id);
+      if (link.prompt && !prompt) setNotice("This linked prompt is no longer available.");
+      setEditor(undefined);
+      setCompactHome(false);
+      setNavOpen(false);
+    };
+    void window.ryoni?.initialTarget().then(open);
+    const unsubscribe = window.ryoni?.onTarget(open);
+    const openLocal = (event: Event) => { void open((event as CustomEvent<RyoniLaunchTarget>).detail); };
+    window.addEventListener("ryoni:open-thread", openLocal);
+    return () => { active = false; unsubscribe?.(); window.removeEventListener("ryoni:open-thread", openLocal); };
+  }, [call, setWorkspace]);
+
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.repeat
+        && activity !== "omp" && editor?.type !== "settings" && editor?.type !== "bot") {
+        event.preventDefault();
+        setEditor({ type: "search" });
+        setNavOpen(false);
+      }
+      if (event.key === "Escape") setNavOpen(false);
+    };
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [activity, editor?.type]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(""), 3200);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
+  function selectBot(id: string) {
+    setFile(undefined);
+    setWorkspace(state => ({ ...state, selectedBot: id }));
+    setTarget(undefined);
+    setNavOpen(false);
+    setEditor(undefined);
+  }
+
+  function selectThread(id: string, messageId?: string, threads = workspace.threads) {
+    const chosen = threads.find(item => item.id === id);
+    if (!chosen) return;
+    setFile(undefined);
+    setWorkspace(state => ({
+      ...state, selectedBot: chosen.botId, selectedThreads: { ...state.selectedThreads, [chosen.botId]: id },
+    }));
+    if (activity !== "chats") setPreviousActivity(activity);
+    setActivity("chats");
+    setTarget(messageId);
+    setNavOpen(false);
+    setEditor(undefined);
+  }
+
+  function changeThread(change: (thread: Thread) => Thread) {
+    if (!bot) return;
+    const fallback = newThread(bot.id);
+    setWorkspace(state => {
+      const current = state.threads.find(item => item.id === state.selectedThreads[bot.id])
+        ?? state.threads.find(item => item.botId === bot.id) ?? fallback;
+      return {
+        ...state, threads: replaceById(state.threads, change(current)),
+        selectedThreads: { ...state.selectedThreads, [bot.id]: current.id },
+      };
+    });
+    setTarget(undefined);
+  }
+
+  function addThread(owner: Bot | undefined, draft?: string) {
+    if (!owner) return;
+    const next = { ...newThread(owner.id), ...(draft ? { draft, title: "New worker" } : {}) };
+    setWorkspace(state => {
+      const home = owner.id === controllerBotId && !state.threads.some(thread => thread.botId === owner.id);
+      return { ...state, selectedBot: owner.id, threads: [...state.threads, home ? { ...next, title: "Home Chat" } : next],
+        selectedThreads: { ...state.selectedThreads, [owner.id]: next.id } };
+    });
+    if (activity !== "chats") setPreviousActivity(activity);
+    setActivity("chats");
+    setTarget(undefined);
+    setNavOpen(false);
+    setCompactHome(false);
+    setEditor(undefined);
+  }
+
+  function openBotChat(owner: Bot) {
+    const existing = workspace.threads.find(item => item.botId === owner.id && item.id === workspace.selectedThreads[owner.id])
+      ?? workspace.threads.find(item => item.botId === owner.id && item.title === "Home Chat")
+      ?? workspace.threads.find(item => item.botId === owner.id);
+    if (existing) selectThread(existing.id);
+    else addThread(owner);
+    setCompactHome(false);
+  }
+
+  function askController(compose = false) {
+    const manager = workspace.bots.find(item => item.id === controllerBotId);
+    if (!manager) return;
+    if (compose) {
+      addThread(manager, "Help me create a worker bot for ");
+    } else {
+      openBotChat(manager);
+    }
+  }
+
+  function inspectBot(id: string) {
+    selectBot(id);
+    setActivity("bots");
+    if (wide) setBotDetailsOpen(true);
+    else setCompactHome(true);
+  }
+
+  function saveBot(next: Bot) {
+    const existing = workspace.bots.some(item => item.id === next.id);
+    const home = !existing ? { ...newThread(next.id), title: "Home Chat" } : undefined;
+    setWorkspace(state => ({ ...state, selectedBot: existing ? state.selectedBot : next.id, bots: replaceById(state.bots, next),
+      ...(home && { threads: [...state.threads, home], selectedThreads: { ...state.selectedThreads, [next.id]: home.id } }),
+    }));
+    if (!existing) setActivity("bots");
+    setEditor(undefined);
+    setNavOpen(false);
+    setNotice(existing ? "Bot settings saved" : "Bot created");
+  }
+
+  async function duplicateBot(bot: Bot) {
+    const response = await call({ op: "bot-effective-prompt", botId: bot.id, mode: "chat" });
+    const documents = response?.botDocuments;
+    if (!documents) { setNotice(response?.botFileError ?? "Could not copy this bot’s documents."); return; }
+    saveBot({ ...bot, id: crypto.randomUUID(), name: `${bot.name} copy`, instructions: documents["SOUL.md"],
+      permission: bot.id === controllerBotId ? "ask" : bot.permission,
+      systemPrompt: documents["SYSTEM.md"], memory: documents["MEMORY.md"] });
+  }
+
+  function deleteBot(id: string) {
+    if (id === controllerBotId) return;
+    if (workspace.teams?.some(t => t.members.some(m => m.botId === id)) ||
+      workspace.goals?.some(g => ["active", "paused"].includes(g.status) && g.members.some(m => m.botId === id))) {
+      setNotice("Remove the worker from its teams and finish open goals before deleting it.");
+      return;
+    }
+    setWorkspace(state => {
+      const bots = state.bots.filter(item => item.id !== id);
+      const { [id]: _removed, ...selectedThreads } = state.selectedThreads;
+      return {
+        ...state, bots, selectedBot: bots[0]?.id ?? "", selectedThreads,
+        threads: state.threads.filter(item => item.botId !== id), tasks: state.tasks.filter(item => item.botId !== id),
+        routines: state.routines.filter(item => item.botId !== id), runs: state.runs.filter(item => item.botId !== id),
+        approvals: state.approvals.filter(item => item.botId !== id),
+      };
+    });
+    setActivity("bots");
+    setEditor(undefined);
+    setNotice("Bot removed");
+  }
+
+  async function sendMessage(text: string, mentions: ComposerMentionRef[], images: OmpImage[]) {
+    if (!bot || !thread || active.includes(thread.id) || pendingSends.current.has(thread.id)) return false;
+    pendingSends.current.add(thread.id);
+    setSending([...pendingSends.current]);
+    try {
+      const next = await call({ op: "send", botId: bot.id, threadId: thread.id, text, files: thread.files, images, mentions });
+      if (!next || next.botTurnBusy) return false;
+      setTarget(undefined);
+      return true;
+    } finally {
+      pendingSends.current.delete(thread.id);
+      setSending([...pendingSends.current]);
+    }
+  }
+
+  async function runBotWork(request: Extract<EngineRequest, { op: "run" | "automation-run" }>) {
+    const next = await call(request);
+    if (next?.botTurnBusy) {
+      setNotice(next.botTurnBusy === "automation" ? "This automation is already running." : "This conversation is waiting for a reply. Run the task when it finishes.");
+      return;
+    }
+    if (!next?.threadId) return;
+    selectThread(next.threadId, next.messageId, next.workspace.threads);
+  }
+
+  const runStorageTask = (task: Task) => runBotWork({ op: "run", taskId: task.id });
+  const runAutomation = (routine: Routine) => runBotWork({ op: "automation-run", id: routine.id });
+
+  async function changeTimer(botId: string, active: boolean) {
+    if (timerPending) return;
+    setTimerPending(true);
+    try {
+      const response = await call({ op: "bot-timer-toggle", botId, active });
+      if (response) {
+        setTimers(old => ({ ...old, [botId]: response.botTimer }));
+        setNotice(active ? "System timer resumed" : "System timer paused");
+      }
+    } finally { setTimerPending(false); }
+  }
+
+  function saveTask(task: Task) {
+    setWorkspace(state => ({ ...state, tasks: replaceById(state.tasks, task) }));
+    setEditor(undefined);
+    setBoardGoal("");
+    setActivity("tasks");
+    setNotice("Task saved");
+  }
+
+  function openTask(task: Task) {
+    if (task.assignment) { openGoal(task.assignment.goalId); return; }
+    setEditor({ type: "task", task });
+  }
+
+  function openGoal(id?: string) {
+    setEditor(undefined);
+    setGoalView(id ? { kind: "goal", id } : { kind: "new" });
+    selectActivity("goals");
+  }
+
+  function editRoutine(routine: Routine, back?: BotEditor) {
+    if (routine.goalId) { openGoal(routine.goalId); return; }
+    if (routine.botId === controllerBotId) {
+      setEditor({ type: "routine", routine: { ...routine, botId: "", taskId: "" }, chooseBot: true, back });
+      return;
+    }
+    setEditor({ type: "routine", routine, back });
+  }
+
+  function addRoutine(date?: Date, botId = bot?.id, back?: BotEditor) {
+    if (!botId) return;
+    const routine = { ...newRoutine(botId), startsOn: dayKey(date ?? new Date()) };
+    editRoutine(date ? { ...routine, cadence: "Weekly", day: weekday(date) } : routine, back);
+  }
+
+  function addCalendarRoutine(date: Date, time = "09:00") {
+    const owner = scheduleScope === controllerBotId ? "" : scheduleScope;
+    const routine = { ...newRoutine(owner), cadence: "Weekly" as const, day: weekday(date), startsOn: dayKey(date), time };
+    setEditor({ type: "routine", routine, chooseBot: !owner });
+  }
+
+  function filterSchedule(botId: string) {
+    setScheduleBot(botId);
+    if (botId) selectBot(botId);
+    setCompactHome(false);
+  }
+
+  function scheduleTask(task: Task) {
+    editRoutine(routines.find(routine => routine.taskId === task.id)
+      ?? { ...newRoutine(task.botId, task.id), startsOn: dayKey(new Date()) });
+  }
+
+  async function saveRoutine(routine: Routine, title?: string, prompt?: string) {
+    const response = await call({ op: "automation-save", automation: routine, title, prompt });
+    if (!response?.automationId) return false;
+    selectBot(routine.botId);
+    setEditor(editor?.type === "routine" ? editor.back : undefined);
+    setActivity("routines");
+    setNotice("Automation saved");
+    return true;
+  }
+
+  function createTaskFrom(message: Message) {
+    if (!bot || !message.text) return;
+    setEditor({ type: "task", task: {
+      ...newTask(bot.id), title: message.text.split("\n")[0].slice(0, 75),
+      detail: message.text, threadId: thread?.id, messageId: message.id,
+    } });
+  }
+
+  function openRun(run: Run) {
+    const assignment = workspace.tasks.find(t => t.id === run.taskId)?.assignment;
+    if (assignment) { openGoal(assignment.goalId); return; }
+    selectThread(run.threadId, run.id);
+  }
+
+  function closeEditor() {
+    setEditor(editor?.type === "routine" ? editor.back : undefined);
+    if (editor?.type === "settings" && credentialsChanged) {
+      setCredentialsChanged(false);
+      if (activity === "omp" && ompChat) void call({ op: "omp-connect", chatId: ompChat, refresh: true });
+    }
+  }
+  const createBot = () => setEditor({ type: "bot", bot: { ...newBot(), character: nextCharacters(workspace.bots)[0] } });
+  const search = () => { setNavOpen(false); setEditor({ type: "search" }); };
+  const chooseChat = () => setEditor({ type: "choose-chat" });
+
+  function selectActivity(next: Activity) {
+    setFile(undefined);
+    if (next !== activity) setPreviousActivity(activity);
+    if (next === "tasks") setBoardGoal("");
+    setActivity(next);
+    setTarget(undefined);
+    setCompactHome(false);
+    setNavOpen(matchMedia("(max-width: 760px)").matches && next === "chats" && next === activity && !navOpen);
+  }
+
+  const returnTo = previousActivity !== activity ? previousActivity : activity === "chats" ? "bots" : "omp";
+  const back = <Button size="icon-sm" variant="ghost-muted" aria-label="Back" title="Back"
+    onClick={() => selectActivity(returnTo)}><ArrowLeftIcon /></Button>;
+
+  function toggleHome() {
+    if (wide && showingWork) setWorkHome(value => !value);
+    else if (wide && showingBots) setBotDetailsOpen(value => !value);
+    else if (wide) setDesktopHome(value => !value);
+    else setCompactHome(value => !value);
+  }
+
+  function decide(approval: Approval, status: Approval["status"]) {
+    setWorkspace(state => ({ ...state, approvals: replaceById(state.approvals, { ...approval, status }) }));
+  }
+
+  const openConnectorThread = (id: string) => {
+    setEditor(undefined);
+    setCompactHome(false);
+    selectThread(id);
+  };
+  const home = bot && (
+    <BotHome key={bot.id} bot={bot} call={call} openThread={openConnectorThread} openChats={() => openBotChat(bot)} view={activity} approvals={approvals} runs={runs} tasks={tasks} routines={routines}
+      workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
+      timer={timer} timerPending={timerPending} changeTimer={active => void changeTimer(bot.id, active)}
+      addAutomation={() => { setCompactHome(false); addRoutine(); }}
+      configure={() => { setCompactHome(false); setEditor({ type: "bot", bot }); }}
+      currentFile={file?.botId === bot.id ? file.path : undefined}
+      openFile={path => { setCompactHome(false); setFile({ botId: bot.id, path }); }}
+      openFolder={async () => {
+        const result = await call({ op: "bot-home", botId: bot.id });
+        if (result?.botHome && !await window.ryoni?.revealWorkspace(result.botHome)) setNotice("Could not open the bot workspace.");
+      }}
+      openTask={task => { setCompactHome(false); openTask(task); }}
+      openRoutine={routine => { setCompactHome(false); editRoutine(routine); }}
+      openRun={run => { setCompactHome(false); openRun(run); }} decide={decide} />
+  );
+
+  const botNavigation = { workspace, thread: showingChat ? thread : undefined, openBot: openBotChat, openThread: selectThread,
+    openTeam: (id: string, goalId?: string) => {
+      setGoalView(goalId ? { kind: "goal", id: goalId } : { kind: "team", id });
+      selectActivity("goals");
+    },
+    newChat: addThread, newBot: () => askController(true), createBot, search };
+  function openTeamBoard(id = "") {
+    selectActivity("tasks");
+    setBoardGoal(id);
+  }
+
+  if (welcome) return <RyokuHost value={host}><Welcome replay={welcome === "replay"} finish={connect => {
+    showIntro(null);
+    if (connect) setEditor({ type: "settings", section: "credentials" });
+    else if (welcome === "first") selectActivity("bots");
+  }} /></RyokuHost>;
+
+  const settingsPage = editor?.type === "settings" ? (
+    <AppSettings welcome={() => showIntro("replay")} key={editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
+      credentialsChanged={() => setCredentialsChanged(true)} call={call} change={update => setWorkspace(state => ({ ...state, ...update(state) }))} />
+  ) : editor?.type === "bot" && !workspace.bots.some(item => item.id === editor.bot.id) ? (
+    <NewBotDialog bot={editor.bot} inherited={workspace.preferences.sharedModel} call={call} close={closeEditor} save={saveBot} />
+  ) : editor?.type === "bot" ? (
+    <BotSettingsPanel key={`${editor.bot.id}/${editor.initialTab ?? ""}`} bot={editor.bot} initialTab={editor.initialTab}
+      close={closeEditor} save={saveBot} call={call} openThread={openConnectorThread}
+      inherited={workspace.preferences.sharedModel} credentials={() => setEditor({ type: "settings", section: "credentials" })}
+      workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
+      automations={{ tasks: workspace.tasks.filter(item => item.botId === editor.bot.id), routines: workspace.routines.filter(item => item.botId === editor.bot.id),
+        timer: timers[editor.bot.id], pending: timerPending, changeTimer: active => void changeTimer(editor.bot.id, active),
+        add: () => addRoutine(undefined, editor.bot.id, { ...editor, initialTab: "automations" }),
+        edit: routine => editRoutine(routine, { ...editor, initialTab: "automations" }) }}
+      duplicate={() => void duplicateBot(editor.bot)}
+      remove={() => deleteBot(editor.bot.id)} />
+  ) : null;
+
+  return (
+    <RyokuHost value={host}><div className="app-shell">
+      <ActivityRail activity={activity} onSelect={selectActivity} environment={environment?.name}
+        openEnvironments={() => setEditor({ type: "settings", section: "environments" })}
+        onSettings={() => setEditor({ type: "settings" })} />
+      {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => setNavOpen(false)} onNewThread={chooseChat} />}
+      {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}
+        openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
+        : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={setOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
+        linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
+        activeBots={active}
+        waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
+        onSettings={section => setEditor({ type: "settings", section })} /></Suspense>
+        : <div className="workspace">
+        {bot || showingBots || activity === "routines" ? <>
+          <header className="workspace-bar">
+              {showingChat && bot ? <div className="workspace-path">
+                <Button className="open-nav" aria-label="Open sidebar" aria-expanded={navOpen} size="icon" variant="ghost-muted" onClick={() => setNavOpen(true)}><PanelLeft /></Button>
+                {back}
+                <BotPortrait character={characterOf(bot)} />
+                <span className="workspace-bot">{bot.name}</span>
+                <ChevronRight size={12} aria-hidden="true" />
+                <h1>{thread?.title || "New conversation"}</h1>
+              </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Bots" : activity === "tasks" ? "Tasks" : activity === "goals" ? "Goals" : "Schedule"}</h1></div>}
+              <div className="workspace-actions">
+                {showingChat && bot && thread && <ThreadCopyMenu thread={{ kind: "bot", botId: bot.id, id: thread.id }} />}
+                {showingChat && <Button className="open-nav" size="icon" variant="ghost-muted" aria-label="New conversation" onClick={chooseChat}><SquarePen /></Button>}
+                {showingBots && <>
+                  <Button size="icon-sm" variant="ghost-muted" aria-label="Search workspace"
+                    aria-keyshortcuts="Control+K" onClick={search}><Search /></Button>
+                </>}
+                {showingBots && <Button size="compact" variant="outline" onClick={() => {
+                  setGoalView({ kind: "team" }); selectActivity("goals");
+                }}>Worker teams</Button>}
+                {activity === "tasks" && <Button size="compact" variant="ghost-muted" onClick={() => {
+                  setGoalView(undefined); selectActivity("goals");
+                }}>Goals</Button>}
+                {activity === "goals" && <Button size="compact" variant="ghost-muted" onClick={() => selectActivity("tasks")}>Team board</Button>}
+                {(activity === "tasks" || activity === "goals") && <Button size="compact" onClick={() => openGoal()}><Plus /> New goal</Button>}
+                {bot && showBotHome && <Button variant={homeOpen ? "secondary" : "ghost-muted"} size="sm"
+                  aria-expanded={homeOpen} onClick={toggleHome}><PanelRight className="-scale-x-100" /> {homeLabel}</Button>}
+              </div>
+          </header>
+          <div className="workspace-body">
+            <main className="workspace-content">
+              {file && <BotFileViewer key={`${file.botId}/${file.path}`} botId={file.botId} path={file.path} call={call}
+                close={() => setFile(undefined)} openFile={switchFile} />}
+              <div className="bot-workspace-route" hidden={!!file}>
+              {showingBots && <BotDirectory workspace={workspace} active={active} selected={botDetailsOpen || compactHome ? bot?.id : undefined}
+                call={call} timers={timers} openSchedule={() => { setScheduleBot(""); selectActivity("routines"); }}
+                openTeam={botNavigation.openTeam} openBoard={openTeamBoard}
+                inspect={inspectBot} configure={profile => setEditor({ type: "bot", bot: profile })}
+                automate={profile => setEditor({ type: "bot", bot: profile, initialTab: "automations" })}
+                chat={openBotChat} askController={askController} createWorker={createBot}
+                openTask={task => { selectBot(task.botId); openTask(task); }} openRun={openRun} />}
+              {showingChat && bot && <Conversation bot={bot} inherited={workspace.preferences.sharedModel} thread={thread} tasks={tasks} target={target}
+                  roster={workspace.bots} openWorker={openBotChat} configureWorker={profile => setEditor({ type: "bot", bot: profile, initialTab: "access" })}
+                  autoOpenVisual={workspace.preferences.visualBrowser?.openPanel !== false} approvedGuestView={approvedGuestView}
+                  busy={!!thread && active.includes(thread.id)} sending={!!thread && sending.includes(thread.id)}
+                  waitingForApproval={conversationApprovals.some(item => item.origin.kind === "bot" && item.origin.id === thread?.id)}
+                  voiceSettings={() => setEditor({ type: "settings", section: "voice" })}
+                  onNew={chooseChat}
+                  onFiles={files => changeThread(value => ({ ...value, files }))}
+                  onSend={sendMessage} onCreateTask={createTaskFrom}
+                  onTask={openTask} onRun={runStorageTask} onSchedule={scheduleTask}
+                  key={bot.id} call={call} credentials={() => setEditor({ type: "settings", section: "credentials" })}
+                  onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
+                    profile.id === bot.id ? { ...profile, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}
+              {activity === "goals" && <Goals workspace={workspace} call={call} view={goalView} select={setGoalView}
+                board={openTeamBoard} openWorker={openBotChat} />}
+              {activity === "tasks" && <TaskBoard workspace={workspace} active={active} scope={boardGoal} setScope={setBoardGoal}
+                timers={timers} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
+                goal={openGoal} ask={() => askController()} openSource={task => { if (task.threadId) selectThread(task.threadId, task.messageId); }} />}
+              {activity === "routines" && <RoutineCalendar bots={workspace.bots} botFilter={scheduleScope} filterByBot={filterSchedule}
+                tasks={workspace.tasks} routines={workspace.routines} recentRuns={workspace.runs} timers={timers} timerPending={timerPending}
+                actions={{
+                  add: addCalendarRoutine,
+                  edit: entry => entry.routine ? editRoutine(entry.routine) : setEditor({ type: "bot", bot: entry.bot, initialTab: "automations" }),
+                  toggle: (entry, active) => {
+                    if (entry.routine) void call({ op: "automation-toggle", id: entry.routine.id, paused: !active });
+                    else void changeTimer(entry.bot.id, active);
+                  },
+                  run: entry => { if (entry.routine) void runAutomation(entry.routine); },
+                  openRun,
+                }} />}
+              </div>
+            </main>
+            {home && wide && homeOpen && <aside className="home-pane" aria-label={homeLabel}>{home}</aside>}
+          </div>
+        </> : <main className="empty-workspace"><Button onClick={createBot}><Plus /> New bot</Button></main>}
+      </div>}
+      {!wide && compactHome && showBotHome && home &&
+        <Overlay title={homeLabel} open close={() => setCompactHome(false)} side>{home}</Overlay>}
+      {settingsPage}
+      <RemoteFolderPicker />
+      {!!conversationApprovals.length && <ConversationApprovalNotice key={conversationApprovals[0].id} approval={conversationApprovals[0]}
+        count={conversationApprovals.length} call={call} onApproved={approval => {
+          if (approval.action === "ryoport-view") setApprovedGuestView(approval);
+        }} />}
+      <div role="status" aria-live="polite" className="status-announcement">{(error || notice) && <div>{error || notice}</div>}</div>
+      {editor?.type === "search" && <SearchWorkspace workspace={workspace} close={closeEditor} selectBot={inspectBot} selectThread={selectThread} />}
+      {editor?.type === "choose-chat" && <ChooseChatBot bots={workspace.bots} close={closeEditor} choose={addThread} create={createBot} />}
+      {editor?.type === "task" && <TaskEditor key={editor.task.id} task={editor.task}
+        existing={workspace.tasks.some(item => item.id === editor.task.id)} close={closeEditor} save={saveTask}
+        remove={() => setConfirm({ title: "Delete this task?", description: "Its linked routines will also be removed.", accept: () => {
+          const id = editor.task.id;
+          setWorkspace(state => ({ ...state, tasks: state.tasks.filter(item => item.id !== id), routines: state.routines.filter(item => item.taskId !== id) }));
+          closeEditor();
+        } })} />}
+      {editor?.type === "routine" && <RoutineEditor key={editor.routine.id} routine={editor.routine} owners={editor.chooseBot ? workspace.bots.filter(b => b.id !== controllerBotId) : undefined}
+        tasks={workspace.tasks.filter(task => !task.assignment && task.botId !== controllerBotId && (editor.chooseBot || task.botId === editor.routine.botId) && (task.action || task.detail.trim()))}
+        existing={workspace.routines.some(item => item.id === editor.routine.id)} close={closeEditor} save={saveRoutine}
+        remove={() => setConfirm({ title: "Delete this routine?", description: "Its task and past runs stay in the workspace.", accept: () => {
+          setWorkspace(state => ({ ...state, routines: state.routines.filter(item => item.id !== editor.routine.id) }));
+          closeEditor();
+        } })} />}
+      {confirm && <Overlay title={confirm.title} description={confirm.description} open close={() => setConfirm(undefined)} footer={
+        <><Button variant="outline" onClick={() => setConfirm(undefined)}>Cancel</Button>
+          <Button variant="destructive" onClick={() => { confirm.accept(); setConfirm(undefined); }}>Delete</Button></>}>{null}</Overlay>}
+    </div></RyokuHost>
+  );
+}

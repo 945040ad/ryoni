@@ -1,0 +1,216 @@
+import { Tooltip as ProjectTooltip } from "@base-ui/react/tooltip";
+import {
+  CaretRightIcon as ChevronRight, WarningCircleIcon as CircleAlert, GitBranchIcon as GitBranch,
+  GitForkIcon as GitFork, LaptopIcon as Laptop, LinkSimpleIcon as Link2,
+  SidebarSimpleIcon as PanelLeftClose, MagnifyingGlassIcon as Search, NotePencilIcon as SquarePen,
+} from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { displayOmpTitle, type OmpChat, type OmpChatModel } from "../omp-chat-api";
+import { parseRyoniChatLink } from "../chat-links-api";
+import type { OmpProjectInfo } from "../omp-project-api";
+import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity,
+  type OmpThreadSection, type OmpThreadState } from "../omp-thread-state";
+import { Button } from "../ui/button";
+import { ProviderMark } from "../ui/provider-mark";
+import { Overlay } from "../ui/overlay";
+import { Tooltip } from "../ui/tooltip";
+import { OmpProjectMenu, ProjectIcon, projectName, type ProjectScope } from "./omp-project-menu";
+import { OmpThreadMenu } from "./omp-thread-menu";
+
+const settledPageSize = 20;
+const briefDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const sections = { active: "Active", working: "Working", snoozed: "Snoozed", settled: "Settled" } as const;
+export function chatMatchesProject(chat: OmpChat, scope: ProjectScope) {
+  return scope === undefined || (scope === null ? !!chat.local : !chat.local && chat.cwd === scope);
+}
+
+function briefAge(updated: number, now: number) {
+  const age = Math.max(0, now - updated);
+  const minutes = Math.floor(age / 60_000);
+  const hours = Math.floor(age / 3_600_000);
+  const days = Math.floor(age / 86_400_000);
+  if (!minutes) return "Now";
+  if (!hours) return `${minutes}m`;
+  if (!days) return `${hours}h`;
+  return days < 7 ? `${days}d` : briefDate.format(updated);
+}
+
+function wakeLabel(at: number, now: number) {
+  if (at >= indefiniteSnooze) return "Indefinite";
+  return new Date(at).toDateString() === new Date(now).toDateString() ? timeOnly.format(at) : shortWake.format(at);
+}
+const shortWake = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+type LoadProjectInfo = (path: string) => Promise<OmpProjectInfo | undefined>;
+
+function ProjectHint({ path, chats, load, disabled, children }: {
+  path: string; chats: OmpChat[]; load: LoadProjectInfo; disabled: boolean; children: ReactNode;
+}) {
+  const [info, setInfo] = useState<OmpProjectInfo>();
+  const lastRequest = useRef(0);
+  const lastUpdate = chats.reduce((latest, chat) => Math.max(latest, chat.updated), 0);
+  return <ProjectTooltip.Root disabled={disabled} onOpenChange={open => {
+    if (!open || Date.now() - lastRequest.current < 15_000) return;
+    lastRequest.current = Date.now();
+    void load(path).then(setInfo).catch(() => { lastRequest.current = 0; });
+  }}>
+    <ProjectTooltip.Trigger render={<div className="omp-project-hint-trigger" />}>{children}</ProjectTooltip.Trigger>
+    <ProjectTooltip.Portal><ProjectTooltip.Positioner className="omp-project-hint-positioner" side="right" align="start" sideOffset={10} collisionPadding={8}>
+      <ProjectTooltip.Popup className="omp-project-hint">
+        <strong><ProjectIcon path={path} />{projectName(path)}</strong>
+        <code>{path}</code>
+        {info?.origin && <div className="omp-project-hint-origin"><Link2 size={12} /><span>{info.origin}</span></div>}
+        <div><span>{chats.length} {chats.length === 1 ? "chat" : "chats"}</span>
+          {info?.branch && <span><GitBranch size={12} />{info.branch}</span>}
+          {info?.worktrees !== undefined && info.worktrees > 1 && <span><GitFork size={12} />{info.worktrees} worktrees</span>}
+          {lastUpdate > 0 && <span>Updated {fullDate.format(lastUpdate)}</span>}</div>
+      </ProjectTooltip.Popup>
+    </ProjectTooltip.Positioner></ProjectTooltip.Portal>
+  </ProjectTooltip.Root>;
+}
+
+function ThreadRow({ chat, state, activity, selected, section, localHost, activeModel, now, choose, organize, custom, copy }: {
+  chat: OmpChat; state?: OmpThreadState; activity?: OmpThreadActivity; selected: boolean; section: OmpThreadSection;
+  localHost: string; activeModel?: OmpChatModel;
+  now: number; choose: () => void; organize: (action: OmpThreadAction, until?: number) => void; custom: () => void;
+  copy: (value: string, label: string) => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const title = displayOmpTitle(chat.title);
+  const updated = threadActivityTime(chat.updated, state, activity, now);
+  const snooze = section === "snoozed" ? state?.snoozedUntil : undefined;
+  const project = chat.local ? null : chat.cwd;
+  const model = (selected ? activeModel : undefined) ?? chat.model;
+  return <li className="omp-thread-row" data-current={selected || undefined} data-menu-open={menu || undefined}>
+    <Tooltip side="right" disabled={menu} label={title} target={<button type="button" className="omp-project-chat"
+      aria-label={title} aria-current={selected ? "page" : undefined} onClick={choose} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
+      <span className="omp-thread-meta"><ProjectIcon path={project} />
+        <span>{project ? projectName(project) : "No project"}</span>
+        {snooze && snooze >= indefiniteSnooze ? <small className="omp-thread-age">{wakeLabel(snooze, now)}</small>
+          : <time className="omp-thread-age" dateTime={new Date(snooze ?? updated).toISOString()}>
+            {snooze ? wakeLabel(snooze, now) : briefAge(updated, now)}</time>}
+      </span>
+      <span className="omp-thread-title">{title}</span>
+      <span className="omp-thread-meta omp-thread-location"><Laptop size={12} /><span>{localHost}</span>
+        {activity?.attention && <CircleAlert size={12} className="omp-thread-attention" role="img" aria-label="Needs input" />}
+        {activity?.working && !activity.attention && <span className="omp-project-thread-progress" aria-label="Working" />}
+        <ProviderMark provider={model?.provider} size={13} />
+      </span>
+    </button>} />
+    <OmpThreadMenu title={title} chatId={chat.id} open={menu} setOpen={setMenu} section={section} state={state} activity={activity} action={organize} custom={custom} copy={copy} />
+  </li>;
+}
+
+function ThreadShelf({ name, total, forceOpen, defaultOpen = false, children }: {
+  name: string; total: number; forceOpen: boolean; defaultOpen?: boolean; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const list = useId();
+  const expanded = open || forceOpen;
+  if (!total) return null;
+  return <section className="omp-thread-shelf" aria-label={name}>
+    <button className="omp-thread-shelf-toggle" type="button" aria-expanded={expanded} aria-controls={list}
+      onClick={() => setOpen(value => !value)}>
+      <ChevronRight size={13} aria-hidden="true" /><span>{name}</span><small>{total}</small>
+    </button>
+    <div id={list} hidden={!expanded}>{expanded && children}</div>
+  </section>;
+}
+
+export function OmpProjectSidebar({ chats, registered, hidden, states, activity, autoSettleDays, query, setQuery, search, selected, scope, localHost, activeModel, copyThread,
+  chooseScope, chooseChat, organize, refresh, loading, creating, create, addFolder, clone, createProject, hide, open, close, projectInfo, children, footer }: {
+  chats?: OmpChat[]; registered?: string[]; hidden?: string[]; states?: Record<string, OmpThreadState>;
+  activity: Record<string, OmpThreadActivity>; autoSettleDays: number | null;
+  localHost: string; activeModel?: OmpChatModel;
+  query: string; setQuery: (query: string) => void; search: RefObject<HTMLInputElement | null>; selected: string; scope: ProjectScope;
+  chooseScope: (scope: ProjectScope) => void; chooseChat: (chat: OmpChat) => void;
+  copyThread: (value: string, label: string) => void;
+  organize: (chat: OmpChat, action: OmpThreadAction, until?: number) => Promise<boolean>;
+  refresh: () => void; loading: boolean; creating: boolean; create: () => void;
+  addFolder: () => void; clone: (source?: "github") => void; createProject: () => void; hide: (cwd: string) => void;
+  open: boolean; close: () => void; projectInfo: LoadProjectInfo; children?: ReactNode; footer?: ReactNode;
+}) {
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const [settledLimit, setSettledLimit] = useState(settledPageSize);
+  const [custom, setCustom] = useState<OmpChat>();
+  const [customError, setCustomError] = useState("");
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => { setSettledLimit(settledPageSize); }, [scope]);
+
+  const term = query.trim().toLocaleLowerCase();
+  const reference = parseRyoniChatLink(query);
+  const ignored = new Set(hidden);
+  const available = (chats ?? []).filter(chat => !ignored.has(chat.cwd));
+  const projects = [...new Set([...(registered ?? []), ...available.flatMap(chat => chat.local ? [] : [chat.cwd])])]
+    .filter(path => !ignored.has(path));
+  const projectChats = available.filter(chat => chatMatchesProject(chat, scope));
+  const sorted = projectChats.filter(chat => !term || displayOmpTitle(chat.title).toLocaleLowerCase().includes(term) ||
+    chat.id.toLocaleLowerCase() === (reference?.kind === "omp" ? reference.id.toLocaleLowerCase() : term))
+    .sort((left, right) => threadActivityTime(right.updated, states?.[right.id], activity[right.id], now) -
+      threadActivityTime(left.updated, states?.[left.id], activity[left.id], now));
+  const groups: Record<OmpThreadSection, OmpChat[]> = { active: [], working: [], snoozed: [], settled: [] };
+  for (const chat of sorted) groups[threadSection(chat.updated, states?.[chat.id], activity[chat.id], autoSettleDays, now)].push(chat);
+  groups.snoozed.sort((a, b) => (states?.[a.id]?.snoozedUntil ?? 0) - (states?.[b.id]?.snoozedUntil ?? 0));
+  const list = (section: OmpThreadSection, rows: OmpChat[]) => <ul className="omp-thread-list" aria-label={`${sections[section]} chats`}>
+    {rows.map(chat => <ThreadRow key={chat.id} chat={chat} selected={chat.id === selected} section={section} state={states?.[chat.id]}
+      activity={activity[chat.id]} localHost={localHost} activeModel={activeModel} now={now} choose={() => chooseChat(chat)} copy={copyThread}
+      organize={(action, until) => { void organize(chat, action, until); }} custom={() => { setCustomError(""); setCustom(chat); }} />)}
+  </ul>;
+
+  const picker = <OmpProjectMenu projects={projects} scope={scope} choose={chooseScope} onMenuOpen={setProjectMenuOpen}
+    folder={addFolder} clone={clone} create={createProject} refresh={refresh} hide={typeof scope === "string" ? () => hide(scope) : undefined} />;
+  async function snoozeCustom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!custom) return;
+    const until = new Date(String(new FormData(event.currentTarget).get("wake"))).getTime();
+    if (!Number.isFinite(until) || until <= Date.now()) { setCustomError("Choose a future date and time."); return; }
+    if (await organize(custom, "snooze", until)) setCustom(undefined);
+    else setCustomError("Could not snooze this chat.");
+  }
+
+  return <>
+    {open && <button className="nav-scrim" aria-label="Dismiss OMP chat list" onClick={close} />}
+    <aside className="sidebar execution-sidebar" data-expanded={open || undefined} aria-label="Chats and bots">
+      <div className="omp-project-toolbar">
+        <label className="omp-search"><Search size={14} /><input ref={search} type="search" aria-label="Find OMP chat" placeholder="Search chats"
+          value={query} onChange={event => setQuery(event.target.value)} /></label>
+        {typeof scope === "string" ? <ProjectHint key={scope} path={scope} chats={projectChats} load={projectInfo} disabled={projectMenuOpen}>{picker}</ProjectHint> : picker}
+        <Button size="icon-sm" variant="ghost-muted" title="New chat" tooltipShortcut="Ctrl+N" aria-keyshortcuts="Control+N"
+          aria-label="New OMP conversation" disabled={creating} onClick={create}><SquarePen /></Button>
+        <Button className="close-nav" size="icon-xs" variant="ghost-muted" aria-label="Close OMP sidebar" onClick={close}><PanelLeftClose /></Button>
+      </div>
+      <div className="sidebar-scroll omp-sidebar-scroll">
+        <section aria-label="Project conversations" className="omp-project-shelves">
+          {!!groups.active.length && <section aria-label="Active" className="omp-thread-shelf">
+            {list("active", groups.active)}
+          </section>}
+          <ThreadShelf key={`${scope}-working`} name="Working" total={groups.working.length} defaultOpen forceOpen={!!term}>{list("working", groups.working)}</ThreadShelf>
+          <ThreadShelf key={`${scope}-snoozed`} name="Snoozed" total={groups.snoozed.length} forceOpen={!!term}>{list("snoozed", groups.snoozed)}</ThreadShelf>
+          {!sorted.length && <p className="sidebar-empty">{loading ? "Finding chats…" : term ? "No matching chats." : "No chats yet."}</p>}
+        </section>
+        <div className="omp-sidebar-dock">
+          <ThreadShelf key={`${scope}-settled`} name="Settled" total={groups.settled.length} forceOpen={!!term}>
+            {list("settled", term ? groups.settled : groups.settled.slice(0, settledLimit))}
+            {!term && groups.settled.length > settledLimit && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
+              onClick={() => setSettledLimit(value => value + settledPageSize)}>Show more settled chats</Button>}
+          </ThreadShelf>
+          {children}
+          {footer}
+        </div>
+      </div>
+    </aside>
+    {custom && <Overlay open close={() => setCustom(undefined)} title="Snooze until">
+      <form className="omp-snooze-form" onSubmit={snoozeCustom}>
+        <label>Wake time<input type="datetime-local" name="wake" required autoFocus /></label>
+        {customError && <p role="alert">{customError}</p>}
+        <Button type="submit" size="sm">Snooze chat</Button>
+      </form>
+    </Overlay>}
+  </>;
+}

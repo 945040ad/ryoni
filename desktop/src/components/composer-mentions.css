@@ -1,0 +1,17 @@
+.composer-references { display: flex; align-self: stretch; flex-wrap: wrap; gap: 4px; padding: 6px 8px 0; }
+.composer-reference { display: flex; align-items: center; gap: 5px; max-width: 196px; min-width: 0; min-height: 23px; padding: 0 3px 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--muted); font-size: 11px; }
+.composer-reference > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.composer-reference svg { flex: none; }
+.composer-reference > button { flex: none; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 3px; }
+.composer-reference > button:is(:hover, :focus-visible) { background: var(--hover); color: var(--ink); }
+.composer-mentions { position: absolute; z-index: 18; bottom: calc(100% + 6px); left: 0; width: min(345px, 100%); overflow: hidden; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 20px var(--scrim); }
+.composer-mentions > header { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.composer-mentions-list { max-height: min(284px, 38vh); padding: 4px; overflow: auto; overscroll-behavior: contain; }
+.composer-mentions-list > [role="option"] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 7px; min-height: 29px; border-radius: 5px; cursor: pointer; }
+.composer-mentions-list > [aria-selected="true"] { background: var(--hover); }
+.composer-mentions-list :is(small, svg), .composer-mentions-list > p { color: var(--muted); }
+.composer-mentions-list :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-mentions-list strong { font-weight: 570; font-size: 12px; }
+.composer-mentions-list small, .composer-mentions-list > p { font-size: 10px; }
+.composer-mentions-list > p { padding: 7px; }
+.composer-group:has(.composer-mentions) { overflow: visible; }

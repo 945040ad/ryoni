@@ -1,0 +1,380 @@
+import { MessageTimeline } from "./message-timeline";
+import { PromptActions, PromptText } from "./prompt-actions";
+import { isChatMedia, SentChatImages, useChatImages } from "./chat-images";
+import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-input";
+import { VoiceComposerControl, type VoiceSubmitHandle } from "./voice-composer-control";
+import { ChatAccessMenu, type ChatAccessChoice } from "./chat-access-menu";
+import type { OmpImage } from "../chat-images-api";
+import { useResolvedBotModel } from "./model-fields";
+import type { EngineCall } from "../engine-api";
+import type { ComposerMentionRef } from "../composer-mentions-api";
+import type { OmpModelRow } from "../omp-chat-api";
+import type { OmpTranscriptMessage } from "../omp-transcript-api";
+import { useComposerMentions } from "./composer-mentions";
+import { OmpModelPicker } from "./omp-model-picker";
+import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse } from "./omp-transcript";
+import { useRecoverableDraft } from "../chat-recovery";
+import { LiveTurnStatus } from "./live-turn-status";
+import { useVisualWorkspace, VisualWorkspace, VisualWorkspaceButton } from "./visual-workspace";
+import type { ConversationApproval } from "../conversation-tools-api";
+import type { OmpLiveState } from "../omp-chat-api";
+import {
+  ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CalendarDotsIcon as CalendarClock,
+  CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
+  CircleNotchIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
+  PlusIcon as Plus, SquareIcon, XIcon as X,
+} from "@phosphor-icons/react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { botAccess, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
+import { ControllerAnswer } from "./controller-answer";
+import { BotPortrait, characterOf } from "../ui/bot-portrait";
+import { BotItemStatusIcon } from "../ui/bot-item-icon";
+import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon } from "../ui/input-group";
+import "./bot-conversation.css";
+
+const transcriptDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+function TranscriptDate({ at }: { at: number }) {
+  return <div className="conversation-date">
+    <time dateTime={new Date(at).toISOString()}>{transcriptDate.format(at)}</time><span />
+  </div>;
+}
+
+interface Props {
+  bot: Bot;
+  roster: Bot[];
+  openWorker: (worker: Bot) => void;
+  configureWorker: (worker: Bot) => void;
+  inherited: ModelSelection;
+  thread?: Thread;
+  tasks: Task[];
+  target?: string;
+  busy: boolean;
+  sending: boolean;
+  waitingForApproval: boolean;
+  autoOpenVisual: boolean;
+  approvedGuestView?: ConversationApproval;
+  onNew: () => void;
+  onFiles: (files: Attachment[]) => void;
+  onSend: (text: string, mentions: ComposerMentionRef[], images: OmpImage[]) => Promise<boolean>;
+  onCreateTask: (message: Message) => void;
+  onTask: (task: Task) => void;
+  onRun: (task: Task) => void;
+  onSchedule: (task: Task) => void;
+  call: EngineCall;
+  onModel: (model?: OmpModelRow) => void;
+  credentials: () => void;
+  voiceSettings?: () => void;
+}
+
+function FileChip({ file, remove }: { file: Attachment; remove?: () => void }) {
+  const size = file.size < 1024 ? `${file.size} B` : `${Math.ceil(file.size / 1024)} KB`;
+  return (
+    <span className="file-chip" title={`${file.path ?? file.name} (${size})`}>
+      <FileText size={14} /><span>{file.name}</span>
+      {remove && <Button variant="ghost-muted" size="icon-micro" onClick={remove} aria-label={`Remove ${file.name}`}><X /></Button>}
+    </span>
+  );
+}
+
+function TaskCard({ task, open, run, schedule }: { task: Task; open: () => void; run: () => void; schedule: () => void }) {
+  return (
+    <div className="message-task">
+      <BotItemStatusIcon status={task.status === "review" ? "needs_you" : task.status} />
+      <button className="text-link" onClick={open}>{task.title}</button>
+      <div className="row-actions">
+        <Button size="icon-xs" variant="ghost-muted" aria-label={`Schedule ${task.title}`} title="Schedule task"
+          disabled={!task.action && !task.detail.trim()} onClick={schedule}><CalendarClock /></Button>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={`Run ${task.title}`} title="Run task" disabled={!task.action} onClick={run}><Play /></Button>
+      </div>
+    </div>
+  );
+}
+
+export function Conversation(props: Props) {
+  const [modelOpen, setModelOpen] = useState(false);
+  const [changingAccess, setChangingAccess] = useState(false);
+  const { bot, thread, tasks, target } = props;
+  const showDefault = bot.provider === "auto" || (bot.id === controllerBotId && props.roster.some(worker => worker.provider === "auto"));
+  const inheritedModel = useResolvedBotModel(props.call, props.inherited, undefined, bot.provider === "auto" ? bot.id : undefined, showDefault);
+  const viewport = useRef<HTMLDivElement>(null);
+  const readingThread = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const composer = useRef<ComposerInputHandle>(null);
+  const composerForm = useRef<HTMLFormElement>(null);
+  const voice = useRef<VoiceSubmitHandle>(null);
+  const [dictating, setDictating] = useState(false);
+  const followBottom = useRef(true);
+  const currentThread = useRef("");
+  const [atBottom, setAtBottom] = useState(true);
+  const [dropActive, setDropActive] = useState(false);
+  const messages = thread?.messages;
+  const last = messages?.at(-1);
+  const [wire, setWire] = useState<{ id: string; state: OmpLiveState }>();
+  const live = wire && wire.id === thread?.id && wire.state.busy ? wire.state : undefined;
+  const busy = props.busy || !!live;
+  const waiting = live || (busy || props.sending ? {
+    busy: true, status: props.sending ? "Sending your message" : "Opening the bot workspace",
+  } : undefined);
+  const hasLiveOutput = live?.streamParts?.length
+    ? live.streamParts.some(part => part.kind === "activity" || (part.kind !== "prompt" && part.text.trim()))
+    : !!(live?.stream?.trim() || live?.streamThinking?.trim() || live?.streamActivity?.some(row => row.kind !== "reasoning"));
+  const character = characterOf(bot);
+  const visual = useVisualWorkspace(thread ? `bot-${thread.id}` : "", live?.streamActivity, props.autoOpenVisual, props.approvedGuestView);
+
+  useEffect(() => {
+    if (!thread?.id) return;
+    const id = thread.id;
+    const watch = () => window.ryoni?.watchOmpChat(id, state => {
+      if (!state) {
+        stop?.();
+        retry = window.setTimeout(() => { stop = watch(); }, 600);
+        return;
+      }
+      setWire({ id, state });
+    }, "bot");
+    let retry: number | undefined;
+    let stop = watch();
+    return () => { stop?.(); window.clearTimeout(retry); };
+  }, [thread?.id]);
+  const call = props.call;
+  const threadId = thread?.id;
+  const persistDraft = useCallback(async (text: string) => !!await call({ op: "draft", botId: bot.id, threadId, text, background: true }), [call, bot.id, threadId]);
+  const recoveryKey = threadId ? `bot-${threadId}` : "";
+  const draft = useRecoverableDraft(recoveryKey, thread?.draft ?? "", persistDraft);
+  const mentions = useComposerMentions({ value: draft.value, change: draft.edit, input: composer,
+    scope: { botId: bot.id }, identity: thread?.id ? `${bot.id}/${thread.id}` : bot.id, call: props.call });
+  const imageDraft = useChatImages(thread?.id ?? "", composer);
+  const hasDraft = !!(draft.value.trim() || thread?.files.length || imageDraft.images.length);
+  const sendReady = !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
+
+  async function changeAccess(permission: ChatAccessChoice) {
+    if (!thread || changingAccess) return;
+    setChangingAccess(true);
+    try { await props.call({ op: "bot-chat-access", botId: bot.id, threadId: thread.id, permission }); }
+    finally { setChangingAccess(false); }
+  }
+
+  function jump(instant = false) {
+    const scroll = viewport.current;
+    if (!scroll) return;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroll.scrollTo({ top: scroll.scrollHeight, behavior: instant || reduce ? "instant" : "smooth" });
+  }
+
+  useLayoutEffect(() => {
+    if (currentThread.current !== thread?.id) {
+      currentThread.current = thread?.id ?? "";
+      followBottom.current = true;
+    }
+    const item = target ? document.getElementById(`message-${target}`) : null;
+    if (item) {
+      item.scrollIntoView({ block: "center", behavior: "instant" });
+    } else if (followBottom.current) {
+      jump(true);
+    }
+  }, [thread?.id, target, last?.id, thread?.files.length, live]);
+
+  useLayoutEffect(() => {
+    const pane = viewport.current;
+    const content = readingThread.current;
+    if (!pane || !content || target) return;
+    const resize = new ResizeObserver(() => {
+      if (followBottom.current) pane.scrollTop = pane.scrollHeight;
+    });
+    resize.observe(content);
+    return () => resize.disconnect();
+  }, [target]);
+
+  function attach(files: FileList | null) {
+    if (!files?.length || props.sending) return;
+    const incoming = Array.from(files);
+    void imageDraft.add(incoming.filter(isChatMedia));
+    const local = !window.ryoni?.currentEnvironment();
+    const items = incoming.filter(file => !isChatMedia(file)).map(file => ({
+      id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, size: file.size,
+      path: local ? window.ryoni?.filePath(file) || undefined : undefined,
+    }));
+    const attached = new Map((thread?.files ?? []).map(file => [file.id, file]));
+    if (items.length) {
+      items.forEach(file => attached.set(file.id, file));
+      props.onFiles([...attached.values()]);
+    }
+    setDropActive(false);
+  }
+
+  async function submit(event: { preventDefault: () => void }) {
+    event.preventDefault();
+    if (!sendReady || voice.current?.finalize(() => composerForm.current?.requestSubmit()) || !hasDraft) return;
+    followBottom.current = true;
+    const outgoing = imageDraft.images;
+    if (await props.onSend(draft.value, mentions.selected, outgoing)) {
+      draft.clear(draft.value);
+      mentions.clear();
+      imageDraft.remove(outgoing.map(image => image.id));
+    }
+  }
+
+  function renderMessage(message: OmpTranscriptMessage) {
+    const task = tasks.find(item => item.id === message.taskId);
+    const madeTask = tasks.some(item => item.messageId === message.id);
+    if (message.role === "event") return (
+      <div id={`message-${message.id}`}>
+        {!!message.activity?.length && <div className="message-event-activity"><OmpActivityGroup items={message.activity} /></div>}
+        <div className="message-event" data-failed={message.failed || undefined}>
+          {message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
+          <span>{message.failed && message.run && <strong>{message.run === "connector" ? "Connector run failed. " : message.run === "scheduled" ? "Scheduled run failed. " : "Task run failed. "}</strong>}{message.text}</span>
+          {task && <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(task)}>View task</Button>}
+        </div>
+      </div>
+    );
+    if (message.role === "user") return (
+      <div className="user-message" data-prompt-target={target === message.id || undefined} id={`message-${message.id}`}>
+        <div className="user-bubble">
+          <SentChatImages images={message.images} />
+          {message.text && <PromptText text={message.text} />}
+          {!!message.files?.length && <div className="file-row">{message.files.map(file => <FileChip key={file.id} file={file} />)}</div>}
+        </div>
+        <PromptActions at={message.at} text={message.text} reference={thread ? { kind: "bot", botId: bot.id, id: thread.id, prompt: message.id } : undefined}>
+          {bot.id !== controllerBotId && message.text && !madeTask && <Button size="icon-micro" variant="ghost-muted"
+            aria-label="Create task from message" title="Create task from message" onClick={() => props.onCreateTask(message)}><ListPlus /></Button>}
+        </PromptActions>
+      </div>
+    );
+    return (
+      <article className="bot-message" id={`message-${message.id}`}>
+        <BotPortrait character={character} />
+        <div className="message-body">
+          <div className="message-meta"><strong>{bot.name}</strong><time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>
+            {message.preview && <small>Example</small>}
+            {message.run === "scheduled" && <small>Scheduled run</small>}
+            {message.run === "connector" && <small>Connector run</small>}
+            {message.model && <small title={providerName(message.model.provider)}>{message.model.id}</small>}
+            {message.tool === "storage-review" && <small>Downloads reviewed</small>}
+          </div>
+          <OmpActivityGroup items={message.activity} />
+          {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
+            defaultModel={inheritedModel.model?.name || inheritedModel.model?.id || props.inherited.model}
+            open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} />}
+          {task && <TaskCard task={task} open={() => props.onTask(task)} run={() => props.onRun(task)} schedule={() => props.onSchedule(task)} />}
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <div className="visual-chat-layout">
+    <div className="conversation bot-conversation" data-dropping={dropActive || undefined}
+      onDragOver={event => { if (event.dataTransfer.types.some(type => type === "Files" || type === "text/uri-list")) { event.preventDefault(); setDropActive(true); } }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropActive(false); }}
+      onDrop={event => {
+        event.preventDefault();
+        setDropActive(false);
+        if (!props.sending && !imageDraft.attachUri(event.dataTransfer)) attach(event.dataTransfer.files);
+      }}>
+      <div className="bot-transcript-viewport">
+      <div ref={viewport} className="conversation-scroll" onScroll={event => {
+        const scroll = event.currentTarget;
+        const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 44;
+        followBottom.current = near;
+        setAtBottom(near);
+      }}>
+        <div className="reading-thread" ref={readingThread}>
+          {messages?.length ? (
+            <>
+              {messages.map((message, index) => {
+                const previous = messages[index - 1];
+                const separator = !previous || new Date(previous.at).toDateString() !== new Date(message.at).toDateString();
+                return <Fragment key={message.id}>
+                  {separator && <TranscriptDate at={message.at} />}
+                  {renderMessage(message)}
+                </Fragment>;
+              })}
+            </>
+          ) : !waiting && (
+            <div className="empty-chat bot-chat-intro">
+              <BotPortrait character={character} icon={bot.icon} animate />
+              <h2>{`Chat with ${bot.name}`}</h2>
+              {bot.purpose && <p>{bot.purpose}</p>}
+              {!thread && <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button>}
+            </div>
+          )}
+          {waiting && (hasLiveOutput
+            ? <OmpLiveResponse output={waiting} name={bot.name} mark={<BotPortrait character={character} working />} />
+            : <article className="bot-message bot-reply-pending" aria-label={`${bot.name} is preparing a reply`}>
+              <BotPortrait character={character} working />
+              <div className="message-body">
+                <div className="message-meta"><strong>{bot.name}</strong></div>
+                <div className="bot-reply-pending-copy"><span>Preparing a reply</span><i /><i /><i /></div>
+              </div>
+            </article>)}
+        </div>
+      </div>
+      <MessageTimeline key={thread?.id} messages={(messages ?? []).filter(message => message.role === "user" && !message.preview && !message.source &&
+        !message.text.startsWith("Configured workflow:\n"))} viewport={viewport} jump={() => { followBottom.current = false; }} />
+      </div>
+      <div className="composer-footer">
+        {!atBottom && <Button className="jump-to-latest" variant="outline" size="compact" onClick={() => jump()}><ArrowDown /> Latest</Button>}
+        {(waiting || props.waitingForApproval) && <LiveTurnStatus key={thread?.id} output={waiting ?? { busy: true }}
+          waiting={props.waitingForApproval ? "approval" : undefined} />}
+        <form className="composer" ref={composerForm} onSubmit={submit}>
+          <InputGroup className="composer-group" aria-label="Message composer">
+            {mentions.popup}
+            {mentions.chips}
+            {imageDraft.busy && <small className="chat-image-preparing" role="status">Preparing attachment…</small>}
+            {imageDraft.error && <p className="chat-image-error" role="alert">{imageDraft.error}</p>}
+            {imageDraft.images.some(image => image.videoPath) && bot.id !== controllerBotId && (thread?.permission ?? botAccess(bot)) === "read-only" && (
+              <small className="chat-image-preparing">The original video is linked. To convert it, choose Ask for approval or Full access.</small>
+            )}
+            {thread?.files.some(file => !file.path) && <small className="chat-image-error" role="alert">File path unavailable. Reattach the local file or import it into the remote bot’s Files.</small>}
+            {!!thread?.files.length && <InputGroupAddon align="block-start" className="file-row draft-files">
+              {thread.files.map(file => <FileChip key={file.id} file={file} remove={props.sending ? undefined : () => props.onFiles(thread.files.filter(item => item.id !== file.id))} />)}
+            </InputGroupAddon>}
+            <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
+              placeholder={`Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={draft.edit} onImages={imageDraft.update}
+              onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
+                return props.sending || imageDraft.paste(event) || mentions.paste(event, selection);
+              }}
+              onKeyDown={event => {
+                if (mentions.keys(event)) return;
+                if (event.key === "Enter" && !event.shiftKey && !event.isComposing) void submit(event);
+              }} />
+            <InputGroupAddon align="block-end" className="composer-tools">
+              <input ref={input} type="file" multiple hidden onChange={event => { attach(event.target.files); event.target.value = ""; }} />
+              <Button variant="ghost-muted" size="icon-sm" aria-label="Attach files" title="Attach files" disabled={props.sending} onClick={() => input.current?.click()}><Paperclip /></Button>
+              {thread && <VisualWorkspaceButton open={!!visual.surface} click={() => visual.select(visual.surface ? undefined : "browser")} />}
+              <span className="omp-composer-divider" />
+              <OmpModelPicker call={props.call} model={bot.provider !== "auto" ? { provider: bot.provider, id: bot.model, name: bot.model || "Provider default" } : inheritedModel.model}
+                onPick={async ({ provider, id }) => { props.onModel({ provider, id }); return true; }}
+                modelEffort={{ value: bot.thinkingLevel, change: async thinkingLevel => {
+                  const model = bot.provider !== "auto" ? { provider: bot.provider, id: bot.model } : inheritedModel.model;
+                  if (!model) return false;
+                  props.onModel({ provider: model.provider, id: model.id, thinkingLevel });
+                  return true;
+                } }} credentials={props.credentials} open={modelOpen} setOpen={setModelOpen}
+                modelLocked={busy || props.sending} useDefault={() => props.onModel()} />
+              <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
+                disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}
+                change={permission => void changeAccess(permission)} />
+              <span className="ml-auto" />
+              <VoiceComposerControl key={threadId ?? bot.id} ref={voice} composer={composer} disabled={!thread || props.sending}
+                onActiveChange={setDictating} openSettings={props.voiceSettings} />
+              {busy && thread ? <Button type="button" size="icon-sm" aria-label="Stop response" title="Stop response"
+                onClick={() => void props.call({ op: "bot-cancel", threadId: thread.id })}><SquareIcon weight="fill" /></Button>
+                : <Button type="submit" size="icon-sm" aria-label={props.sending ? "Sending message" : "Send message"} title={props.sending ? "Sending…" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
+                  {props.sending ? <CircleNotchIcon className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}</Button>}
+            </InputGroupAddon>
+          </InputGroup>
+          <div className="composer-context">
+            <span>{dropActive ? "Drop files to attach them" : busy && hasDraft ? "Send your draft when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
+          </div>
+        </form>
+      </div>
+    </div>
+    {thread && visual.surface && <VisualWorkspace key={thread.id} scope={`bot-${thread.id}`} surface={visual.surface} change={visual.select}
+      attach={props.sending ? undefined : imageDraft.attach} initialMachine={visual.machine} close={() => visual.select()} messages={messages} live={live?.streamActivity}
+      stopAgent={() => { void props.call({ op: "bot-cancel", threadId: thread.id }); }} />}
+    </div>
+  );
+}

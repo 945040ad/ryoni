@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Ryoni
+GenericName=Agent Workspace
+Comment=Chat with agents, coordinate bots and schedule work
+Exec=ryoku-ryoni %u
+TryExec=ryoku-ryoni
+Icon=ryoni
+Terminal=false
+Categories=Development;
+StartupWMClass=ryoku-ryoni
+MimeType=x-scheme-handler/ryoni;
+Keywords=ryoku;agents;bots;assistant;
+StartupNotify=false

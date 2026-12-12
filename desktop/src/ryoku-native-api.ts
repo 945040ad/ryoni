@@ -1,0 +1,119 @@
+export interface RyokuPreferences {
+  native: boolean;
+  machines: boolean;
+  agentDesktop: boolean;
+  isoSource?: string;
+}
+
+export const defaultRyokuPreferences: RyokuPreferences = { native: false, machines: false, agentDesktop: false };
+
+export interface RyokuLook {
+  design: "lithic" | "material" | "adwaita" | "fluent";
+  dark: boolean;
+  reduceMotion: boolean;
+  variables: Record<string, string>;
+}
+
+export interface RyokuNativeStatus {
+  shell: boolean;
+  ryoport?: string;
+  look?: RyokuLook;
+}
+
+export interface RyoportMachine {
+  name: string;
+  os: string;
+  running: boolean;
+  instant: boolean;
+  installed: boolean;
+  disposable: boolean;
+  ram: string;
+  cores: string;
+  display: string;
+  spice: boolean;
+  disk?: string;
+  tpm?: boolean;
+  secureboot?: boolean;
+}
+
+export interface RyoportImage { os: string; name: string; size: string }
+export interface RyoportInstaller { os: string; name: string; release: string; edition?: string }
+export const machineFields = {
+  cores: "CPU cores", ram: "Memory", tpm: "TPM", secureBoot: "Secure Boot", sshUser: "SSH username", iso: "Boot ISO",
+} as const;
+export type RyoportMachineField = keyof typeof machineFields;
+
+export interface RyoportGuest {
+  username?: string;
+  factoryPassword?: string;
+  authentication: "ryoport-key" | "key-or-factory-password" | "guest-configured";
+  sshReady: boolean;
+  sshForwarded: boolean;
+  hint: string;
+}
+export interface RyoportBuild {
+  available: boolean;
+  reason?: string;
+  directory?: string;
+}
+
+export type RyoportOperation =
+  | { action: "instant"; name: string; os: string; disposable?: boolean }
+  | { action: "install"; os: string; release: string; edition?: string }
+  | { action: "import"; name: string; path: string }
+  | { action: "edit"; name: string; field: RyoportMachineField; value: string }
+  | { action: "rename"; name: string; newName: string }
+  | { action: "resize"; name: string; size: string }
+  | { action: "build"; variant: "plain" | "cachyos" }
+  | { action: "start" | "stop" | "console" | "remove"; name: string };
+
+export interface RyoportJob {
+  id: string;
+  title: string;
+  state: "running" | "done" | "error";
+  stage?: string;
+  progress?: number;
+  transfer?: { received: number; total?: number; rate?: number };
+  failure?: string;
+  name?: string;
+  iso?: string;
+  log?: string;
+}
+
+export interface RyoportConsole {
+  image: string;
+  width: number;
+  height: number;
+  pointer: boolean;
+}
+
+export type RyoportInput = { key: string } | { x: number; y: number };
+
+export type RyoportRequest =
+  | { op: "ryoku-native"; look?: boolean }
+  | { op: "ryoku-style-settings" }
+  | { op: "ryoport-fleet" }
+  | { op: "ryoport-open"; name?: string }
+  | ({ op: "ryoport-run" } & RyoportOperation)
+  | { op: "ryoport-screen"; name: string }
+  | { op: "ryoport-ports"; name: string }
+  | { op: "ryoport-installers" }
+  | { op: "ryoport-guest"; name: string }
+  | ({ op: "ryoport-input"; name: string } & RyoportInput);
+
+export interface RyoportReply {
+  ryokuNative?: RyokuNativeStatus;
+  ryoportFleet?: {
+    ready: boolean;
+    reason?: string;
+    machines: RyoportMachine[];
+    images: RyoportImage[];
+    jobs: RyoportJob[];
+    build: RyoportBuild;
+  };
+  ryoportJob?: RyoportJob;
+  ryoportScreen?: RyoportConsole;
+  ryoportInstallers?: RyoportInstaller[];
+  ryoportGuest?: RyoportGuest;
+  ryoportPorts?: { host: number; guest: number }[];
+}

@@ -1,0 +1,52 @@
+import { XIcon as X } from "@phosphor-icons/react";
+import * as Dialog from "radix-ui/dialog";
+import { useRef, type ReactNode } from "react";
+import { Button } from "./button";
+
+interface OverlayProps {
+  title: string;
+  description?: string;
+  open: boolean;
+  close: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  side?: boolean;
+}
+
+export function Overlay({ title, description, open, close, children, footer, side }: OverlayProps) {
+  const opener = useRef<HTMLElement | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  return (
+    <Dialog.Root open={open} onOpenChange={value => { if (!value) close(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay-scrim" />
+        <Dialog.Content
+          ref={content}
+          onEscapeKeyDown={event => {
+            if (content.current?.querySelector('[data-slot="choice-select-popup"][data-open]')) event.preventDefault();
+          }}
+          data-side={side || undefined}
+          className="overlay-content"
+          {...(!description && { "aria-describedby": undefined })}
+          onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
+          onCloseAutoFocus={event => {
+            if (opener.current?.isConnected) {
+              event.preventDefault();
+              opener.current.focus();
+            }
+          }}
+        >
+          <div className="overlay-heading">
+            <div>
+              <Dialog.Title>{title}</Dialog.Title>
+              {description && <Dialog.Description>{description}</Dialog.Description>}
+            </div>
+            <Dialog.Close asChild><Button variant="ghost-muted" size="icon" aria-label="Close"><X /></Button></Dialog.Close>
+          </div>
+          <div className="overlay-body">{children}</div>
+          {footer && <div className="overlay-footer">{footer}</div>}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

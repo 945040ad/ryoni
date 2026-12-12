@@ -1,0 +1,77 @@
+import { spawn } from "node:child_process";
+import { mkdir, stat } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { setTimeout as wait } from "node:timers/promises";
+import { handoffPath, lockPath, runHome, socketPath } from "./paths";
+import { engineRequest, streamMachine, streamOmpChat, streamVisualBrowser } from "./transport";
+import { backgroundRuntime, recordSupervisor, supervisorStarting } from "./background-runtime";
+import type { EngineRequest } from "../../desktop/src/engine-api";
+
+const disconnected = (error: unknown) => ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "");
+const serverEntry = fileURLToPath(new URL("./server.mjs", import.meta.url));
+
+async function connect() {
+  try { return await engineRequest({ op: "get" }); }
+  catch (error) { if (!disconnected(error)) throw error; }
+  if (process.env.RYONI_TUNNEL_SOCKET) throw new Error("The SSH workspace channel is disconnected.");
+  await mkdir(runHome, { recursive: true, mode: 0o700 });
+  const handoff = await stat(handoffPath).catch(() => undefined);
+  if ((!handoff || Date.now() - handoff.mtimeMs > 30_000) && !await supervisorStarting()) {
+    const worker = spawn("flock", ["-n", "-o", lockPath, process.execPath, serverEntry], { detached: true, stdio: "ignore" });
+    worker.on("error", () => undefined);
+    worker.unref();
+  }
+  for (let attempt = 0; attempt < 45; attempt++) {
+    try { return await engineRequest({ op: "get" }); }
+    catch (error) { if (!disconnected(error)) throw error; }
+    await wait(120);
+  }
+  throw new Error("Ryoni could not start its local service.");
+}
+
+try {
+  const command = process.argv[2] ?? "get";
+  if (command === "serve") {
+    await mkdir(runHome, { recursive: true, mode: 0o700 });
+    await recordSupervisor();
+    await new Promise<void>((resolve, reject) => {
+      const server = spawn("flock", ["-n", "-E", "75", "-o", lockPath, process.execPath, serverEntry], { stdio: "inherit" });
+      server.on("error", reject);
+      server.once("exit", (code, signal) => { process.exitCode = code ?? (signal === "SIGTERM" ? 0 : 1); resolve(); });
+    });
+  } else if (command === "background") {
+    process.stdout.write(JSON.stringify(await backgroundRuntime(process.argv[3])));
+  } else if (command === "stop") {
+    await engineRequest({ op: "stop" }).catch(error => { if (!disconnected(error)) throw error; });
+  } else if (command === "get" || command === "ensure") {
+    const snapshot = await connect();
+    if (command === "get") process.stdout.write(JSON.stringify(snapshot));
+  } else if (command === "ssh-ensure") {
+    await connect();
+    process.stdout.write("RYONI_SSH " + JSON.stringify({ socket: socketPath }) + "\n");
+  } else if (command === "rpc") {
+    let input = "";
+    for await (const chunk of process.stdin) input += chunk;
+    const action = JSON.parse(input) as EngineRequest;
+    await connect();
+    process.stdout.write(JSON.stringify(await engineRequest(action)));
+  } else if (command === "watch-chat") {
+    const id = process.argv[3];
+    if (typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{5,89}$/i.test(id)) throw new Error("Choose an OMP conversation.");
+    await connect();
+    await streamOmpChat(id, process.argv[4] === "bot");
+  } else if (command === "watch-visual") {
+    const scope = process.argv[3];
+    if (!/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(scope ?? "")) throw new Error("Choose a conversation.");
+    await connect();
+    await streamVisualBrowser(scope);
+  } else if (command === "watch-machine") {
+    const name = process.argv[3];
+    if (!/^[a-z0-9][a-z0-9_.-]{0,62}$/i.test(name ?? "")) throw new Error("Choose a local machine.");
+    await connect();
+    await streamMachine(name);
+  } else throw new Error("Unknown Ryoni command.");
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Ryoni could not complete the request.");
+  process.exitCode = 1;
+}

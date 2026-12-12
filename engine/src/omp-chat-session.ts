@@ -1,0 +1,859 @@
+import { randomUUID } from "node:crypto";
+import { lstat } from "node:fs/promises";
+import { homedir, hostname } from "node:os";
+import { isAbsolute } from "node:path";
+import type { OmpChat, OmpChatDetail, OmpChatReply, OmpChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../desktop/src/omp-chat-api";
+import type { Message, ProjectChatAccess } from "../../desktop/src/model";
+import type { OmpThreadActivity } from "../../desktop/src/omp-thread-state";
+import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "./omp-chat-recovery";
+import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, readOmpMessages, rememberOmpChat, type Entry } from "./omp-chats";
+import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands, nativeMessages, nativeModel, nativeQuestions, queuedMessages } from "./omp-chat-events";
+import { modelKey, openOmp, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "./omp";
+import { projectDirectory } from "./omp-projects";
+import { engineHome } from "./paths";
+import { installHostTools, type HostTool } from "./omp-host-tools";
+import { pendingConversationApprovals } from "./conversation-approvals";
+import { updateStagedOmpChat } from "./omp-staged-chats";
+import { nativeChatUsage, savedChatUsage } from "./omp-usage";
+import { saveChatImages } from "./chat-images";
+
+type State = { sessionId?: string; sessionFile?: string; sessionName?: string; model?: unknown;
+  goal?: { goal?: unknown } | null; todoPhases?: unknown; configuredThinkingLevel?: string; thinkingLevel?: string; thinkingLevels?: string[]; isStreaming?: boolean; isSettled?: boolean; queuedMessages?: { steering?: string[]; followUp?: string[] } };
+type NativeSubagent = { id?: string; description?: string; parentToolCallId?: string; status?: string; assignment?: string; task?: string;
+  progress?: { id?: string; assignment?: string; task?: string; toolCount?: number; tokens?: number; durationMs?: number; stage?: string; currentTool?: string; status?: string; resolvedModel?: string; resolvedModelIdentity?: string } };
+type Session = { entry: Entry; client: OmpClient; detail: OmpChatDetail; events: Message[]; controller?: AbortController;
+  commandOutput?: Message; opening?: Promise<void>; bound: boolean; loaded: boolean; pending: boolean; touched: number; detached: boolean;
+  childPaths: Map<string, string>; childLive: Map<string, OmpChatDetail>; owners: Map<string, string>;
+  goalStarting?: boolean; recovering?: boolean; stopped?: boolean;
+  subagents: Set<string>; roster: Map<string, OmpSubagent>; changedAt?: number; usageChecked?: number; usagePending?: Promise<void>; usageAgain?: boolean; beforeCompaction?: number;
+  interrupting?: "stop" | "force"; interruptions?: number; hostRevision?: string; disposeHost?: () => void; access?: ProjectChatAccess };
+const sessions = new Map<string, Promise<Session>>();
+const closing = new Map<string, Promise<void>>();
+const errors = new Map<string, string>();
+const redirects = new Map<string, OmpChat>();
+const storedEvents = new Map<string, Message[]>();
+const liveListeners = new Map<string, Set<() => void>>();
+let onAttention: (id: string) => void = () => undefined;
+type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
+let conversationHost: { preamble: string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
+let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
+const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this OMP request.";
+const publicEntry = ({ path: _path, ...entry }: Entry): OmpChat => entry;
+
+function isWorking(session: Session) {
+  return !!(session.detail.busy || session.goalStarting || session.subagents.size || session.detail.queuedMessages?.length ||
+    session.detail.questions?.some(question => (question.followUps?.at(-1) ?? question).status === "running") ||
+    session.interrupting || (session.pending && session.detail.status !== "Opening conversation…"));
+}
+
+function canClose(session: Session) {
+  return !session.pending && !isWorking(session) && !session.detail.dialogs?.length;
+}
+
+function closeSession(session: Session) {
+  const id = session.entry.id;
+  const previous = closing.get(id);
+  if (previous) return previous;
+  const done = session.client.close().finally(() => { closing.delete(id); });
+  closing.set(id, done);
+  sessions.delete(id);
+  return done;
+}
+
+export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
+
+export function exposeOmpConversationTools(preamble: string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
+  access: (chatId: string) => ProjectChatAccess | undefined) {
+  conversationHost = { preamble, tools, features };
+  chatAccess = access;
+}
+
+async function syncHostTools(session: Session) {
+  if (!conversationHost) return;
+  const features = await conversationHost.features();
+  const revision = JSON.stringify(features);
+  if (session.hostRevision === revision) return;
+  const previous = session.disposeHost;
+  session.disposeHost = await installHostTools(session.client, conversationHost.tools(() => publicEntry(session.entry), features));
+  previous?.();
+  session.hostRevision = revision;
+}
+
+function openNativeChat(cwd: string, access?: ProjectChatAccess, resume?: string, recovery?: InterruptedChat) {
+  const flags = conversationHost ? ["--append-system-prompt", conversationHost.preamble] : [];
+  flags.push(continuationConfig());
+  if (resume) flags.push("--resume=" + resume);
+  if (recovery?.goalId && recovery.agents.length && conversationHost) flags[1] += "\n" + revivalContext(recovery.agents);
+  if (access) flags.push("--approval-mode", access === "full" ? "yolo" : "always-ask");
+  return openOmp(cwd, flags, "interactive");
+}
+
+function notifyLive(id: string) {
+  for (const listener of liveListeners.get(id) ?? []) listener();
+}
+
+export function watchOmpChat(id: string, send: (state: OmpLiveState) => void) {
+  const listeners = liveListeners.get(id) ?? new Set<() => void>();
+  liveListeners.set(id, listeners);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  function change() {
+    timer ??= setTimeout(async () => {
+      timer = undefined;
+      const session = await sessions.get(id)?.catch(() => undefined);
+      if (closed) return;
+      const detail = session?.detail;
+      send({ busy: !!(session && isWorking(session)), status: detail?.status, stream: detail?.stream,
+        startedAt: detail?.startedAt, updatedAt: detail?.updatedAt, writing: detail?.writing,
+        streamThinking: detail?.streamThinking, streamActivity: detail?.streamActivity, streamParts: detail?.streamParts });
+    }, 32);
+  }
+  listeners.add(change);
+  change();
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    listeners.delete(change);
+    if (!listeners.size) liveListeners.delete(id);
+  };
+}
+
+export async function ompChatActivity(): Promise<Record<string, OmpThreadActivity>> {
+  const results = await Promise.allSettled(sessions.values());
+  const awaitingApproval = new Set(pendingConversationApprovals().filter(item => item.origin.kind === "project").map(item => item.origin.id));
+  return Object.fromEntries(results.flatMap(result => {
+    if (result.status !== "fulfilled") return [];
+    const session = result.value;
+    const working = isWorking(session);
+    const attention = !!session.detail.dialogs?.length || awaitingApproval.has(session.entry.id);
+    return working || attention || session.changedAt ? [[session.entry.id, { working, attention, changedAt: session.changedAt }]] : [];
+  }));
+}
+
+function commandOutput(session: Session, text: string) {
+  if (session.commandOutput) {
+    session.commandOutput.text = `${session.commandOutput.text}\n${text}`.slice(0, 60000);
+    return;
+  }
+  session.events.push({ id: randomUUID(), role: "event", text, at: Date.now() });
+  if (session.events.length > 24) session.events.shift();
+}
+
+function nativeGoal(value: unknown): OmpGoal | undefined {
+  if (!value || typeof value !== "object") return;
+  const row = value as Partial<OmpGoal>;
+  const objective = copy(row.objective, 24000);
+  if (!objective || (row.status !== "active" && row.status !== "paused" && row.status !== "budget-limited")) return;
+  return { id: copy(row.id, 120), objective, status: row.status, tokensUsed: Number.isFinite(row.tokensUsed) ? row.tokensUsed! : 0,
+    tokenBudget: Number.isFinite(row.tokenBudget) ? row.tokenBudget : undefined };
+}
+
+function nativeTodos(value: unknown): OmpTodoPhase[] | undefined {
+  if (!Array.isArray(value)) return;
+  return value.slice(0, 24).flatMap(phase => {
+    if (!phase || !Array.isArray(phase.tasks)) return [];
+    const name = copy(phase.name, 150) ?? "";
+    const tasks = phase.tasks.slice(0, 40).flatMap((task: Partial<OmpTodoPhase["tasks"][number]> | null) => {
+      if (!task) return [];
+      const { status } = task;
+      const content = copy(task.content, 1000);
+      if (!content || (status !== "pending" && status !== "in_progress" && status !== "completed" && status !== "abandoned")) return [];
+      return [{ content, status, details: copy(task.details, 1500) }];
+    });
+    return tasks.length > 0 ? [{ name, tasks }] : [];
+  });
+}
+
+function recordSubagent(session: Session, agent: NativeSubagent) {
+  const id = copy(agent.id ?? agent.progress?.id, 180);
+  const status = copy(agent.status ?? agent.progress?.status, 60);
+  if (!id || !status) return;
+  const previous = session.roster.get(id);
+  const active = status === "queued" || status === "started" || status === "running" || status === "pending";
+  if (active && status !== "started" && previous && !session.subagents.has(id)) return;
+  const identity = copy(agent.progress?.resolvedModelIdentity ?? agent.progress?.resolvedModel, 260);
+  const route = /^(?<provider>[\w.-]+)\/(?<model>.+)$/.exec(identity ?? "")?.groups;
+  const model = route ? nativeModel({ provider: route.provider, id: route.model }) : previous?.model;
+  const progress = agent.progress;
+  const task = session.detail.streamActivity?.find(row => row.id === agent.parentToolCallId)
+    ?.children?.find(child => child.kind === "subagent" && child.id.endsWith(":subagent:" + id));
+  const parentId = agent.parentToolCallId ? session.owners.get(agent.parentToolCallId) : undefined;
+  const startedAt = (status === "started" ? undefined : previous?.startedAt) ?? Date.now() - (progress?.durationMs ?? 0);
+  session.roster.set(id, { ...previous, id, name: id, status, model, startedAt, parentId: parentId ?? previous?.parentId,
+    endedAt: active ? undefined : Date.now(),
+    assignment: copy(agent.assignment ?? progress?.assignment ?? agent.description ?? agent.task ?? progress?.task, 800) ?? previous?.assignment ?? task?.summary,
+    activity: active ? copy(progress?.stage, 150) ?? previous?.activity ?? copy(progress?.currentTool, 60) : undefined,
+    toolCount: progress?.toolCount ?? previous?.toolCount, tokens: progress?.tokens ?? previous?.tokens });
+  if (!active) session.childLive.delete(id);
+  if (session.roster.size > 150) session.roster.delete(session.roster.keys().next().value!);
+  if (active) session.subagents.add(id);
+  else session.subagents.delete(id);
+}
+
+function rememberWork(session: Session) {
+  if (session.recovering || !session.bound) return;
+  const goal = session.detail.goal;
+  const stopped = session.interrupting || session.stopped;
+  checkpoint(session.entry.id, !stopped && goal?.status === "active" && isWorking(session) ? goal.id : undefined,
+    stopped ? [] : session.subagents);
+}
+
+async function loadLineage(session: Session) {
+  const entry = session.entry;
+  const children = await childSessions(entry.path);
+  if (entry.id !== session.entry.id) return;
+  for (const [id, { path, agent }] of children) {
+    session.childPaths.set(id, path);
+    if (!session.roster.has(id)) session.roster.set(id, agent);
+  }
+}
+
+function childEvent(session: Session, payload: { id?: string; event?: import("./omp").OmpFrame }) {
+  const { id, event } = payload;
+  if (!id || !event || !session.subagents.has(id)) return;
+  const agent = session.roster.get(id);
+  if (!agent) return;
+  const live = session.childLive.get(id) ?? { messages: [], busy: true };
+  session.childLive.set(id, live);
+  applyOmpEvent(live, event, () => undefined);
+  if (event.type === "tool_execution_start") {
+    const tool = live.streamActivity?.at(-1);
+    if (typeof event.toolCallId === "string") session.owners.set(event.toolCallId, id);
+    if (tool) agent.activity = [tool.name, tool.summary].filter(Boolean).join(" · ");
+  } else if (event.type === "message_start") {
+    const message = event.message as { provider?: string; model?: string; role?: string } | undefined;
+    if (message?.role === "assistant") {
+      agent.model = nativeModel({ provider: message.provider, id: message.model }) ?? agent.model;
+      agent.activity = "Thinking";
+    }
+  } else if (event.type === "message_update" && live.writing) {
+    agent.activity = live.stream?.trim().split("\n").at(-1)?.slice(0, 150) || "Writing";
+  } else if (event.type === "message_end") clearOmpLiveOutput(live);
+}
+
+async function syncQuestions(session: Session) {
+  if (!session.bound) return;
+  const { records } = await session.client.request<{ records?: unknown }>("get_btw_history", {}, 3000);
+  session.detail.questions = nativeQuestions(records);
+}
+
+function refreshUsage(session: Session, force = false) {
+  if (!session.bound || (!force && Date.now() - (session.usageChecked ?? 0) < 1_200)) return;
+  if (session.usagePending) { if (force) session.usageAgain = true; return; }
+  const entry = session.entry;
+  session.usageChecked = Date.now();
+  session.usagePending = Promise.all([
+    session.client.request<unknown>("get_session_stats", {}, 3_000).catch(() => undefined),
+    savedChatUsage(entry.path).catch(() => undefined),
+  ]).then(([stats, saved]) => {
+    if (session.entry.id !== entry.id) return;
+    const usage = nativeChatUsage(stats, saved, session.detail.usage);
+    if (usage) session.detail.usage = { ...usage, beforeCompaction: session.beforeCompaction ?? usage.beforeCompaction };
+  }).finally(() => {
+    session.usagePending = undefined;
+    if (session.usageAgain) { session.usageAgain = false; refreshUsage(session, true); }
+  });
+}
+
+async function syncState(session: Session) {
+  const state = await session.client.request<State>("get_state", {}, 3000);
+  session.detail.goal = nativeGoal(state.goal?.goal);
+  session.detail.todoPhases = nativeTodos(state.todoPhases);
+  session.detail.model = nativeModel(state.model);
+  session.detail.thinking = state.configuredThinkingLevel ?? state.thinkingLevel;
+  session.detail.levels = state.thinkingLevels;
+  if (state.isSettled) { session.detail.busy = false; session.goalStarting = false; }
+  else if (state.isStreaming) session.detail.busy = true;
+  if (state.queuedMessages) session.detail.queuedMessages = queuedMessages(state.queuedMessages.steering, state.queuedMessages.followUp);
+  if (!session.bound || !state.sessionId || !state.sessionFile || !isAbsolute(state.sessionFile)) return;
+  const prior = session.entry;
+  const title = state.sessionName?.trim() || prior.title;
+  if (state.sessionId === prior.id && title === prior.title && state.sessionFile === prior.path) { refreshUsage(session, true); return; }
+  const forkedFrom = state.sessionId === prior.id ? prior.forkedFrom : await loadOmpForkOrigin(state.sessionFile, state.sessionId, prior);
+  const entry = { ...prior, id: state.sessionId, path: state.sessionFile, title, forkedFrom, updated: Date.now() };
+  session.entry = entry;
+  rememberOmpChat(entry);
+  await updateStagedOmpChat(entry);
+  if (entry.id !== prior.id) {
+    session.detail.usage = undefined;
+    session.beforeCompaction = undefined;
+    session.roster.clear();
+    session.subagents.clear();
+    session.childPaths.clear();
+    session.owners.clear();
+    session.childLive.clear();
+    void loadLineage(session).catch(() => undefined);
+    const handle = sessions.get(prior.id);
+    sessions.delete(prior.id);
+    if (handle) sessions.set(entry.id, handle);
+    redirects.set(prior.id, publicEntry(entry));
+    if (redirects.size > 40) redirects.delete(redirects.keys().next().value!);
+    session.detail.questions = undefined;
+    void syncQuestions(session).catch(() => undefined);
+    notifyLive(prior.id);
+    notifyLive(entry.id);
+  }
+  refreshUsage(session, true);
+}
+
+async function syncMessages(session: Session) {
+  if (!session.bound) return;
+  const output = await session.client.request<{ messages?: unknown }>("get_messages", {}, 6000);
+  session.detail.messages = nativeMessages(output.messages, session.entry.id);
+  session.loaded = true;
+}
+
+async function archiveSettledTurn(session: Session) {
+  await syncState(session).catch(() => undefined);
+  if (session.pending || session.detail.busy || session.interrupting) return;
+  const live = session.detail.streamParts;
+  const archived = await syncMessages(session).then(() => true, () => false);
+  if (archived && !session.pending && !session.detail.busy && session.detail.streamParts === live) clearOmpLiveOutput(session.detail);
+  notifyLive(session.entry.id);
+}
+
+async function stopTurn(session: Session) {
+  if (session.interrupting) throw new OmpError("Wait for the current interrupt to finish.");
+  session.interrupting = "stop";
+  session.stopped = true;
+  rememberWork(session);
+  session.interruptions = (session.interruptions ?? 0) + 1;
+  session.controller?.abort();
+  session.detail.status = "Stopping OMP";
+  notifyLive(session.entry.id);
+  type Restored = { steering?: { text: string }[]; followUp?: { text: string }[] };
+  try {
+    const restored = await session.client.request<Restored>("abort_and_restore_queue", {}, 20_000);
+    session.detail.busy = false;
+    session.detail.queuedMessages = [];
+    session.detail.status = undefined;
+    session.detail.error = undefined;
+    session.detail.dialogs = [];
+    return [...(restored.steering ?? []), ...(restored.followUp ?? [])]
+      .map(item => copy(item.text, 24000)).filter(Boolean).join("\n\n");
+  } finally {
+    session.interrupting = undefined;
+    if (session.detail.status === "Stopping OMP") session.detail.status = undefined;
+    await archiveSettledTurn(session);
+    notifyLive(session.entry.id);
+  }
+}
+
+async function deliverQueueNow(session: Session, text?: string) {
+  if (session.interrupting) throw new OmpError("Wait for the current interrupt to finish.");
+  session.interrupting = "force";
+  session.interruptions = (session.interruptions ?? 0) + 1;
+  session.detail.error = undefined;
+  session.detail.status = "Delivering steering";
+  notifyLive(session.entry.id);
+  try {
+    if (text) await session.client.request("steer", { message: text });
+    const { aborted } = await session.client.request<{ aborted?: boolean }>("abort_and_deliver_queue", {}, 20_000);
+    if (!aborted && !text && session.detail.queuedMessages?.length) throw new OmpError("OMP is between turns. The queued messages are still pending.");
+  } finally {
+    session.interrupting = undefined;
+    if (session.detail.status === "Delivering steering") session.detail.status = undefined;
+    await archiveSettledTurn(session);
+    notifyLive(session.entry.id);
+  }
+}
+
+async function useSavedSession(session: Session, model?: { provider: string; id: string }) {
+  const file = await lstat(session.entry.path).catch(() => undefined);
+  if (file && !file.isFile()) throw new OmpError("This OMP session file is unavailable.");
+  if (file) {
+    const open = (choice?: { provider: string; id: string }) => session.client.request<{ cancelled?: boolean }>(
+      "switch_session", { sessionPath: session.entry.path, ...(choice && modelKey(choice)) }, 45_000);
+    const opened = await open(model).catch(async error => {
+      if (model || !(error instanceof OmpModelUnavailable)) throw error;
+      const fallback = nativeModel((await session.client.request<State>("get_state")).model);
+      if (!fallback) throw error;
+      const result = await open(fallback);
+      if (!result.cancelled) session.detail.status = `Saved model unavailable. Using ${fallback.id}.`;
+      return result;
+    });
+    if (opened.cancelled) throw new OmpError("OMP canceled opening this conversation.");
+  } else {
+    const created = await session.client.request<{ cancelled?: boolean }>("new_session", { sessionId: session.entry.id });
+    if (created.cancelled) throw new OmpError("OMP canceled opening this conversation.");
+    if (session.entry.title !== "New conversation") await session.client.request("set_session_name", { name: session.entry.title });
+  }
+  session.bound = true;
+  session.detail.error = undefined;
+}
+
+async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: InterruptedChat): Promise<Session> {
+  const cwd = await projectDirectory(entry.cwd).catch(() => { throw new OmpError("This conversation’s original workspace folder is unavailable."); });
+  const access = chatAccess(entry.id);
+  const exists = !fresh && (await lstat(entry.path).catch(() => undefined))?.isFile();
+  if (!exists && recovery) throw new OmpError("The interrupted conversation is no longer available.");
+  // A startup resume pauses any journaled goal. Merely inspecting an imported chat must never run it.
+  let resumed = !!exists;
+  const client = fresh ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
+    if (!exists || recovery) throw error;
+    resumed = false;
+    return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble] : []),
+      ...(access ? ["--approval-mode", access === "full" ? "yolo" : "always-ask"] : [])], "interactive");
+  });
+  const session: Session = {
+    entry, client, events: storedEvents.get(entry.id) ?? [], touched: Date.now(), detached: false, bound: !!fresh || resumed, recovering: !!recovery, childPaths: new Map(), childLive: new Map(), owners: new Map(), loaded: false, pending: false,
+    detail: { messages: [], busy: false, connected: true, dialogs: [] }, subagents: new Set(), roster: new Map(), access,
+  };
+  storedEvents.delete(entry.id);
+  storedEvents.set(entry.id, session.events);
+  if (storedEvents.size > 20) storedEvents.delete(storedEvents.keys().next().value!);
+  client.subscribe(frame => {
+    if (frame.type === "goal_updated") {
+      session.detail.goal = nativeGoal(frame.goal);
+      if (session.detail.goal?.status !== "active") session.goalStarting = false;
+    }
+    if (frame.type === "agent_start" || frame.type === "session_settled") session.goalStarting = false;
+    if (frame.type === "agent_start" && !session.interrupting) session.stopped = false;
+    if (frame.type === "subagent_event" && frame.payload) childEvent(session, frame.payload as Parameters<typeof childEvent>[1]);
+    if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") {
+      const tokens = (frame.result as { tokensBefore?: unknown } | undefined)?.tokensBefore;
+      if (typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0) session.beforeCompaction = tokens;
+      refreshUsage(session, true);
+    }
+    if (frame.type === "tool_execution_end" && frame.toolName === "todo" && !frame.isError) {
+      const result = frame.result as { details?: { phases?: unknown; uncommitted?: unknown; storage?: string } } | undefined;
+      const details = result?.details;
+      if (Array.isArray(details?.phases) && !details.uncommitted) session.detail.todoPhases = nativeTodos(details.phases);
+    }
+    const approvals = session.detail.dialogs?.length ?? 0;
+    applyOmpEvent(session.detail, frame, output => commandOutput(session, output));
+    if (frame.type === "message_end" && (frame.message as { role?: string } | undefined)?.role === "assistant") refreshUsage(session);
+    if ((session.detail.dialogs?.length ?? 0) > approvals) onAttention(session.entry.id);
+    if (frame.type === "agent_start" || frame.type === "session_settled") session.changedAt = Date.now();
+    if ((frame.type === "subagent_lifecycle" || frame.type === "subagent_progress") && frame.payload && typeof frame.payload === "object") {
+      recordSubagent(session, frame.payload as NativeSubagent);
+    }
+    if (["goal_updated", "agent_start", "session_settled", "subagent_lifecycle"].includes(frame.type)) rememberWork(session);
+    if (frame.type === "session_settled" && !session.pending && !session.interrupting) void archiveSettledTurn(session);
+    notifyLive(session.entry.id);
+    if ((frame.type === "session_settled" || frame.type === "btw_record" || frame.type === "subagent_lifecycle") && session.detached && canClose(session)) void closeSession(session);
+  });
+  void client.closed.then(() => {
+    const key = session.entry.id;
+    void sessions.get(key)?.then(other => { if (other === session) { sessions.delete(key); notifyLive(key); } }).catch(() => undefined);
+  });
+  try {
+    await client.request("set_ask_dialog", { enabled: true }).catch(() => undefined);
+    await syncHostTools(session).catch(() => undefined);
+    void client.request("set_subagent_subscription", { level: "events" }).catch(() => undefined);
+    void client.request("set_event_filter", { events: null, messageUpdates: "delta" }).catch(() => undefined);
+    // Session hooks can request frontend input while the native switch is waiting.
+    session.pending = true;
+    session.detail.status = "Opening conversation…";
+    session.opening = (async () => {
+      try {
+        if (!session.bound) await useSavedSession(session);
+        await Promise.allSettled([syncState(session), syncMessages(session)]);
+        void syncQuestions(session).catch(() => undefined);
+        void loadLineage(session).catch(() => undefined);
+        if (recovery && session.entry.id === entry.id) {
+          const action = recoveryAction(recovery, session.detail.goal, !!session.detail.busy);
+          if (action === "resume") {
+            session.goalStarting = true;
+            await client.request("goal", { op: "resume" });
+          } else if (action === "revive") {
+            session.goalStarting = true;
+            await client.request("prompt", { message: revivalContext(recovery.agents) });
+          }
+        }
+      } catch (error) { session.goalStarting = false; session.detail.error = errorText(error); }
+      finally {
+        if (session.detail.status === "Opening conversation…") session.detail.status = undefined;
+        session.pending = false;
+        session.recovering = false;
+        rememberWork(session);
+        notifyLive(session.entry.id);
+        if (session.detached && canClose(session)) void closeSession(session);
+      }
+    })();
+    const result = await client.request<{ commands?: unknown }>("get_available_commands", {}, 1000).catch(() => undefined);
+    if (result) session.detail.commands = nativeCommands(result.commands);
+    return session;
+  } catch (error) { await client.close(); throw error; }
+}
+
+async function connect(chatId: string, refresh = false, recovery?: InterruptedChat) {
+  const pendingClose = closing.get(chatId);
+  if (pendingClose) await pendingClose;
+  let handle = sessions.get(chatId);
+  if (handle) {
+    const previous = await handle;
+    if ((refresh || previous.access !== chatAccess(chatId)) && canClose(previous)) {
+      await closeSession(previous);
+      handle = sessions.get(chatId);
+    }
+  }
+  if (!handle) {
+    redirects.delete(chatId);
+    const opening = findOmpChat(chatId).then(entry => makeSession(entry, undefined, recovery)).catch(error => {
+      if (sessions.get(chatId) === opening) sessions.delete(chatId);
+      errors.set(chatId, errorText(error));
+      throw error;
+    });
+    errors.delete(chatId);
+    sessions.set(chatId, opening);
+    handle = opening;
+  }
+  const session = await handle;
+  session.detached = false;
+  session.touched = Date.now();
+  return session;
+}
+
+type ModelChange = Extract<OmpChatRequest, { op: "omp-chat-model" | "omp-chat-thinking" }>;
+
+async function changeModel(request: ModelChange) {
+  const { chatId } = request;
+  const model = request.op === "omp-chat-model" ? nativeModel(request.model) : undefined;
+  if (request.op === "omp-chat-model" && !model) throw new OmpError("Choose a provider and model.");
+  async function apply(refresh = false) {
+    const session = await connect(chatId, refresh);
+    if (session.pending && session.detail.status === "Opening conversation…") await session.opening;
+    if (!session.bound) await useSavedSession(session, model);
+    if (request.op === "omp-chat-model" && model) {
+      if (isWorking(session) && (session.detail.model?.id !== model.id || session.detail.model.provider !== model.provider)) {
+        throw new OmpError("Wait for the current reply before switching models.");
+      }
+      const chosen = await session.client.request<unknown>("set_model", { ...modelKey(model), role: copy(request.role, 100),
+        thinkingLevel: request.role ? copy(request.thinkingLevel, 40) : undefined });
+      session.detail.model = nativeModel(chosen) ?? session.detail.model ?? model;
+    } else if (request.op === "omp-chat-thinking") {
+      if (!session.detail.levels?.includes(request.level)) {
+        await syncState(session);
+        if (!session.detail.levels?.includes(request.level)) throw new OmpError("This effort level is unavailable for the current model.");
+      }
+      await session.client.request("set_thinking_level", { level: request.level });
+      session.detail.thinking = request.level;
+    }
+    session.detail.error = undefined;
+    await syncState(session).catch(error => { if (error instanceof OmpDisconnected) throw error; });
+    return { ompChat: await getDetail(session.entry.id) };
+  }
+  try { return await apply(); }
+  catch (error) {
+    if (error instanceof OmpDisconnected) return apply(true);
+    throw error;
+  }
+}
+
+async function getDetail(chatId: string): Promise<OmpChatDetail> {
+  const entry = await findOmpChat(chatId);
+  const session = await sessions.get(chatId)?.catch(() => undefined);
+  if (session) session.touched = Date.now();
+  if (session?.bound && (!session.detail.usage || isWorking(session))) refreshUsage(session);
+  const saved = session?.loaded ? session.detail.messages : await readOmpMessages(entry.path);
+  const usage = session?.detail.usage ?? await savedChatUsage(entry.path).catch(() => undefined);
+  const messages = [...saved];
+  for (const event of session?.events ?? storedEvents.get(chatId) ?? []) {
+    const index = messages.findLastIndex(message => message.at <= event.at);
+    messages.splice(index + 1, 0, event);
+  }
+  return {
+    ...session?.detail, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
+    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId),
+  };
+}
+
+async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, modelContext = "") {
+  const { chatId, images, text } = request;
+  const attachments = await saveChatImages(images);
+  const blocks = attachments.map(({ block }) => block);
+  if (typeof text !== "string" || text.length > 24000 || (!text.trim() && !blocks.length)) throw new OmpError("Enter a message of up to 24,000 characters.");
+  const session = await connect(chatId);
+  // Direct callers can send before the frontend has attached the conversation.
+  if (session.pending && !session.detail.dialogs?.length) {
+    await Promise.race([session.opening, new Promise(resolve => setTimeout(resolve, 8000))]);
+  }
+  if (!session.bound) throw new OmpError(session.detail.error || "Finish opening the conversation before sending.");
+  if (session.pending || session.detail.busy) throw new OmpError("OMP is already working in this conversation.");
+  if (session.access !== chatAccess(chatId)) throw new OmpError("The access setting changed. Send again to use it.");
+  const name = /^\s*\/([^\s\x00-\x1f\x7f]+)/.exec(text)?.[1];
+  if (name && !session.detail.commands?.some(command => command.name === name || command.aliases?.includes(name))) {
+    throw new OmpError("This command is unavailable in the current OMP session. Use the command picker to see its commands.");
+  }
+  const controller = new AbortController();
+  const interruptions = session.interruptions;
+  session.controller = controller;
+  session.pending = true;
+  clearOmpLiveOutput(session.detail);
+  Object.assign(session.detail, { error: undefined, status: undefined, startedAt: Date.now(),
+    queued: name ? undefined : text, queuedImages: !name && attachments.length ? attachments.map(({ ref }) => ref) : undefined });
+  notifyLive(session.entry.id);
+  if (name) {
+    commandOutput(session, `/${name}`);
+    session.commandOutput = session.events.at(-1);
+  }
+  void (async () => {
+    try {
+      await syncHostTools(session).catch(() => undefined);
+      await session.client.turn(modelContext ? `${text}\n\n<ryoni-mentions>\n${modelContext}\n</ryoni-mentions>` : text,
+        controller.signal, blocks.length ? blocks : undefined);
+    }
+    catch (error) {
+      if (!controller.signal.aborted && session.interruptions === interruptions) {
+        session.detail.error = errorText(error);
+        onAttention(session.entry.id);
+      }
+    }
+    finally {
+      session.commandOutput = undefined;
+      session.controller = undefined;
+      session.pending = false;
+      session.detail.queued = undefined;
+      session.detail.queuedImages = undefined;
+      await archiveSettledTurn(session);
+      session.changedAt = Date.now();
+      notifyLive(session.entry.id);
+      if (session.detached && canClose(session)) void closeSession(session);
+    }
+  })();
+  return getDetail(chatId);
+}
+
+export async function newOmpChat(cwd = homedir(), title?: string) {
+  const path = await projectDirectory(cwd);
+  const client = await openNativeChat(path);
+  try {
+    if (title) await client.request("set_session_name", { name: title });
+    const state = await client.request<State>("get_state");
+    if (!state.sessionId || !state.sessionFile || !isAbsolute(state.sessionFile)) throw new OmpError("OMP did not return a session for this folder.");
+    const entry = { id: state.sessionId, path: state.sessionFile, title: state.sessionName || "New conversation", cwd: path, local: path === homedir(),
+      updated: Date.now(), model: nativeModel(state.model) };
+    rememberOmpChat(entry);
+    sessions.set(entry.id, makeSession(entry, client));
+    return publicEntry(entry);
+  } catch (error) { await client.close(); throw error; }
+}
+
+async function history(client: OmpClient) {
+  type Node = { entry: { id: string; type: string; label?: string; name?: string; message?: { role?: string; content?: unknown } }; children?: Node[]; label?: string };
+  const output = await client.request<{ tree?: Node[]; leafId?: string }>("get_tree");
+  const result: OmpHistoryEntry[] = [];
+  const stack = (Array.isArray(output.tree) ? output.tree : []).slice().reverse().map(node => ({ node, depth: 0 }));
+  while (stack.length && result.length < 1000) {
+    const { node, depth } = stack.pop()!;
+    const entry = node.entry;
+    if (entry?.id && (entry.message?.role === "user" || entry.message?.role === "assistant" || entry.id === output.leafId || node.label)) {
+      const content = entry.message?.content;
+      const text = copy(content, 200) ?? (Array.isArray(content) ? copy(content.find(block => block?.type === "text")?.text, 200) : undefined);
+      result.push({ id: entry.id, label: node.label || text?.split("\n")[0] || entry.name || entry.type, depth, current: entry.id === output.leafId });
+    }
+    const children = node.children ?? [];
+    for (const child of children.slice().reverse()) stack.push({ node: child, depth: depth + (children.length > 1 ? 1 : 0) });
+  }
+  return result;
+}
+
+export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp-chat-organize" }>, modelContext = ""): Promise<OmpChatReply> {
+  if (request.op === "omp-chats") return { ompChats: await ompChats(!!request.refresh), ompLocalHost: hostname() };
+  if (request.op === "omp-chat-activity") return { ompChatActivity: await ompChatActivity() };
+  if (request.op === "omp-chat-model" || request.op === "omp-chat-thinking") return changeModel(request);
+  if (request.op === "omp-chat-new") return { ompNewChat: await newOmpChat(request.cwd) };
+  if (request.op === "omp-model-picker") {
+    const session = request.chatId ? await connect(request.chatId).catch(() => undefined) : undefined;
+    const client = session?.client ?? await openOmp(engineHome, ["--no-session"]);
+    try {
+      const limit = Math.max(1, Math.min(100, Math.floor(request.limit || 75)));
+      const picker = await client.request<{ rows?: OmpModelRow[]; total?: number; recent?: number }>("get_model_picker", { query: copy(request.query, 250) ?? "", limit });
+      return { ompModelPicker: { rows: (picker.rows ?? []).slice(0, limit), total: picker.total ?? 0, recent: picker.recent ?? 0 } };
+    } finally { if (!session) await client.close(); }
+  }
+
+  const { chatId } = request;
+  if (request.op === "omp-chat-subagents") {
+    // Details polling may overlap with opening, changing, or disconnecting a chat.
+    const session = await sessions.get(chatId)?.catch(() => undefined);
+    if (!session?.bound || session.detached) return { ompSubagentsPending: true };
+    try {
+      if (request.agentId) {
+        const subagentId = copy(request.agentId, 180);
+        if (!subagentId) throw new OmpError("Choose a subagent.");
+        if (request.action) {
+          if (!session.subagents.has(subagentId)) throw new OmpError("This subagent has already stopped.");
+          const message = copy(request.text, 12000)?.trim();
+          if (request.action === "cancel") await session.client.request("cancel_subagent", { subagentId });
+          else if (request.action === "steer" && message) await session.client.request("steer_subagent", { subagentId, message });
+          else throw new OmpError("Enter a message for the subagent.");
+          return { ompSubagents: [...session.roster.values()] };
+        }
+        if (!session.childPaths.has(subagentId)) await loadLineage(session);
+        const path = session.childPaths.get(subagentId);
+        const messages = path ? await readOmpMessages(path, undefined, request.before) :
+          nativeMessages((await session.client.request<{ messages?: unknown }>("get_subagent_messages", { subagentId })).messages, subagentId);
+        return { ompSubagentMessages: messages, ompSubagentEarlier: !!path && messages.length >= 120,
+          ompSubagentLive: session.childLive.get(subagentId) };
+      }
+      const reply = await session.client.request<{ subagents?: NativeSubagent[] }>("get_subagents");
+      for (const agent of (reply.subagents ?? []).slice(0, 150)) recordSubagent(session, agent);
+      return { ompSubagents: [...session.roster.values()] };
+    } catch (error) {
+      if (error instanceof OmpDisconnected) return { ompSubagentsPending: true };
+      throw error;
+    }
+  }
+  switch (request.op) {
+    case "omp-chat": return { ompChat: await getDetail(chatId) };
+    case "omp-connect": await connect(chatId, request.refresh); return { ompChat: await getDetail(chatId) };
+    case "omp-send": return { ompChat: await sendToChat(request, modelContext) };
+    case "omp-disconnect": {
+      const session = await sessions.get(chatId)?.catch(() => undefined);
+      if (session) {
+        session.detached = true;
+        if (canClose(session)) await closeSession(session);
+      }
+      return {};
+    }
+    case "omp-cancel": {
+      const session = await sessions.get(chatId);
+      const ompStoppedDraft = session && await stopTurn(session);
+      return { ompChat: await getDetail(chatId), ompStoppedDraft };
+    }
+  }
+
+  const session = await connect(chatId);
+  const { client } = session;
+  switch (request.op) {
+    case "omp-dialog-answer": {
+      const dialog = session.detail.dialogs?.find(item => item.id === request.dialogId);
+      if (!dialog) throw new OmpError("This OMP request is no longer open.");
+      if (dialog.kind !== "open_url") client.send({ id: dialog.id, type: "extension_ui_response", ...dialogResponse(dialog, request.answer) });
+      session.detail.dialogs = session.detail.dialogs?.filter(item => item !== dialog);
+      break;
+    }
+    case "omp-dialog-link": {
+      const link = session.detail.dialogs?.find(item => item.id === request.dialogId && item.kind === "open_url");
+      if (!link?.url) throw new OmpError("This OMP link is no longer available.");
+      return { ompBrowserUrl: link.url };
+    }
+    case "omp-chat-queue": {
+      if (request.action === "force_queue") {
+        await deliverQueueNow(session);
+        break;
+      }
+      const text = copy(request.text, 24000)?.trim();
+      if (!text || text.startsWith("/")) throw new OmpError("Enter a message to queue.");
+      if (request.action === "remove") {
+        if (request.queue !== "steering" && request.queue !== "followUp") throw new OmpError("Choose a queued message.");
+        const result = await client.request<{ removed?: boolean }>("remove_queued_message", { message: text, queue: request.queue });
+        if (!result.removed) throw new OmpError("OMP has already started processing this message.");
+      } else if (request.action === "force_steer") {
+        await deliverQueueNow(session, text);
+      } else if (request.action === "steer" || request.action === "follow_up") {
+        if (session.interrupting) throw new OmpError("Wait for the current interrupt to finish.");
+        await client.request(request.action, { message: text });
+      }
+      break;
+    }
+    case "omp-chat-question": {
+      if (!session.bound) throw new OmpError("Open a conversation to ask a side question.");
+      const recordId = copy(request.recordId, 180);
+      if (request.action === "history") {
+        await syncQuestions(session);
+      } else if (request.action === "stop") {
+        await client.request("btw_cancel", { recordId });
+      } else if (request.action === "ask") {
+        const question = copy(request.question, 12000)?.trim();
+        if (!question) throw new OmpError("Enter a question.");
+        await client.request("btw", { question, recordId });
+      }
+      break;
+    }
+    case "omp-chat-goal": {
+      await session.opening;
+      if (!session.bound) throw new OmpError("Open a conversation before using a goal.");
+      const { action, budget } = request;
+      if (action === "work") {
+        if (session.detail.goal?.status !== "active") throw new OmpError("Resume the goal before working on it.");
+        return { ompChat: await sendToChat({ op: "omp-send", chatId, text: "Work on the current goal." }) };
+      }
+      const objective = copy(request.objective, 24000)?.trim();
+      if (action === "create" && !objective) throw new OmpError("Enter a goal for this conversation.");
+      if (budget !== undefined && (!Number.isSafeInteger(budget) || budget <= 0)) throw new OmpError("Enter a positive token budget.");
+      const starts = action === "create" || action === "resume";
+      if (starts) { session.goalStarting = true; session.stopped = false; }
+      try {
+        const result = await client.request<{ goal?: unknown }>("goal", { op: action, objective, token_budget: budget });
+        session.detail.goal = nativeGoal(result.goal);
+        if (starts && !session.detail.busy) await syncState(session);
+        if (action === "create" && objective && session.entry.title === "New conversation") {
+          const title = objective.split("\n")[0].slice(0, 92);
+          session.entry = { ...session.entry, title };
+          rememberOmpChat(session.entry);
+          await client.request("set_session_name", { name: title }).catch(() => undefined);
+        }
+        rememberWork(session);
+      } catch (error) { if (starts) session.goalStarting = false; throw error; }
+      break;
+    }
+    case "omp-chat-export": {
+      if (!session.bound) throw new OmpError("Open a conversation to export it.");
+      if (typeof request.outputPath !== "string" || !isAbsolute(request.outputPath)
+        || request.outputPath.length > 4096 || !request.outputPath.toLowerCase().endsWith(".html")) {
+        throw new OmpError("Choose an HTML file for the conversation export.");
+      }
+      await client.request("export_html", { outputPath: request.outputPath });
+      return {};
+    }
+    case "omp-chat-action": {
+      if (request.action === "rename" && session.pending && session.detail.status === "Opening conversation…") await session.opening;
+      if (!session.bound || session.pending || session.detail.busy) throw new OmpError("Wait for the conversation to be ready.");
+      if (request.action === "history") return { ompHistory: await history(client) };
+      if (request.action === "rename") {
+        const name = copy(request.value, 120)?.trim();
+        if (!name) throw new OmpError("Enter a conversation name.");
+        await client.request("set_session_name", { name });
+      } else if (request.action === "clear") {
+        await client.request("clear_context");
+        session.events.length = 0;
+        session.roster.clear();
+        session.subagents.clear();
+      } else if (request.action === "resume") {
+        await client.request("resume");
+      } else if (request.action === "fork" || request.action === "navigate") {
+        const entryId = copy(request.value, 150);
+        if (request.action === "navigate" && !entryId) throw new OmpError("Select a point in the conversation.");
+        const result = await client.request<{ cancelled?: boolean; editorText?: string }>(request.action === "fork" ? "fork" : "navigate_tree", { entryId });
+        if (result.cancelled) throw new OmpError("OMP canceled this conversation change.");
+        if (typeof result.editorText === "string") {
+          session.detail.replacement = result.editorText;
+          session.detail.replacementVersion = (session.detail.replacementVersion ?? 0) + 1;
+        }
+      }
+      await Promise.all([syncState(session), syncMessages(session)]);
+      return { ompChat: { ...session.detail }, ompNewChat: publicEntry(session.entry) };
+    }
+  }
+  return { ompChat: await getDetail(session.entry.id) };
+}
+
+const reap = setInterval(() => {
+  for (const [id, handle] of sessions) void handle.then(session => {
+    if (Date.now() - session.touched < 10 * 60_000 || !canClose(session)) return;
+    if (sessions.get(id) === handle) void closeSession(session);
+  }).catch(() => undefined);
+}, 30_000).unref();
+
+export function recoverOmpChats() {
+  for (const [id, recovery] of interruptedChats()) {
+    void connect(id, false, recovery).catch(() => onAttention(id));
+  }
+}
+
+export async function activeChatPid(id?: string) {
+  return id ? (await sessions.get(id)?.catch(() => undefined))?.client.pid : undefined;
+}
+
+export function stopOmpChats() {
+  stopCheckpoints();
+  clearInterval(reap);
+  for (const handle of sessions.values()) void handle.then(session => {
+    session.controller?.abort();
+    return session.client.close();
+  }).catch(() => undefined);
+  sessions.clear();
+}

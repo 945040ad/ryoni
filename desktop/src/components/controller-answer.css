@@ -1,0 +1,26 @@
+.controller-answer { display: grid; min-width: 0; gap: 9px; }
+.controller-workers { display: grid; gap: 7px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.controller-worker {
+  --worker-indent: 53px; position: relative; min-width: 0; padding: 9px 11px 7px var(--worker-indent);
+  display: flex; flex-direction: column; gap: 3px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: calc(var(--control-radius) * 1.5);
+}
+.controller-workers:has(> :only-child) { max-width: 405px; }
+.controller-worker .worker-open { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: start; cursor: pointer; }
+.controller-worker .worker-open > .bot-portrait { --portrait-size: 42px; position: absolute; top: 6px; left: 6px; }
+.worker-open strong { flex: 1; font-size: 13px; font-weight: 620; overflow-wrap: anywhere; }
+.worker-open > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.controller-worker .worker-job, .controller-worker .message-content.omp-native-response {
+  font-size: 12px; line-height: 1.42; color: var(--muted); overflow-wrap: anywhere;
+}
+.controller-worker .worker-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; padding-top: 3px; margin-top: auto; color: var(--subtle); font-size: 11px; }
+.worker-facts > span:first-child { flex: 1 1 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worker-facts > span:nth-child(2) { display: inline-flex; align-items: center; gap: 4px; }
+.worker-facts > span svg { color: var(--signal); width: 12px; height: 12px; }
+.controller-worker:is(:hover, :focus-within) { border-color: var(--edge); box-shadow: 0 2px 6px color-mix(in srgb, var(--scrim) 20%, transparent); }
+.worker-open:is(:hover, :focus-visible) > svg { color: var(--signal); }
+@media (prefers-reduced-motion: no-preference) {
+  .controller-worker { transition: border-color 150ms ease-out, box-shadow 150ms ease-out; animation: worker-in 180ms ease-out; }
+  .worker-open > svg { transition: color 150ms ease-out; }
+  @keyframes worker-in { from { opacity: 0; translate: 0 3px; } }
+}

@@ -1,0 +1,119 @@
+import { MagnifyingGlassIcon as Search, XIcon as X, type Icon } from "@phosphor-icons/react";
+import { Fragment, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Tooltip } from "../ui/tooltip";
+import { Button } from "../ui/button";
+import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
+import { WorkspaceModal, WorkspaceModalClose } from "../ui/workspace-modal";
+import { WorkspacePageContainer } from "../ui/workspace-page-container";
+
+export interface SettingsDestination {
+  id: string;
+  label: string;
+  icon: Icon;
+  group?: string;
+  heading?: string;
+  description?: string;
+  keywords?: string;
+}
+
+export function SettingsPage({ title, scope, sections, selected, change, close, formId, submit, actions, children, bot }: {
+  title: string;
+  scope?: string;
+  bot?: boolean;
+  sections: readonly SettingsDestination[];
+  selected: string;
+  change: (id: string) => void;
+  close: () => void;
+  formId?: string;
+  submit?: (event: FormEvent<HTMLFormElement>) => void;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const active = sections.find(section => section.id === selected) ?? sections[0];
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const matches = terms.length ? sections.filter(section => {
+    const text = [section.label, section.heading, section.description, section.keywords].join(" ").toLocaleLowerCase();
+    return terms.every(term => text.includes(term));
+  }) : sections;
+
+  function changeSection(id: string) {
+    change(id);
+    setQuery("");
+    setExpanded(false);
+    scroll.current?.scrollTo({ top: 0 });
+  }
+
+  function focusSearch() {
+    setExpanded(true);
+    requestAnimationFrame(() => search.current?.focus());
+  }
+
+  return (
+    <WorkspaceModal label={title} close={close} onKeyDown={event => {
+      if (event.key === "/" && !(event.target instanceof HTMLElement && event.target.closest("input, textarea, [role=combobox], [role=listbox], [contenteditable]"))) {
+        event.preventDefault();
+        focusSearch();
+      }
+    }}>
+      <Tabs className={bot ? "settings-screen bot-settings-screen" : "settings-screen"} value={active.id} onValueChange={changeSection} orientation="vertical">
+        <nav className="settings-navigation" aria-label="Settings sections" data-search-expanded={expanded || undefined}>
+          <div className="settings-search-bar">
+            <Button className="settings-search-open" variant="ghost-muted" size="icon-sm" aria-label="Search settings" onClick={focusSearch}><Search /></Button>
+            <label className="settings-search-field">
+              <Search size={14} aria-hidden="true" />
+              <input type="search" ref={search} value={query} placeholder="Search" aria-label="Search settings"
+                onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+                  if (event.key === "Enter" && matches.length) {
+                    event.preventDefault();
+                    changeSection(matches[0].id);
+                    scroll.current?.focus();
+                  } else if (event.key === "Escape" && (query || expanded)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setQuery("");
+                    setExpanded(false);
+                  }
+                }} />
+              <kbd aria-hidden="true">/</kbd>
+            </label>
+            <Button className="settings-search-close" variant="ghost-muted" size="icon-sm" aria-label="Close search"
+              onClick={() => { setExpanded(false); setQuery(""); }}><X /></Button>
+          </div>
+          <TabsList className="settings-navigation-list" aria-label={title}>
+            {matches.map(({ id, label, icon: Icon, group }, index) => (
+              <Fragment key={id}>
+                {group && group !== matches[index - 1]?.group && <div className="settings-navigation-group" aria-hidden="true">{group}</div>}
+                <Tooltip label={label} side="right" className="settings-nav-tooltip" disabled={expanded}
+                  target={<TabsTrigger value={id} aria-label={label} onClick={() => {
+                    if (id === active.id && (query || expanded)) changeSection(id);
+                  }}><Icon /><span>{label}</span></TabsTrigger>} />
+              </Fragment>
+            ))}
+            {!matches.length && <p className="settings-search-empty">No matching settings.</p>}
+          </TabsList>
+        </nav>
+        <main className="settings-page" aria-label={title}>
+          <header className="settings-page-bar">
+            <div className="settings-page-path">
+              <span>{title}</span><span aria-hidden="true">/</span><strong>{active.label}</strong>
+            </div>
+            <div className="workspace-actions">{actions}<WorkspaceModalClose /></div>
+          </header>
+          <div className="settings-page-scroll" ref={scroll} tabIndex={-1}>
+            <WorkspacePageContainer className="settings-page-content">
+              <div className="settings-section-heading">
+                <h1>{active.heading ?? active.label}</h1>
+                {(active.description || scope) && <p>{active.description ?? scope}</p>}
+              </div>
+              {formId ? <form id={formId} onSubmit={submit}>{children}</form> : children}
+            </WorkspacePageContainer>
+          </div>
+        </main>
+      </Tabs>
+    </WorkspaceModal>
+  );
+}

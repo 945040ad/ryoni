@@ -1,0 +1,292 @@
+import { createHash } from "node:crypto";
+import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpSource, type OmpTranscriptMessage } from "../../desktop/src/omp-transcript-api";
+import type { OmpFrame } from "./omp";
+import { prowlOperations } from "./prowl-catalog";
+import { prowlReferences } from "./prowl-references";
+import { cacheChatImage, chatImageBlock, chatImageReference, maxToolImageBytes } from "./chat-images";
+import { restoreVideoPaths } from "./attachment-context";
+
+const activityLimit = 20;
+const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const items = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+export function displayUserText(value: string) { return value.replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, ""); }
+const identifier = (value: unknown) => typeof value === "string" && /^[\w.:/-]{1,200}$/u.test(value) ? value : undefined;
+// Responses joins the call and item IDs, e.g. call_…|fc_… . OMP sends that opaque ID on both the call and its result.
+const toolId = (value: unknown) => typeof value === "string" && /^[\w.:/|-]{1,300}$/u.test(value) ? value : undefined;
+const secrets = /(?:\b(?:bearer|basic)\s+[\w/.+=-]{6,}|(?:secret|password|token|api[_ -]?key|authorization|cookie)["']?\s*[:=]\s*\S+|sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[\w-]{12,}\.[\w-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-zA-Z0-9_%=-]{65,})/i;
+const prowlLabels = new Map(prowlOperations.filter(operation => operation.agent).map(operation => [operation.id, operation.label]));
+
+function summary(value: unknown, limit = 160) {
+  if (typeof value !== "string" || value.length > 2000) return undefined;
+  const text = value.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  if (!text || secrets.test(text)) return undefined;
+  const safe = text.replace(/https?:\/\/\S+/g, url => ompSourceUrl(url) ?? "[link]");
+  return safe.length > limit ? `${safe.slice(0, limit - 1).trimEnd()}…` : safe;
+}
+
+function sources(response: Record<string, unknown>) {
+  const unique = new Map<string, OmpSource>();
+  for (const item of [...items(response.sources).slice(0, 30), ...items(response.citations).slice(0, 20)]) {
+    const row = record(item), url = ompSourceUrl(row.url);
+    if (url && !unique.has(url)) unique.set(url, { url, title: summary(row.title) ?? new URL(url).hostname });
+  }
+  return unique.size ? [...unique.values()].slice(0, 12) : undefined;
+}
+
+function state(value: unknown): OmpActivityState {
+  if (value === "failed" || value === "error") return "error";
+  if (value === "aborted" || value === "cancelled") return "cancelled";
+  if (value === "completed" || value === "complete") return "complete";
+  return "running";
+}
+
+function subagent(owner: string, value: unknown, status?: OmpActivityState): OmpActivity | undefined {
+  const row = record(value);
+  const id = identifier(row.id ?? row.name), name = summary(id, 100);
+  if (!id || !name) return undefined;
+  return {
+    id: `${owner}:subagent:${id}`, kind: "subagent", name, state: status ?? state(row.status),
+    provider: identifier(row.provider ?? record(row.model).provider ?? (typeof row.resolvedModelIdentity === "string" ? row.resolvedModelIdentity.split("/")[0] : undefined) ?? (typeof row.model === "string" && row.model.includes("/") ? row.model.split("/")[0] : undefined)),
+    summary: summary(row.stage ?? row.assignment ?? row.description ?? row.task, 160),
+    startedAt: typeof row.startedAt === "number" ? row.startedAt : undefined,
+  };
+}
+
+function resultState(result: Record<string, unknown>, fallback: OmpActivityState): OmpActivityState {
+  if (result.aborted === true || result.cancelled === true) return "cancelled";
+  return result.isError === true ? "error" : fallback;
+}
+
+function prowlOutput(result: Record<string, unknown>) {
+  const block = items(result.content).map(record).find(item => item.type === "text" && typeof item.text === "string");
+  return typeof block?.text === "string" ? block.text.slice(0, 8400) : undefined;
+}
+
+function visualActivity(name: string, args: Record<string, unknown>): OmpActivity["visual"] {
+  if (name === "ryoni_ryoport") return ["screen", "console", "click"].includes(String(args.action)) ? "machine" : undefined;
+  if (name === "ryoni_browser" || name === "browser") return "browser";
+  if (name === "computer" || name === "computer_use") return "computer";
+  if (!/^eval(?:_|$)/.test(name)) return;
+  const code = args.code ?? args.script ?? args.expression;
+  if (typeof code !== "string") return;
+  if (/\bcomputer\s*\./.test(code)) return "computer";
+  if (/\bbrowser\s*\./.test(code)) return "browser";
+}
+
+function toolImages(content: unknown, visual?: OmpActivity["visual"], cache = false) {
+  const images = items(content).filter(item => record(item).type === "image").slice(0, 6).flatMap((item, index) => {
+    const block = chatImageBlock(item, maxToolImageBytes);
+    if (!block) return [];
+    const label = visual === "computer" ? "Desktop screenshot" : visual === "browser" ? "Browser screenshot" : visual === "machine" ? "Machine screenshot" : "Tool screenshot";
+    const ref = chatImageReference(block, index ? `${label} ${index + 1}` : label);
+    if (cache) void cacheChatImage(block, ref).catch(() => undefined);
+    return [ref];
+  });
+  return images.length ? images : undefined;
+}
+
+function projection(id: string, name: string, status: OmpActivityState, details: unknown, args?: unknown, output?: string): OmpActivity {
+  const activity: OmpActivity = { id, name, kind: "tool", state: status };
+  const meta = record(details);
+  const input = record(args);
+  activity.visual = visualActivity(name, input);
+  if (name === "ryoni_ryoport") {
+    const action = input.action === "guest-exec" ? "Guest shell" : input.action;
+    activity.summary = summary([action, input.name].filter(value => typeof value === "string").join(" · "));
+  }
+  if (name === "ryoni_ryoku") activity.summary = summary(input.operation ?? input.query ?? input.section ?? input.action);
+  if (activity.visual && name !== "ryoni_ryoport") {
+    const code = input.code ?? input.script ?? input.expression;
+    const operation = typeof code === "string" ? /\b(?:computer|browser)\s*\.\s*(\w+)/.exec(code)?.[1] : input.action;
+    activity.summary = summary(operation);
+  }
+  if (name === "bash") activity.summary = summary(input.command);
+  if (name === "read" || name === "edit" || name === "write") activity.summary = summary(input.path ?? input.file_path);
+  if (name === "grep" || name === "find") activity.summary = summary(input.pattern ?? input.query);
+  if (name === "ryoni_bots" || name === "ryoni_automations") activity.summary = summary([input.action, input.name ?? input.title ?? input.botId].filter(value => typeof value === "string").join(" "));
+  if (name === "ryoni_prowl") {
+    const operation = typeof input.action === "string" ? prowlLabels.get(input.action) : undefined;
+    activity.summary = summary(input.query, 240);
+    activity.prowl = operation ? { operation } : {};
+    if (output && status === "complete") Object.assign(activity.prowl, prowlReferences(output, path => summary(path, 360) === path));
+    if (output && status === "error") activity.prowl.error = summary(output.split("\n")[0]);
+  }
+  if (name === "web_search") {
+    const response = record(meta.response);
+    activity.summary = summary(items(response.searchQueries)[0] ?? record(args).query, 160);
+    activity.provider = response.provider === "none" ? undefined : summary(response.provider, 45);
+    activity.sources = sources(response);
+  }
+  if (name === "task" || name === "spawn_agent") {
+    const agents = items(meta.results).length ? items(meta.results) : items(meta.progress).length ? items(meta.progress)
+      : items(input.tasks).length ? items(input.tasks) : input.name ? [input] : [];
+    activity.summary = summary(input.task ?? input.context);
+    if (agents.length) activity.children = agents.slice(0, activityLimit).flatMap(item => {
+      const row = record(item);
+      return subagent(id, row, row.aborted ? "cancelled" : row.exitCode === 0 ? "complete" : typeof row.exitCode === "number" || status === "error" ? "error" : status === "cancelled" ? "cancelled" : undefined) ?? [];
+    });
+  }
+  if (name === "bash" && Array.isArray(meta.toolCommands)) {
+    activity.children = meta.toolCommands.slice(0, activityLimit).flatMap((item, index) => {
+      const call = record(item), tool = identifier(call.tool), mode = call.mode;
+      if (!tool || tool === "bash" || (mode !== "help" && mode !== "execute") || typeof call.exitCode !== "number") return [];
+      return [{ ...projection(`${id}:command:${index}`, tool, call.exitCode === 0 ? "complete" : "error", call.inner, call.args), mode }];
+    });
+  }
+  return activity;
+}
+
+function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
+  const position = rows.findIndex(row => row.id === value.id);
+  if (position < 0) return [...rows, value].slice(-activityLimit);
+  const current = rows[position];
+  const next = rows.slice();
+  next[position] = {
+    ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
+    summary: value.summary ?? current.summary, sources: value.sources ?? current.sources,
+    provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
+    visual: value.visual ?? current.visual, images: value.images ?? current.images,
+    prowl: value.prowl && { ...current.prowl, ...value.prowl },
+    children: value.children?.reduce(mergeActivity, current.children ?? []) ?? current.children,
+  };
+  return next;
+}
+
+function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
+  const id = toolId(frame.toolCallId), name = identifier(frame.toolName);
+  if (!id || !name) return undefined;
+  const complete = frame.type === "tool_execution_end";
+  const result = record(complete ? frame.result : frame.partialResult ?? frame.update);
+  const status = complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
+  const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined);
+  activity.visual ??= prior.find(row => row.id === id)?.visual;
+  activity.images = toolImages(result.content, activity.visual, true);
+  return activity;
+}
+
+function mergeSubagent(rows: OmpActivity[], parent: string | undefined, value: OmpActivity) {
+  if (!parent || !rows.some(row => row.id === parent)) return mergeActivity(rows, value);
+  return rows.map(row => row.id === parent ? { ...row, children: mergeActivity(row.children ?? [], value) } : row);
+}
+
+export function settleTranscriptActivity(rows: OmpActivity[], at = Date.now()): OmpActivity[] {
+  return rows.map(row => ({
+    ...row,
+    ...(row.state === "running" ? { state: "cancelled", endedAt: at } : {}),
+    children: row.children && settleTranscriptActivity(row.children, at),
+  }));
+}
+
+export function applyTranscriptEvent(detail: { streamActivity?: OmpActivity[] }, frame: OmpFrame) {
+  const prior = detail.streamActivity ?? [];
+  if (frame.type === "tool_execution_start" || frame.type === "tool_execution_update" || frame.type === "tool_execution_end" || frame.type === "tool_stream_update") {
+    const tool = toolFrame(frame, prior);
+    if (tool) detail.streamActivity = mergeActivity(prior, tool);
+  } else if (frame.type === "subagent_lifecycle" || frame.type === "subagent_progress") {
+    const payload = record(frame.payload), progress = record(payload.progress), owner = toolId(payload.parentToolCallId);
+    const agent = subagent(owner ?? "turn", { ...progress, ...payload });
+    if (agent) detail.streamActivity = mergeSubagent(prior, owner, { ...agent,
+      ...(agent.state === "running" ? { startedAt: Date.now() } : { endedAt: Date.now() }) });
+  } else if (frame.type === "subagent_event") {
+    const payload = record(frame.payload), id = identifier(payload.id), event = record(payload.event);
+    if (!id) return;
+    const tool = event.type === "tool_execution_start" || event.type === "tool_execution_end" ? toolFrame(event) : undefined;
+    const provider = identifier(record(event.model).provider ?? record(event.message).provider);
+    if (!tool && !provider) return;
+    const attach = (row: OmpActivity): OmpActivity => {
+      if (row.kind === "subagent" && row.id.endsWith(`:subagent:${id}`)) return { ...row, provider: provider ?? row.provider,
+        children: tool ? mergeActivity(row.children ?? [], tool) : row.children };
+      return row.children ? { ...row, children: row.children.map(attach) } : row;
+    };
+    detail.streamActivity = prior.map(attach);
+  } else if (frame.type === "message_update") {
+    const event = record(frame.assistantMessageEvent), messageId = identifier(frame.messageId) ?? "assistant";
+    if (event.type === "thinking_start" || event.type === "thinking_delta" || event.type === "thinking_end") {
+      detail.streamActivity = mergeActivity(prior, { id: `${messageId}:reasoning`, kind: "reasoning", name: "Reasoning",
+        state: event.type === "thinking_end" ? "complete" : "running" });
+    } else if (event.type === "toolcall_start" || event.type === "toolcall_end") {
+      const call = record(event.toolCall ?? event.block), id = toolId(call.id), name = identifier(call.name);
+      if (id && name) detail.streamActivity = mergeActivity(prior, projection(id, name, "running", undefined, call.arguments));
+    }
+  } else if (frame.type === "session_settled" && prior.length) {
+    detail.streamActivity = settleTranscriptActivity(prior);
+  }
+}
+
+type TranscriptEntry = { type: "message"; value: OmpTranscriptMessage } | { type: "result"; value: OmpActivity };
+
+export function transcriptEntry(item: unknown, prefix: string, index: number, textLimit = 30000): TranscriptEntry | undefined {
+  const entry = record(item), native = entry.type === "message" && Object.hasOwn(entry, "message"), row = native ? record(entry.message) : entry;
+  if (row.role === "toolResult") {
+    const id = toolId(row.toolCallId), name = identifier(row.toolName);
+    if (id && name) {
+      const value = projection(id, name, resultState(row, "complete"), row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined);
+      value.images = toolImages(row.content, value.visual);
+      return { type: "result", value };
+    }
+    return;
+  }
+  if (row.role !== "user" && row.role !== "assistant") return;
+  const blocks = items(row.content), doer = row.role === "assistant";
+  const images = doer ? [] : blocks.filter(item => record(item).type === "image").slice(0, 6).flatMap((item, index) => {
+    const block = chatImageBlock(item);
+    return block ? [chatImageReference(block, `Image ${index + 1}`)] : [];
+  });
+  const content = (typeof row.content === "string" ? row.content : blocks.map(item => {
+    const block = record(item);
+    if (block.type === "image") return images.length ? "" : "[Image attachment]";
+    if (block.type !== "text" || typeof block.text !== "string") return "";
+    if (!doer && images.length) restoreVideoPaths(block.text, images);
+    return (doer ? block.text : displayUserText(block.text)).slice(0, textLimit);
+  }).filter(Boolean).join("\n")).trim();
+  const text = (doer ? content : displayUserText(content)).slice(0, textLimit);
+  const timestamp = typeof row.timestamp === "number" && Number.isFinite(row.timestamp) ? row.timestamp : typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) || 0 : 0;
+  const message: OmpTranscriptMessage = { id: (native && identifier(entry.id)) || `${prefix}:${timestamp}:${index}`,
+    text, at: timestamp, role: doer ? "bot" : "user" };
+  if (!doer) message.promptId = createHash("sha256").update(JSON.stringify([
+    typeof row.timestamp === "number" ? row.timestamp : null,
+    typeof row.content === "string" ? row.content : blocks.flatMap(item => {
+      const block = record(item);
+      return block.type === "text" && typeof block.text === "string" ? [block.text] : [];
+    }),
+    images.map(image => image.id),
+  ])).digest("hex").slice(0, 32);
+  if (images.length) message.images = images;
+  const provider = identifier(row.provider), model = identifier(row.model);
+  if (doer && provider && model) message.model = { provider, id: model };
+  if (doer) {
+    const activity = blocks.flatMap(item => {
+      const block = record(item), id = toolId(block.id), name = identifier(block.name);
+      return block.type === "toolCall" && id && name ? [projection(id, name, "cancelled", undefined, block.arguments)] : [];
+    }).slice(-activityLimit);
+    if (activity.length) {
+      message.activity = activity;
+      if (text) message.sequence = blocks.flatMap<NonNullable<OmpTranscriptMessage["sequence"]>[number]>(item => {
+        const block = record(item), id = toolId(block.id);
+        if (block.type === "text" && typeof block.text === "string" && block.text.trim()) return [{ kind: "text", text: block.text.slice(0, textLimit) }];
+        return block.type === "toolCall" && id && activity.some(row => row.id === id) ? [{ kind: "activity", id }] : [];
+      });
+    }
+  }
+  if (text || message.activity?.length || message.images?.length) return { type: "message", value: message };
+}
+
+export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTranscriptMessage[] {
+  const result: OmpTranscriptMessage[] = [];
+  const calls = new Map<string, OmpTranscriptMessage>();
+  for (const row of rows) {
+    if (row.type === "result") {
+      const owner = calls.get(row.value.id);
+      if (owner) owner.activity = mergeActivity(owner.activity ?? [], row.value);
+    } else {
+      const message = { ...row.value };
+      for (const task of message.activity ?? []) calls.set(task.id, message);
+      result.push(message);
+    }
+  }
+  return result.slice(-limit);
+}
+
+export function nativeTranscript(value: unknown, prefix: string) {
+  return composeTranscript(items(value).slice(-600).flatMap((item, index) => transcriptEntry(item, prefix, index) ?? []));
+}

@@ -1,0 +1,112 @@
+.bot-tree-viewport {
+  grid-area: 2 / 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: none; touch-action: none;
+  overscroll-behavior: contain; user-select: none; cursor: grab; outline: none;
+  mask-image: linear-gradient(transparent, black 12px, black calc(100% - 12px), transparent);
+}
+.bot-tree-viewport:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.bot-tree-viewport[data-panning] { cursor: grabbing; }
+.bot-tree-bounds { position: relative; overflow: clip; }
+.bot-tree { position: absolute; transform-origin: top left; }
+.tree-links { fill: none; stroke: color-mix(in srgb, var(--subtle) 68%, var(--edge)); stroke-width: 1.5; overflow: visible; pointer-events: none; }
+.tree-links path { vector-effect: non-scaling-stroke; }
+.tree-route { stroke: color-mix(in srgb, currentColor 76%, var(--ink)); stroke-width: 2; opacity: 0; }
+.tree-route:is([data-highlight], [data-working]) { opacity: 1; }
+.tree-owner {
+  position: absolute; height: 33px; width: max-content; top: 0; left: 50%; transform: translateX(-50%);
+  border: 1px solid var(--edge); border-radius: var(--team-radius); background: var(--surface);
+  display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 0 12px 0 8px;
+  box-shadow: var(--team-shadow); cursor: default;
+}
+.tree-owner svg { color: var(--muted); }
+.tree-owner span { color: var(--muted); font-size: 11px; font-weight: 500; padding-left: 7px; border-left: 1px solid var(--line); }
+.tree-node { position: absolute; cursor: default; }
+.tree-node .team-member {
+  border: 1px solid color-mix(in srgb, var(--character) 20%, var(--edge));
+  background: radial-gradient(ellipse 75% 57% at 50% 24%, color-mix(in srgb, var(--character) 14%, transparent), transparent), var(--surface);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent), var(--team-shadow),
+    0 9px 24px -13px color-mix(in srgb, var(--character) 22%, transparent);
+}
+.tree-node .team-member:is(:focus-within, :hover, [data-selected]) {
+  border-color: color-mix(in srgb, var(--character) 74%, var(--ink));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--character) 13%, transparent), var(--team-shadow);
+}
+.tree-lead .team-member {
+  display: grid; grid-template-columns: 132px minmax(0, 1fr); grid-template-rows: 1fr auto; padding: 14px 15px 15px 6px;
+  border-color: color-mix(in srgb, var(--warning) 65%, var(--edge));
+  background: radial-gradient(ellipse 58% 122% at 10% 30%, color-mix(in srgb, var(--character) 20%, transparent), transparent), var(--surface);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning) 9%, transparent), 0 12px 32px -15px color-mix(in srgb, var(--warning) 52%, transparent), var(--team-shadow);
+}
+.tree-lead .member-meta { position: absolute; top: 15px; right: 17px; }
+.tree-lead .member-identity { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: 132px minmax(0, 1fr); text-align: left; }
+.tree-lead .member-caption { align-self: start; padding-top: 18px; gap: 0; }
+.tree-lead .member-caption strong { font-size: 25px; letter-spacing: -.035em; }
+.tree-lead .member-caption > span { font-size: 13px; }
+.tree-lead .member-figure .bot-portrait { --portrait-size: 115px; }
+.tree-lead .member-actions { grid-area: 2 / 2; padding-bottom: 3px; gap: 6px; }
+.tree-lead .member-actions button:last-child { margin-inline-start: auto; }
+.bot-tree[data-tight] .tree-lead .team-member { padding-block: 7px 10px; }
+.bot-tree[data-tight] .tree-lead .member-meta { top: 8px; }
+.bot-tree[data-tight] .tree-lead .member-caption { padding-top: 15px; }
+.bot-tree[data-tight] .tree-lead .member-caption strong { font-size: 22px; }
+.bot-tree[data-tight] .tree-lead .member-figure .bot-portrait { --portrait-size: 98px; }
+.tree-node button { will-change: auto; }
+.tree-node[data-muted] { opacity: .78; }
+.tree-report { container-type: inline-size; }
+.tree-report:not(.tree-empty)::before {
+  content: ""; position: absolute; z-index: 1; left: -4px; top: calc(50% - 4.5px);
+  width: 9px; height: 9px; border: 2px solid var(--surface); border-radius: 50%; background: var(--character); pointer-events: none;
+}
+.tree-node:not(.tree-lead) .team-member {
+  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) 26px;
+  padding: 6px 8px 4px 12px;
+  background: radial-gradient(ellipse 50% 120% at 94% 8%, color-mix(in srgb, var(--character) 15%, transparent), transparent), var(--surface);
+}
+.tree-node:not(.tree-lead) .member-identity {
+  grid-area: 1 / 1 / -1 / -1; height: 100%; display: grid; text-align: start;
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) 26px; gap: 0 4px;
+}
+.tree-node:not(.tree-lead) .member-figure { grid-area: 1 / 2; }
+.tree-node:not(.tree-lead) .member-caption { grid-area: 1 / 1; gap: 0; }
+.tree-node:not(.tree-lead) .member-meta { grid-area: 2 / 1; pointer-events: none; z-index: 1; }
+.tree-node:not(.tree-lead) .member-actions { grid-area: 2 / 2; z-index: 1; gap: 1px; justify-content: end; }
+.tree-node:not(.tree-lead) .member-actions button { height: 25px; }
+.tree-node:not(.tree-lead) .member-status { white-space: nowrap; }
+.tree-group .member-figure .bot-portrait { --portrait-size: 60px; }
+.tree-report .member-figure .bot-portrait { --portrait-size: 78px; }
+.tree-report .member-caption strong {
+  white-space: normal; line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+@container (max-width: 308px) {
+  .tree-node:not(.tree-lead) .member-meta > span + span { display: none; }
+  .tree-node:not(.tree-lead) .member-actions button:first-child { font-size: 0; gap: 0; padding: 0; width: 26px; }
+}
+@container (max-width: 244px) {
+  .tree-node:not(.tree-lead) .member-actions button { width: 24px; gap: 0; padding: 0; }
+  .tree-node:not(.tree-lead) .member-schedules { display: none; }
+  .tree-node:not(.tree-lead) .member-caption strong { font-size: 14px; }
+  .tree-report .member-figure .bot-portrait { --portrait-size: 60px; }
+  .tree-group .member-figure .bot-portrait { --portrait-size: 53px; }
+}
+.tree-empty { --character: var(--edge); }
+.tree-report .team-empty {
+  height: 100%; background: var(--surface); border: 1.5px dashed var(--edge); border-radius: var(--team-radius);
+}
+.tree-controls { grid-area: 3 / 1; justify-self: start; margin: 0 0 14px 16px; }
+.tree-controls button:nth-child(2) { font-size: 12px; width: 52px; font-variant-numeric: tabular-nums; }
+.tree-controls button:last-child { margin-left: 6px; }
+.tree-controls button:last-child::after { content: ""; position: absolute; width: 1px; height: 16px; left: -6px; background: var(--line); }
+@keyframes tree-arrival { from { opacity: 0; translate: 0 4px; } }
+@keyframes tree-work { to { stroke-dashoffset: -28; } }
+@media (prefers-reduced-motion: no-preference) {
+  .tree-node {
+    transition: left 280ms cubic-bezier(.22,.8,.26,1), top 280ms cubic-bezier(.22,.8,.26,1), opacity 150ms ease;
+  }
+  .tree-node .team-member {
+    transition: box-shadow 150ms ease, border-color 150ms ease;
+    animation: tree-arrival 200ms ease-out var(--arrival, 0ms) backwards;
+  }
+  .tree-links path { transition: d 280ms cubic-bezier(.22,.8,.26,1), opacity 240ms ease-out; }
+  :root:not([data-ryoku-reduced-motion]) .tree-route[data-working] { stroke-dasharray: 6 8; animation: tree-work 1.4s linear infinite; }
+}
+@container (max-width: 355px) { .tree-controls { margin-left: 8px; } }

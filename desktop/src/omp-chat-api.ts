@@ -1,0 +1,176 @@
+import type { OmpActivity, OmpOutputPart, OmpTranscriptMessage } from "./omp-transcript-api";
+import type { ChatImageRef, OmpImage } from "./chat-images-api";
+import type { OmpThreadAction, OmpThreadActivity } from "./omp-thread-state";
+import type { ComposerMentionRef } from "./composer-mentions-api";
+import type { ChatUsage } from "./usage-api";
+
+export interface OmpChat {
+  id: string;
+  title: string;
+  cwd: string;
+  updated: number;
+  local?: boolean;
+  model?: OmpChatModel;
+  forkedFrom?: { id: string; title: string; createdAt?: number };
+}
+
+export function displayOmpTitle(title: string) {
+  // Terminal icon fonts put decorative glyphs in the Unicode private-use areas.
+  return title.replace(/^[\s\p{Co}]+/u, "") || "OMP conversation";
+}
+
+export interface OmpChatModel {
+  provider: string;
+  id: string;
+  name?: string;
+}
+
+export interface OmpModelRow extends OmpChatModel {
+  current?: boolean;
+  role?: string;
+  roles?: string[];
+  thinking?: string[];
+  thinkingLevel?: string;
+  overContext?: boolean;
+}
+
+export interface OmpCommand {
+  name: string;
+  source?: string;
+  description?: string;
+  aliases?: string[];
+  input?: { hint?: string };
+  subcommands?: { name: string; description?: string; usage?: string }[];
+}
+
+export type OmpAnswer = {
+  value?: string | boolean | number;
+  cancelled?: boolean;
+  data?: Record<string, string | number | boolean | string[]>;
+  answers?: { id: string; selectedOptions: string[]; customInput?: string }[];
+};
+
+export interface OmpDialog {
+  id: string;
+  kind: "select" | "confirm" | "input" | "editor" | "ask" | "form" | "open_url";
+  title: string;
+  text?: string;
+  placeholder?: string;
+  prefill?: string;
+  secret?: boolean;
+  options?: string[];
+  descriptions?: (string | undefined)[];
+  questions?: { id: string; question: string; options?: { label: string; description?: string }[]; multi?: boolean; recommended?: number }[];
+  url?: string;
+  approval?: boolean;
+  checkedIndices?: number[];
+  markableCount?: number;
+  selectionMarker?: "radio" | "checkbox";
+  initialIndex?: number;
+  html?: string;
+}
+
+export interface OmpQuestionTurn {
+  question: string;
+  answer: string;
+  status: "running" | "complete" | "cancelled" | "error" | "interrupted";
+}
+
+export interface OmpQuestion extends OmpQuestionTurn {
+  id: string;
+  followUps?: OmpQuestionTurn[];
+}
+
+export interface OmpGoal {
+  id?: string;
+  objective: string;
+  status: "active" | "paused" | "budget-limited";
+  tokensUsed: number;
+  tokenBudget?: number;
+}
+
+export type OmpTodoStatus = "pending" | "in_progress" | "completed" | "abandoned";
+
+export interface OmpTodoPhase {
+  name: string;
+  tasks: { content: string; status: OmpTodoStatus; details?: string }[];
+}
+
+export interface OmpLiveState {
+  status?: string;
+  busy: boolean;
+  startedAt?: number;
+  updatedAt?: number;
+  writing?: boolean;
+  stream?: string;
+  streamThinking?: string;
+  streamActivity?: OmpActivity[];
+  streamParts?: OmpOutputPart[];
+}
+
+export interface OmpChatDetail extends OmpLiveState {
+  messages: OmpTranscriptMessage[];
+  usage?: ChatUsage;
+  connected?: boolean;
+  model?: OmpChatModel;
+  thinking?: string;
+  levels?: string[];
+  commands?: OmpCommand[];
+  dialogs?: OmpDialog[];
+  goal?: OmpGoal;
+  agents?: OmpSubagent[];
+  todoPhases?: OmpTodoPhase[];
+  queued?: string;
+  queuedImages?: ChatImageRef[];
+  queuedMessages?: { text: string; type: "steering" | "followUp" }[];
+  status?: string;
+  questions?: OmpQuestion[];
+  replacement?: string;
+  replacementVersion?: number;
+  nextChat?: OmpChat;
+  error?: string;
+}
+
+export interface OmpSubagent { id: string; name: string; status: string; assignment?: string; model?: OmpChatModel;
+  startedAt?: number; endedAt?: number; parentId?: string; activity?: string; toolCount?: number; tokens?: number;
+}
+
+export type OmpChatRequest =
+  | { op: "omp-chats"; refresh?: boolean }
+  | { op: "omp-chat-activity" }
+  | { op: "omp-chat-organize"; chatId: string; action: OmpThreadAction; until?: number }
+  | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string }
+  | { op: "omp-connect"; chatId: string; refresh?: boolean }
+  | { op: "omp-send"; chatId: string; text: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
+  | { op: "omp-model-picker"; chatId?: string; query: string; limit?: number }
+  | { op: "omp-chat-model"; chatId: string; model: OmpChatModel; role?: string; thinkingLevel?: string }
+  | { op: "omp-chat-thinking"; chatId: string; level: string }
+  | { op: "omp-dialog-answer"; chatId: string; dialogId: string; answer: OmpAnswer }
+  | { op: "omp-dialog-link"; chatId: string; dialogId: string }
+  | { op: "omp-chat-new"; cwd?: string }
+  | { op: "omp-chat-question"; chatId: string; action: "ask" | "history" | "stop"; question?: string; recordId?: string }
+  | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number }
+  | { op: "omp-chat-subagents"; chatId: string; agentId?: string; action?: "steer" | "cancel"; text?: string; before?: string }
+  | { op: "omp-chat-export"; chatId: string; outputPath: string }
+  | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume"; value?: string }
+  | { op: "omp-chat-queue"; chatId: string; action: "steer" | "follow_up" | "force_steer" | "remove"; text: string; queue?: "steering" | "followUp" }
+  | { op: "omp-chat-queue"; chatId: string; action: "force_queue" };
+
+export interface OmpHistoryEntry { id: string; label: string; depth: number; current: boolean; }
+
+export interface OmpChatReply {
+  ompChats?: OmpChat[];
+  ompLocalHost?: string;
+  ompChatActivity?: Record<string, OmpThreadActivity>;
+  ompChat?: OmpChatDetail;
+  ompStoppedDraft?: string;
+  ompModelPicker?: { rows: OmpModelRow[]; recent: number; total: number };
+  ompBrowserUrl?: string;
+  ompNewChat?: OmpChat;
+  ompHistory?: OmpHistoryEntry[];
+  ompSubagentsPending?: true;
+  ompSubagentEarlier?: boolean;
+  ompSubagentLive?: OmpLiveState;
+  ompSubagents?: OmpSubagent[];
+  ompSubagentMessages?: OmpTranscriptMessage[];
+}

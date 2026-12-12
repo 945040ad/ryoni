@@ -1,0 +1,49 @@
+name: Ryoni desktop
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/go.mod
+          cache: false
+      - name: Install build and validation tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends librsvg2-bin desktop-file-utils ffmpeg iproute2 xdg-utils libgtk-3-0t64 libnss3 libasound2t64
+          npm ci --prefix desktop --no-audit --no-fund
+      - name: Version, test and build
+        run: |
+          node --test release/version.test.mjs
+          node release/version.mjs "$GITHUB_RUN_NUMBER"
+          bash release/runtime.sh
+          PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
+          npm run build --prefix desktop
+      - name: Bundle verified runtimes and test the installer
+        run: |
+          bash release/stage.sh
+          bash release/smoke.sh
+      - name: Package for Ryoku Hub
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/out:/stage/out" -v "$PWD/release:/stage/release:ro" -w /stage \
+            archlinux@sha256:97119fd9e21219b02b3c14ba256c9d3c0d031d07fc26c836c41ed793beeb5b74 bash release/arch.sh
+      - name: Publish verified downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash release/publish.sh
