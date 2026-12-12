@@ -1,0 +1,33 @@
+.ry-credits { min-width: 0; }
+.ry-credits .settings-section-heading, .ry-maker, .ry-profile, .ry-maker small {
+  display: flex; align-items: center; gap: 10px;
+}
+.ry-credits .settings-section-heading, .ry-maker { justify-content: space-between; flex-wrap: wrap; }
+.ry-credits .settings-section-heading {
+  position: sticky; top: 0; z-index: 1; background: var(--paper); padding: 6px 6px 9px 14px;
+}
+.ry-credits [aria-expanded=true] svg { rotate: 180deg; }
+.ry-maker { padding: 12px 15px; }
+.ry-profile { border-radius: var(--control-radius); color: var(--ink); font-size: 14px; }
+.ry-maker img { border-radius: 50%; box-shadow: 0 0 0 1px var(--edge); }
+.ry-maker strong { font-weight: 620; }
+.ry-maker small { margin-top: 2px; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ry-maker small svg { width: 14px; height: 14px; }
+.ry-profile:is(:hover, :focus-visible) :is(strong, small) { color: var(--focus); }
+.ry-maker .ry-sponsor svg { color: var(--danger); }
+.ry-credits .ry-projects .document-markdown { padding: 10px 15px; font-size: 13px; }
+.ry-projects .document-markdown ul { padding: 0; margin: 0; list-style: none; }
+.ry-projects li { position: relative; padding: 2px 0 2px 97px; color: var(--subtle); }
+.ry-projects strong { position: absolute; left: 0; font-weight: 480; color: var(--muted); }
+.ry-projects .document-markdown a { color: var(--ink); margin: 0 2px; text-decoration: none; display: inline-block; }
+.ry-projects .document-markdown a:is(:hover, :focus-visible) { color: var(--focus); text-decoration: underline; }
+#about-sources .document-markdown { padding: 0 14px; font-size: 13px; }
+#about-sources .document-markdown h2 { font-size: 15px; }
+#about-sources li + li { margin-top: 7px; }
+#about-sources pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px; font-size: 12px; line-height: 1.6; user-select: text; }
+@media (prefers-reduced-motion: no-preference) {
+  .ry-maker img, .ry-maker svg { transition: transform 180ms ease; }
+  .ry-profile:hover img { transform: scale(1.05) rotate(-4deg); }
+  .ry-profile:hover svg:last-child { transform: translate(1px, -1px); }
+  .ry-maker .ry-sponsor:hover svg { transform: scale(1.16); }
+}

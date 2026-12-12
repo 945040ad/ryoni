@@ -30,7 +30,7 @@
 .welcome-kit svg { color: var(--signal); width: 18px; height: 18px; flex: none; }
 .ry-welcome .welcome-copy .settings-row { font-size: 14px;  border-block: 1px solid var(--line); padding: 17px 0; margin: 24px 0; }
 .welcome-copy footer, .ry-about { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ry-about { justify-content: start; margin-block-end: 20px; }
+.ry-about { justify-content: start; margin-block-end: 4px; }
 .ry-about button { margin-inline-start: auto; }
 .ry-about .rail-mark { width: 54px; height: 54px; }
 .ry-about .rail-mark::before { width: 36px; height: 36px; }

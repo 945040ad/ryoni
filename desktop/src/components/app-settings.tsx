@@ -45,7 +45,7 @@ const sections: SettingsDestination[] = [
     keywords: "code intelligence index context savings projects structural search semantics local models tokens docs memory" },
   { id: "skills", label: "Skills", icon: Puzzle, group: "Agents", keywords: "skill management installed excluded project user skill.md" },
   { id: "memory", label: "Memory", icon: Brain, group: "Agents", keywords: "memory notes about me user instructions learned hindsight mnemopi agents.md" },
-  { id: "about", label: "About", icon: InfoIcon, group: "Ryoni", keywords: "version update OMP release welcome" },
+  { id: "about", label: "About", icon: InfoIcon, group: "Ryoni", keywords: "version update OMP release welcome credits licenses sponsor GitHub neur0map" },
 ];
 const ryokuSection: SettingsDestination = { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon,
   keywords: "appearance native shell ryoport instant virtual machine iso installer testing agent desktop control CLI prompt harness" };

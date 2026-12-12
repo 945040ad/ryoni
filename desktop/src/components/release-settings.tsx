@@ -4,6 +4,7 @@ import { BotPortrait } from "../ui/bot-portrait";
 import { Switch } from "../ui/switch";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
+import { AboutCredits } from "./about-credits";
 import "./release-settings.css";
 
 export type RuntimeInfo = {
@@ -99,5 +100,6 @@ export function About({ welcome }: { welcome: () => void }) {
     </SettingsGroup>
     {error && <p role="alert">Runtime settings are unavailable. Try again in a moment.</p>}
     <p className="ry-about-note">Update Ryoni from Ryoku Hub → Installed apps or run the installer again.</p>
+    <AboutCredits />
   </>;
 }

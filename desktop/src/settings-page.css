@@ -86,7 +86,8 @@
 @media (min-width: 1024px) { .settings-modal-viewport { padding: 40px; } }
 @media (max-width: 767px) {
   .settings-navigation { flex-basis: 56px; }
-  .settings-search-bar { padding-inline: 10px; }
+  .settings-navigation:not([data-search-expanded]) :is(.settings-search-bar, .settings-navigation-list) { padding-inline: 4px; align-items: center; }
+  .settings-navigation:not([data-search-expanded]) .settings-search-bar { justify-content: center; }
   .settings-navigation .settings-search-open { display: inline-flex; }
   .settings-navigation:not([data-search-expanded]) :is(.settings-search-field, .settings-navigation-group) { display: none; }
   .settings-navigation:not([data-search-expanded]) [data-slot=tabs-trigger] { justify-content: center; padding-inline: 0; width: 36px; }
