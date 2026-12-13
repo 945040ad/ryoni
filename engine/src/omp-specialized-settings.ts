@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
@@ -13,7 +14,7 @@ let modelCache: { expires: number; result: Promise<OmpSpecializedModel[] | undef
 let localCache: { expires: number; result: Promise<OmpTinyModel[] | undefined> } | undefined;
 
 async function omp<T>(args: string[], timeout = 10_000) {
-  const { stdout } = await execute("omp", args, { cwd: engineHome, timeout, maxBuffer: 8 * 1024 * 1024 });
+  const { stdout } = await execute("omp", args, { cwd: engineHome, env: ompEnvironment(engineHome), timeout, maxBuffer: 8 * 1024 * 1024 });
   return JSON.parse(stdout) as T;
 }
 
@@ -56,7 +57,7 @@ function downloadWithProgress(id: string, download: Download): Promise<boolean |
   return new Promise(resolve => {
     // `script` supplies the tty on which OMP publishes its progress. The model ID is validated before it reaches the command string.
     const child = execFile("script", ["--quiet", "--return", "--flush", "--command", `exec omp tiny-models download '${id}'`, "/dev/null"],
-      { cwd: engineHome, timeout: downloadTimeout, maxBuffer: 4 * 1024 * 1024 }, error => {
+      { cwd: engineHome, env: ompEnvironment(engineHome), timeout: downloadTimeout, maxBuffer: 4 * 1024 * 1024 }, error => {
         resolve((error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? undefined : !error);
       });
     if (!child.stdout) return;

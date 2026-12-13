@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { lstat, link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -17,7 +18,7 @@ async function metadata(path: string) {
 }
 
 async function modelsPath(cwd: string) {
-  const { stdout } = await exec("omp", ["config", "path"], { cwd, timeout: 7_500, maxBuffer: 8192 });
+  const { stdout } = await exec("omp", ["config", "path"], { cwd, env: ompEnvironment(cwd), timeout: 7_500, maxBuffer: 8192 });
   const root = stdout.trim();
   if (!isAbsolute(root) || root.includes("\n")) throw new OmpError("OMP could not locate the active profile.");
   const primary = join(root, "models.yml");

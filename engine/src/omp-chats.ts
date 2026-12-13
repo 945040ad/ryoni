@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { open, readdir, lstat } from "node:fs/promises";
@@ -102,7 +103,7 @@ async function item(path: string, updated: number): Promise<ScannedChat | undefi
 
 export async function ompSessionRoots() {
   let config: string;
-  try { config = (await exec("omp", ["config", "path"], { timeout: 4500, maxBuffer: 32_768 })).stdout.trim(); }
+  try { config = (await exec("omp", ["config", "path"], { env: ompEnvironment(), timeout: 4500, maxBuffer: 32_768 })).stdout.trim(); }
   catch { throw new OmpError("Ryoni could not find OMP’s session directory. Check that OMP is on your PATH."); }
   if (!isAbsolute(config)) throw new OmpError("OMP returned an unavailable session directory.");
   const xdgRoot = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "omp");

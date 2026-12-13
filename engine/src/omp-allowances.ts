@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { UsageAllowance } from "../../desktop/src/usage-api";
@@ -14,7 +15,7 @@ let pending: Promise<UsageAllowance[]> | undefined;
 async function fetchAllowances(): Promise<UsageAllowance[]> {
   // The default usage action reads reports. The reset and invalidate subcommands mutate provider or OMP state.
   const { stdout } = await exec("omp", ["usage", "--json", "--redact", "--no-extensions"], {
-    cwd: engineHome, timeout: 8_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: "1" },
+    cwd: engineHome, timeout: 8_000, maxBuffer: 4 * 1024 * 1024, env: { ...ompEnvironment(engineHome), NO_COLOR: "1" },
   });
   const { reports } = record(JSON.parse(stdout));
   if (!Array.isArray(reports)) return [];

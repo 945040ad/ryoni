@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
@@ -24,7 +25,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
   const restricted = [...base.filter(flag => !web || flag !== "--offline"), "--no-skills", "--no-rules", "--no-context-files"];
   const runtime = mode === "interactive" ? ["--mode", "rpc-ui", "--no-title"] :
     mode === "bot-tools" ? ["--mode", "rpc-ui", ...restricted.slice(2).filter(flag => flag !== "--no-ui")] : restricted;
-  const child = spawn("omp", [...runtime, ...flags], { cwd, env: { ...process.env, PWD: cwd }, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "pipe", "ignore"] });
   const readers = new Set<Listener>();
   const errors = new AbortController();
   let chunks: { id: string; buffers: Buffer[]; count: number; bytes: number; size: number } | undefined;

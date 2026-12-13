@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { link, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -22,7 +23,7 @@ let writes: Promise<unknown> = Promise.resolve();
 
 async function config(cwd: string, args: string[]) {
   try {
-    return (await execute("omp", ["config", ...args], { cwd, timeout: 6000, maxBuffer: 16 * 1024 * 1024 })).stdout;
+    return (await execute("omp", ["config", ...args], { cwd, env: ompEnvironment(cwd), timeout: 6000, maxBuffer: 16 * 1024 * 1024 })).stdout;
   } catch (cause) {
     const error = cause as NodeJS.ErrnoException;
     if (error.code === "ENOENT") throw new Error("Could not find OMP. Install OMP and make sure it is on your PATH.");

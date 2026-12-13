@@ -6,10 +6,11 @@ import { Popover } from "@base-ui/react/popover";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { BotAppConnection } from "../connector-app-api";
 import { connectorProviders, type BotConnector, type BotConnectorRequest, type ConnectorProvider } from "../bot-connectors-api";
+import { controllerBotId } from "../model";
 import type { EngineCall } from "../engine-api";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
-import { Overlay } from "../ui/overlay";
+import { SettingsDialog } from "../ui/settings-dialog";
 import { Switch } from "../ui/switch";
 import { ConnectorAppSetup } from "./connector-app-setup";
 import { ConnectorCatalog, ConnectorMark, type CatalogApp } from "./connector-catalog";
@@ -52,7 +53,7 @@ function ConnectorEditor({ botId, call, source, provider, close, back, onSave }:
     } finally { setBusy(false); }
   }
 
-  return <Overlay open close={() => { if (!busy) close(); }} title={`${source ? "Configure" : "Connect"} ${descriptor.name}`}>
+  return <SettingsDialog open close={() => { if (!busy) close(); }} title={`${source ? "Configure" : "Connect"} ${descriptor.name}`}>
     <form className="connector-form" onSubmit={save}>
       {source ? <p className="connector-note">{source.target}</p> : <>
         <label>{descriptor.target}<input name="target" autoComplete="off" required maxLength={130} placeholder={example[provider]} /></label>
@@ -82,7 +83,7 @@ function ConnectorEditor({ botId, call, source, provider, close, back, onSave }:
         <Button size="sm" type="submit" disabled={busy || !events.length}>{busy ? "Connecting…" : source ? "Save changes" : "Connect"}</Button>
       </div>
     </form>
-  </Overlay>;
+  </SettingsDialog>;
 }
 
 export function BotConnectors({ botId, call, openThread, workspaceConnectors }: {
@@ -174,7 +175,7 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
         <div className="connector-list-header"><strong>Workspace apps</strong>
           <Button size="xs" variant="ghost-muted" onClick={workspaceConnectors}>Manage connections</Button>
           <Button aria-label="Add a connector" title="Add a connector" size="icon-sm" variant="ghost-muted" onClick={() => setPicker(true)}><PlusIcon /></Button></div>
-        {apps.map(app => <article className="connector-entry" key={app.id}>
+        {apps.filter(app => !app.reconnect && (!app.vaultId || botId !== controllerBotId)).map(app => <article className="connector-entry" key={app.id}>
           <div className="connector-entry-header"><ConnectorMark id={app.app} composio={app.route === "composio"} /><span><strong>{app.name}</strong>
             <small title={app.host}>{app.host} · {app.toolCount} {app.toolCount === 1 ? "tool" : "tools"}{!app.enabled ? " · Paused" : ""}</small></span>
             <Switch checked={app.botIds.includes(botId)} disabled={!!changingApp} aria-label={`Access to ${app.name}`}
@@ -221,7 +222,7 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
       }} />}
     {addingApp && <ConnectorAppSetup app={addingApp} botId={botId} call={call} connected={appConnected}
       close={() => setAddingApp(undefined)} back={() => { setAddingApp(undefined); setPicker(true); }} />}
-    {copying && <Overlay open title="Webhook details" close={() => setCopying(undefined)}>
+    {copying && <SettingsDialog open title="Webhook details" close={() => setCopying(undefined)}>
       <div className="connector-form">
         <label>Loopback URL<input readOnly value={copying.endpoint} /></label>
         <div className="connector-form-actions">
@@ -235,11 +236,11 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
         <p className="connector-note">Set <code>X-Ryoni-Signature</code> to <code>sha256=</code> followed by the HMAC-SHA256 of the event name, newline, delivery ID, newline, and raw request body. Use the signing secret as the key.</p>
         {copied && <p className="connector-note" role="status">{copied}</p>}
       </div>
-    </Overlay>}
-    {removing && <Overlay open title="Disconnect connector?" description={`New events from ${removing.target} will stop. Previous conversations stay in Ryoni.`}
+    </SettingsDialog>}
+    {removing && <SettingsDialog open title="Disconnect connector?" description={`New events from ${removing.target} will stop. Previous conversations stay in Ryoni.`}
       close={() => setRemoving(undefined)} footer={<>
         <Button size="sm" variant="ghost-muted" onClick={() => setRemoving(undefined)}>Cancel</Button>
         <Button size="sm" disabled={pending} onClick={() => void change({ op: "bot-connector-remove", botId, connectorId: removing.id })}>Disconnect</Button>
-      </>}>{null}</Overlay>}
+      </>}>{null}</SettingsDialog>}
   </section>;
 }

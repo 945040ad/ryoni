@@ -1,5 +1,5 @@
 import { About } from "./release-settings";
-import { InfoIcon } from "@phosphor-icons/react";
+import { InfoIcon, VaultIcon } from "@phosphor-icons/react";
 import {
   BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, KeyIcon as KeyRound, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
   SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
@@ -17,6 +17,7 @@ import { TabsContent } from "../ui/tabs";
 import { SettingsPage, type SettingsDestination } from "./settings-page";
 import { BrowserSettings } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
+import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
 import { defaultRyokuPreferences, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
@@ -40,6 +41,7 @@ const sections: SettingsDestination[] = [
     description: "Ryoni uses providers configured in OMP." },
   { id: "omp", label: "OMP Settings", icon: Terminal, group: "Agents", description: "Browse and change OMP’s native settings." },
   { id: "browser", label: "Browser", icon: BrowserIcon, group: "Agents", keywords: "desktop computer screen sharing viewport automation headless" },
+  { id: "vault", label: "Agent Vault", icon: VaultIcon, group: "Agents", keywords: "security secrets keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
   { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Agents", keywords: "apps plugins MCP tools integrations permissions bot grants" },
   { id: "prowl", label: "Prowl", icon: ScanSearch, group: "Agents", heading: "Prowl",
     keywords: "code intelligence index context savings projects structural search semantics local models tokens docs memory" },
@@ -133,7 +135,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           {launchError && <p className="field settings-row" role="alert">The desktop action could not open.</p>}
         </SettingsGroup>
       </TabsContent>}
-      <TabsContent value="connectors" className="settings-fields"><WorkspaceConnectors call={call} bots={workspace.bots} /></TabsContent>
+      <TabsContent value="vault" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
+        projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>
+      <TabsContent value="connectors" className="settings-fields"><WorkspaceConnectors openVault={() => setSection("vault")} call={call} bots={workspace.bots} /></TabsContent>
       <TabsContent value="browser" className="settings-fields"><BrowserSettings call={call}
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },

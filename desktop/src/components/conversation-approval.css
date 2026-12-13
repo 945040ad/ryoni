@@ -6,3 +6,9 @@
 .conversation-approval-body { display: grid; gap: 3px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .conversation-approval-detail { color: var(--ink); white-space: pre-wrap; max-height: min(156px, 26vh); overflow: auto; padding: 5px 7px; margin-top: 3px; border-radius: 4px; background: var(--raised); }
 .conversation-approval > footer { display: flex; justify-content: flex-end; gap: 4px; padding: 2px 8px 7px; }
+.conversation-approval[data-tool] { width: min(415px, calc(100% - 30px)); grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100% - 60px); }
+.conversation-approval[data-tool] .conversation-approval-body { overflow-y: auto; }
+.approval-tool { display: grid; gap: 6px; margin-block: 4px; background: var(--raised); padding: 9px; border-radius: var(--control-radius); }
+.approval-tool span { display: flex; align-items: start; gap: 7px; min-width: 0; }
+.approval-tool svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--signal); margin-top: 1px; }
+.approval-tool code { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

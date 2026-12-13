@@ -20,7 +20,7 @@ export async function approveConversationAction(request: Omit<ConversationApprov
   // Only the engine can mark an owner-initiated bot turn as trusted. Separate
   // machine, desktop and connector grants still have their own consent flow.
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
-      !["ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
+      !["vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
   if (pending.size >= 8 || [...pending.values()].some(value => value.request.origin.id === request.origin.id)) {
     throw new OmpError("A conversation action is already waiting for approval. Wait for the user’s answer.");
   }

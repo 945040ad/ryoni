@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
@@ -27,7 +28,7 @@ function digest(text: string) { return createHash("sha256").update(text).digest(
 
 async function command(cwd: string, args: string[]) {
   try {
-    return (await exec("omp", args, { cwd, timeout: 7500, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
+    return (await exec("omp", args, { cwd, env: ompEnvironment(cwd), timeout: 7500, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
   } catch { throw new Error("OMP could not complete this library action."); }
 }
 
@@ -110,7 +111,7 @@ function isSkillVersion(value: unknown): value is string {
 
 async function registryCommand(cwd: string, args: string[]) {
   try {
-    const run = exec("omp", ["skill", ...args], { cwd, timeout: 20_000, maxBuffer: 2 * 1024 * 1024 });
+    const run = exec("omp", ["skill", ...args], { cwd, env: ompEnvironment(cwd), timeout: 20_000, maxBuffer: 2 * 1024 * 1024 });
     run.child.stdin?.end();
     return (await run).stdout;
   } catch (error) {

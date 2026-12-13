@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { execFile } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ export function ompBundledAgents() {
 async function load(): Promise<Agent[]> {
   const directory = await mkdtemp(join(tmpdir(), "ryoni-omp-agents-"));
   try {
-    await exec("omp", ["agents", "unpack", "--dir", directory, "--json"], { cwd: directory, timeout: 5000, maxBuffer: 262144 });
+    await exec("omp", ["agents", "unpack", "--dir", directory, "--json"], { cwd: directory, env: ompEnvironment(directory), timeout: 5000, maxBuffer: 262144 });
     const files = (await readdir(directory, { withFileTypes: true })).filter(entry => entry.isFile() && /^[\w-]+\.md$/.test(entry.name));
     return Promise.all(files.map(async ({ name: file }) => {
       const text = await readFile(join(directory, file), "utf8");

@@ -1,3 +1,4 @@
+import { ompEnvironment } from "./omp-environment";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpAuthReply, OmpAuthRequest } from "../../desktop/src/omp-auth-api";
@@ -144,7 +145,7 @@ function startFlow(cwd: string, provider: string): OmpAuthFlow {
 
 async function writeKey(cwd: string, provider: string, apiKey: string) {
   if (typeof apiKey !== "string" || !apiKey.trim() || apiKey.length > 32_768 || /[\r\n\u0000]/.test(apiKey)) throw new OmpError("Enter a valid API key.");
-  const child = spawn("omp", ["auth", "import", "-"], { cwd, stdio: ["pipe", "ignore", "ignore"] });
+  const child = spawn("omp", ["auth", "import", "-"], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "ignore", "ignore"] });
   const saved = await new Promise<boolean>(resolve => {
     const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(false); }, 10_000);
     function finish(ok: boolean) { clearTimeout(timer); resolve(ok); }

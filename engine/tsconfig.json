@@ -6,6 +6,7 @@
     "lib": ["ES2023", "DOM"],
     "typeRoots": ["../desktop/node_modules/@types"],
     "paths": {
+      "undici": ["../desktop/node_modules/undici"],
       "yaml": ["../desktop/node_modules/yaml"],
       "@modelcontextprotocol/sdk/*": ["../desktop/node_modules/@modelcontextprotocol/sdk/dist/esm/*"]
     },
@@ -15,5 +16,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "team-workflow.test.ts", "omp-threads.test.ts", "worker-management.test.ts"]
+  "include": ["src", "team-workflow.test.ts", "omp-threads.test.ts", "worker-management.test.ts", "agent-vault.test.ts"]
 }

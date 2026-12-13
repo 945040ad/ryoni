@@ -1,20 +1,38 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { BotAppConnection, BotAppFlow, ConnectorManifest } from "../connector-app-api";
-import { connectorApps } from "../connector-app-catalog";
+import { composioApps, connectorApps } from "../connector-app-catalog";
+import type { VaultRequest, VaultState } from "../agent-vault-api";
+import { VaultForm, VaultGate } from "./vault-forms";
 import type { EngineCall } from "../engine-api";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
-import { Overlay } from "../ui/overlay";
+import { SettingsDialog } from "../ui/settings-dialog";
 import { ConnectorMark, type CatalogApp } from "./connector-catalog";
 
-export function ConnectorAppSetup({ app, botId, manifest, replaceId, call, close, back, connected }: {
-  app: CatalogApp; botId?: string; manifest?: ConnectorManifest; replaceId?: string; call: EngineCall; close: () => void; back: () => void;
+export function ConnectorAppSetup({ app, botId, manifest, replaceId, vaultId, call, close, back, connected }: {
+  app: CatalogApp; botId?: string; manifest?: ConnectorManifest; replaceId?: string; vaultId?: string; call: EngineCall; close: () => void; back: () => void;
   connected: (apps: BotAppConnection[], connectionId?: string) => void;
 }) {
   const [flow, setFlow] = useState<BotAppFlow>();
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [vault, setVault] = useState<VaultState>();
+  const [project, setProject] = useState(vaultId ?? "");
+  const [adding, setAdding] = useState(false);
+  const projects = vault?.sources.filter(item => item.kind === "composio" && (!item.sessionExpiresAt || item.sessionExpiresAt > Date.now())) ?? [];
+  const selected = projects.find(item => item.id === project) ?? projects[0];
+  async function manage(request: VaultRequest) {
+    const reply = await call({ op: "agent-vault", request });
+    if (!reply?.vault) { setError(reply?.botAppError ?? "Could not open Agent Vault."); return false; }
+    setError("");
+    setVault(reply.vault);
+    if (request.action === "save") setProject(reply.vault.sources.at(-1)?.id ?? "");
+    return true;
+  }
+  useEffect(() => {
+    if (app.route === "composio") void manage({ action: "status" });
+  }, [app.route]);
   const [advanced, setAdvanced] = useState(false);
   const [toolkit, setToolkit] = useState("");
   const [toolkitName, setToolkitName] = useState("");
@@ -53,8 +71,8 @@ export function ConnectorAppSetup({ app, botId, manifest, replaceId, call, close
     setSubmitting(true);
     setError("");
     try {
-      const reply = await call({ op: "bot-apps-connect", botId, setup: { route: app.route,
-        app: app.id === "composio" ? toolkit.trim().toLowerCase() : app.id, name: toolkitName || field("name"),
+      const reply = await call({ op: "bot-apps-connect", botId, setup: { route: app.route, vaultId: selected?.id,
+        app: app.id === "composio" ? toolkit.trim().toLowerCase() : app.id, name: field("name") || toolkitName,
         url: field("url"), site: field("site"), token: field("token"), clientId: field("clientId"), clientSecret: field("clientSecret"), manifest, replaceId } });
       if (reply?.botAppFlow?.error) setError(reply.botAppFlow.error);
       if (reply?.botAppFlow) setFlow(reply.botAppFlow);
@@ -62,7 +80,18 @@ export function ConnectorAppSetup({ app, botId, manifest, replaceId, call, close
     } finally { setSubmitting(false); }
   }
 
-  return <Overlay title={`${replaceId ? "Reconnect" : "Connect"} ${app.name}`} open close={cancel}>
+  if (app.route === "composio" && (vault?.status !== "open" || !selected || adding)) {
+    return <SettingsDialog title="Composio · Agent Vault" open close={cancel}>
+      {error && <p className="connector-error" role="alert">{error}</p>}
+      {!vault ? <p className="connector-note">Opening Agent Vault…</p> : vault.status !== "open" ?
+        <VaultGate state={vault} submit={manage} /> :
+        <VaultForm kind="composio" submit={async request => { const ok = await manage(request); if (ok) setAdding(false); return ok; }} cancel={() => { if (adding) setAdding(false); else back(); }} />}
+      {vault?.status === "open" && vault.previousKeys > 0 && <Button size="sm" variant="outline" onClick={() => void manage({ action: "import" })}>Import previous Composio keys</Button>}
+      {vault?.status !== "open" && <Button size="sm" variant="ghost-muted" onClick={back}>Back</Button>}
+    </SettingsDialog>;
+  }
+
+  return <SettingsDialog title={`${replaceId ? "Reconnect" : "Connect"} ${app.name}`} open close={cancel}>
     <div className="connector-setup-label"><ConnectorMark id={app.id} /><span>{app.line}</span></div>
     {connecting && <div className="connector-form">
       <p className="connector-note" role="status">{flow!.stage === "browser" ? "Finish signing in in your browser." : "Verifying the connection and available tools…"}</p>
@@ -83,16 +112,22 @@ export function ConnectorAppSetup({ app, botId, manifest, replaceId, call, close
         <option value={choice.value} key={choice.value}>{choice.name} · {choice.place}</option>)}</ChoiceSelect> :
         <input name="site" placeholder={variable.placeholder} autoComplete="off" />}{variable.hint && <small>{variable.hint}</small>}</label>}
       {app.route === "composio" && <>
-        <label>Composio project API key<input name="token" type="password" autoComplete="off" required /></label>
+        <label>Agent Vault project<ChoiceSelect aria-label="Agent Vault project" value={selected?.id} onValueChange={id => {
+          if (id === "add") { setAdding(true); return; }
+          setProject(id); setToolkits(undefined);
+        }}>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}<option value="add">Add another project…</option></ChoiceSelect></label>
+        <label>Account label (optional)<input name="name" maxLength={60} placeholder="Work account" autoComplete="off" /></label>
+        {replaceId && <p className="connector-note">After reconnecting, choose who can use this account again.</p>}
         {app.id === "composio" && <>
           <label>App or toolkit slug<input value={toolkit} placeholder="outlook" required onChange={event => { setToolkit(event.target.value); setToolkitName(""); }} /></label>
-          <Button type="button" variant="outline" size="sm" className="connector-advanced" disabled={searching} onClick={async event => {
-            const form = event.currentTarget.closest("form");
-            if (!form) return;
+          {!toolkits && !toolkit && <div className="connector-categories">{composioApps.slice(0, 5).map(item =>
+            <button type="button" key={item.slug} onClick={() => { setToolkit(item.slug); setToolkitName(item.name); }}>{item.name}</button>)}</div>}
+          <Button type="button" variant="outline" size="sm" className="connector-advanced" disabled={searching} onClick={async () => {
+            if (!selected) return;
             setSearching(true);
             setError("");
             try {
-              const reply = await call({ op: "bot-apps-search", botId, token: String(new FormData(form).get("token") ?? ""), query: toolkit });
+              const reply = await call({ op: "bot-apps-search", botId, vaultId: selected.id, query: toolkit });
               setToolkits(reply?.connectorSearch);
               if (!reply?.connectorSearch) setError(reply?.botAppError ?? "Could not search Composio.");
             } finally { setSearching(false); }
@@ -121,5 +156,5 @@ export function ConnectorAppSetup({ app, botId, manifest, replaceId, call, close
         <Button type="submit" size="sm" disabled={submitting}>{submitting ? "Connecting…" : replaceId ? "Reconnect" : "Connect"}</Button>
       </div>
     </form>
-  </Overlay>;
+  </SettingsDialog>;
 }

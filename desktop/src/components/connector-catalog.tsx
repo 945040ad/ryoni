@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { BotAppRoute } from "../connector-app-api";
 import { appCategoryNames, composioApps, connectorApps, googleApps } from "../connector-app-catalog";
 import { connectorProviders, type ConnectorProvider } from "../bot-connectors-api";
-import { Overlay } from "../ui/overlay";
+import { SettingsDialog } from "../ui/settings-dialog";
 
 const images = import.meta.glob<string>("../assets/connectors/*.{svg,png,webp}", { eager: true, query: "?url", import: "default" });
 const logos = Object.fromEntries(Object.entries(images).map(([path, uri]) => [path.split("/").at(-1)!.replace(/\.[^.]+$/, ""), uri]));
@@ -48,7 +48,7 @@ export function ConnectorCatalog({ close, select, includeEvents = true }: { clos
   const needle = query.trim().toLocaleLowerCase();
   const matching = apps.filter(app => (includeEvents || app.route !== "event") && (!filter || app.group === filter) &&
     `${app.name} ${app.id} ${app.line} ${app.group} ${app.group === "Google" ? "workspace" : ""}`.toLocaleLowerCase().includes(needle));
-  return <Overlay title="Add a connector" open close={close}>
+  return <SettingsDialog title="Add a connector" open close={close}>
     <div className="connector-catalog">
       <label className="connector-search"><MagnifyingGlassIcon size={15} /><input type="search" aria-label="Search connectors" placeholder="Search apps and event sources" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <nav className="connector-categories" aria-label="Connector categories">
@@ -69,5 +69,5 @@ export function ConnectorCatalog({ close, select, includeEvents = true }: { clos
         })}
       </div>
     </div>
-  </Overlay>;
+  </SettingsDialog>;
 }

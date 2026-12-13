@@ -25,6 +25,8 @@ Open **Ryoni** from the launcher. Connect a provider or explore first. Electron,
 
 ![Ryoni welcome screen](docs/welcome.png)
 
+Open [Settings → Agent Vault](docs/AGENT-VAULT.md) to connect Composio apps, set up a fixed HTTPS service or give a project tool access to one API route. Keep credentials encrypted locally or use an Infisical session for managed services. Project secrets use the bundled Varlock proxy. Each agent action requires your approval.
+
 In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [six starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.
 
 New workspaces start with Controller. The teams above and the sample dashboard below are examples. No accounts, conversations or usage history come with the app.

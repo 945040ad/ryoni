@@ -106,9 +106,19 @@ function presentTarget(target?: RyoniLaunchTarget) {
   window?.focus();
 }
 
+// Keep the workspace capability out of renderer replies and agent tool arguments.
+const vaultOwners = new Map<string, string>();
+let unlockedWorkspace: { id?: string; socket?: string } | undefined;
+
 async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
   const environment = scope ? scope.id : ssh.active;
   const remote = !!environment;
+  if (request?.op === "agent-vault" || request?.op?.startsWith("bot-apps-") || request?.op === "conversation-approval") {
+    const key = environment ?? "";
+    const vaultOwner = vaultOwners.get(key) ?? randomUUID();
+    vaultOwners.set(key, vaultOwner);
+    request = { ...request, vaultOwner };
+  }
   const input = JSON.stringify(remote && request?.op === "init" ? { op: "get" } : request);
   if (!input || input.length > 12 * 1024 * 1024 || !request?.op || request.op === "stop") {
     throw new Error("Invalid workspace request.");
@@ -121,11 +131,26 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
     botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string } >((resolve, reject) => {
     const child = execFile(launcher, ["rpc"], { timeout, maxBuffer: 16 * 1024 * 1024, env: launchEnvironment(socket) }, (error, stdout, stderr) => {
       if (error) { reject(new Error(stderr.trim().slice(0, 500) || "Ryoni is unavailable.")); return; }
-      try { resolve(JSON.parse(stdout)); } catch { reject(new Error("Ryoni returned an incomplete response.")); }
+      try {
+        const reply = JSON.parse(stdout);
+        if (request.op === "agent-vault" && reply.vault && environment === ssh.active) {
+          unlockedWorkspace = reply.vault.status === "open" ? { id: environment, socket } : undefined;
+        }
+        resolve(reply);
+      } catch { reject(new Error("Ryoni returned an incomplete response.")); }
     });
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(input);
   });
+}
+
+async function lockWorkspace() {
+  const workspace = unlockedWorkspace;
+  if (!workspace) return;
+  unlockedWorkspace = undefined;
+  // The engine outlives its window. If the workspace is offline, the engine's idle timeout still applies.
+  await Promise.race([engine({ op: "agent-vault", request: { action: "lock" } }, workspace).catch(() => undefined), delay(1500)]);
+  vaultOwners.delete(workspace.id ?? "");
 }
 
 async function openProviderPage(value?: string) {
@@ -219,6 +244,7 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle("ryoni:environment", async (event, action: unknown, value: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || typeof action !== "string") throw new Error("The workspace request was denied.");
     const before = ssh.active;
+    if ((action === "local" && before) || (action === "connect" && before !== value)) await lockWorkspace();
     const result = await ssh.action(action, value, action === "test" || action === "connect" ? sshPrompts.ask : undefined);
     if (before !== ssh.active) {
       for (const watcher of watchers.values()) watcher.cancel();
@@ -251,9 +277,12 @@ if (!app.requestSingleInstanceLock()) {
     remoteFolder = undefined;
   });
   ipcMain.handle("ryoni:initial-target", event => event.senderFrame?.url === rendererUrl ? selected : undefined);
-  ipcMain.handle("ryoni:engine", (event, request: { op?: string }) => {
+  ipcMain.handle("ryoni:engine", async (event, request: { op?: string }) => {
     if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
-    return engine(request);
+    const reply = await engine(request);
+    // The system browser gets the sign-in link directly through open-connector-link.
+    if (reply.botAppFlow) delete reply.botAppFlow.browserUrl;
+    return reply;
   });
 
   ipcMain.on("ryoni:watch-omp-chat", (event, chatId: unknown, key: unknown, kind: unknown) => {
@@ -471,6 +500,11 @@ if (!app.requestSingleInstanceLock()) {
     registerUpdates(rendererUrl);
     registerVoiceIpc(rendererUrl, new SshVoice(ssh));
     openWindow();
+  });
+  app.on("before-quit", event => {
+    if (!unlockedWorkspace) return;
+    event.preventDefault();
+    void lockWorkspace().then(() => app.quit());
   });
   app.on("will-quit", () => { sshPrompts.close(); ssh.dispose(); });
   app.on("window-all-closed", () => app.quit());

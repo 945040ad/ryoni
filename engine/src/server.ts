@@ -63,7 +63,7 @@ const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "
   : "";
 const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
 const visualContext = "When the ryoni_browser tool is available, use it for browser work the user asks to watch or take over. Use OMP's native browser for headless work. If the user takes control, wait for another request before using the visual browser again.";
-const connectorContext = "When ryoni_connected_apps is available, use it to discover the workspace connectors granted to this conversation. Connector calls ask the owner for approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
+const connectorContext = "Use ryoni_connected_apps to discover permitted connectors, Agent Vault services and Composio accounts for this conversation. Never ask for or inspect tokens. Vault actions require explicit owner approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
 const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines === true;
 const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
 const ryoportSource = () => store.read().workspace.preferences.ryoku?.isoSource;
@@ -326,11 +326,11 @@ exposeOmpConversationTools(() => `${botAutomationContext}\n${conversationToolCon
   }),
   ...(prowl && getChat().cwd !== homedir() ? [prowlTool(() => getChat().cwd, prowlEnabled)] : []),
   ...(visualBrowser ? [visualBrowserTool(() => `omp-${getChat().id}`, browserPreferences)] : []),
-  ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title })) : []),
+  ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title, cwd: getChat().cwd })) : []),
   ...(ryoport ? [ryoportTool(() => ({ ...getChat(), kind: "project" }), ryoportEnabled, ryoportSource)] : []),
   ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled)] : []),
 ], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
-  connectors: botApps.hasAccess({ kind: "project" }), ryoport: ryoportEnabled() && await ryoportAvailable(),
+  connectors: true, ryoport: ryoportEnabled() && await ryoportAvailable(),
   ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable() }),
 chatId => store.read().workspace.ompChatAccess?.[chatId]);
 
@@ -405,7 +405,7 @@ const connectors = await openBotConnectors(
   botApps.googleAccess,
 );
 
-async function handle(request: EngineRequest): Promise<EngineResponse> {
+async function handle(request: EngineRequest & { vaultOwner?: string }): Promise<EngineResponse> {
   if (handingOff && request?.op !== "get") throw new OmpError("The background service is starting. Try again in a moment.");
   switch (request?.op) {
     case "get": return result();
@@ -452,9 +452,9 @@ async function handle(request: EngineRequest): Promise<EngineResponse> {
       });
       return result();
     }
-    case "bot-apps-list": case "bot-apps-connect": case "bot-apps-status": case "bot-apps-cancel": case "bot-apps-disconnect": case "bot-apps-search":
+    case "agent-vault": case "bot-apps-list": case "bot-apps-connect": case "bot-apps-status": case "bot-apps-cancel": case "bot-apps-disconnect": case "bot-apps-search":
     case "bot-apps-access": case "bot-apps-enabled": case "bot-apps-tools":
-      return result(await botApps.handle(request));
+      return result(await botApps.handle(request, request.vaultOwner));
     case "bot-connectors": case "bot-connector-connect": case "bot-connector-update": case "bot-connector-pause":
     case "bot-connector-check": case "bot-connector-remove": case "bot-connector-secret": return result(await connectors.handle(request));
     case "init": {
@@ -487,7 +487,12 @@ async function handle(request: EngineRequest): Promise<EngineResponse> {
       return result({ conflict: !applied });
     }
     case "draft": case "send": return createTurn(request);
-    case "conversation-approval": answerConversationApproval(request.approvalId, request.allow); return result();
+    case "conversation-approval": {
+      const pending = pendingConversationApprovals().find(row => row.id === request.approvalId);
+      if (pending?.action === "vault" || pending?.vault) botApps.requireOwner(request.vaultOwner);
+      answerConversationApproval(request.approvalId, request.allow);
+      return result();
+    }
     case "mention-search": return result(await composerMentions(request, store.read().workspace));
     case "usage-overview": return result({ usageOverview: await ompUsageOverview() });
     case "usage-allowance": return result({ usageAllowances: await ompUsageAllowances(!!request.refresh) });

@@ -1,6 +1,8 @@
-export type BotAppRoute = "vendor" | "google" | "composio" | "custom" | "manifest";
+import type { VaultRequest, VaultState } from "./agent-vault-api";
 
-export type ConnectorTarget = { kind: "project" } | { kind: "bot"; id: string };
+export type BotAppRoute = "vault" | "vendor" | "google" | "composio" | "custom" | "manifest";
+
+export type ConnectorTarget = { kind: "project"; chatId?: string; cwd?: string } | { kind: "bot"; id: string };
 
 export interface ConnectorManifest {
   schemaVersion: 1;
@@ -35,8 +37,12 @@ export interface BotAppConnection {
   route: BotAppRoute;
   host: string;
   toolCount: number;
+  vaultId?: string;
+  projectPath?: string;
+  reconnect?: boolean;
   enabled: boolean;
   projectAccess: boolean;
+  chatIds?: string[];
   botIds: string[];
   checkedAt?: number;
   lastUsedAt?: number;
@@ -54,6 +60,7 @@ export interface BotAppSetup {
   clientSecret?: string;
   manifest?: ConnectorManifest;
   replaceId?: string;
+  vaultId?: string;
 }
 
 export interface BotAppFlow {
@@ -65,16 +72,18 @@ export interface BotAppFlow {
 }
 
 export type BotAppsRequest =
+  | { op: "agent-vault"; request: VaultRequest }
   | { op: "bot-apps-list"; botId?: string }
   | { op: "bot-apps-connect"; botId?: string; setup: BotAppSetup }
   | { op: "bot-apps-status" | "bot-apps-cancel"; botId?: string; flowId: string }
-  | { op: "bot-apps-search"; botId?: string; token: string; query: string }
+  | { op: "bot-apps-search"; botId?: string; vaultId: string; query: string }
   | { op: "bot-apps-disconnect"; botId?: string; connectionId: string }
   | { op: "bot-apps-access"; connectionId: string; target: ConnectorTarget; enabled: boolean }
   | { op: "bot-apps-enabled"; connectionId: string; enabled: boolean }
   | { op: "bot-apps-tools"; connectionId: string };
 
 export interface BotAppsReply {
+  vault?: VaultState;
   botApps?: BotAppConnection[];
   botAppFlow?: BotAppFlow;
   botAppError?: string;

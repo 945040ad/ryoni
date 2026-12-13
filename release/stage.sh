@@ -6,6 +6,7 @@ rm -rf -- "$stage"
 mkdir -p "$stage"/{desktop,engine/dist,bin,release}
 cp -a desktop/{dist,dist-electron,licenses,package.json} "$stage/desktop/"
 cp -a engine/dist/{cli.mjs,server.mjs,lithic-desktop-json} "$stage/engine/dist/"
+cp -a engine/dist/varlock "$stage/engine/dist/"
 cp -a bin/{ryoku-ryoni,ryoku-ryoni-engine,runtime.sh} "$stage/bin/"
 cp -a LICENSE units ryoku-ryoni.desktop "$stage/"
 install -Dm644 skills/preset "$stage/skills/preset"
