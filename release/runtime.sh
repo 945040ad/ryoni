@@ -26,6 +26,12 @@ CGO_ENABLED=1 go -C "$stage/prowl" build -buildvcs=true -p 4 -mod=readonly -tags
   -o "$out/prowl" ./cmd/prowl
 go version -m "$out/prowl" | grep -F "vcs.revision=$revision"
 ln -sf prowl "$out/prowl-agent"
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+  https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz -o "$stage/rtk.tar.gz"
+echo "e24a74d05cc66fe7e4eaa31421198314bbb68ad434570141808c58ee2bf4035a  $stage/rtk.tar.gz" | sha256sum -c -
+tar -xzf "$stage/rtk.tar.gz" -C "$stage" rtk LICENSE
+cmp "$stage/LICENSE" desktop/licenses/rtk.txt
+install -m755 "$stage/rtk" "$out/rtk"
 curl -fsSL --retry 3 https://registry.npmjs.org/node-linux-x64/-/node-linux-x64-24.24.0.tgz -o "$stage/node.tgz"
 [[ $(openssl dgst -sha512 -binary "$stage/node.tgz" | openssl base64 -A) == xYN4A7XAcYxmqIBttSk7fqc+bJzsZoID7vOkRt0Q15P21Sjc9NdoOQWk94YYs8LQNaCUhN7P0Kz0quC7Q6+/TA== ]]
 tar -xzf "$stage/node.tgz" -C "$stage" package/bin/node package/LICENSE
@@ -34,4 +40,5 @@ install -m644 "$stage/package/LICENSE" "$out/node-LICENSE"
 node desktop/node_modules/electron/install.js
 "$out/node" --version
 "$out/prowl" --version
+"$out/rtk" --version
 "$out/omp" --version

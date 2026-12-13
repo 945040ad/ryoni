@@ -4,9 +4,9 @@ The desktop and its local engine ship together from this repository. The first p
 
 ## What reaches a machine
 
-- Bundle the Electron app, Node runtime, engine, Ryoku appearance adapter, Prowl, OMP from its official binary installer, the optional user service, icons, notices and three reviewed starter skills. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
+- Bundle the Electron app, Node runtime, engine, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and six starter skills. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
 - A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
-- Include only the reviewed project tour, work planning and file handling skills. Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
+- Include only the reviewed [skill preset](../skills/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
 - Ryoku Hub consumes a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
 - Other Linux users run the installer for the current user. Verify the archive before activation, register the launcher, and leave conversations and settings intact on removal. Updates replace application files independently of personal data.
 
@@ -43,11 +43,24 @@ If the path points to another installation, update through its original installe
 
 | Skill | Purpose |
 | --- | --- |
+| [Ponytail](../skills/ponytail/SKILL.md) | Make the smallest complete change and verify it. Try `/skill:ponytail full`. |
+| [Debug](../skills/ryoni-debug/SKILL.md) | Reproduce a failure, trace its cause and test the fix. |
+| [Review](../skills/ryoni-review/SKILL.md) | Check a diff or release for regressions and upgrade risks. |
 | [Project tour](../skills/ryoni-project-tour/SKILL.md) | Find entry points and tests with Prowl. |
 | [Plan work](../skills/ryoni-plan-work/SKILL.md) | Assign clear deliverables and verify completed tasks. |
 | [File care](../skills/ryoni-file-care/SKILL.md) | Process original attachments and preserve source files. |
 
-The installer never reads the developer's home to populate the package. Skills are seeded once for a new Ryoni profile. Edits and removals persist. The optional sample dashboard exists only in memory. Credentials, connector authorizations, usage, custom bots, jobs and user memories are not release inputs.
+Type `/skill:` in a project chat to choose a skill. **Settings → Skills → Preinstalled** lets you edit your local copy, see changes, restore a revision or exclude a skill. OMP's bundled agents have a separate filter. Restricted bot sessions keep their own instructions and permissions.
+
+The launcher adds each batch once to the Ryoni-managed OMP profile. Upgrading an earlier profile adds Ponytail, Debug and Review. Edits, deletions and existing same-name folders survive. Explicit custom profiles and workspaces using the original shared profile keep their own setup. The build checks the file list and the digest of the unchanged [Ponytail snapshot](https://github.com/DietrichGebert/ponytail/tree/542ac6b59d2a178360218b27d3a4cd438fcea19e/skills/ponytail). The optional sample dashboard exists only in memory.
+
+### Shorter command output
+
+Ryoni bundles [RTK OSS v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0) from the upstream Linux musl archive and checks its SHA-256 digest and license. It updates with Ryoni. There is no global shell hook. OMP keeps its native shell minimizer and approval settings.
+
+**Settings → About → Prefer RTK** suggests `rtk git status` and `rtk test` to new project chat sessions and workers with shell access. The model chooses when to use them. Ask for raw output when exact text matters. Turning off this preference removes the suggestion from new sessions. RTK stays on the app's command path for explicit use.
+
+Ryoni disables RTK telemetry and output recovery. Command history and estimates live in `$XDG_DATA_HOME/ryoni/rtk/history.db` (by default `~/.local/share/ryoni/rtk/history.db`). About shows RTK's estimate once a command has run. It measures filtered output. It cannot predict a provider's bill or the extra savings over OMP's own minimizer.
 
 ### Builds
 

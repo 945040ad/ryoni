@@ -16,6 +16,7 @@
 .omp-library-button:enabled:hover { background: var(--hover); }
 .omp-library-button:disabled { opacity: .55; }
 .omp-library-button:focus-visible { outline-offset: -2px; }
+.omp-skill-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .omp-library-list { max-height: min(380px, 52vh); overflow: auto; }
 .omp-library-list > :first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
 .omp-library-list > :last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }

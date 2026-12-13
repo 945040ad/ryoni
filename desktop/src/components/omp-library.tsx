@@ -157,19 +157,21 @@ export function OmpSkillsPanel({ call, cwd }: Props) {
   const [profile, setProfile] = useState(false);
   const { library, busy, notice, request } = useLibrary("skills", call, profile ? undefined : cwd);
   const [query, setQuery] = useState("");
-  const [origin, setOrigin] = useState<OmpSkill["origin"] | "all">("all");
+  const [origin, setOrigin] = useState<OmpSkill["origin"] | "agent" | "all">("all");
   const [expanded, setExpanded] = useState("");
   const [showRegistry, setShowRegistry] = useState(false);
   const [visibleCount, setVisibleCount] = useState(60);
   const catalog = library?.kind === "skills" ? library : undefined;
   const needle = query.trim().toLowerCase();
-  const matching = catalog?.skills.filter(skill => (origin === "all" || skill.origin === origin)
+  const matching = catalog?.skills.filter(skill => (origin === "all" || (skill.kind ?? skill.origin) === origin)
     && `${skill.name} ${skill.description} ${sourceNames[skill.source] ?? skill.source}`.toLowerCase().includes(needle)) ?? [];
   const selected = catalog?.skills.find(skill => skill.id === expanded);
-  const counts = (catalog?.skills ?? []).reduce((result, skill) => {
-    result[skill.origin]++;
-    return result;
-  }, { preinstalled: 0, profile: 0, global: 0, project: 0, registry: 0, generated: 0 });
+  const filters = { all: "All", ...originLabels, agent: "OMP agents" };
+  const counts = { all: 0, preinstalled: 0, profile: 0, global: 0, project: 0, registry: 0, generated: 0, agent: 0 };
+  for (const skill of catalog?.skills ?? []) {
+    counts.all++;
+    counts[skill.kind ?? skill.origin]++;
+  }
 
   async function changeSkill(name: string, enabled: boolean) {
     const response = await request({ op: "omp-skill-access", name, enabled });
@@ -182,7 +184,8 @@ export function OmpSkillsPanel({ call, cwd }: Props) {
   }} />;
   if (selected) return <OmpSkillViewer key={selected.id} call={call} cwd={profile ? undefined : cwd} skill={selected}
     source={selected.registry ? `Skillshare · ${selected.registry.scope === "global" ? "Global install" : "Project install"}${selected.registry.version ? ` · ${selected.registry.version}` : ""}`
-      : sourceNames[selected.source] ?? selected.source} command={!selected.kind && selected.available !== false && !!catalog?.enabled && !!catalog?.skillCommands}
+      : selected.starter ? "Ryoni starter skill" : sourceNames[selected.source] ?? selected.source}
+    command={!selected.kind && selected.available !== false && !!catalog?.enabled && !!catalog?.skillCommands}
     close={() => { setExpanded(""); void request(); }}
     exclude={busy || selected.kind || selected.available === false || catalog?.overrides.exclusions ? undefined : () => void changeSkill(selected.name, false)} />;
 
@@ -209,14 +212,15 @@ export function OmpSkillsPanel({ call, cwd }: Props) {
       }} />
     </label>
     <nav className="omp-skill-filters" aria-label="Skill origin">
-      {(["all", "preinstalled", "profile", "global", "project", "registry", "generated"] as const).map(key => <button key={key} type="button" aria-pressed={key === origin}
-        onClick={() => { setOrigin(key); setVisibleCount(60); }}>{key === "all" ? "All" : originLabels[key]}<small>{key === "all" ? catalog?.skills.length ?? 0 : counts[key]}</small></button>)}
+      {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <button key={key} type="button" aria-pressed={key === origin}
+        onClick={() => { setOrigin(key); setVisibleCount(60); }}>{filters[key]}<small>{counts[key]}</small></button>)}
     </nav>
-    {origin === "preinstalled" && counts.preinstalled > 0 && <p className="omp-skill-origin-note">Built-in entries from the installed OMP runtime. Bundled agents are labeled separately from skills.</p>}
+    {origin === "preinstalled" && counts.preinstalled > 0 && catalog?.enabled && catalog.skillCommands &&
+      <p className="omp-skill-origin-note">Type <code>/skill:</code> in a project chat to pick a skill.</p>}
     <SettingsGroup className="omp-library-list">
       {matching.slice(0, visibleCount).map(skill =>
         <button key={skill.id} type="button" className="omp-library-row omp-library-button" onClick={() => setExpanded(skill.id)}>
-            <BookOpen size={15} /><span><strong>{skill.name}</strong><small>{skill.available === false ? "Saved on disk · inactive in this scope" : skill.description || sourceNames[skill.source] || skill.source}</small></span>
+            <BookOpen size={15} /><span><strong>{skill.name}</strong><small className="omp-skill-summary">{skill.available === false ? "Saved on disk · inactive in this scope" : skill.description || sourceNames[skill.source] || skill.source}</small></span>
             {(origin === "all" || skill.kind || skill.registry) && <small className="omp-skill-origin" data-origin={skill.origin}>
               {skill.kind === "agent" ? "Bundled agent" : skill.registry ? `${skill.registry.scope === "global" ? "Global" : "Project"} install` : originLabels[skill.origin]}</small>}<ChevronRight size={14} />
           </button>)}
@@ -225,7 +229,8 @@ export function OmpSkillsPanel({ call, cwd }: Props) {
         <Button size="sm" variant="ghost-muted" onClick={() => setVisibleCount(count => count + 60)}>Show more</Button>
       </div>}
       {!matching.length && <p className="omp-library-empty">{busy && !catalog ? "Reading OMP’s skills…" : needle ? "No matching skills." :
-        origin === "preinstalled" ? "OMP reported no bundled library entries." :
+        origin === "agent" ? "This OMP runtime reported no bundled agents." :
+        origin === "preinstalled" ? "No starter skills in this profile." :
         origin === "generated" ? "OMP has no generated skills in this scope." : "OMP has no discoverable skills in this location."}</p>}
     </SettingsGroup>
     {!!catalog?.exclusions.length && <>

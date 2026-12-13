@@ -10,6 +10,7 @@ export interface OmpSkill {
   hidden: boolean;
   available?: boolean;
   origin: OmpSkillOrigin;
+  starter?: boolean;
   kind?: "agent";
   registry?: { scope: "global" | "project"; package?: string; version?: string };
 }

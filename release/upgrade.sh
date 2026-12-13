@@ -45,6 +45,10 @@ printf '%s' '{"op":"draft","botId":"controller","text":"Keep this unsent draft"}
 run "$engine" stop
 skill="$home/.omp/profiles/ryoni/agent/skills/ryoni-file-care/SKILL.md"
 echo "Owner edit" >> "$skill"
+skills="$home/.omp/profiles/ryoni/agent/skills"
+rm -r "$skills/ryoni-plan-work"
+mkdir "$skills/ryoni-review"
+printf '%s\n' --- 'name: ryoni-review' 'description: Personal review' --- 'Owner review' > "$skills/ryoni-review/SKILL.md"
 
 # A different XDG root must not claim these launchers or create a second install.
 if run env XDG_DATA_HOME="$work/other" bash install.sh --archive "$archive" > "$work/conflict" 2>&1; then exit 1; fi
@@ -59,6 +63,13 @@ version=$(jq -r .version "$app/desktop/package.json")
 [[ -x $bin/ryoni && $bin/ryoni -ef $app/bin/ryoku-ryoni ]]
 desktop-file-validate "$data/applications/ryoku-ryoni.desktop"
 run "$bin/ryoku-ryoni-engine" get | jq -e 'any(.workspace.threads[]; .botId == "controller" and .draft == "Keep this unsent draft")'
+printf '%s' '{"op":"omp-library","kind":"skills"}' | run "$engine" rpc | jq -e '
+  .ompLibrary.skills | any(.name == "ponytail" and .origin == "preinstalled")
+    and any(.name == "ryoni-review" and .origin == "profile")'
 run "$engine" stop
 grep -q "Owner edit" "$skill"
-echo "v0.1.1 to v$version passed. Draft and edited skill preserved."
+[[ ! -e "$skills/ryoni-plan-work" ]]
+cmp "$skills/ponytail/SKILL.md" skills/ponytail/SKILL.md
+cmp "$skills/ryoni-debug/SKILL.md" skills/ryoni-debug/SKILL.md
+grep -Fxq "Owner review" "$skills/ryoni-review/SKILL.md"
+echo "v0.1.1 to v$version passed. Draft, skill edits, removals and personal overrides preserved."

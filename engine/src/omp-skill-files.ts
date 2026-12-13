@@ -12,7 +12,7 @@ const imageFormats = new Map([[".png", "image/png"], [".jpeg", "image/jpeg"], ["
 const textLimit = 275_000;
 const readOnlyProviders = /^(?:omp-plugins|claude-plugins|memory)(?::|$)/i;
 
-export function skillLocation(source: string, path: string, profile: string, project?: string): Pick<OmpSkill, "origin" | "registry"> {
+export function skillLocation(source: string, path: string, profile: string, project?: string): Pick<OmpSkill, "origin" | "registry" | "starter"> {
   const [provider, level] = source.toLowerCase().split(":");
   if (["omp-managed", "memory", "autolearn"].includes(provider)) return { origin: "generated" };
   if (["builtin", "built-in", "bundled", "embedded", "omp-builtin", "omp-bundled", "omp-default"].includes(provider)) return { origin: "preinstalled" };
@@ -24,8 +24,8 @@ export function skillLocation(source: string, path: string, profile: string, pro
     const child = relative(root, path);
     return child !== ".." && !child.startsWith(".." + sep) && !isAbsolute(child);
   };
-  if (process.env.OMP_PROFILE === "ryoni" && ["ryoni-project-tour", "ryoni-plan-work", "ryoni-file-care"].some(name =>
-    path === join(profile, "skills", name, "SKILL.md"))) return { origin: "preinstalled" };
+  if (process.env.OMP_PROFILE === "ryoni" && process.env.RYONI_STARTER_SKILLS?.split(" ").some(name =>
+    name && path === join(profile, "skills", name, "SKILL.md"))) return { origin: "preinstalled", starter: true };
   if (level === "project") return { origin: "project" };
   if (provider === "native" && level === "user" || within(join(profile, "skills"))) return { origin: "profile" };
   return { origin: project && within(project) ? "project" : "global" };
@@ -95,7 +95,8 @@ async function locate(skill: OmpSkill, file?: string) {
   const requested = join(root, selected.path);
   if (await realpath(requested) !== requested) throw new Error("This file is unavailable in the skill.");
   const preview = await content(requested, selected.kind);
-  const writable = typeof preview.text === "string" && skill.origin !== "preinstalled" && skill.origin !== "registry" &&
+  const localStarter = skill.starter && requested === skill.path;
+  const writable = typeof preview.text === "string" && (localStarter || skill.origin !== "preinstalled") && skill.origin !== "registry" &&
     !readOnlyProviders.test(skill.source) && (await realpath(dirname(skill.path))) === root &&
     await Promise.all([access(requested, constants.W_OK), access(dirname(requested), constants.W_OK)]).then(() => true, () => false);
   return { actual, root, entry, inventory, document: selected, requested, preview, writable, file: { skill: skillDigest(actual), path: selected.path } };

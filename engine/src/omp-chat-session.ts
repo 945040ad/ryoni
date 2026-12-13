@@ -35,7 +35,7 @@ const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
-let conversationHost: { preamble: string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
+let conversationHost: { preamble: () => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this OMP request.";
 const publicEntry = ({ path: _path, ...entry }: Entry): OmpChat => entry;
@@ -62,7 +62,7 @@ function closeSession(session: Session) {
 
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
 
-export function exposeOmpConversationTools(preamble: string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
+export function exposeOmpConversationTools(preamble: () => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
@@ -80,7 +80,7 @@ async function syncHostTools(session: Session) {
 }
 
 function openNativeChat(cwd: string, access?: ProjectChatAccess, resume?: string, recovery?: InterruptedChat) {
-  const flags = conversationHost ? ["--append-system-prompt", conversationHost.preamble] : [];
+  const flags = conversationHost ? ["--append-system-prompt", conversationHost.preamble()] : [];
   flags.push(continuationConfig());
   if (resume) flags.push("--resume=" + resume);
   if (recovery?.goalId && recovery.agents.length && conversationHost) flags[1] += "\n" + revivalContext(recovery.agents);
@@ -392,7 +392,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   const client = fresh ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
     if (!exists || recovery) throw error;
     resumed = false;
-    return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble] : []),
+    return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble()] : []),
       ...(access ? ["--approval-mode", access === "full" ? "yolo" : "always-ask"] : [])], "interactive");
   });
   const session: Session = {

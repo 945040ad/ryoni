@@ -21,11 +21,13 @@ If you see **“Existing …/bin/ryoni would be overwritten”**, leave the laun
 
 Use `bash ryoni-install.sh --remove` to uninstall a per-user copy while keeping your workspace.
 
-Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP and [Prowl Engine](https://github.com/neur0map/prowl-engine) are included. Choose automatic or manual OMP updates in **Settings → About**.
+Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP, [Prowl Engine](https://github.com/neur0map/prowl-engine) and [RTK](https://github.com/rtk-ai/rtk) are included. **Settings → About** controls OMP updates and whether new agent sessions should prefer shorter Git and test output.
 
 ![Ryoni welcome screen](docs/welcome.png)
 
-New workspaces start with Controller and three starter skills. The teams above and the sample dashboard below are examples. No accounts, conversations or usage history come with the app.
+In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [six starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.
+
+New workspaces start with Controller. The teams above and the sample dashboard below are examples. No accounts, conversations or usage history come with the app.
 
 ![Ryoni dashboard with sample usage enabled](docs/dashboard.png)
 

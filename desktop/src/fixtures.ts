@@ -79,6 +79,7 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
       sharedModel: modelSelection(state.preferences?.sharedModel),
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },
       prowlEnabled: state.preferences?.prowlEnabled !== false,
+      preferRtk: state.preferences?.preferRtk !== false,
       ryoku: { native: state.preferences?.ryoku?.native === true, machines: state.preferences?.ryoku?.machines === true,
         agentDesktop: state.preferences?.ryoku?.agentDesktop === true,
         isoSource: typeof state.preferences?.ryoku?.isoSource === "string" && state.preferences.ryoku.isoSource.startsWith("/") &&

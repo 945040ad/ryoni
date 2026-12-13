@@ -58,6 +58,9 @@ let handingOff = false;
 const botApps = await openBotApps(botId => store.read().workspace.bots.some(bot => bot.id === botId));
 const id = /^[a-z0-9:-]{1,90}$/i;
 const prowlEnabled = () => store.read().workspace.preferences.prowlEnabled !== false;
+const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "1" && store.read().workspace.preferences.preferRtk !== false
+  ? "\nRyoni includes RTK. Prefer `rtk git status` for an overview and `rtk test <command>` for noisy test suites when shell access is allowed. Use the original command for exact output, patches, pipelines or scripts. Never rerun a side effect for more output."
+  : "";
 const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
 const visualContext = "When the ryoni_browser tool is available, use it for browser work the user asks to watch or take over. Use OMP's native browser for headless work. If the user takes control, wait for another request before using the visual browser again.";
 const connectorContext = "When ryoni_connected_apps is available, use it to discover the workspace connectors granted to this conversation. Connector calls ask the owner for approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
@@ -219,7 +222,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       ];
       const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
-        direct ? { context: manager ? "Only use the team management, assignment and conversation tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}`, interactiveHost: desktop || machines || browserPreferences().agent ||
+        direct ? { context: manager ? "Only use the team management, assignment and conversation tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : desktop ? { context: ryokuAgentContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
@@ -315,7 +318,7 @@ const conversationEnvironment = {
   nativeRequest: (request: OmpChatRequest) => request.op === "omp-chat-organize" ? organizeThread(request) : nativeChat(request),
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
-exposeOmpConversationTools(`${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+exposeOmpConversationTools(() => `${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
   ...botAutomationTools(store, () => ({ ...getChat(), kind: "project" })),
   ...conversationTools(conversationEnvironment, () => {
     const chat = getChat();

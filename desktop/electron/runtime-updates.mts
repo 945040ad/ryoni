@@ -17,6 +17,15 @@ async function version(executable: string, arg: string) {
   } catch { return undefined; }
 }
 
+async function rtkUsage() {
+  if (!process.env.RYONI_RTK || !process.env.RTK_DB_PATH || !existsSync(process.env.RTK_DB_PATH)) return;
+  try {
+    const { stdout } = await run(process.env.RYONI_RTK, ["gain", "--format", "json"], { timeout: 2500, maxBuffer: 65536 });
+    const { total_commands: commands, total_saved: saved } = JSON.parse(stdout).summary;
+    if (Number.isSafeInteger(commands) && commands > 0 && Number.isSafeInteger(saved) && saved >= 0) return { commands, saved };
+  } catch { /* RTK may be updating its history while About opens. */ }
+}
+
 async function updateOmp() {
   const destination = process.env.RYONI_OMP_DIR;
   if (!destination || !existsSync(release)) throw new Error("Use the installed desktop to manage OMP.");
@@ -80,7 +89,9 @@ export function registerUpdates(renderer: string) {
       await write;
     } else if (action === "check") await check();
     else if (action !== "read") throw new Error("Invalid update option.");
-    const [omp, prowl] = await Promise.all([version("omp", "--version"), version("prowl", "--version")]);
-    return { version: app.getVersion(), omp, prowl, automatic, pending: !!pending, lastCheck, message };
+    const [omp, prowl, rtk, usage] = await Promise.all([version("omp", "--version"), version("prowl", "--version"),
+      process.env.RYONI_RTK && version(process.env.RYONI_RTK, "--version"), rtkUsage()]);
+    return { version: app.getVersion(), omp, prowl, rtk, usage, rtkDisabled: process.env.RTK_DISABLED === "1",
+      automatic, pending: !!pending, lastCheck, message };
   });
 }

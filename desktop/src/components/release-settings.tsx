@@ -9,6 +9,7 @@ import "./release-settings.css";
 
 export type RuntimeInfo = {
   version: string; omp?: string; prowl?: string; automatic: boolean; pending: boolean;
+  rtk?: string; rtkDisabled?: boolean; usage?: { commands: number; saved: number };
   lastCheck: number; message: string;
 };
 const key = "ryoni.welcome.v1";
@@ -53,8 +54,8 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean) => void
       <div className="welcome-copy">
         <h1 id="welcome-title">Meet Controller</h1>
         <p>Tell Controller what you want to get done. It can build your team, assign tasks and schedule work.</p>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />OMP and Prowl included</div>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Three starter skills for code, plans and files</div>
+        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />OMP with Prowl search and RTK summaries</div>
+        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Six starter skills, including Ponytail</div>
         <UpdateSwitch value={auto} set={set} busy={busy} />
         {error && <p role="alert">Couldn’t save preferences on this device. Check storage and try again.</p>}
         <footer><Button variant="ghost-muted" disabled={busy} onClick={() => void enter(false)}>Explore first</Button>
@@ -64,7 +65,7 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean) => void
   </main>;
 }
 
-export function About({ welcome }: { welcome: () => void }) {
+export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; preferRtk: boolean; setRtk: (enabled: boolean) => void }) {
   const [info, report] = useState<RuntimeInfo>();
   const [busy, waiting] = useState(false);
   const [error, warn] = useState(false);
@@ -97,6 +98,13 @@ export function About({ welcome }: { welcome: () => void }) {
       </div>
       <UpdateSwitch value={!!info?.automatic} busy={!info || busy || info.pending} set={value => void request("set", value)} />
       <div className="field settings-row"><span>Prowl {info?.prowl && "v" + info.prowl}<small>Code search and indexing · Updates with Ryoni</small></span></div>
+      {info?.rtk && <div className="field settings-row">
+        <label htmlFor="prefer-rtk">Prefer RTK v{info.rtk}
+          <small>{info.rtkDisabled ? "Disabled by RTK_DISABLED on this device." : "Suggest shorter Git and test output in new agent sessions."}</small>
+          {info.usage && <small>{info.usage.commands.toLocaleString()} {info.usage.commands === 1 ? "command" : "commands"} · Estimated {info.usage.saved.toLocaleString()} tokens saved locally</small>}
+        </label>
+        <Switch id="prefer-rtk" checked={preferRtk && !info.rtkDisabled} disabled={info.rtkDisabled} onCheckedChange={setRtk} />
+      </div>}
     </SettingsGroup>
     {error && <p role="alert">Runtime settings are unavailable. Try again in a moment.</p>}
     <p className="ry-about-note">Update Ryoni from Ryoku Hub → Installed apps or run the installer again.</p>

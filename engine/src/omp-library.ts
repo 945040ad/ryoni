@@ -82,7 +82,7 @@ async function skills(cwd: string, projectSelected: boolean): Promise<OmpLibrary
   return { kind: "skills", profile, project: projectSelected ? cwd : undefined,
     enabled: config["skills.enabled"]?.value === true, skillCommands: config["skills.enableSkillCommands"]?.value === true,
     overrides: { enabled: Object.hasOwn(project, "skills.enabled"), exclusions: Object.hasOwn(project, "skills.ignoredSkills") },
-    skills: [...bundled.map(agent => agent.item), ...discovered], exclusions: textList(config["skills.ignoredSkills"]?.value) };
+    skills: [...discovered, ...bundled.map(agent => agent.item)], exclusions: textList(config["skills.ignoredSkills"]?.value) };
 }
 
 async function safeFile(path: string) {

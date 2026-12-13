@@ -1,4 +1,4 @@
-- **Runtime** [OMP](https://github.com/can1357/oh-my-pi) · [Prowl Engine](https://github.com/neur0map/prowl-engine) · [Ryoku](https://github.com/Ryoku-dev/ryoku)
+- **Runtime** [OMP](https://github.com/can1357/oh-my-pi) · [Prowl Engine](https://github.com/neur0map/prowl-engine) · [RTK](https://github.com/rtk-ai/rtk) · [Ponytail](https://github.com/DietrichGebert/ponytail) · [Ryoku](https://github.com/Ryoku-dev/ryoku)
 - **Interface** [T3 Code](https://github.com/pingdotgg/t3code) · [Orca](https://github.com/stablyai/orca) · [Paperclip](https://github.com/paperclipai/paperclip)
 - **Art and type** [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) · [Phosphor Icons](https://github.com/phosphor-icons/react) · [IBM Plex Sans](https://github.com/IBM/plex)
 
@@ -12,6 +12,8 @@
 
 - [OMP](https://github.com/can1357/oh-my-pi) runs the agents. Ryoni includes its official installer. [MIT license](omp.txt)
 - [Prowl Engine](https://github.com/neur0map/prowl-engine) indexes projects locally for code search and source references. [MIT license](prowl.txt)
+- [RTK OSS v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0) shortens command output. [Apache 2.0 license](rtk.txt)
+- [Ponytail by DietrichGebert](https://github.com/DietrichGebert/ponytail/tree/542ac6b59d2a178360218b27d3a4cd438fcea19e/skills/ponytail) guides coding tasks toward simple, complete changes. [MIT license](ponytail.txt)
 - [Ryoku](https://github.com/Ryoku-dev/ryoku) supplies the desktop appearance bridge and color palettes. [GPL license](../../LICENSE)
 - [cron-parser](https://github.com/harrisiirak/cron-parser) and [rrule](https://github.com/jkbrzt/rrule) calculate when automations run. [MIT license](cron-parser-MIT.txt) and [BSD license](rrule-BSD.txt)
 

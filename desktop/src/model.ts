@@ -36,6 +36,7 @@ export interface Preferences {
   knowledge: Record<keyof typeof knowledgeSources, boolean>;
   ompAutoSettleDays?: number | null;
   prowlEnabled?: boolean;
+  preferRtk?: boolean;
   visualBrowser?: VisualBrowserPreferences;
   ryoku?: RyokuPreferences;
 }
@@ -44,6 +45,7 @@ export const defaultPreferences: Preferences = {
   sharedModel,
   knowledge: { prowl: false, vault: false, commands: false },
   prowlEnabled: true,
+  preferRtk: true,
 };
 
 export const controllerBotId = "controller";

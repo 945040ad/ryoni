@@ -30,12 +30,26 @@ desktop-file-validate "$XDG_DATA_HOME/applications/ryoku-ryoni.desktop"
 printf '%s' '{"op":"prowl-overview","refresh":true}' | "$engine" rpc | jq -e '
   any(.prowlOverview.projects[]; .name == "example" and .indexed and .policy.memory == true)'
 "$engine" get | jq -e '(.workspace.bots | map(.id)) == ["controller"] and .workspace.tasks == [] and .workspace.routines == []'
-printf '%s' '{"op":"omp-library","kind":"skills"}' | "$engine" rpc | jq -e '
-  [.ompLibrary.skills[] | select(.origin == "preinstalled" and (.name | startswith("ryoni-"))) | .name] | sort
-  == ["ryoni-file-care","ryoni-plan-work","ryoni-project-tour"]'
+printf '%s' '{"op":"omp-library","kind":"skills"}' | "$engine" rpc > "$work/library.json"
+jq -e '
+  [.ompLibrary.skills[] | select(.origin == "preinstalled" and .starter) | .name] | sort
+  == ["ponytail","ryoni-debug","ryoni-file-care","ryoni-plan-work","ryoni-project-tour","ryoni-review"]' "$work/library.json"
+pony=$(jq -er '.ompLibrary.skills[] | select(.name == "ponytail").id' "$work/library.json")
+jq -nc --arg id "$pony" '{op:"omp-skill-detail",id:$id}' | "$engine" rpc > "$work/detail.json"
+jq -e '.ompSkillDetail.selected.editable and .ompSkillDetail.selected.version == 1' "$work/detail.json"
+jq -c --arg id "$pony" '.ompSkillDetail.selected |
+  {op:"omp-skill-save",id:$id,file:.path,revision,text:(.text + "\nOwner preference\n")}' "$work/detail.json" | "$engine" rpc > "$work/edit.json"
+jq -e '.ompSkillDetail.selected.version == 2 and .ompSkillDetail.history[0].change == "edited"' "$work/edit.json"
+jq -c --arg id "$pony" '.ompSkillDetail |
+  {op:"omp-skill-restore",id:$id,file:.selected.path,revision:.selected.revision,version:.history[-1].id}' "$work/edit.json" |
+  "$engine" rpc | jq -e '.ompSkillDetail.history[0].change == "restored"'
+cmp skills/ponytail/SKILL.md "$HOME/.omp/profiles/ryoni/agent/skills/ponytail/SKILL.md"
 "$engine" stop
+app="$XDG_DATA_HOME/ryoni/app"
+bash release/toolkit.sh "$app" "$work"
 skill="$HOME/.omp/profiles/ryoni/agent/skills/ryoni-file-care/SKILL.md"
 echo "Owner edit" >> "$skill"
+rm "$HOME/.omp/profiles/ryoni/agent/skills/ryoni-debug/SKILL.md"
 cp "$archive.sha256" "$work/bad.sha256"
 echo "invalid" > "$work/bad"
 if bash install.sh --archive "$work/bad"; then exit 1; fi
@@ -48,6 +62,7 @@ XDG_DATA_HOME="$XDG_DATA_HOME/" bash install.sh --archive "$archive"
 [[ -x $bin/ryoni && $bin/ryoni -ef $bin/ryoku-ryoni ]]
 "$engine" ensure
 grep -q "Owner edit" "$skill"
+[[ ! -e "$HOME/.omp/profiles/ryoni/agent/skills/ryoni-debug/SKILL.md" ]]
 current="$XDG_DATA_HOME/ryoni/app"
 active=$(readlink -e "$current")
 conflict() {

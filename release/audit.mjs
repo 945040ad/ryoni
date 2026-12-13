@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, lstatSync, readlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 const root = process.argv[2];
 const skills = [];
 function scan(dir) {
@@ -23,5 +24,11 @@ function scan(dir) {
   }
 }
 scan(root);
-assert.deepEqual(skills.sort(), ["skills/ryoni-file-care/SKILL.md", "skills/ryoni-plan-work/SKILL.md", "skills/ryoni-project-tour/SKILL.md"]);
+assert.deepEqual(skills.sort(), ["ponytail", "ryoni-debug", "ryoni-file-care", "ryoni-plan-work", "ryoni-project-tour", "ryoni-review"]
+  .map(name => `skills/${name}/SKILL.md`));
+assert.equal(createHash("sha256").update(readFileSync(join(root, "skills/ponytail/SKILL.md"))).digest("hex"),
+  "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509");
+for (const file of ["runtime/rtk", "desktop/licenses/rtk.txt", "desktop/licenses/ponytail.txt"]) {
+  assert(lstatSync(join(root, file)).size > 0, file);
+}
 console.log("Release data audit passed.");

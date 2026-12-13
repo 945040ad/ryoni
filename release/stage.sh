@@ -8,13 +8,16 @@ cp -a desktop/{dist,dist-electron,licenses,package.json} "$stage/desktop/"
 cp -a engine/dist/{cli.mjs,server.mjs,lithic-desktop-json} "$stage/engine/dist/"
 cp -a bin/{ryoku-ryoni,ryoku-ryoni-engine,runtime.sh} "$stage/bin/"
 cp -a LICENSE units ryoku-ryoni.desktop "$stage/"
-for name in ryoni-project-tour ryoni-plan-work ryoni-file-care; do
-  install -Dm644 "skills/$name/SKILL.md" "$stage/skills/$name/SKILL.md"
-done
+install -Dm644 skills/preset "$stage/skills/preset"
+while read -r -a batch; do
+  for name in "${batch[@]:1}"; do
+    install -Dm644 "skills/$name/SKILL.md" "$stage/skills/$name/SKILL.md"
+  done
+done < skills/preset
 cp release/omp-install.sh "$stage/release/"
 cp -a desktop/node_modules/electron/dist "$stage/electron"
 mkdir "$stage/runtime"
-cp -a out/runtime/{omp,prowl,prowl-agent,node,node-LICENSE} "$stage/runtime/"
+cp -a out/runtime/{omp,prowl,prowl-agent,rtk,node,node-LICENSE} "$stage/runtime/"
 cp out/runtime/prowl-NOTICE.md "$stage/desktop/licenses/"
 rsvg-convert -w 256 -h 256 release/ryoni.svg -o "$stage/ryoni.png"
 node release/notices.mjs > "$stage/desktop/licenses/dependencies.txt"
