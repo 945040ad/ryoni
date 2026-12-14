@@ -20,10 +20,11 @@
     "test:shared": "NODE_PATH=$PWD/node_modules esbuild ../engine/shared-chats.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-shared-chats.test.cjs && node node_modules/.cache/ryoni-shared-chats.test.cjs",
     "test:fold": "esbuild turn-fold.test.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/ryoni-turn-fold.test.cjs && node node_modules/.cache/ryoni-turn-fold.test.cjs",
     "test:panel": "esbuild panel-state.test.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/ryoni-panel.test.cjs && node node_modules/.cache/ryoni-panel.test.cjs",
+    "test:harness": "NODE_PATH=$PWD/node_modules esbuild ../engine/harness.test.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --loader:.svg=text --outfile=node_modules/.cache/ryoni-harness.test.mjs && node node_modules/.cache/ryoni-harness.test.mjs",
     "test:tree": "NODE_PATH=$PWD/node_modules esbuild bot-tree.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-bot-tree.test.cjs && node node_modules/.cache/ryoni-bot-tree.test.cjs",
     "start": "electron .",
     "test:updates": "esbuild desktop-update.test.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/ryoni-updates.test.cjs && node node_modules/.cache/ryoni-updates.test.cjs",
-    "test": "npm run test:updates && npm run test:teams && npm run test:workers && npm run test:attachments && npm run test:threads && npm run test:tools && npm run test:show && npm run test:runs && npm run test:flow && npm run test:shared && npm run test:fold && npm run test:panel && npm run test:tree && npm run test:vault"
+    "test": "npm run test:updates && npm run test:teams && npm run test:workers && npm run test:attachments && npm run test:threads && npm run test:harness && npm run test:tools && npm run test:show && npm run test:runs && npm run test:flow && npm run test:shared && npm run test:fold && npm run test:panel && npm run test:tree && npm run test:vault"
   },
   "dependencies": {
     "@base-ui/react": "^1.1.0",

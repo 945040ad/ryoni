@@ -11,6 +11,8 @@
 ## Runtime and desktop
 
 - [OMP](https://github.com/can1357/oh-my-pi) runs the agents. Ryoni includes its official installer. [MIT license](omp.txt)
+- Ryoni can also run [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi](https://github.com/earendil-works/pi) and [little-coder by Itay Inbar](https://github.com/itayinbarr/little-coder). They are not part of the package. Each is installed from npm on request, under its own license.
+- Keeping one chat across several of them follows [T3 Code’s provider layer](https://github.com/pingdotgg/t3code/tree/67cbebd6bbc3713fe48a4263532a1aeb3a53895c/packages/provider-core). [MIT license](t3code-MIT.txt)
 - [Prowl Engine](https://github.com/neur0map/prowl-engine) indexes projects locally for code search and source references. [MIT license](prowl.txt)
 - [RTK OSS v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0) shortens command output. [Apache 2.0 license](rtk.txt)
 - Ten starter skills come from **Orca**’s [bot skills](https://github.com/stablyai/orca/tree/6c014e4c3c5bee6a13a12608a4604533eb19880d/src/main/bots/bot-template-skills), with small wording changes: CI failure, dependencies, issue triage, release notes, release readiness, security, spec, status brief, feedback themes and incident timeline. Debug and Review include steps from two more. [MIT license](orca-MIT.txt)
@@ -33,7 +35,7 @@
 - [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) supplies the renderer, starter characters (v0.5.2) and [gallery](https://github.com/DominikScholz/open-bot-avatar/tree/e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d/gallery). Ryoni adds its own crown and colors. [MIT license](open-bot-avatar-MIT.txt)
 - [Phosphor Icons](https://github.com/phosphor-icons/react) supplies the interface icons. [MIT license](phosphor-MIT.txt)
 - [IBM Plex Sans](https://github.com/IBM/plex) is Ryoni’s interface typeface. [Open Font License](ibm-plex-sans-OFL.txt)
-- [Orca’s OMP icon](https://github.com/stablyai/orca/blob/8fc87289a96d8103ec8fb0a9161a90b952abf11f/src/renderer/src/components/agent/icons/agent-icon-glyphs.tsx#L29-L62) has a tighter crop in Ryoni’s sidebar. [Orca](https://github.com/stablyai/orca/tree/8fc87289a96d8103ec8fb0a9161a90b952abf11f) also provided the OpenAI, Claude, Google and connector marks. [MIT license](orca-MIT.txt)
+- [Orca’s OMP icon](https://github.com/stablyai/orca/blob/8fc87289a96d8103ec8fb0a9161a90b952abf11f/src/renderer/src/components/agent/icons/agent-icon-glyphs.tsx#L29-L62) has a tighter crop in Ryoni’s sidebar. [Orca](https://github.com/stablyai/orca/tree/8fc87289a96d8103ec8fb0a9161a90b952abf11f) also provided the OpenAI, Claude, OpenCode, Pi, Google and connector marks. [MIT license](orca-MIT.txt)
 - [Composio’s logo catalog](https://logos.composio.dev/api/composio) supplies additional app logos. All brand marks identify the corresponding services.
 
 ## Additional notices

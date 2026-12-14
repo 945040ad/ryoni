@@ -91,7 +91,7 @@ function receiveAuth(flow: ReturnType<typeof findFlow>, frame: OmpFrame) {
   if (!isPending(state)) return;
   if (frame.type === "response" && frame.command === "login" && frame.success === false && typeof frame.error === "string") {
     if (/requires (secret input|interactive prompts)/i.test(frame.error)) {
-      finishFlow(flow, "error", "This sign-in requires an input that OMP cannot pass to Ryoni. If your provider issues an API key, you can add it in Agent credentials.");
+      finishFlow(flow, "error", "This sign-in requires an input that OMP cannot pass to Ryoni. If your provider issues an API key, you can add it in OMP accounts.");
     }
     return;
   }

@@ -33,7 +33,7 @@ export function ProjectDetails({ status, draft, pulls }: {
     {!!scripts?.length && <details className="omp-lineage">
       <summary><PlayIcon size={14} /><span>Project scripts</span><small>{scripts.length}</small><CaretDownIcon size={12} /></summary>
       <div className="omp-detail-agent-list">{scripts.map(script => <button type="button" className="omp-detail-link" key={script}
-        title="Ask OMP to run this script" onClick={() => draft(`Review the local package script "${script}" and run it using this project's package manager. Report any failures.`)}>
+        title="Ask the agent to run this script" onClick={() => draft(`Review the local package script "${script}" and run it using this project's package manager. Report any failures.`)}>
         <span>{script}</span><small>Ask in chat</small></button>)}</div>
     </details>}
     {git && <details className="omp-lineage">

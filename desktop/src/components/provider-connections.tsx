@@ -5,12 +5,10 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentProvider, EngineCall } from "../engine-api";
-import type { ModelSelection } from "../model";
 import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpProviderApi } from "../harness/omp/auth-api";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
-import { ModelFields } from "./model-fields";
 import "./provider-connections.css";
 
 type Setup = { kind: "key"; id: string; name?: string } | { kind: "browser"; method: OmpAuthMethod } | { kind: "endpoint" };
@@ -239,9 +237,7 @@ function AccountList({ call, providerId, refresh }: { call: EngineCall; provider
   );
 }
 
-export function ProviderConnections({ call, shared, change, credentialsChanged }: {
-  call: EngineCall; shared: ModelSelection; change: (patch: Partial<ModelSelection>) => void; credentialsChanged?: () => void;
-}) {
+export function ProviderConnections({ call, credentialsChanged }: { call: EngineCall; credentialsChanged?: () => void }) {
   const [providers, setProviders] = useState<AgentProvider[]>();
   const [methods, setMethods] = useState<OmpAuthMethod[]>();
   const [busy, setBusy] = useState(false);
@@ -316,12 +312,6 @@ export function ProviderConnections({ call, shared, change, credentialsChanged }
         </div>)}
         {!connected.size && <p className="credential-empty" role="status">{busy ? "Checking connections…" : "No provider connections yet."}</p>}
       </SettingsGroup>
-      <section className="settings-subsection" aria-labelledby="shared-model-heading">
-        <div className="settings-section-heading"><h2 id="shared-model-heading">Default model for bots</h2><p>Used by bots that follow the default.</p></div>
-        <SettingsGroup className="settings-form-group">
-          <ModelFields call={call} value={shared} change={change} />
-        </SettingsGroup>
-      </section>
     </>
   );
 }

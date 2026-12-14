@@ -148,7 +148,7 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     const revision = store.read().revision;
     await assert.rejects(execute({ action: "update", botId: "controller", permission: "full" }), /Only the owner/);
     await assert.rejects(execute({ action: "update", botId, permission: "invalid" }), /Choose read-only/);
-    await assert.rejects(execute({ action: "update", botId, model: "missing" }), /exact provider/);
+    await assert.rejects(execute({ action: "update", botId, model: "missing" }), /exact harness, provider/);
     await assert.rejects(execute({ action: "update", botId, thinkingLevel: "maximum" }), /supported reasoning/);
     const project = botAutomationTools(store, () => ({ id: "project", kind: "project", title: "Project" }))[0];
     await assert.rejects(project.run({ action: "update", botId, permission: "full" }, AbortSignal.timeout(2000)), /Only Controller/);

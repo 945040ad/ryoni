@@ -3,6 +3,8 @@ import { providerName, type ModelSelection } from "../../../../../desktop/src/mo
 import type { OmpModelRow } from "../../../../../desktop/src/chat/chat-api";
 import { modelKey, openOmp, ompModels, OmpError, type OmpClient, type OmpModel } from "../client";
 import { engineHome } from "../../../paths";
+import { isHarness } from "../../../../../desktop/src/harness/harness-api";
+import { readyModels } from "../../registry";
 
 type LoginChoice = { id: string; name: string; available?: boolean; authenticated?: boolean };
 
@@ -48,7 +50,7 @@ export async function modelEffort(client: OmpClient, model: OmpModel) {
 
 export async function openBotSession(client: OmpClient, choice: ModelSelection, sessionDir: string) {
   const model = await resolveBotModel(client, choice);
-  if (!model?.id || !model.provider) throw new OmpError("Choose an available model in Bot settings or set the default model in Settings › Agent credentials.");
+  if (!model?.id || !model.provider) throw new OmpError("Choose an available model in Bot settings or set the default model in Settings › Harnesses.");
   // Opening an existing session restores its old effort even after a model switch.
   const effort = choice.thinkingLevel ?? (await modelEffort(client, model).catch(() => undefined))?.thinkingLevel;
   const session = await client.request<{ resumed: boolean; cancelled?: boolean }>("open_session", { sessionDir, ...modelKey(model) }, 45_000);
@@ -64,6 +66,10 @@ export async function openBotSession(client: OmpClient, choice: ModelSelection, 
 
 export async function previewBotModel(selection: ModelSelection, cwd = engineHome) {
   if (!selection || typeof selection.provider !== "string" || typeof selection.model !== "string") return;
+  if (isHarness(selection.harness) && selection.harness !== "omp") {
+    const rows = await readyModels(selection.harness), row = rows.find(row => row.provider === selection.provider && row.id === selection.model);
+    return row && { harness: selection.harness, id: row.id, provider: row.provider, name: row.name };
+  }
   try {
     const client = await openOmp(cwd, ["--no-session"]);
     try {

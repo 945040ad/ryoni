@@ -5,12 +5,14 @@ import type { OmpTranscriptMessage } from "./chat/transcript-api";
 import type { ChatImageRef } from "./chat-images-api";
 import type { ComposerMentionOption, SharedChat } from "./composer-mentions-api";
 import type { VisualBrowserPreferences } from "./visual-browser-api";
+import type { HarnessId } from "./harness/harness-api";
 import type { TaskFlow } from "./task-flow-api";
 import type { RyokuPreferences } from "./ryoku-native-api";
 
 export const icons = ["bot", "disk", "memory", "radar", "focus", "shield", "terminal", "wrench", "network", "book", "flame", "compass"] as const;
 export type IconName = typeof icons[number];
-export interface ModelSelection { provider: string; model: string; thinkingLevel?: string }
+/** Without a harness it is OMP's. Provider "auto" follows the default, whichever harness that uses. */
+export interface ModelSelection { harness?: HarnessId; provider: string; model: string; thinkingLevel?: string }
 export const sharedModel: ModelSelection = { provider: "auto", model: "" };
 const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "Ollama"], ["openai", "OpenAI"],
   ["openai-codex", "OpenAI Codex"], ["anthropic", "Anthropic"], ["google", "Google"], ["github-copilot", "GitHub Copilot"]]);

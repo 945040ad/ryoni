@@ -18,7 +18,7 @@ export function OmpQueueSend({ mode, change, send, force, canSend, pending }: {
   mode: OmpQueueMode; change: (mode: OmpQueueMode) => void; send: () => void; force: () => void; canSend: boolean; pending: boolean;
 }) {
   const { label, Icon } = modes[mode];
-  return <div className="omp-queue-send" role="group" aria-label="Send while OMP is working">
+  return <div className="omp-queue-send" role="group" aria-label="Send while a reply is running">
     <Button type="button" size="sm" variant="secondary" disabled={pending || !canSend} onClick={send}><Icon />{label}</Button>
     <Menu.Root modal={false}>
       <Menu.Trigger asChild><Button type="button" size="icon-sm" variant="secondary" disabled={pending} aria-label="Message timing"><CaretDownIcon /></Button></Menu.Trigger>
@@ -45,7 +45,7 @@ export function OmpQueueList({ messages, pending, remove, force }: {
 }) {
   return <div className="omp-queue-panel">
     {force && <header><span>Pending messages</span><Button size="xs" type="button" variant="ghost-muted" disabled={pending}
-      aria-label="Force steer queued messages" title="Interrupt OMP and deliver pending messages" onClick={force}><LightningIcon />Force steer</Button></header>}
+      aria-label="Force steer queued messages" title="Interrupt the reply and deliver pending messages" onClick={force}><LightningIcon />Force steer</Button></header>}
     <ul className="omp-queue-list" aria-label="Queued messages">
     {messages.map(({ text, type }, index) => {
       const steering = type === "steering";

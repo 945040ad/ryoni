@@ -89,7 +89,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
     if (result.success !== true) {
       const reason = typeof result.error === "string" ? result.error : "";
       if (result.code === "session_busy" || /already (?:open|owned|running)|is held|in use by|session claim/i.test(reason)) throw new OmpError("This OMP session is open in another client. Close it there, then try again.");
-      if (/restor\w*.*model|model.*(?:not found|unavailable)|no (?:models|api key for)/i.test(reason)) throw new OmpModelUnavailable("OMP could not select this model. Check its connection in Agent credentials.");
+      if (/restor\w*.*model|model.*(?:not found|unavailable)|no (?:models|api key for)/i.test(reason)) throw new OmpModelUnavailable("OMP could not select this model. Check its connection in OMP accounts.");
       if (/working director|cwd change|different (?:cwd|folder)/i.test(reason)) throw new OmpError("This conversation’s original workspace folder is unavailable.");
       if (type === "goal") {
         if (/goal mode is disabled/i.test(reason)) throw new OmpError("Enable Goal mode in OMP settings to start a goal.");
@@ -117,7 +117,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
       const context = /request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)/i.exec(failure);
       if (context) throw new OmpError(`The provider’s context is ${Number(context[2]).toLocaleString()} tokens. This request needs ${Number(context[1]).toLocaleString()}. Choose a model with more context or reduce the project context in OMP settings.`);
       if (/unauthenticated|unauthorized|credential|invalid api key|api key required|status(?: code)? (?:401|403)/i.test(failure)) {
-        throw new OmpError("The provider rejected this connection. Open Agent credentials to update it.");
+        throw new OmpError("The provider rejected this connection. Open OMP accounts to update it.");
       }
       if (/rate limit|too many requests|quota|status(?: code)? 429/i.test(failure)) throw new OmpError("The provider is rate-limited or out of quota. Try again later or choose another model.");
       if (/connection (?:closed|refused|reset)|timed out|status(?: code)? 50[0-9]/i.test(failure)) throw new OmpError("The model provider lost its connection. Try sending again.");

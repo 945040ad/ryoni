@@ -1,2 +1,11 @@
 .omp-model-trigger.omp-composer-chip { min-width: 0; gap: 6px; font-size: 11px; font-weight: 620; }
 .field > .omp-model-trigger { align-self: start; max-width: 100%; }
+.harness-rail { flex: none; display: flex; flex-direction: column; gap: 2px; width: 42px; padding: 5px; overflow: auto; border-inline-end: 1px solid var(--line); scrollbar-width: none; }
+.harness-rail button { display: grid; flex: none; place-items: center; width: 31px; height: 31px; border-radius: 6px; color: var(--muted); }
+.harness-rail button:is(:hover, :focus-visible) { background: var(--hover); color: var(--ink); }
+.harness-rail button[aria-pressed=true] { background: var(--raised); color: var(--ink); }
+.harness-rail button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.harness-rail .harness-rail-manage { margin-top: auto; }
+.omp-model-popup:has(.harness-rail) { width: min(500px, var(--available-width)); }
+.omp-model-popup .omp-popup-footer { min-height: 36px; display: flex; align-items: center; font-size: 12px; }
+.omp-model-popup .omp-popup-footer > span { padding-inline: 8px; }

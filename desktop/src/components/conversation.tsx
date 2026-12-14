@@ -12,7 +12,7 @@ import type { OmpModelRow } from "../chat/chat-api";
 import type { OmpTranscriptMessage } from "../chat/transcript-api";
 import { SentReferences, useComposerMentions } from "./composer-mentions";
 import { fileDrop } from "../lib/context-drag";
-import { OmpModelPicker } from "./chat/model-picker";
+import { ModelPicker } from "./chat/model-picker";
 import { ShownContext } from "./shown-media";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./chat/transcript";
 import { splitWork } from "../lib/turn-fold";
@@ -78,6 +78,7 @@ interface Props {
   call: EngineCall;
   onModel: (model?: OmpModelRow) => void;
   credentials: () => void;
+  harnesses: () => void;
   voiceSettings?: () => void;
 }
 
@@ -407,12 +408,12 @@ export function Conversation(props: Props) {
               {thread && <Button type="button" size="icon-sm" variant={panel.state.open ? "secondary" : "ghost-muted"} aria-label="Side panel" title="Side panel"
                 aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><SidebarSimpleIcon className="-scale-x-100" /></Button>}
               <span className="omp-composer-divider" />
-              <OmpModelPicker call={props.call} model={bot.provider !== "auto" ? { provider: bot.provider, id: bot.model, name: bot.model || "Provider default" } : inheritedModel.model}
-                onPick={async ({ provider, id }) => { props.onModel({ provider, id }); return true; }}
+              <ModelPicker call={props.call} manage={props.harnesses} model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: bot.model || "Provider default" } : inheritedModel.model}
+                onPick={async ({ harness, provider, id }) => { props.onModel({ harness, provider, id }); return true; }}
                 modelEffort={{ value: bot.thinkingLevel, change: async thinkingLevel => {
-                  const model = bot.provider !== "auto" ? { provider: bot.provider, id: bot.model } : inheritedModel.model;
+                  const model = bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model } : inheritedModel.model;
                   if (!model) return false;
-                  props.onModel({ provider: model.provider, id: model.id, thinkingLevel });
+                  props.onModel({ harness: model.harness, provider: model.provider, id: model.id, thinkingLevel });
                   return true;
                 } }} credentials={props.credentials} open={modelOpen} setOpen={setModelOpen}
                 modelLocked={busy || props.sending} useDefault={() => props.onModel()} />

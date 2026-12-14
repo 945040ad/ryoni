@@ -78,7 +78,7 @@ export function OmpConversationDetails({ call, detail, busy, close, setGoal, new
   call: EngineCall; draft: (text: string) => void; pulls: () => void; schedule: () => void; routines: number; follow: (id: string) => void;
   detail?: OmpChatDetail; busy: boolean; close: () => void; status?: OmpWorkspaceStatus;
   browse: (port: OmpWorkspacePort) => void; parent?: OmpChat; forks: OmpChat[]; show: (chat: OmpChat) => void;
-  setGoal: (action: "pause" | "resume" | "drop" | "work") => void; newGoal: () => void;
+  setGoal: (action: "pause" | "resume" | "drop" | "work") => void; newGoal?: () => void;
   goalAnchor: Ref<HTMLElement>; agentsAnchor: Ref<HTMLElement>;
 }) {
   const context = useContext(AgentContext)!;

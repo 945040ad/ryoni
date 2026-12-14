@@ -19,6 +19,8 @@ import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
 import { OmpError } from "./harness/omp/client";
+import { harnesses, harnessRequest } from "./harness/registry";
+import { memoryContext, memoryTool, saveNotes, sharedNotes } from "./shared-memory";
 import { handleOmpSettings } from "./harness/omp/settings/settings";
 import { ompLibrary } from "./harness/omp/library/library";
 import { sourceControl } from "./source-control";
@@ -73,7 +75,7 @@ const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "
   ? "\nRyoni includes RTK. Prefer `rtk git status` for an overview and `rtk test <command>` for noisy test suites when shell access is allowed. Use the original command for exact output, patches, pipelines or scripts. Never rerun a side effect for more output."
   : "";
 const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
-const visualContext = "When the ryoni_browser tool is available, use it for browser work the user asks to watch or take over. Use OMP's native browser for headless work. If the user takes control, wait for another request before using the visual browser again.";
+const visualContext = "When the ryoni_browser tool is available, use it for browser work the user asks to watch or take over. Use a browser tool of your own, if you have one, for headless work. If the user takes control, wait for another request before using the visual browser again.";
 const connectorContext = "Use ryoni_connected_apps to discover permitted connectors, Agent Vault services and Composio accounts for this conversation. Never ask for or inspect tokens. Vault actions require explicit owner approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
 const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines === true;
 const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
@@ -257,7 +259,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : desktop ? { context: ryokuAgentContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
-    catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete the OMP turn. Try again."; }
+    catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     answered = !!reply;
     const activity = live.completedActivity();
     await store.write(({ workspace }) => {
@@ -388,9 +390,10 @@ const conversationEnvironment = {
   nativeRequest: (request: OmpChatRequest) => request.op === "omp-chat-organize" ? organizeThread(request) : nativeChat(request),
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
-exposeOmpConversationTools(() => `${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+exposeOmpConversationTools(cwd => `${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
+  memoryTool(() => getChat().cwd),
   ...botAutomationTools(store, () => ({ ...getChat(), kind: "project" })),
   taskTool(store, flows, () => ({ id: getChat().id, title: getChat().title, kind: "project" })),
   ...conversationTools(conversationEnvironment, () => {
@@ -684,6 +687,9 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
+    case "harnesses": case "harness-enable": case "harness-default": case "harness-install": return result(await harnessRequest(request));
+    case "shared-memory": return result({ sharedMemory: sharedNotes() });
+    case "shared-memory-save": return result({ sharedMemory: await saveNotes(request.cwd, request.text) });
     case "omp-settings": case "omp-setting-set": case "omp-setting-reset":
     case "omp-specialized-settings": case "omp-role-set": case "omp-setting-credential": case "omp-tiny-model-download":
       return result({ ompSettings: await handleOmpSettings(request) });
@@ -800,7 +806,7 @@ const server = createServer(async (request, response) => {
   }
 });
 await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
-server.listen(socketPath, recoverOmpChats);
+server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
 
 async function shutdown() {
   clearSecretFiles();

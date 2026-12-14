@@ -118,7 +118,8 @@ export function conversationTools(environment: Environment, getOrigin: () => Ori
     const chat = await target(input);
     const limit = numeric(input.limit, 8, 12);
     const { id: reader } = getOrigin();
-    const shared = workspace().sharedChats?.[reader]?.some(item => item.id === chat.id && item.kind === chat.kind);
+    // A harness that took over a long chat reads the start of that same chat here.
+    const shared = chat.id === reader || workspace().sharedChats?.[reader]?.some(item => item.id === chat.id && item.kind === chat.kind);
     if (!shared && sharedOnly) throw new OmpError("The user has not shared this conversation here. Ask them to attach it.");
     if (!shared) await approve("read", chat.label, signal, `Share up to ${limit} messages from this conversation with the requesting chat’s model.`);
     const approved = await target(input);

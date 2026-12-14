@@ -111,7 +111,7 @@ function dialogFrom(frame: OmpFrame): OmpDialog | undefined {
   if (method !== "select" && method !== "confirm" && method !== "input" && method !== "editor"
     && method !== "ask" && method !== "form" && method !== "open_url") return;
   return {
-    id, kind: method, title: copy(frame.title) ?? (method === "open_url" ? "Open sign-in link" : method === "ask" || method === "form" ? "OMP needs your input" : "OMP request"),
+    id, kind: method, title: copy(frame.title) ?? (method === "open_url" ? "Open sign-in link" : method === "ask" || method === "form" ? "Your input is needed" : "Request"),
     text: copy(frame.message ?? frame.instructions, 20000), prefill: copy(frame.prefill, 20000), placeholder: copy(frame.placeholder), secret: frame.secret === true,
     options: items(frame.options).filter((option): option is string => typeof option === "string").slice(0, 1000),
     descriptions: items(frame.optionDetails).map(item => copy(record(item).description)).slice(0, 1000),
@@ -215,5 +215,5 @@ export function dialogResponse(dialog: OmpDialog, answer: OmpAnswer): Record<str
     case "form": if (answer.data && JSON.stringify(answer.data).length <= 100000) return { data: answer.data }; break;
     case "ask": if (Array.isArray(answer.answers) && JSON.stringify(answer.answers).length <= 100000) return { answers: answer.answers }; break;
   }
-  throw new OmpError("Complete this OMP request or cancel it.");
+  throw new OmpError("Answer this request or cancel it.");
 }

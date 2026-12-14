@@ -22,7 +22,7 @@ export function ChatAccessMenu({ value, inherited, disabled, change, manager, co
   manager?: boolean; configure?: () => void;
 }) {
   const access = value ?? inherited;
-  const label = access ? permissionLabels[access] : "OMP settings";
+  const label = access ? permissionLabels[access] : "Default access";
   const Icon = access === "full" ? LockOpenIcon : ShieldCheckIcon;
   return <Menu.Root modal={false}>
     <Menu.Trigger asChild><Button type="button" size="xs" variant="ghost-muted" className="chat-access-trigger" data-full={access === "full" || undefined}
@@ -32,7 +32,7 @@ export function ChatAccessMenu({ value, inherited, disabled, change, manager, co
     <Menu.Portal><Menu.Content side="top" align="end" sideOffset={7} collisionPadding={8} className="omp-thread-menu chat-access-menu" aria-label="Chat access">
       <Menu.RadioGroup value={value ?? "default"} onValueChange={next => change(next as ChatAccessChoice)}>
         <Menu.RadioItem value="default">
-          <span><strong>{inherited ? "Use bot settings" : "Use OMP settings"}</strong><small>{inherited ? permissionLabels[inherited] : "Follow your OMP approval policy."}</small></span>
+          <span><strong>{inherited ? "Use bot settings" : "Default access"}</strong><small>{inherited ? permissionLabels[inherited] : "Follow the approvals you set in the harness."}</small></span>
           <Menu.ItemIndicator><CheckIcon /></Menu.ItemIndicator>
         </Menu.RadioItem>
         {(manager ? managerOptions : accessOptions.filter(option => inherited || option.value !== "read-only")).map(option => <Menu.RadioItem key={option.value} value={option.value}>

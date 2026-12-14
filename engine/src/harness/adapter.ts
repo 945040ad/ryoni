@@ -1,0 +1,82 @@
+import type { OmpAnswer, OmpCommand, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
+import type { HarnessId, HarnessModel } from "../../../desktop/src/harness/harness-api";
+import type { ProjectChatAccess } from "../../../desktop/src/model";
+import type { ChatImageBlock } from "../chat-images";
+
+export type ToolContent = { type: "text"; text: string } | ChatImageBlock;
+export type Choice = { provider: string; id: string };
+
+export interface HarnessStart {
+  cwd: string;
+  /** The program's own session to continue. */
+  resume?: string;
+  /** What that session had cost so far. Claude Code counts on from there. */
+  spent?: number;
+  model?: Choice;
+  effort?: string;
+  /** undefined follows the program's own settings. */
+  access?: ProjectChatAccess;
+  instructions: string;
+  /** "none" leaves only Ryoni's tools, for bots and side questions. "web" adds a web search, where the program has one. */
+  builtins: "all" | "web" | "none";
+  /** Replaces the program's own system prompt. Bots have one of their own. */
+  persona?: boolean;
+  tools: { url: string; token: string };
+  skills: string[];
+}
+
+export interface Approval { title: string; detail?: string; lasting?: boolean }
+export interface Question { id: string; question: string; options?: { label: string; description?: string }[]; multi?: boolean }
+
+/** What a running program tells Ryoni. Tool names follow OMP's, so the transcript reads the same in every harness. */
+export interface HarnessEvents {
+  native(id: string, file?: string): void;
+  /** The model starts a new answer, so anything sent during the last one has been read. */
+  step(): void;
+  delta(kind: "text" | "thinking", block: string, text: string): void;
+  block(kind: "text" | "thinking", block: string, text: string): void;
+  toolStart(tool: { id: string; name: string; args: Record<string, unknown> }): void;
+  toolUpdate(id: string, text: string): void;
+  toolEnd(id: string, result: { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }): void;
+  usage(usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; context?: number; window?: number }): void;
+  commands(commands: OmpCommand[]): void;
+  todos(phases: OmpTodoPhase[]): void;
+  status(text?: string): void;
+  approve(request: Approval): Promise<"once" | "always" | "deny">;
+  ask(title: string, questions: Question[]): Promise<NonNullable<OmpAnswer["answers"]> | undefined>;
+  end(result: { error?: string; aborted?: boolean }): void;
+  closed(reason?: string): void;
+}
+
+export interface HarnessRun {
+  pid?: number;
+  send(text: string, images: ChatImageBlock[]): Promise<void>;
+  /** Adds to the turn that is already running. Without it, Ryoni waits for the turn to end. */
+  steer?(text: string): Promise<void>;
+  interrupt(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface HarnessProbe {
+  installed: boolean;
+  version?: string;
+  signedIn?: boolean;
+  account?: string;
+  models: HarnessModel[];
+  problem?: string;
+}
+
+export interface HarnessAdapter {
+  id: Exclude<HarnessId, "omp">;
+  command: string;
+  install: string[];
+  signIn?: string;
+  probe(): Promise<HarnessProbe>;
+  start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun>;
+}
+
+export const text = (value: string): ToolContent[] => value ? [{ type: "text", text: value.slice(0, 60_000) }] : [];
+export const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+export const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+export const string = (value: unknown) => typeof value === "string" ? value : undefined;
+export const count = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;

@@ -1,6 +1,7 @@
 import { readCharacter } from "./bot-characters";
 import { controllerDocuments } from "./controller-documents";
 import { controllerBotId, defaultPreferences, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
+import { isHarness } from "./harness/harness-api";
 import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
 
@@ -31,8 +32,10 @@ const workerTitles: Record<string, string> = {
   [diskId]: "Storage specialist", "demo:memory": "Memory analyst", "demo:updates": "Package monitor", "demo:focus": "Planning assistant",
 };
 
-function modelSelection(value?: Partial<ModelSelection>): ModelSelection {
+function modelSelection(value?: Partial<Omit<ModelSelection, "harness">> & { harness?: string }): ModelSelection {
+  const harness = isHarness(value?.harness) && value.harness !== "omp" && value.provider !== "auto" ? value.harness : undefined;
   return {
+    ...(harness ? { harness } : {}),
     provider: typeof value?.provider === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(value.provider) ? value.provider : sharedModel.provider,
     model: typeof value?.model === "string" ? value.model.trim().slice(0, 240) : "",
     thinkingLevel: typeof value?.thinkingLevel === "string" && /^[a-z][a-z0-9-]{0,23}$/.test(value.thinkingLevel) ? value.thinkingLevel : undefined,
@@ -40,7 +43,7 @@ function modelSelection(value?: Partial<ModelSelection>): ModelSelection {
 }
 
 export function normalizeWorkspace(input: unknown): Workspace | undefined {
-  const state = input as (Omit<Workspace, "version" | "bots"> & { version: number; bots: (Bot & { harness?: string })[] }) | null;
+  const state = input as (Omit<Workspace, "version" | "bots"> & { version: number; bots: (Omit<Bot, "harness"> & { harness?: string })[] }) | null;
   if (!state || ![1, 2].includes(state.version) || !Array.isArray(state.bots)
     || ![state.threads, state.tasks, state.routines, state.runs, state.approvals].every(Array.isArray)
     || !state.selectedThreads || !["dark", "light"].includes(state.theme)) return;
@@ -50,7 +53,7 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
     version: 2,
     selectedBot: roster.some(bot => bot.id === state.selectedBot) ? state.selectedBot : roster[0].id,
     bots: roster.map(({ harness, ...bot }) => {
-      const selection = modelSelection(bot);
+      const selection = modelSelection({ ...bot, harness });
       const permission = Object.hasOwn(permissionLabels, bot.permission) ? bot.permission : "read-only";
       const character = readCharacter(bot.character);
       const jobTitle = typeof bot.jobTitle === "string" ? bot.jobTitle.trim().slice(0, 60) : workerTitles[bot.id];

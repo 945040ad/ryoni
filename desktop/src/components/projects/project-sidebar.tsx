@@ -13,6 +13,7 @@ import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadActi
 import { addContext, startContextDrag } from "../../lib/context-drag";
 import { SidebarResizer } from "../../lib/sidebar-frame";
 import { Button } from "../../ui/button";
+import { HarnessMark } from "../../ui/harness-mark";
 import { ProviderMark } from "../../ui/provider-mark";
 import { Overlay } from "../../ui/overlay";
 import { Tooltip } from "../../ui/tooltip";
@@ -84,7 +85,7 @@ function ThreadRow({ chat, state, activity, selected, section, activeModel, now,
   const updated = threadActivityTime(chat.updated, state, activity, now);
   const snooze = section === "snoozed" ? state?.snoozedUntil : undefined;
   const project = chat.local ? null : chat.cwd;
-  const model = (selected ? activeModel : undefined) ?? chat.model;
+  const model = (selected ? activeModel : undefined) ?? { ...chat.model, harness: chat.harness };
   const reference = { kind: "chat" as const, id: chat.id, label: title, detail: project ? projectName(project) : undefined };
   return <li className="omp-thread-row" data-current={selected || undefined} data-menu-open={menu || undefined}>
     <Tooltip side="right" disabled={menu} label={title} target={<button type="button" className="omp-project-chat"
@@ -98,7 +99,7 @@ function ThreadRow({ chat, state, activity, selected, section, activeModel, now,
       </span>
       <span className="omp-thread-meta"><ProjectIcon path={project} />
         <span>{project ? projectName(project) : "No project"}</span>
-        <ProviderMark provider={model?.provider} size={13} />
+        {model?.harness && model.harness !== "omp" ? <HarnessMark harness={model.harness} size={13} /> : <ProviderMark provider={model?.provider} size={13} />}
       </span>
     </button>} />
     <OmpThreadMenu title={title} chatId={chat.id} add={selected ? undefined : () => addContext(reference)} open={menu} setOpen={setMenu} section={section} state={state} activity={activity} action={organize} custom={custom} copy={copy} />
@@ -177,15 +178,15 @@ export function OmpProjectSidebar({ chats, registered, hidden, states, activity,
   }
 
   return <>
-    {open && <button className="nav-scrim" aria-label="Dismiss OMP chat list" onClick={close} />}
+    {open && <button className="nav-scrim" aria-label="Close chat list" onClick={close} />}
     <aside className="sidebar execution-sidebar" data-expanded={open || undefined} aria-label="Chats and bots">
       <div className="omp-project-toolbar">
-        <label className="omp-search"><Search size={14} /><input ref={search} type="search" aria-label="Find OMP chat" placeholder="Search chats"
+        <label className="omp-search"><Search size={14} /><input ref={search} type="search" aria-label="Find a chat" placeholder="Search chats"
           value={query} onChange={event => setQuery(event.target.value)} /></label>
         {typeof scope === "string" ? <ProjectHint key={scope} path={scope} chats={projectChats} load={projectInfo} disabled={projectMenuOpen}>{picker}</ProjectHint> : picker}
         <Button size="icon-sm" variant="ghost-muted" title="New chat" tooltipShortcut="Ctrl+N" aria-keyshortcuts="Control+N"
-          aria-label="New OMP conversation" disabled={creating} onClick={create}><SquarePen /></Button>
-        <Button className="close-nav" size="icon-sm" variant="ghost-muted" aria-label="Close OMP sidebar" title="Close sidebar" aria-keyshortcuts="Control+B" onClick={close}><PanelLeftClose /></Button>
+          aria-label="New conversation" disabled={creating} onClick={create}><SquarePen /></Button>
+        <Button className="close-nav" size="icon-sm" variant="ghost-muted" aria-label="Close sidebar" title="Close sidebar" aria-keyshortcuts="Control+B" onClick={close}><PanelLeftClose /></Button>
       </div>
       <div className="sidebar-scroll omp-sidebar-scroll">
         <section aria-label="Project conversations" className="omp-project-shelves">

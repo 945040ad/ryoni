@@ -87,7 +87,7 @@ export function AgentTranscript({ agent, chatId, call, review }: {
   return <section className="omp-child-panel" aria-label="Subagent transcript">
     <header className="omp-child-title">
       <ProviderMark provider={model?.provider} size={18} />
-      <div><h2>{title}</h2><small>{model ? providerName(model.provider) + " · " + model.id : "OMP subagent"}</small></div>
+      <div><h2>{title}</h2><small>{model ? providerName(model.provider) + " · " + model.id : "Subagent"}</small></div>
       <span data-live={running}>{running ? "Running" : agentLabel(agent.status)}</span>
     </header>
     <TranscriptImageAgent.Provider value={agentId}>

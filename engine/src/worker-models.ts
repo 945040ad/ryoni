@@ -3,21 +3,24 @@ import type { OmpModelRow } from "../../desktop/src/chat/chat-api";
 import { OmpError, openOmp, ompModels, type OmpModel } from "./harness/omp/client";
 import { botModelSelection, modelEffort } from "./harness/omp/models/connections";
 import { engineHome } from "./paths";
+import { knownHarnesses } from "./harness/registry";
+import { harnessNames, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
 
 interface ModelInfo extends OmpModel {
+  harness?: HarnessId;
   input?: string[];
   cost?: { input: number; output: number };
   supportsTools?: boolean;
 }
 
 function modelInfo(model: ModelInfo, row?: OmpModelRow) {
-  const { provider, id, name, cost } = model;
+  const { harness, provider, id, name, cost } = model;
   // Provider records can include URLs and auth headers. Forward only model metadata.
   const priced = cost && Number.isFinite(cost.input) && Number.isFinite(cost.output) &&
     cost.input >= 0 && cost.output >= 0 && (cost.input > 0 || cost.output > 0);
   const roles = (row?.roles as (string | { role: string })[] | undefined)?.map(r => typeof r === "string" ? r : r.role);
   return {
-    provider, id, name, input: model.input, supportsTools: model.supportsTools, roles,
+    ...(harness ? { harness } : {}), provider, id, name, input: model.input, supportsTools: model.supportsTools, roles,
     thinkingLevels: row?.thinking, defaultEffort: row?.thinkingLevel,
     estimatedUsdPerMillionTokens: priced ? { input: cost.input, output: cost.output } : undefined,
   };
@@ -27,7 +30,7 @@ type Available = ReturnType<typeof modelInfo>;
 
 export function routineModel(models: Available[], current?: Available) {
   if (!current) return;
-  const candidates = models.filter(m => m.provider === current.provider && m.supportsTools !== false &&
+  const candidates = models.filter(m => m.harness === current.harness && m.provider === current.provider && m.supportsTools !== false &&
     (!m.input || m.input.includes("text")));
   const price = (m: Available) => m.estimatedUsdPerMillionTokens;
   const cheaper = (m: Available) => {
@@ -41,6 +44,11 @@ export function routineModel(models: Available[], current?: Available) {
   return candidates.filter(cheaper).sort((a, b) => total(a) - total(b))[0];
 }
 
+function otherModels(rows: HarnessStatus[]) {
+  return rows.flatMap(({ id: harness, installed, enabled, models }) => harness === "omp" || !installed || !enabled ? []
+    : models.map(({ provider, id, name, efforts, effort }) => ({ ...modelInfo({ harness, provider, id, name } as ModelInfo), thinkingLevels: efforts, defaultEffort: effort })));
+}
+
 export async function workerModels(shared: ModelSelection, cwd = engineHome, query = "") {
   const client = await openOmp(cwd, ["--no-session"]);
   try {
@@ -49,12 +57,12 @@ export async function workerModels(shared: ModelSelection, cwd = engineHome, que
     const picker = await client.request<{ rows?: OmpModelRow[] }>("get_model_picker", { query: all.length > 100 ? query : "", limit: 100 })
       .catch(() => undefined);
     const rows = picker?.rows?.filter(row => !row.role) ?? [];
-    const models = all.map(model => modelInfo(model, rows.find(row => row.id === model.id && row.provider === model.provider)));
+    const models = [...all.map(model => modelInfo(model, rows.find(row => row.id === model.id && row.provider === model.provider))), ...otherModels(knownHarnesses())];
     const resolve = (selection: ModelSelection) => {
       const choice = botModelSelection(selection, shared);
       const provider = choice.provider === "auto" ? current?.provider : choice.provider;
       const id = choice.provider === "auto" ? current?.id : choice.model;
-      const row = models.find(m => m.provider === provider && (!id || m.id === id))
+      const row = models.find(m => m.harness === choice.harness && m.provider === provider && (!id || m.id === id))
         ?? (choice.provider === "auto" && current ? modelInfo(current) : undefined);
       return row && { ...row, thinkingLevel: choice.thinkingLevel ?? row.defaultEffort };
     };
@@ -72,8 +80,8 @@ export function modelOptions(catalog: WorkerModels, input: Record<string, unknow
   const terms = query ? query.split(/\s+/) : [];
   const offset = typeof input.offset === "number" && Number.isSafeInteger(input.offset) && input.offset > 0 ? input.offset : 0;
   const matches = catalog.models.filter(m => {
-    if (input.provider && input.provider !== m.provider) return false;
-    const label = (m.provider + "/" + m.id + " " + (m.name ?? "")).toLowerCase();
+    if (input.provider && input.provider !== m.provider || input.harness && input.harness !== (m.harness ?? "omp")) return false;
+    const label = ((m.harness ? `${m.harness} ${harnessNames[m.harness]} ` : "") + m.provider + "/" + m.id + " " + (m.name ?? "")).toLowerCase();
     // A version typed separately ("Luna 6") should not match part of "5.6".
     return terms.every(term => /^\d+(?:\.\d+)*$/.test(term)
       ? label.match(/\d+(?:\.\d+)*/g)?.includes(term) : label.includes(term));
@@ -88,8 +96,8 @@ export function modelOptions(catalog: WorkerModels, input: Record<string, unknow
 }
 
 export async function workerSelection(prior: ModelSelection, input: Record<string, unknown>, catalog: WorkerModels, cwd = engineHome) {
-  const next: ModelSelection = { provider: prior.provider, model: prior.model, thinkingLevel: prior.thinkingLevel };
-  const explicit = input.provider !== undefined || input.model !== undefined;
+  const next: ModelSelection = { harness: prior.harness, provider: prior.provider, model: prior.model, thinkingLevel: prior.thinkingLevel };
+  const explicit = input.provider !== undefined || input.model !== undefined || input.harness !== undefined;
   if (explicit) {
     if ((input.provider !== undefined && typeof input.provider !== "string") || (input.model !== undefined && typeof input.model !== "string")) {
       throw new OmpError("Provide the exact provider and model IDs from ryoni_bots models.");
@@ -97,24 +105,27 @@ export async function workerSelection(prior: ModelSelection, input: Record<strin
     const provider = typeof input.provider === "string" ? input.provider.trim() : "";
     const model = typeof input.model === "string" ? input.model.trim() : "";
     if (provider === "auto" && !model) {
+      next.harness = undefined;
       next.provider = "auto";
       next.model = "";
     } else {
-      const matches = catalog.models.filter(m => m.id === model && (!provider || m.provider === provider));
+      const matches = catalog.models.filter(m => m.id === model && (!provider || m.provider === provider) && (m.harness ?? "omp") === (input.harness ?? "omp"));
       if (!model || matches.length !== 1 || (input.provider !== undefined && !provider)) {
-        throw new OmpError("Choose the exact provider and model IDs from ryoni_bots models, or provider auto to follow the bot default.");
+        throw new OmpError("Choose the exact harness, provider and model IDs from ryoni_bots models, or provider auto to follow the bot default.");
       }
+      next.harness = matches[0].harness;
       next.provider = matches[0].provider;
       next.model = matches[0].id;
     }
   } else if (input.workload === "routine" && catalog.routine) {
+    next.harness = catalog.routine.harness;
     next.provider = catalog.routine.provider;
     next.model = catalog.routine.id;
   }
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(next.provider) || next.model.length > 240) {
     throw new OmpError("This model ID cannot be saved in Bot settings. Choose another model.");
   }
-  if (next.provider !== prior.provider || next.model !== prior.model) next.thinkingLevel = undefined;
+  if (next.harness !== prior.harness || next.provider !== prior.provider || next.model !== prior.model) next.thinkingLevel = undefined;
   if (input.thinkingLevel !== undefined) {
     const level = input.thinkingLevel;
     if (level === "default") next.thinkingLevel = undefined;
@@ -122,7 +133,7 @@ export async function workerSelection(prior: ModelSelection, input: Record<strin
       const model = catalog.resolve(next);
       if (!model) throw new OmpError("Choose an available model before setting reasoning effort.");
       let levels = model.thinkingLevels;
-      if (!levels) {
+      if (!levels && !next.harness) {
         const client = await openOmp(cwd, ["--no-session"]);
         try { levels = (await modelEffort(client, model))?.thinking; }
         finally { await client.close(); }

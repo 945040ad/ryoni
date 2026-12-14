@@ -23,20 +23,22 @@ export const desktopCommands = [
   { name: "clear", description: "Clear the model’s context in this session" },
   { name: "tree", description: "Browse and switch conversation branches" },
   { name: "rename", description: "Change the conversation name" },
-  { name: "model", aliases: ["models"], description: "Choose the provider and model" },
+  { name: "model", aliases: ["models", "harness"], description: "Choose the harness and model" },
   { name: "export", description: "Save this conversation as HTML" },
   { name: "effort", description: "Choose reasoning effort" },
   { name: "login", aliases: ["setup", "providers"], description: "Connect a provider" },
   { name: "logout", description: "Manage connected provider accounts" },
-  { name: "settings", description: "Open OMP settings" },
+  { name: "settings", description: "Open settings for this harness" },
   { name: "skills", description: "Manage discovered skills" },
   { name: "hotkeys", description: "Show Ryoni’s chat shortcuts" },
 ] as OmpCommand[];
 
-export function matchCommands(commands: OmpCommand[], text: string) {
+/** Only OMP has goals. */
+export function matchCommands(commands: OmpCommand[], text: string, goals = true) {
   const query = text.trimStart().slice(1).toLowerCase();
   const all = new Map(commands.map(command => [command.name, command]));
   for (const command of desktopCommands) {
+    if (command.name === "goal" && !goals) continue;
     const native = all.get(command.name);
     all.set(command.name, { ...command, ...native, aliases: [...new Set([...(command.aliases ?? []), ...(native?.aliases ?? [])])] });
   }
@@ -60,7 +62,7 @@ export function OmpCommands({ commands, pick, cursor, setCursor }: {
     if (cursor >= limit) setLimit(cursor + 1);
     document.getElementById(`omp-command-${cursor}`)?.scrollIntoView({ block: "nearest" });
   }, [cursor, limit]);
-  return <div className="omp-popup omp-command-popup" aria-label="OMP commands">
+  return <div className="omp-popup omp-command-popup" aria-label="Commands">
     <header><Command size={14} /> Commands</header>
     <div className="omp-popup-list" onScroll={event => {
       const element = event.currentTarget;

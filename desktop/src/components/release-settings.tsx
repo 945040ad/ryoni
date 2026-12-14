@@ -86,7 +86,7 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
   return <>
     <div className="ry-about">
       <span className="rail-mark" />
-      <div><h2>Ryoni {info && <span>v{info.version}</span>}</h2><p>Desktop for OMP · Linux x86-64</p></div>
+      <div><h2>Ryoni {info && <span>v{info.version}</span>}</h2><p>Desktop for coding agents · Linux x86-64</p></div>
       <Button variant="outline" size="sm" onClick={welcome}>Show welcome</Button>
     </div>
     <DesktopUpdateSettings />

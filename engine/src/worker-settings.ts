@@ -1,5 +1,6 @@
 import { characterIds, readCharacter } from "../../desktop/src/bot-characters";
 import { capabilityLabels, icons, permissionLabels, type Bot, type Capability, type Permission } from "../../desktop/src/model";
+import { harnessNames } from "../../desktop/src/harness/harness-api";
 import { OmpError } from "./harness/omp/client";
 import { workerSelection, type WorkerModels } from "./worker-models";
 
@@ -39,8 +40,8 @@ export async function configureWorker(bot: Bot, input: Record<string, unknown>, 
     }
     next.capabilities = [...new Set(input.capabilities as Capability[])];
   }
-  const needsModel = input.provider !== undefined || input.model !== undefined || input.thinkingLevel !== undefined;
-  if (!catalog && (needsModel || input.workload === "routine")) throw new OmpError("Could not verify connected models. Check Agent credentials.");
+  const needsModel = input.harness !== undefined || input.provider !== undefined || input.model !== undefined || input.thinkingLevel !== undefined;
+  if (!catalog && (needsModel || input.workload === "routine")) throw new OmpError("Could not verify connected models. Check Settings › Harnesses.");
   if (catalog) Object.assign(next, await workerSelection(bot, input, catalog, cwd));
   return next;
 }
@@ -50,12 +51,12 @@ export function workerChanges(next: Bot, prior?: Bot, catalog?: WorkerModels) {
   for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
     if (prior ? prior[key] !== next[key] : next[key] && key !== "name") rows.push(fields[key].label + " · " + (next[key] || "Clear"));
   }
-  if (!prior || prior.provider !== next.provider || prior.model !== next.model || prior.thinkingLevel !== next.thinkingLevel) {
+  if (!prior || prior.harness !== next.harness || prior.provider !== next.provider || prior.model !== next.model || prior.thinkingLevel !== next.thinkingLevel) {
     const label = (b: Bot) => {
       const resolved = catalog?.resolve(b);
       const model = b.provider === "auto"
         ? "Default for bots" + (resolved ? " (" + resolved.provider + "/" + resolved.id + ")" : "")
-        : b.provider + "/" + (b.model || "default");
+        : (b.harness ? harnessNames[b.harness] + ", " : "") + b.provider + "/" + (b.model || "default");
       return model + " · " + (b.thinkingLevel || "default effort");
     };
     rows.push("Model · " + (prior ? label(prior) + " → " : "") + label(next));

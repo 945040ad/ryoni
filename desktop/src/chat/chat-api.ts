@@ -3,6 +3,7 @@ import type { ChatImageRef, OmpImage } from "../chat-images-api";
 import type { OmpThreadAction, OmpThreadActivity } from "./thread-state";
 import type { ComposerMentionRef } from "../composer-mentions-api";
 import type { ChatUsage } from "../usage-api";
+import type { HarnessId } from "../harness/harness-api";
 
 export interface OmpChat {
   id: string;
@@ -11,18 +12,21 @@ export interface OmpChat {
   updated: number;
   local?: boolean;
   model?: OmpChatModel;
+  harness?: HarnessId;
   forkedFrom?: { id: string; title: string; createdAt?: number };
 }
 
 export function displayOmpTitle(title: string) {
   // Terminal icon fonts put decorative glyphs in the Unicode private-use areas.
-  return title.replace(/^[\s\p{Co}]+/u, "") || "OMP conversation";
+  return title.replace(/^[\s\p{Co}]+/u, "") || "Conversation";
 }
 
 export interface OmpChatModel {
   provider: string;
   id: string;
   name?: string;
+  /** Left out, it is the harness the chat already uses. */
+  harness?: HarnessId;
 }
 
 export interface OmpModelRow extends OmpChatModel {
@@ -109,6 +113,7 @@ export interface OmpLiveState {
 }
 
 export interface OmpChatDetail extends OmpLiveState {
+  harness?: HarnessId;
   messages: OmpTranscriptMessage[];
   usage?: ChatUsage;
   connected?: boolean;
@@ -142,12 +147,12 @@ export type OmpChatRequest =
   | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string }
   | { op: "omp-connect"; chatId: string; refresh?: boolean }
   | { op: "omp-send"; chatId: string; text: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
-  | { op: "omp-model-picker"; chatId?: string; query: string; limit?: number }
+  | { op: "omp-model-picker"; chatId?: string; query: string; limit?: number; harness?: HarnessId }
   | { op: "omp-chat-model"; chatId: string; model: OmpChatModel; role?: string; thinkingLevel?: string }
   | { op: "omp-chat-thinking"; chatId: string; level: string }
   | { op: "omp-dialog-answer"; chatId: string; dialogId: string; answer: OmpAnswer }
   | { op: "omp-dialog-link"; chatId: string; dialogId: string }
-  | { op: "omp-chat-new"; cwd?: string }
+  | { op: "omp-chat-new"; cwd?: string; harness?: HarnessId }
   | { op: "omp-chat-question"; chatId: string; action: "ask" | "history" | "stop"; question?: string; recordId?: string }
   | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number }
   | { op: "omp-chat-subagents"; chatId: string; agentId?: string; action?: "steer" | "cancel"; text?: string; before?: string }

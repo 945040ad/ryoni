@@ -1,8 +1,7 @@
 import {
-  FlagIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList,
+  ChatsCircleIcon, FlagIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList,
   SidebarSimpleIcon as PanelLeftClose, HardDrivesIcon, GearSixIcon as Settings, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
-import { OmpMark } from "../ui/omp-mark";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { contextDragging } from "../lib/context-drag";
@@ -13,7 +12,7 @@ import { BotSidebarGroup, type BotSidebarActions } from "./bot-sidebar-group";
 export type Activity = "dashboard" | "inbox" | "chats" | "bots" | "goals" | "tasks" | "routines" | "omp";
 
 const sections = [
-  { id: "omp", label: "OMP Chats", caption: "Chats" },
+  { id: "omp", label: "Chats", caption: "Chats", icon: ChatsCircleIcon },
   { id: "inbox", label: "Inbox", caption: "Inbox", icon: TrayIcon },
   { id: "bots", label: "Bots", caption: "Bots", icon: Bot },
   { id: "goals", label: "Goals", caption: "Goals", icon: FlagIcon },
@@ -34,18 +33,15 @@ export function ActivityRail({ activity, waiting, onSelect, onSettings, environm
       <Tooltip label="Dashboard" side="right" target={<button type="button" className="rail-mark" aria-label="Dashboard"
         aria-current={activity === "dashboard" ? "page" : undefined} onClick={() => onSelect("dashboard")} />} />
       <div className="activity-sections">
-        {sections.map(({ id, label, caption, ...section }) => {
-          const Icon = "icon" in section ? section.icon : undefined;
-          return <div className="rail-item" data-section-gap={id === "inbox" || undefined} key={id}>
+        {sections.map(({ id, label, caption, icon: Icon }) => <div className="rail-item" data-section-gap={id === "inbox" || undefined} key={id}>
             <Button className="rail-action" variant="ghost-muted" size="icon" title={label} tooltipSide="right"
               aria-label={id === "inbox" && waiting ? `Inbox, ${waiting} waiting` : label} aria-current={activity === id || (id === "bots" && activity === "chats") ? "page" : undefined}
               data-drag-open={id === "omp" || id === "bots" || undefined} onClick={() => onSelect(id === "bots" && contextDragging() ? "chats" : id)}>
-              {Icon ? <Icon weight="fill" /> : <OmpMark />}
+              <Icon weight="fill" />
               <span>{caption}</span>
             </Button>
             {id === "inbox" && waiting > 0 && <b className="rail-badge" aria-hidden="true">{waiting > 99 ? "99+" : waiting}</b>}
-          </div>;
-        })}
+          </div>)}
       </div>
       <div className="rail-end rail-item">
         {environment && <Button className="rail-action rail-ssh" variant="ghost-muted" size="icon" aria-label={`SSH environment ${environment}`}

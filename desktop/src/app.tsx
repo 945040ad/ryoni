@@ -623,9 +623,9 @@ export function App() {
                   onFiles={files => changeThread(value => ({ ...value, files }))}
                   onSend={sendMessage} onCreateTask={createTaskFrom}
                   onTask={openTask} onRun={task => void startTask(task)} onSchedule={scheduleTask}
-                  key={bot.id} call={call} credentials={() => setEditor({ type: "settings", section: "credentials" })}
+                  key={bot.id} call={call} credentials={() => setEditor({ type: "settings", section: "credentials" })} harnesses={() => setEditor({ type: "settings", section: "harnesses" })}
                   onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
-                    profile.id === bot.id ? { ...profile, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}
+                    profile.id === bot.id ? { ...profile, harness: model?.harness === "omp" ? undefined : model?.harness, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}
               {activity === "inbox" && <Inbox workspace={workspace} active={active} approvals={conversationApprovals} call={call} approved={onApproved}
                 openTask={openTask} openGoal={openGoal} openThread={selectThread} start={task => void startTask(task)} finish={task => { if (task.flow) void call({ op: "task-seen", taskId: task.id }); else changeTask(task.id, { status: "done" }); }}
                 dismiss={run => setWorkspace(state => ({ ...state, runs: state.runs.map(item => item.id === run.id ? { ...item, seen: true } : item) }))} />}

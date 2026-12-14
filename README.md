@@ -1,6 +1,6 @@
 # Ryoni
 
-A Linux desktop for OMP. Chat in a project, or describe a task and let Controller give it to the right bot. You can watch the work as it happens.
+A Linux desktop for coding agents. It comes with OMP and also runs Claude Code, Codex, OpenCode, Pi and little-coder. Chat in a project, or describe a task and let Controller give it to the right bot. You can watch the work as it happens.
 
 ![Controller and two example teams at work in Ryoni](docs/teams.png)
 
@@ -26,6 +26,8 @@ Use `bash ryoni-install.sh --remove` to uninstall a per-user copy while keeping 
 Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP, [Prowl Engine](https://github.com/neur0map/prowl-engine) and [RTK](https://github.com/rtk-ai/rtk) are included. **Settings → About** controls OMP updates and whether new agent sessions should prefer shorter Git and test output.
 
 ![Ryoni welcome screen](docs/welcome.png)
+
+**Harnesses** · A harness is the program that runs the agent. Pick one with its model below the message box, for a new chat or in the middle of one. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → Harnesses** installs the others, shows how to sign in and sets what new chats and bots use. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. OMP is the only one with goals.
 
 Open [Settings → Agent Vault](docs/AGENT-VAULT.md) to connect Composio apps, set up a fixed HTTPS service or give a project tool access to one API route. Keep credentials encrypted locally or use an Infisical session for managed services. Project secrets use the bundled Varlock proxy. Each agent action requires your approval.
 

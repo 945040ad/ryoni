@@ -15,6 +15,7 @@ import { nativeModel } from "./events";
 import { retireStagedOmpChats, stagedOmpChats } from "./staged-chats";
 import { chatImageBlock, chatImageReference, maxToolImageBytes } from "../chat-images";
 import { parseMasked } from "../secret-mask";
+import { chatHarness } from "../harness/chat-state";
 
 type RecordEntry = {
   id?: string; type?: string; title?: string; name?: string; cwd?: string; parentId?: string; timestamp?: string;
@@ -99,7 +100,7 @@ async function item(path: string, updated: number): Promise<ScannedChat | undefi
   const model = sessionModel(records.findLast(entry => entry.type === "model_change")) ?? nativeModel({ id: reply?.model, provider: reply?.provider });
   if (!first && !title && !parent) return;
   return { parent, createdAt: creationTime(header), entry: { id: header.id, cwd: header.cwd, local: header.cwd === homedir(), updated, path, model,
-    title: (title || "OMP conversation").split("\n")[0].slice(0, 120) } };
+    title: (title || "Conversation").split("\n")[0].slice(0, 120) } };
 }
 
 export async function ompSessionRoots() {
@@ -162,7 +163,8 @@ export async function ompChats(refresh = false): Promise<OmpChat[]> {
   const known = new Map(staged);
   for (const entry of entries) known.set(entry.id, entry);
   for (const entry of unsaved.values()) known.set(entry.id, entry);
-  return [...known.values()].sort((left, right) => right.updated - left.updated).map(({ path: _path, ...chat }) => {
+  return [...known.values()].sort((left, right) => right.updated - left.updated).map(entry => {
+    const { path: _path, ...chat } = withHarness(entry);
     if (!chat.forkedFrom) return chat;
     const title = known.get(chat.forkedFrom.id)?.title ?? chat.forkedFrom.title;
     return title === chat.forkedFrom.title ? chat : { ...chat, forkedFrom: { ...chat.forkedFrom, title } };
@@ -170,10 +172,16 @@ export async function ompChats(refresh = false): Promise<OmpChat[]> {
 }
 
 export async function findOmpChat(id: string) {
-  if (typeof id !== "string" || !sessionId.test(id)) throw new OmpError("This OMP chat is unavailable.");
+  if (typeof id !== "string" || !sessionId.test(id)) throw new OmpError("This chat is unavailable.");
   const chat = unsaved.get(id) ?? catalog.find(item => item.id === id) ?? (await list()).find(item => item.id === id) ?? (await stagedOmpChats()).get(id);
-  if (!chat) throw new OmpError("This OMP chat is unavailable. Refresh the session list.");
+  if (!chat) throw new OmpError("This chat is unavailable. Refresh the chat list.");
   return chat;
+}
+
+/** The chat file holds what was said. Which harness goes on with it is kept beside it. */
+export function withHarness<T extends OmpChat>(chat: T): T {
+  const own = chatHarness(chat.id);
+  return own && own.harness !== "omp" ? { ...chat, harness: own.harness, model: own.model } : chat;
 }
 
 export function rememberOmpChat(entry: Entry) { unsaved.set(entry.id, entry); }
