@@ -26,10 +26,9 @@
   .bot-reply-pending-copy > i:nth-child(4) { animation-delay: 280ms; }
   @keyframes bot-reply-indicator { from { opacity: .3; } to { opacity: 1; } }
 }
-.bot-conversation .live-turn-status {
-  padding: 1px 8px;
-  border-inline-start: 2px solid var(--signal-quiet);
-  background: color-mix(in srgb, var(--signal-wash) 55%, var(--paper));
-  border-radius: var(--control-radius);
-}
-.bot-conversation .live-turn-status[data-waiting] { border-inline-start-color: var(--warning); }
+.bot-conversation .live-turn-status { width: 100%; padding-inline: 4px; }
+
+.bot-queue { align-self: stretch; width: 100%; display: grid; gap: 1px; padding: 6px 6px 0; }
+.bot-queue li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px 0 10px; border-radius: 10px; background: var(--hover); color: var(--muted); font-size: 13px; }
+.bot-queue li > svg { flex: none; }
+.bot-queue li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }

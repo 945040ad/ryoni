@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   watchOmpChat: (id: string, receive: (state: unknown) => void, kind?: "bot") => watch("ryoni:omp-live", "omp-chat", id, receive, kind),
   watchVisualBrowser: (scope: string, receive: (state: unknown) => void) => watch("ryoni:visual-live", "visual", scope, receive),
   watchMachine: (name: string, receive: (state: unknown) => void) => watch("ryoni:machine-live", "machine", name, receive),
+  watchTerminal: (id: string, receive: (frame: unknown) => void) => watch("ryoni:terminal-live", "terminal", id, receive),
   saveBrowserShot: (data: string): Promise<string | undefined> => ipcRenderer.invoke("ryoni:save-browser-shot", data),
   revealBrowserShot: (path: string): Promise<boolean> => ipcRenderer.invoke("ryoni:reveal-browser-shot", path),
   copyText: (text: string): Promise<boolean> => ipcRenderer.invoke("ryoni:copy-text", text),

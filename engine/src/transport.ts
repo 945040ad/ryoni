@@ -15,6 +15,10 @@ export function streamMachine(name: string) {
   return stream(`/machine-live/${name}`);
 }
 
+export function streamTerminal(id: string) {
+  return stream(`/terminal-live/${id}`);
+}
+
 function stream(path: string) {
   return new Promise<void>((resolve, reject) => {
     const client = request({ socketPath, path }, response => {

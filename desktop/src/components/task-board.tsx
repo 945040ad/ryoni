@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowRightIcon, ArrowUUpLeftIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckCircleIcon, ClockIcon, FlagIcon, KanbanIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, ArrowUUpLeftIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckCircleIcon, ClockIcon, FlagIcon, KanbanIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { controllerBotId, taskStatusLabels, type Task, type TaskStatus, type Workspace } from "../model";
 import type { UserTimer } from "../bot-automation-api";
 import { goalStage, goalTasks, teamBot, type TeamTurn } from "../team-api";
@@ -19,19 +19,23 @@ const lanes: { id: TaskStatus; label: string; statuses: TaskStatus[]; empty: str
   { id: "done", label: "Done", statuses: ["done", "canceled"], empty: "No completed work yet" },
 ];
 
+const taskType = "application/x-ryoni-task";
+
 function LiveWorker({ turn }: { turn: TeamTurn }) {
   const live = useTeamStream(turn.id);
   return <span className="board-live" role="status"><i /><i /><i />{teamStatus(live, turn)}</span>;
 }
 
 function TaskCard({ task, ws, show, active }: { task: Task; ws: Workspace; show: () => void; active: boolean }) {
+  const movable = !task.assignment && !task.running;
+  const failed = task.status === "review" && ws.runs.find(run => run.taskId === task.id)?.failed;
   const a = task.assignment;
   const goal = ws.goals?.find(g => g.id === a?.goalId);
   const worker = teamBot(ws.bots, task.botId);
   const turn = ws.teams?.find(team => team.current?.taskId === task.id)?.current;
   const at = a?.startsAt && !a.attempts ? a.startsAt : ws.routines.find(r => r.taskId === task.id && !r.completed)?.nextAt;
   const returned = a?.feedback && task.status !== "done" && task.status !== "review" && task.status !== "canceled";
-  return <li data-task={task.id}>
+  return <li data-task={task.id} draggable={movable} onDragStart={event => { event.dataTransfer.setData(taskType, task.id); event.dataTransfer.effectAllowed = "move"; }}>
     <button className="board-card" data-busy={!!turn || active || undefined} onClick={show}>
       <span className="board-card-top"><span>{a?.phase ?? (at ? "Automation" : "Bot task")}</span>
         {goal && <small>{goal.title}</small>}{goal?.status === "paused" && <b>Paused</b>}</span>
@@ -44,13 +48,14 @@ function TaskCard({ task, ws, show, active }: { task: Task; ws: Workspace; show:
         <b>{worker?.name ?? "Former worker"}</b>
         {turn?.kind === "review" && <TeamFace bot={teamBot(ws.bots, controllerBotId)} working />}
         {turn ? <LiveWorker turn={turn} /> : active ? <span className="work-wave">Working</span>
-          : task.status === "done" ? <CheckCircleIcon weight="fill" /> : task.status === "waiting" || task.status === "canceled" ? taskStatusLabels[task.status] : null}
+          : failed ? <span className="board-failed"><WarningCircleIcon /> Failed</span> : task.status === "done" ? <CheckCircleIcon weight="fill" /> : task.status === "waiting" || task.status === "canceled" ? taskStatusLabels[task.status] : null}
       </span>
     </button>
   </li>;
 }
 
-export function TaskBoard({ workspace: ws, active, scope, setScope, goal, openSource, ask, timers, schedule }: {
+export function TaskBoard({ openTask, add, move, workspace: ws, active, scope, setScope, goal, openSource, ask, timers, schedule }: {
+  openTask: (task: Task) => void; add: (status?: TaskStatus) => void; move: (task: Task, status: TaskStatus) => void;
   timers: Record<string, UserTimer | undefined>; schedule: () => void;
   workspace: Workspace; active: string[]; scope: string; setScope: (id: string) => void;
   goal: (id?: string) => void; openSource: (task: Task) => void; ask: () => void;
@@ -61,6 +66,11 @@ export function TaskBoard({ workspace: ws, active, scope, setScope, goal, openSo
   const selected = ws.goals?.find(g => g.id === scope);
   const tasks = selected ? goalTasks(ws, selected.id) : ws.tasks;
   const opened = ws.tasks.find(t => t.id === detail);
+  const [over, setOver] = useState<TaskStatus>();
+  const show = (id: string) => {
+    const task = ws.tasks.find(t => t.id === id);
+    if (task && !task.assignment) openTask(task); else setDetail(id);
+  };
   const running = (ws.teams ?? []).flatMap(team => team.current ? [team.current] : []);
   const controller = running.find(t => t.botId === controllerBotId);
   const board = useRef<HTMLDivElement>(null);
@@ -80,13 +90,14 @@ export function TaskBoard({ workspace: ws, active, scope, setScope, goal, openSo
     layout.current = next;
   }, [movement]);
   const count = tasks.filter(t => t.status === "done").length;
+  const planned = tasks.filter(t => t.status !== "canceled").length;
   return <section className="controller-board" aria-label="Controller board">
     <header className="board-owner">
       <TeamFace bot={manager} working={!!controller} />
       <div><h2>{manager?.name} <span>Team board</span></h2>
         {controller ? <LiveWorker turn={controller} /> : <p>{selected ? goalStage(selected, tasks) : "Plans the work and reviews every goal assignment."}</p>}
       </div>
-      <div className="board-meter"><span>{count} of {tasks.length} complete</span>
+      <div className="board-meter"><span>{count} of {planned} complete</span>
         <div>{tasks.slice(0, 100).map(t => <i key={t.id} data-state={t.status} />)}</div>
       </div>
       <Button size="compact" variant="outline" onClick={ask}><ChatTeardropTextIcon /> Ask Controller</Button>
@@ -103,10 +114,20 @@ export function TaskBoard({ workspace: ws, active, scope, setScope, goal, openSo
         const key = scope + "/" + lane.id;
         const showAll = expanded.includes(key);
         const limit = lane.id === "done" ? 4 : lane.id === "planned" ? 3 : cards.length;
-        return <section className="board-lane" aria-labelledby={"lane-" + lane.id} data-lane={lane.id} key={lane.id}>
-          <header><BotItemStatusIcon status={lane.id === "review" ? "needs_you" : lane.id} /><h3 id={"lane-" + lane.id}>{lane.label}</h3><span>{cards.length}</span></header>
-          <ul>{(showAll ? cards : cards.slice(0, limit)).map(task => <TaskCard task={task} key={task.id} ws={ws} show={() => setDetail(task.id)}
-            active={task.status === "working" && !!task.threadId && active.includes(task.threadId)} />)}</ul>
+        return <section className="board-lane" aria-labelledby={"lane-" + lane.id} data-lane={lane.id} data-over={over === lane.id || undefined} key={lane.id}
+          onDragOver={event => { if (event.dataTransfer.types.includes(taskType)) { event.preventDefault(); setOver(lane.id); } }}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOver(undefined); }}
+          onDrop={event => {
+            setOver(undefined);
+            const task = ws.tasks.find(t => t.id === event.dataTransfer.getData(taskType));
+            if (!task) return;
+            event.preventDefault();
+            if (!lane.statuses.includes(task.status)) move(task, lane.id);
+          }}>
+          <header><BotItemStatusIcon status={lane.id === "review" ? "needs_you" : lane.id} /><h3 id={"lane-" + lane.id}>{lane.label}</h3><span>{cards.length}</span>
+            {lane.id === "planned" && !selected && <Button size="icon-micro" variant="ghost-muted" className="ml-auto" aria-label="New task" title="New task" onClick={() => add()}><PlusIcon /></Button>}</header>
+          <ul>{(showAll ? cards : cards.slice(0, limit)).map(task => <TaskCard task={task} key={task.id} ws={ws} show={() => show(task.id)}
+            active={!!task.running || task.status === "working" && !!task.threadId && active.includes(task.threadId)} />)}</ul>
           {cards.length > limit && <Button size="xs" variant="ghost-muted" aria-expanded={showAll}
             onClick={() => setExpanded(old => showAll ? old.filter(k => k !== key) : [...old, key])}>
             {showAll ? "Show fewer" : "Show " + (cards.length - limit) + " more"}
@@ -115,7 +136,7 @@ export function TaskBoard({ workspace: ws, active, scope, setScope, goal, openSo
         </section>;
       })}
     </div>
-    <BoardActivity workspace={ws} tasks={tasks} selected={selected} active={active} detail={setDetail} openGoal={goal} timers={timers} schedule={schedule} />
+    <BoardActivity workspace={ws} tasks={tasks} selected={selected} active={active} detail={show} openGoal={goal} timers={timers} schedule={schedule} />
     {opened && <Overlay open close={() => setDetail(undefined)} title={opened.title}
       description={[teamBot(ws.bots, opened.botId)?.name, opened.assignment?.phase, taskStatusLabels[opened.status]].filter(Boolean).join(" · ")}
       footer={<><Button variant="outline" onClick={() => setDetail(undefined)}>Back</Button>

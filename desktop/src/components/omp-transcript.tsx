@@ -6,14 +6,14 @@ import {
   TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./omp-agent-context";
-import { useContext, isValidElement, lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react";
+import { useContext, isValidElement, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Components, Options } from "react-markdown";
 import { parseRyoniChatLink } from "../chat-links-api";
+import { useHighlighter } from "../lib/use-highlight";
 import { providerName } from "../model";
 import type { OmpLiveState } from "../omp-chat-api";
 import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpTranscriptMessage } from "../omp-transcript-api";
 import { PromptActions, PromptText } from "./prompt-actions";
-import { OmpMark } from "../ui/omp-mark";
 import { ProviderMark } from "../ui/provider-mark";
 import { SentChatImages } from "./chat-images";
 import "./omp-transcript.css";
@@ -286,6 +286,15 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
   return url ? <CopyControl value={url} label={`Copy link ${new URL(url).hostname}`} className="omp-inline-source">{children}<Clipboard size={11} /></CopyControl> : <>{children}</>;
 }
 
+function CodeText({ text, language }: { text: string; language?: string }) {
+  const highlighter = useHighlighter();
+  const html = useMemo(() => {
+    const known = language && highlighter?.languageOf(language);
+    return known ? highlighter!.highlightLines(text.replace(/\n$/, ""), known).join("\n") : undefined;
+  }, [highlighter, language, text]);
+  return html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{text}</code>;
+}
+
 const markdownComponents: Components = {
   input: ({ type, checked }) => type === "checkbox" ? <input type="checkbox" checked={checked === true} disabled aria-label="Task status" /> : null,
   table: ({ children }) => <div className="omp-markdown-table"><table>{children}</table></div>,
@@ -298,7 +307,7 @@ const markdownComponents: Components = {
       <div className="omp-code-header"><span>{language || "Code"}</span>
         {text && <CopyControl value={text} label="Copy code" className="omp-code-copy"><Clipboard size={12} /> Copy</CopyControl>}
       </div>
-      <pre>{children}</pre>
+      <pre>{text ? <CodeText text={text} language={language} /> : children}</pre>
     </div>;
   },
 };
@@ -323,7 +332,7 @@ function LiveReasoning({ text, thinking }: { text: string; thinking: boolean }) 
   const excerpt = text.replace(/(?:^|\n)#{1,6}\s+|[*_`]+/g, "").replace(/\s+/g, " ").trim();
   const preview = excerpt.length > 112 ? "…" + excerpt.slice(-112).replace(/^\S+\s+/, "") : excerpt;
   return <details className="omp-live-reasoning" data-thinking={thinking || undefined}>
-    <summary><ChevronRight size={12} /><span>{thinking ? "Thinking" : "Reasoning"}</span>{preview && <small>{preview}</small>}</summary>
+    <summary><ChevronRight size={12} /><span className={thinking ? "text-live" : undefined}>{thinking ? "Thinking" : "Reasoning"}</span>{preview && <small>{preview}</small>}</summary>
     <div className="omp-live-thoughts">{text}</div>
   </details>;
 }
@@ -353,8 +362,8 @@ function OrderedLiveResponse({ parts, thinking, writing, name, mark, chatId }: {
     }
     const ordered = group.output;
     return <article className="bot-message omp-live-response" data-writing={writing && group === groups.at(-1) || undefined} key={group.key} aria-label={`Live ${name} response`}>
-      {mark ?? <span className="omp-sender-mark"><OmpMark size={15} /></span>}
-      <div className="message-body"><div className="message-meta"><strong>{name}</strong></div>
+      {mark}
+      <div className="message-body">{mark && <div className="message-meta"><strong>{name}</strong></div>}
         <OrderedResponseBody ordered={ordered} thinking={thinking && group === groups.at(-1)} chatId={chatId} />
       </div>
     </article>;
@@ -409,9 +418,9 @@ export function OmpLiveResponse({ output, name = "OMP", mark, chatId }: {
   const trace = output.streamThinking?.trim();
   if (!trace && !activity.length && !output.stream) return null;
   return <article className="bot-message omp-live-response" data-writing={output.writing || undefined} aria-label={`Live ${name} response`}>
-    {mark ?? <span className="omp-sender-mark"><OmpMark size={15} /></span>}
+    {mark}
     <div className="message-body">
-      <div className="message-meta"><strong>{name}</strong></div>
+      {mark && <div className="message-meta"><strong>{name}</strong></div>}
       {trace && <LiveReasoning text={trace} thinking={thinking} />}
       <OmpActivityGroup items={activity} chatId={chatId} />
       {output.stream && <OmpAnswerBody text={output.stream} />}

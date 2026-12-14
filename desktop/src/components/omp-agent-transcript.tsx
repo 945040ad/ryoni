@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowUpIcon, CaretUpIcon, ChatCenteredTextIcon, StopIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CaretUpIcon, ChatCenteredTextIcon, StopIcon } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { providerName } from "../model";
@@ -10,8 +10,8 @@ import { agentLabel, runningAgent } from "./omp-agent-context";
 import { OmpLiveResponse, OmpSavedResponse } from "./omp-transcript";
 import { SentChatImages, TranscriptImageAgent } from "./chat-images";
 
-export function AgentTranscript({ agent, chatId, call, back, close, review }: {
-  agent: OmpSubagent; chatId: string; call: EngineCall; back: () => void; close: () => void; review: () => void;
+export function AgentTranscript({ agent, chatId, call, review }: {
+  agent: OmpSubagent; chatId: string; call: EngineCall; review: () => void;
 }) {
   const [recent, setRecent] = useState<OmpTranscriptMessage[]>();
   const [older, setOlder] = useState<OmpTranscriptMessage[]>([]);
@@ -84,14 +84,11 @@ export function AgentTranscript({ agent, chatId, call, back, close, review }: {
   const messages = [...new Map([...older, ...(recent ?? [])].map(message => [message.id, message])).values()];
   const model = agent.model ?? [...messages].reverse().find(message => message.model)?.model;
   const title = agentLabel(agent.name);
-  return <aside id="omp-conversation-details" className="omp-child-panel" aria-label="Subagent transcript"
-    onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); back(); } }}>
+  return <section className="omp-child-panel" aria-label="Subagent transcript">
     <header className="omp-child-title">
-      <Button size="icon-xs" variant="ghost-muted" aria-label="Back to subagents" onClick={back}><ArrowLeftIcon /></Button>
       <ProviderMark provider={model?.provider} size={18} />
       <div><h2>{title}</h2><small>{model ? providerName(model.provider) + " · " + model.id : "OMP subagent"}</small></div>
       <span data-live={running}>{running ? "Running" : agentLabel(agent.status)}</span>
-      <Button size="icon-xs" variant="ghost-muted" aria-label="Close subagent transcript" onClick={close}><XIcon /></Button>
     </header>
     <TranscriptImageAgent.Provider value={agentId}>
     <div className="omp-child-log" ref={scroll} onScroll={event => {
@@ -126,5 +123,5 @@ export function AgentTranscript({ agent, chatId, call, back, close, review }: {
         <ChatCenteredTextIcon /> Review in chat
       </Button>
     </footer>}
-  </aside>;
+  </section>;
 }

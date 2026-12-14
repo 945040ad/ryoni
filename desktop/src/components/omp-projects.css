@@ -9,11 +9,10 @@
   user-select: none;
 }
 
-.omp-project-toolbar { display: flex; flex: none; align-items: center; gap: 3px; min-width: 0; padding: 7px 7px 5px; }
+.omp-project-toolbar { display: flex; flex: none; align-items: center; gap: 3px; min-width: 0; min-height: var(--bar-height); padding: 0 8px; }
 .omp-project-toolbar .omp-search {
-  flex: 1; min-width: 0; min-height: 30px; margin: 0; gap: 7px; border-color: transparent; background: transparent;
+  flex: 1; min-width: 0; min-height: 30px; margin: 0; gap: 7px; border-color: transparent;
 }
-.omp-project-toolbar .omp-search:focus-within { background: var(--surface); border-color: var(--edge); }
 .omp-project-toolbar .omp-search input { min-width: 0; }
 .omp-project-hint-trigger { display: flex; flex: none; }
 .omp-project-scope-button[aria-expanded=true] { background: var(--selection); }
@@ -22,33 +21,33 @@
 .omp-thread-shelf { display: flex; flex: none; flex-direction: column; }
 .omp-thread-shelf-toggle {
   display: flex; align-items: center; min-height: 27px; width: 100%; gap: 7px; padding-inline: 6px;
-  flex-shrink: 0; color: var(--muted); font-size: 11px; font-weight: 600; text-align: start;
+  flex-shrink: 0; color: var(--muted); font-size: 12px; font-weight: 550; text-align: start;
   border-radius: var(--control-radius);
 }
 .omp-thread-shelf-toggle:is(:hover, :focus-visible) { background: var(--nav-hover); color: var(--ink); }
 .omp-thread-shelf-toggle > small { margin-inline-start: auto; color: var(--subtle); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .omp-thread-shelf-toggle > svg { flex: none; transition: transform 125ms ease; }
 .omp-thread-shelf-toggle[aria-expanded=true] > svg { transform: rotate(90deg); }
-.omp-thread-list { display: grid; gap: 5px; padding: 2px 1px; }
+.omp-thread-list { display: grid; gap: 1px; }
 .omp-thread-row {
-  position: relative; min-width: 0; border-radius: 8px; background: var(--surface); border: 1px solid var(--line);
+  position: relative; min-width: 0; border-radius: 8px;
 }
-.omp-thread-row:is(:hover, :focus-within, [data-menu-open]) { background: var(--nav-hover); border-color: var(--edge); }
-.omp-thread-row[data-current] { background: var(--selection); border-color: var(--edge); }
+.omp-thread-row:is(:hover, :focus-within, [data-menu-open]) { background: var(--nav-hover); }
+.omp-thread-row[data-current] { background: var(--selection); }
 .omp-project-chat {
-  position: relative; display: grid; width: 100%; min-width: 0; gap: 3px;
-  padding: 6px 8px; border-radius: 7px; color: var(--ink); text-align: start;
+  position: relative; display: grid; width: 100%; min-width: 0; gap: 2px;
+  padding: 7px 10px; border-radius: 8px; color: var(--ink); text-align: start;
 }
 .omp-project-chat:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
-.omp-thread-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 10.5px; line-height: 15px; }
+.omp-thread-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
 .omp-thread-meta > svg, .omp-thread-meta > .omp-project-mark { flex: none; }
 .omp-thread-meta > span:only-of-type, .omp-thread-meta > .omp-project-mark + span, .omp-thread-location > span:first-of-type,
 .omp-thread-title, .omp-project-option-copy > span, .omp-project-option-copy > small, .omp-project-destination-path > span {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .omp-thread-location > span:first-of-type { flex: 1; }
-.omp-thread-title { font-weight: 550; font-size: 12px; line-height: 16px; }
-.omp-thread-age { margin-inline-start: auto; flex: none; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--subtle); }
+.omp-thread-title { flex: 1; font-weight: 450; font-size: 13px; line-height: 18px; }
+.omp-thread-age { margin-inline-start: auto; flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--subtle); }
 .omp-thread-row:is(:hover, :focus-within, [data-menu-open]) .omp-thread-age { visibility: hidden; }
 .omp-thread-menu-trigger { position: absolute; inset: 2px 3px auto auto; opacity: 0; pointer-events: none; }
 .omp-thread-row:is(:hover, :focus-within, [data-menu-open]) .omp-thread-menu-trigger { opacity: 1; pointer-events: auto; }
@@ -262,3 +261,5 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+.omp-thread-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }

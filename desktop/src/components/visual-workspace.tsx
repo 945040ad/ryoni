@@ -1,5 +1,5 @@
-import { PictureInPictureIcon, DotsSixVerticalIcon, ArrowsInIcon, ArrowsOutIcon, ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BrowserIcon, CameraIcon, CursorIcon, GlobeIcon, HandPalmIcon,
-  HardDrivesIcon, MonitorIcon, PlusIcon, ScreencastIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BrowserIcon, CameraIcon, CursorIcon, GlobeIcon, HandPalmIcon,
+  MonitorIcon, PlusIcon, ScreencastIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ChatImageRef } from "../chat-images-api";
 import type { OmpActivity, OmpTranscriptMessage } from "../omp-transcript-api";
@@ -12,59 +12,43 @@ import { SentChatImages } from "./chat-images";
 import { MachineWorkspace } from "./machine-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
-import { useFloatingBrowser } from "./floating-browser";
-import { useVisualSplit } from "./visual-split";
+import type { RightPanelControls } from "./right-panel";
 import "./visual-workspace.css";
 
 type Surface = "browser" | "computer" | "machine";
-const names = { browser: "Browser", computer: "Desktop", machine: "Machines" } as const;
-const icons = { browser: BrowserIcon, computer: MonitorIcon, machine: HardDrivesIcon } as const;
 
 function visualRows(rows: readonly OmpActivity[]): OmpActivity[] {
   return rows.flatMap(row => [...(row.visual ? [row] : []), ...visualRows(row.children ?? [])]);
 }
 
-export function useVisualWorkspace(scope: string, live: readonly OmpActivity[] | undefined, autoOpen: boolean, approved?: ConversationApproval) {
+/** Opens the panel when an agent starts using a browser, the desktop or a machine in this chat. */
+export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live: readonly OmpActivity[] | undefined, autoOpen: boolean, approved?: ConversationApproval) {
   const { machines } = useRyokuHost();
-  const [selected, setSelected] = useState<{ scope: string; surface: Surface; machine?: string }>();
+  const { show, state: { open } } = panel;
   const dismissed = useRef("");
   const seen = useRef<{ scope: string; calls: Set<string> }>({ scope, calls: new Set() });
+  const previous = useRef({ scope, open });
   const handledApproval = useRef("");
   useEffect(() => {
     if (!approved || handledApproval.current === approved.id || !machines || !autoOpen) return;
     const owner = approved.origin;
     if (scope !== `${owner.kind === "project" ? "omp" : "bot"}-${owner.id}`) return;
     handledApproval.current = approved.id;
-    setSelected({ scope, surface: "machine", machine: approved.target });
-  }, [approved, scope, machines, autoOpen]);
+    show("machine", { ref: approved.target });
+  }, [approved, scope, machines, autoOpen, show]);
   useEffect(() => {
     if (seen.current.scope !== scope) seen.current = { scope, calls: new Set() };
+    // Closing the panel mid-turn keeps it closed until the turn ends.
+    if (previous.current.scope === scope && previous.current.open && !open && live?.length) dismissed.current = scope;
+    previous.current = { scope, open };
     if (!live?.length && dismissed.current === scope) dismissed.current = "";
     if (!scope || !autoOpen || dismissed.current === scope) return;
     const newest = visualRows(live ?? []).filter(row => row.visual === "computer" || row.name === "ryoni_browser").at(-1);
-    if (!newest) return;
-    const surface = newest.visual;
-    if (!surface || seen.current.calls.has(newest.id)) return;
+    if (!newest?.visual || seen.current.calls.has(newest.id)) return;
     if (seen.current.calls.size > 100) seen.current.calls.clear();
     seen.current.calls.add(newest.id);
-    setSelected(current => current?.scope === scope ? current : { scope, surface });
-  }, [scope, live, autoOpen]);
-  return {
-    surface: selected?.scope === scope ? selected.surface === "machine" && !machines ? "browser" as const : selected.surface : undefined,
-    machine: selected?.scope === scope ? selected.machine : undefined,
-    select: (surface?: Surface) => {
-      if (!surface && live?.length) dismissed.current = scope;
-      if (surface) dismissed.current = "";
-      setSelected(surface ? { scope, surface } : undefined);
-    },
-  };
-}
-
-export function VisualWorkspaceButton({ open, click }: { open: boolean; click: () => void }) {
-  return <Button type="button" size="icon-sm" variant={open ? "secondary" : "ghost-muted"} onClick={click}
-    aria-label="Browser and desktop" title="Browser and desktop" aria-expanded={open} aria-controls="visual-workspace">
-    <BrowserIcon />
-  </Button>;
+    show(newest.visual, { focus: !open });
+  }, [scope, live, autoOpen, open, show]);
 }
 
 function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?: AttachCapture; mini: boolean; resizing: boolean }) {
@@ -315,60 +299,28 @@ function DesktopView({ recent, stopAgent }: { recent?: OmpActivity; stopAgent?: 
   </>;
 }
 
-export function VisualWorkspace({ scope, chatId, surface, initialMachine, change, close, messages, live, stopAgent, attach }: {
-  scope: string; chatId?: string; surface: Surface; change: (surface: Surface) => void; close: () => void;
+export function VisualSurface({ scope, chatId, surface, initialMachine, openBrowser, messages, live, stopAgent, attach, mini, resizing }: {
+  scope: string; chatId?: string; surface: Surface; openBrowser: () => void; mini: boolean; resizing: boolean;
   attach?: AttachCapture; initialMachine?: string; messages?: OmpTranscriptMessage[]; live?: readonly OmpActivity[]; stopAgent?: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const floating = useFloatingBrowser();
-  const split = useVisualSplit(floating.panel);
-  const mini = floating.active && surface === "browser";
   const [selection, setSelection] = useState<{ initial?: string; name: string }>();
   const machine = selection?.initial === initialMachine ? selection?.name ?? initialMachine : initialMachine;
-  const { machines } = useRyokuHost();
   const ongoing = visualRows(live ?? []).filter(row => row.visual === surface).at(-1);
   const captures = new Map<string, ChatImageRef>();
   for (const row of [...(messages ?? []).flatMap(message => visualRows(message.activity ?? [])), ...visualRows(live ?? [])]) {
     if (row.visual === surface) for (const image of row.images ?? []) captures.set(image.id, image);
   }
   const images = [...captures.values()].slice(-12).reverse();
-  return <aside ref={floating.panel} className="visual-workspace" data-floating={mini || undefined}
-    data-surface={surface} data-resizing={split.dragging || undefined}
-    style={mini ? floating.style : { flexBasis: split.basis }} data-expanded={expanded && !mini || undefined} aria-label="Browser and desktop panel" id="visual-workspace">
-    {!mini && !expanded && split.divider}
-    <header className="visual-panel-header">
-      {mini && <div className="floating-handle" {...floating.handle}><DotsSixVerticalIcon size={15} /><BrowserIcon size={14} />Browser</div>}
-      <nav aria-label="Visual workspace">
-        {(Object.keys(names) as Surface[]).filter(value => value !== "machine" || machines).map(value => {
-          const Icon = icons[value];
-          return <button type="button" aria-pressed={value === surface} aria-label={names[value]} title={names[value]} key={value}
-            onClick={() => change(value)}><Icon size={15} /><span>{names[value]}</span></button>;
-        })}
-      </nav>
-      <div className="visual-panel-actions">
-        {surface === "browser" && <Button type="button" size="icon-xs" variant={mini ? "secondary" : "ghost-muted"}
-          title={mini ? "Dock browser" : "Float over chat"} aria-label={mini ? "Dock browser" : "Float over chat"}
-          onClick={() => { setExpanded(false); floating.toggle(); }}><PictureInPictureIcon /></Button>}
-        <Button className="visual-expand" size={mini ? "icon-xs" : "xs"} type="button" variant="ghost-muted" aria-pressed={expanded} aria-label={expanded ? "Restore side panel" : "Expand visual workspace"}
-          title={expanded ? "Restore side panel" : "Expand visual workspace"} onClick={() => { if (mini) floating.toggle(); setExpanded(!expanded); }}>
-          {expanded ? <ArrowsInIcon /> : <ArrowsOutIcon />}
-          {!mini && <span>{expanded ? "Restore" : "Expand"}</span>}
-        </Button>
-        <Button size="icon-xs" type="button" aria-label="Close browser and desktop panel" variant="ghost-muted" onClick={close}><XIcon /></Button>
-      </div>
-    </header>
-    {mini && <div className="floating-resize" aria-label="Resize floating browser" {...floating.resize} />}
-    <div className="visual-panel-content">
-      {surface === "browser" ? <BrowserView scope={scope} attach={attach} mini={mini} resizing={split.dragging} /> : surface === "computer" ? <DesktopView recent={ongoing} stopAgent={stopAgent} />
-        : <MachineWorkspace selection={machine} select={name => setSelection({ initial: initialMachine, name })} browse={async port => {
-          const browser = await window.ryoni?.engine({ op: "visual-browser-state", scope });
-          await window.ryoni?.engine({ op: "visual-browser-action", scope, action: browser?.visualBrowser?.active ? "new" : "navigate",
-            url: `http://127.0.0.1:${port}/` });
-          change("browser");
-        }} />}
-      {!!images.length && !mini && <details className="visual-captures"><summary><CameraIcon size={14} />Agent captures <small>{images.length}</small></summary>
-        <SentChatImages images={images} chatId={chatId} label="Agent screenshots" />
-      </details>}
-    </div>
-  </aside>;
+  return <>
+    {surface === "browser" ? <BrowserView scope={scope} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView recent={ongoing} stopAgent={stopAgent} />
+      : <MachineWorkspace selection={machine} select={name => setSelection({ initial: initialMachine, name })} browse={async port => {
+        const browser = await window.ryoni?.engine({ op: "visual-browser-state", scope });
+        await window.ryoni?.engine({ op: "visual-browser-action", scope, action: browser?.visualBrowser?.active ? "new" : "navigate",
+          url: `http://127.0.0.1:${port}/` });
+        openBrowser();
+      }} />}
+    {!!images.length && !mini && <details className="visual-captures"><summary><CameraIcon size={14} />Agent captures <small>{images.length}</small></summary>
+      <SentChatImages images={images} chatId={chatId} label="Agent screenshots" />
+    </details>}
+  </>;
 }

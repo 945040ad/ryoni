@@ -13,7 +13,7 @@
 .workspace-connector-state { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .workspace-connector-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .workspace-connector-state[data-enabled=true] i { background: var(--signal); }
-.workspace-connector-status { font-size: 12px; color: var(--signal); padding: 5px 8px; border-inline-start: 2px solid var(--signal); background: var(--signal-wash); }
+.workspace-connector-status { font-size: 12px; color: var(--signal); padding: 5px 8px; border-radius: 8px; background: var(--signal-wash); }
 .workspace-connectors-empty { display: flex; align-items: center; gap: 9px; padding: 12px; color: var(--muted); font-size: 12px; }
 .workspace-connector-tool-list { max-height: 240px; overflow: auto; background: var(--paper); padding-inline: 10px; }
 .workspace-connector-tool-list > div { padding: 5px 0; border-bottom: 1px solid var(--line); }

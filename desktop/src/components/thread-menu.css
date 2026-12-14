@@ -1,15 +1,15 @@
 .omp-thread-menu {
   min-width: 155px; padding: 4px; z-index: 38; background: var(--surface); color: var(--ink);
-  border: 1px solid var(--edge); border-radius: 7px; box-shadow: 0 6px 16px var(--scrim); font-size: 12px;
+  border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 14px 34px -8px var(--scrim); font-size: 13px;
 }
 .omp-thread-menu :is([role=menuitem], [role=menuitemcheckbox]) {
-  display: flex; align-items: center; gap: 7px; min-height: 27px; padding: 3px 6px;
+  display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 3px 9px;
   border-radius: var(--control-radius); cursor: default; outline: none;
 }
 .omp-thread-menu [data-highlighted] { background: var(--hover); }
 .omp-thread-menu [data-disabled] { opacity: .5; }
 .omp-thread-menu [role=separator] { margin: 3px 2px; border-top: 1px solid var(--line); }
-.omp-thread-menu svg { width: 13px; height: 13px; color: var(--muted); flex: none; }
+.omp-thread-menu svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .omp-thread-menu .omp-thread-menu-arrow { margin-inline-start: auto; }
 .chat-access-trigger { flex: none; color: var(--muted); }
 .chat-access-trigger[data-full] { color: var(--signal); background: var(--signal-wash); }

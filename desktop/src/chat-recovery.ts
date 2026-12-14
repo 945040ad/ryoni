@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { environmentStorageKey } from "./ssh-environment-api";
 import type { Activity } from "./components/sidebar";
 
-const activities: readonly Activity[] = ["omp", "chats", "bots", "dashboard", "goals", "tasks", "routines"];
+const activities: readonly Activity[] = ["omp", "chats", "inbox", "bots", "dashboard", "goals", "tasks", "routines"];
 const viewKey = "view";
 const cache = new Map<string, string | null>();
 
@@ -41,17 +41,17 @@ export function saveLastView(activity: Activity, chat: string) {
   writeRecovery(viewKey, JSON.stringify({ activity, chat }));
 }
 
-export type SideDraft = ({ kind: "question"; follow?: string } | { kind: "goal" }) & { text: string };
+export type GoalDraft = { kind: "goal"; text: string };
 
-export function readSideDraft(chat: string): SideDraft | undefined {
+export function readSideDraft(chat: string): GoalDraft | undefined {
   if (!chat) return;
   try {
     const saved = JSON.parse(readRecovery(`side.omp-${chat}`) ?? "null");
-    if ((saved?.kind === "goal" || saved?.kind === "question") && typeof saved.text === "string") return saved;
+    if (saved?.kind === "goal" && typeof saved.text === "string") return saved;
   } catch { /* Open the usual composer if the saved draft is invalid. */ }
 }
 
-export function saveSideDraft(chat: string, draft?: SideDraft) {
+export function saveSideDraft(chat: string, draft?: GoalDraft) {
   if (chat) writeRecovery(`side.omp-${chat}`, draft ? JSON.stringify(draft) : null);
 }
 

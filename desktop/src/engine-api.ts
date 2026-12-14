@@ -10,6 +10,7 @@ import type { OmpLibraryReply, OmpLibraryRequest } from "./omp-library-api";
 import type { OmpSettingsCatalog, OmpSettingsRequest } from "./omp-settings-api";
 import type { ForgeRequest, ForgeReply } from "./source-control-api";
 import type { OmpWorkspaceStatusRequest, OmpWorkspaceStatusReply } from "./omp-workspace-api";
+import type { WorkspaceToolsReply, WorkspaceToolsRequest } from "./workspace-tools-api";
 import type { ConversationToolsReply, ConversationToolsRequest } from "./conversation-tools-api";
 import type { ComposerMentionRef, ComposerMentionReply, ComposerMentionRequest } from "./composer-mentions-api";
 import type { UsageReply, UsageRequest } from "./usage-api";
@@ -37,7 +38,7 @@ export type EngineRequest =
   | import("./team-api").TeamRequest
   | OmpSettingsRequest | OmpLibraryRequest | OmpChatRequest | OmpAuthRequest | OmpProjectRequest | ForgeRequest | OmpWorkspaceStatusRequest | ConversationToolsRequest
   | ComposerMentionRequest | UsageRequest | ProwlRequest | BotAutomationRequest | BotConnectorRequest | BotFilesRequest | BotAppsRequest
-  | VisualBrowserRequest | RyoportRequest | RyokuAgentRequest
+  | VisualBrowserRequest | RyoportRequest | RyokuAgentRequest | WorkspaceToolsRequest
   | { op: "get" }
   | { op: "init"; workspace: Workspace }
   | { op: "update"; revision: number; workspace: Workspace }
@@ -49,14 +50,20 @@ export type EngineRequest =
   | { op: "bot-chat-access"; botId: string; threadId: string; permission: "default" | "read-only" | "ask" | "full" }
   | { op: "bot-home"; botId: string }
   | { op: "bot-cancel"; threadId: string }
-  | { op: "run"; taskId: string }
+  | { op: "run"; taskId: string; note?: string }
+  | { op: "bot-queue"; botId: string; threadId: string; action: "add" | "remove" | "send"; id?: string; text?: string }
+  // Small changes for clients that do not hold the workspace, such as Ryoku Kit.
+  | { op: "bot-work"; action: "status"; taskId: string; status: "planned" | "done" }
+  | { op: "bot-work"; action: "seen"; runId: string }
+  | { op: "bot-work"; action: "pause"; botId: string; paused: boolean }
+  | { op: "bot-work"; action: "add"; botId: string; title: string; detail?: string; start?: boolean }
   | { op: "providers" }
   | { op: "bot-model-preview"; selection: ModelSelection; botId?: string }
   | { op: "provider-models"; provider: string }
   | { op: "background-release" | "background-check" }
   | { op: "stop" };
 
-export interface EngineResponse extends Snapshot, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, ConversationToolsReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
+export interface EngineResponse extends Snapshot, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
   ompPromptHistory?: OmpTranscriptMessage[];
   chatImage?: string;
   teamId?: string;
@@ -64,6 +71,7 @@ export interface EngineResponse extends Snapshot, OmpLibraryReply, OmpChatReply,
   teamError?: string;
   conflict?: boolean;
   threadId?: string;
+  taskId?: string;
   messageId?: string;
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;

@@ -22,7 +22,7 @@ export function BoardActivity({ workspace: ws, selected, tasks, openGoal, detail
     const owned = tasks.filter(t => t.botId === bot.id);
     const workload = owned.filter(t => t.status !== "done" && t.status !== "canceled");
     const job = workload.find(t => t.id === turn?.taskId) ?? workload[0];
-    const state = turn ? progressLabels[turn.kind] : busy ? "In chat" : job?.status === "review" ? "In review" : job ? "Assigned" : "Available";
+    const state = turn ? progressLabels[turn.kind] : busy ? "Working" : job?.status === "review" ? "In review" : job ? "Assigned" : "Available";
     return { bot, job, state, working: !!turn || busy, count: workload.length };
   }).sort((a,b) => Number(b.working) - Number(a.working) || b.count - a.count);
   const recent = (ws.teams ?? []).flatMap(team => team.posts.filter(post => post.goalId && (!selected || post.goalId === selected.id))

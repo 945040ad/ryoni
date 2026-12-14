@@ -60,7 +60,7 @@ export function LiveTurnStatus({ output, waiting }: { output: OmpLiveState; wait
   return <div className="live-turn-status" data-waiting={!!waiting || undefined}>
     <Icon size={14} aria-hidden="true" />
     <div role="status" aria-live="polite" className="live-turn-copy">
-      <strong>{label}</strong>
+      <strong className={waiting ? undefined : "text-live"}>{label}</strong>
       {detail && <span>{detail}</span>}
     </div>
     <div className="live-turn-times">

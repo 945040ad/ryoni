@@ -1,5 +1,5 @@
 import { FolderOpenIcon, GlobeIcon, KeyIcon, ShieldCheckIcon as ShieldCheck, TerminalWindowIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { Button } from "../ui/button";
@@ -17,12 +17,27 @@ const actions: Record<ConversationApproval["action"], string> = {
   "ryoku-desktop": "Approve a desktop action?",
 };
 
-export function ConversationApprovalNotice({ approval, count, call, onApproved }: {
-  approval: ConversationApproval; count: number; call: EngineCall; onApproved: (approval: ConversationApproval) => void;
+export const approvalTitle = (approval: ConversationApproval) => approval.projectTool ? "Run this project tool?" : actions[approval.action];
+
+/** True once the question on screen has been there long enough to read. The next one takes the same place, so a double click must not answer it. */
+export function useSettled(question: string): RefObject<boolean> {
+  const settled = useRef(false);
+  useEffect(() => {
+    settled.current = false;
+    const timer = window.setTimeout(() => { settled.current = true; }, 450);
+    return () => window.clearTimeout(timer);
+  }, [question]);
+  return settled;
+}
+
+export function ConversationApprovalNotice({ approval, count, inline, call, onApproved }: {
+  approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
+  const settled = useSettled(approval.id);
   async function decide(allow: boolean) {
+    if (!settled.current) return;
     setPending(true);
     const reply = await call({ op: "conversation-approval", approvalId: approval.id, allow });
     if (!reply) setError(true);
@@ -31,11 +46,11 @@ export function ConversationApprovalNotice({ approval, count, call, onApproved }
   }
 
   const tool = approval.projectTool;
-  return <section className="conversation-approval" data-tool={!!tool || undefined} aria-label="Conversation approval">
-    <header><ShieldCheck size={15} /><strong>{tool ? "Run this project tool?" : actions[approval.action]}</strong>{count > 1 && <small>{count} pending</small>}</header>
+  return <section className="conversation-approval" data-tool={!!tool || undefined} data-inline={inline || undefined} aria-label="Conversation approval">
+    <header><ShieldCheck size={15} /><strong>{approvalTitle(approval)}</strong>{count > 1 && <small>{count} pending</small>}</header>
     <div className="conversation-approval-body">
-      <p><strong>{approval.target}</strong></p>
-      <small>Requested by {approval.origin.title}</small>
+      {!inline && <><p><strong>{approval.target}</strong></p>
+      <small>Requested by {approval.origin.title}</small></>}
       {tool ? <>
         <div className="approval-tool">
           <span><FolderOpenIcon /><code>{tool.directory}</code></span>

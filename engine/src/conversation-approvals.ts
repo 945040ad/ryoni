@@ -21,8 +21,9 @@ export async function approveConversationAction(request: Omit<ConversationApprov
   // machine, desktop and connector grants still have their own consent flow.
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
       !["vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
-  if (pending.size >= 8 || [...pending.values()].some(value => value.request.origin.id === request.origin.id)) {
-    throw new OmpError("A conversation action is already waiting for approval. Wait for the user’s answer.");
+  // One reply often asks for several commands at once. They wait in line, and only a flood is refused.
+  if (pending.size >= 32 || [...pending.values()].filter(value => value.request.origin.id === request.origin.id).length >= 8) {
+    throw new OmpError("Too many actions are waiting for approval. Wait for the user’s answers.");
   }
   const id = randomUUID();
   const allow = await new Promise<boolean>(resolve => {
@@ -33,7 +34,8 @@ export async function approveConversationAction(request: Omit<ConversationApprov
       resolve(allowed);
     }
     const abort = () => finish(false);
-    const timer = setTimeout(abort, 5 * 60_000).unref();
+    // Long enough to come back to from a notification or the inbox.
+    const timer = setTimeout(abort, 30 * 60_000).unref();
     pending.set(id, { request: { ...request, id }, answer: finish });
     signal.addEventListener("abort", abort, { once: true });
   });

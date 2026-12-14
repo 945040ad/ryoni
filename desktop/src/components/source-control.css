@@ -82,9 +82,9 @@
   color: var(--muted); background: var(--raised); padding: 0 4px; font-size: 10px; font-weight: 550;
 }
 .forge-state-label { border: 1px solid color-mix(in srgb, currentColor 24%, transparent); padding-inline: 5px; border-radius: 8px; }
-.forge-state-icon[data-state=open], .forge-state-label[data-state=open], .forge-add, .forge-checks svg[data-kind=success] { color: light-dark(#247849, #60c288); }
+.forge-state-icon[data-state=open], .forge-state-label[data-state=open], .forge-add, .forge-checks svg[data-kind=success] { color: var(--success); }
 .forge-state-icon[data-state=merged], .forge-state-label[data-state=merged], .forge-state-icon[data-kind=issues][data-state=closed] { color: light-dark(#7340a5, #bb9ee4); }
-.forge-state-icon[data-state=closed], .forge-state-label[data-state=closed], .forge-delete, .forge-checks svg[data-kind=failure] { color: light-dark(#a43b44, #e4949b); }
+.forge-state-icon[data-state=closed], .forge-state-label[data-state=closed], .forge-delete, .forge-checks svg[data-kind=failure] { color: var(--danger); }
 .forge-state-icon[data-state=draft], .forge-state-label[data-state=draft] { color: var(--muted); }
 .forge-empty-list { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: min(29vh, 220px); color: var(--muted); font-size: 13px; }
 .forge-detail-page { container-type: inline-size; background: var(--paper); }
@@ -163,8 +163,8 @@
 .forge-diff-line:is(:hover, :focus-within) button { opacity: 1; }
 .forge-diff-line code { grid-column: 4; white-space: pre; padding-right: 7px; }
 .forge-hunk { padding: 2px 5px; background: var(--raised); color: var(--muted); }
-.forge-diff-line[data-change=addition] { background: color-mix(in srgb, light-dark(#339d56,#53ba76) 13%, transparent); }
-.forge-diff-line[data-change=deletion] { background: color-mix(in srgb, light-dark(#bb5260,#d96e7c) 13%, transparent); }
+.forge-diff-line[data-change=addition] { background: color-mix(in srgb, var(--success) 13%, transparent); }
+.forge-diff-line[data-change=deletion] { background: color-mix(in srgb, var(--danger) 13%, transparent); }
 .forge-checks { display: grid; gap: 1px; }
 .forge-checks > article { display: flex; align-items: center; gap: 6px; min-height: 36px; border-bottom: 1px solid var(--line); padding: 3px; }
 .forge-checks > article > svg { flex: none; color: var(--muted); }
@@ -289,8 +289,8 @@
 .forge-merge-bar > span, .forge-activity-heading { display: flex; align-items: center; gap: 5px; }
 .forge-detail-description > header > small { color: var(--muted); }
 .forge-detail-description > header > button { margin-inline-start: auto; }
-.forge-cell-control[data-checks=passing] > svg { color: light-dark(#247849, #60c288); }
-.forge-cell-control[data-checks=failing] > svg { color: light-dark(#a43b44, #e4949b); }
+.forge-cell-control[data-checks=passing] > svg { color: var(--success); }
+.forge-cell-control[data-checks=failing] > svg { color: var(--danger); }
 
 .forge-image-link {
   position: absolute; inset-block-start: 6px; inset-inline-end: 6px; display: grid; place-items: center;

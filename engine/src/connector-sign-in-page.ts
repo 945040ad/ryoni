@@ -13,16 +13,16 @@ const copy = {
 const styles = `
   :root {
     color-scheme: light;
-    --paper: #f4f5f2; --surface: #fafbf8; --rail: #edf0eb; --ink: #202924; --muted: #4e5c55; --line: #d8dfd8;
-    --edge: #c7d0c8; --action: #245d6d; --on-action: #f7fcfd; --warning: #8b5416;
+    --paper: #fcfcfd; --surface: #ffffff; --rail: #f7f7f8; --ink: #18181b; --muted: #5d5d66; --line: #e4e4e8;
+    --edge: #d4d4d9; --action: #2b50dd; --on-action: #ffffff; --warning: #9a5b08;
     --ryoni-mark: url("${ryoniMark}");
     font: 14px/1.45 "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); background: var(--paper);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --paper: #19211f; --surface: #202a26; --rail: #1c2622; --ink: #e9eee9; --muted: #b0bdb5; --line: #36443d;
-      --edge: #4a5b52; --action: #8bc1cc; --on-action: #142529; --warning: #dca45b;
+      --paper: #050506; --surface: #131315; --rail: #101012; --ink: #f4f4f5; --muted: #a4a4ad; --line: #ffffff14;
+      --edge: #ffffff24; --action: #3f66ee; --on-action: #ffffff; --warning: #f3b54a;
     }
   }
   * { box-sizing: border-box; }

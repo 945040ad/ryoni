@@ -11,8 +11,9 @@
 .board-meter { margin-inline-start: auto; width: clamp(130px, 16vw, 270px); font-size: 11px; font-weight: 550; color: var(--muted); }
 .board-meter > div { display: flex; gap: 3px; margin-top: 5px; }
 .board-meter i { display: block; flex: 1; height: 5px; background: var(--edge); border-radius: var(--control-radius); }
-.board-meter i[data-state=done] { background: var(--signal); }
-.board-meter i:is([data-state=working],[data-state=review]) { background: var(--warning); }
+.board-meter i[data-state=done] { background: var(--success); }
+.board-meter i[data-state=working] { background: var(--signal); }
+.board-meter i[data-state=review] { background: var(--warning); }
 .board-goals { gap: 5px; overflow-x: auto; padding-top: 12px; }
 .board-goals > button { white-space: nowrap; flex: none; padding: 5px 9px; font-size: 12px; color: var(--muted); border-radius: var(--control-radius); }
 .board-goals > button[aria-pressed=true] { background: var(--selection); color: var(--signal); }
@@ -22,12 +23,12 @@
 .board-lane { min-width: 0; --lane: var(--subtle); }
 .board-lane[data-lane=working] { --lane: var(--focus); }
 .board-lane[data-lane=review] { --lane: var(--warning); }
-.board-lane[data-lane=done] { --lane: var(--signal); }
+.board-lane[data-lane=done] { --lane: var(--success); }
 .board-lane[data-lane=done] ul:has(li + li) .board-card-detail { display: none; }
 .board-lane[data-lane=done] ul:has(li + li) .board-card { gap: 3px; padding-block: 9px 7px; }
 .board-lane > button { margin-top: 7px; }
 .board-lane > header { border-top: 2px solid color-mix(in srgb, var(--lane) 65%, var(--line)); padding: 11px 3px; font-weight: 625; font-size: 13px; }
-.board-lane > header > span:last-child { padding: 0 6px; background: var(--raised); color: var(--muted); border-radius: var(--control-radius); font-size: 11px; }
+.board-lane > header > span:last-of-type { padding: 0 6px; background: var(--raised); color: var(--muted); border-radius: var(--control-radius); font-size: 11px; }
 .board-lane ul { display: grid; gap: 9px; }
 .board-lane li { min-width: 0; position: relative; }
 .board-card { display: grid; width: 100%; text-align: start; gap: 6px; padding: 12px 13px 9px; background: var(--surface); border-radius: var(--control-radius);
@@ -113,3 +114,7 @@
 @container (max-width: 620px) {
   .board-activity { grid-template-columns: minmax(0,1fr); }
 }
+
+.board-lane[data-over] { border-radius: 12px; background: var(--hover); box-shadow: 0 0 0 6px var(--hover); }
+.board-lane li[draggable=true]:active { opacity: .6; }
+.board-failed { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); }

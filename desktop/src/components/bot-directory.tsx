@@ -17,7 +17,7 @@ import { TeamActivity } from "./team-activity";
 import { TeamManagement } from "./team-management";
 import { useResolvedBotModel } from "./model-fields";
 
-const statusLabel = { working: "Working", review: "Needs review", ready: "Ready" };
+const statusLabel = { working: "Working", review: "Needs review", paused: "Paused", ready: "Ready" };
 type Status = keyof typeof statusLabel;
 interface Member {
   bot: Bot;
@@ -32,15 +32,16 @@ function members(workspace: Workspace, active: string[], schedules: BotSchedule[
   const running = new Set(active);
   const byId = new Map<string, Member>(workspace.bots.map(bot => {
     const model = bot.provider === "auto" ? defaultModel || "Default for bots" : bot.model || providerName(bot.provider);
-    return [bot.id, { bot, status: "ready", open: 0, scheduled: 0, model }];
+    return [bot.id, { bot, status: bot.paused ? "paused" : "ready", open: 0, scheduled: 0, model }];
   }));
   const scheduled = new Set(schedules.map(schedule => schedule.task?.id));
   for (const task of workspace.tasks) {
     const member = byId.get(task.botId);
     if (!member || task.status === "done" || task.status === "canceled") continue;
     if (!scheduled.has(task.id)) member.open++;
+    if (member.bot.paused && !task.running) continue;
     if (task.status === "working") member.status = "working";
-    if (task.status === "review") member.status = "review";
+    else if (task.status === "review" && member.status !== "working") member.status = "review";
   }
   for (const schedule of schedules) {
     const member = byId.get(schedule.botId);

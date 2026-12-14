@@ -19,9 +19,11 @@
 
 ## Interface
 
-- Ryoni adapts several parts of **T3 Code**, including [buttons, text fields and the sidebar](https://github.com/pingdotgg/t3code/tree/98a435d242584e85c1053ce7996f6e0e6ed9f9c8), [workspace dialogs and settings](https://github.com/pingdotgg/t3code/tree/0546d8a7003288140259faa75bdaa2700350ba20), and [patterns for tooltips, model selection, idle chats and snoozing](https://github.com/pingdotgg/t3code/tree/be97dbc73dc463b45ebbf2db21160be5468c766a). [MIT license](t3code-MIT.txt)
+- Ryoni adapts several parts of **T3 Code**, including [buttons, text fields and the sidebar](https://github.com/pingdotgg/t3code/tree/98a435d242584e85c1053ce7996f6e0e6ed9f9c8), [workspace dialogs and settings](https://github.com/pingdotgg/t3code/tree/0546d8a7003288140259faa75bdaa2700350ba20), and [patterns for tooltips, model selection, idle chats and snoozing](https://github.com/pingdotgg/t3code/tree/be97dbc73dc463b45ebbf2db21160be5468c766a), and the [chat layout, side panel, command palette and colors](https://github.com/pingdotgg/t3code/tree/84246c6753edb74b91e47235c069926fc48a6644). [MIT license](t3code-MIT.txt)
 - Ryoni uses **Orca**’s [tabs, switches, task status and Bot Home controls](https://github.com/stablyai/orca/tree/03d73f1932d9edb85841a0f37ae602948c528900) and [patterns for projects, bot conversations and connectors](https://github.com/stablyai/orca/tree/8fc87289a96d8103ec8fb0a9161a90b952abf11f). [MIT license](orca-MIT.txt)
-- **Paperclip** provided the [organization chart](https://github.com/paperclipai/paperclip/tree/aafa46bd5bea80e75f0188c51890b34a55f41436/ui/src/pages/org-chart). Ryoni adapts its layout, reporting lines, cards and transitions for teams, workers and schedules. [MIT license](paperclip-MIT.txt)
+- **Paperclip** provided the [organization chart](https://github.com/paperclipai/paperclip/tree/aafa46bd5bea80e75f0188c51890b34a55f41436/ui/src/pages/org-chart). Ryoni adapts its layout, reporting lines, cards and transitions for teams, workers and schedules. The [inbox, task page and run handling](https://github.com/paperclipai/paperclip/tree/4ce71b873a55101cc0894818c9ce6a5577f5f27c) follow it too. [MIT license](paperclip-MIT.txt)
+- [xterm.js](https://github.com/xtermjs/xterm.js) draws the terminal. [MIT license](xterm-MIT.txt)
+- [highlight.js](https://github.com/highlightjs/highlight.js) colors code. [BSD license](highlightjs-BSD.txt)
 
 ## Artwork and type
 

@@ -2,10 +2,10 @@ import { botAccess, controllerBotId, permissionLabels, providerName } from "../m
 import {
   CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight, ClockIcon as Clock3,
   FolderOpenIcon as FolderOpen, HouseIcon, PlugIcon, ChatTeardropTextIcon, SlidersHorizontalIcon as SlidersHorizontal,
-  PlusIcon, WarningCircleIcon,
+  PauseIcon, PlayIcon, PlusIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useState } from "react";
-import { formatTime, routineLabel, type Approval, type Bot, type Routine, type Run, type Task } from "../model";
+import { formatTime, routineLabel, type Bot, type Routine, type Run, type Task } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPanelSection } from "../ui/bot-panel-section";
@@ -24,7 +24,6 @@ interface HomeProps {
   openThread: (id: string) => void;
   openChats: () => void;
   view: Activity;
-  approvals: Approval[];
   tasks: Task[];
   routines: Routine[];
   runs: Run[];
@@ -40,12 +39,12 @@ interface HomeProps {
   openTask: (task: Task) => void;
   openRoutine: (routine: Routine) => void;
   openRun: (run: Run) => void;
-  decide: (approval: Approval, status: Approval["status"]) => void;
+  togglePause: () => void;
 }
 
-type Section = "approval" | "work" | "routines" | "runs";
+type Section = "work" | "routines" | "runs";
 
-export function BotHome({ bot, call, openThread, openChats, view, approvals, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, decide }: HomeProps) {
+export function BotHome({ bot, call, openThread, openChats, view, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, togglePause }: HomeProps) {
   const [closed, setClosed] = useState<Section[]>([]);
   const fold = (name: Section) => ({
     open: !closed.includes(name),
@@ -53,7 +52,6 @@ export function BotHome({ bot, call, openThread, openChats, view, approvals, tas
   });
   const [panel, setPanel] = useState<"home" | "connectors" | "files">("home");
   const manager = bot.id === controllerBotId;
-  const pending = approvals.filter(approval => approval.status === "pending").length;
 
   return <>
     <nav className="bot-home-tabs" aria-label="Bot workspace">
@@ -65,31 +63,18 @@ export function BotHome({ bot, call, openThread, openChats, view, approvals, tas
       panel === "connectors" ? <BotConnectors botId={bot.id} call={call} openThread={openThread} workspaceConnectors={workspaceConnectors} /> : <div className="home-content">
       <section className="home-identity" data-manager={manager || undefined}>
         <div className="home-title"><BotPortrait character={characterOf(bot)} icon={bot.icon} animate />
-          <div><strong>{bot.name}</strong><span>{manager ? "Manager" : bot.jobTitle || "Worker"}</span></div>
+          <div><strong>{bot.name}</strong><span>{manager ? "Manager" : bot.jobTitle || "Worker"}{bot.paused && <b className="home-paused">Paused</b>}</span></div>
         </div>
         {bot.purpose && <p>{bot.purpose}</p>}
         <div className="home-profile"><span title={bot.model}>{bot.model || (bot.provider === "auto" ? "Default for bots" : providerName(bot.provider))}</span><span>{permissionLabels[botAccess(bot)]}</span></div>
         <div className="home-quick-actions">
           <Button size="xs" type="button" onClick={openChats}><ChatTeardropTextIcon /> Open chat</Button>
           <Button variant="outline" size="xs" aria-label="Bot settings" onClick={configure}><SlidersHorizontal /> Settings</Button>
+          {!manager && <Button variant="outline" size="xs" aria-pressed={!!bot.paused} title={bot.paused ? "Let this bot take work again" : "Hold scheduled and assigned work"} onClick={togglePause}>
+            {bot.paused ? <PlayIcon weight="fill" /> : <PauseIcon weight="fill" />} {bot.paused ? "Resume" : "Pause"}</Button>}
         </div>
       </section>
-      {approvals.length > 0 && (
-        <BotPanelSection title={pending ? "Needs you" : "Approvals"} summary={pending || undefined} fold={fold("approval")} className="home-section">
-          {approvals.map(approval => (
-            <div className="home-approval" key={approval.id}>
-              <strong>{approval.title}</strong><p>{approval.detail}</p>
-              {approval.status === "pending"
-                ? <div className="home-decisions">
-                  <Button variant="outline" size="compact" onClick={() => decide(approval, "denied")}>Deny</Button>
-                  <Button variant="secondary" size="compact" onClick={() => decide(approval, "allowed")}>Allow in preview</Button>
-                </div>
-                : <small>{approval.status === "allowed" ? "Allowed in preview" : "Denied"}</small>}
-            </div>
-          ))}
-        </BotPanelSection>
-      )}
-      {view !== "tasks" && tasks.length > 0 && (
+      {tasks.length > 0 && (
         <BotPanelSection title="Tasks" summary={tasks.length} fold={fold("work")} className="home-section">
           {tasks.map(task => <button key={task.id} className="home-row" onClick={() => openTask(task)}>
             <BotItemStatusIcon status={task.status === "review" ? "needs_you" : task.status} />

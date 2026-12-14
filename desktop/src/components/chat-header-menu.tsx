@@ -1,0 +1,28 @@
+import {
+  ArrowsClockwiseIcon, BroomIcon, CaretDownIcon, ClockCounterClockwiseIcon, CopyIcon, ExportIcon, GitForkIcon, PencilSimpleIcon,
+} from "@phosphor-icons/react";
+import { DropdownMenu as Menu } from "radix-ui";
+import { ThreadCopySubmenu } from "./thread-copy-menu";
+import "./thread-menu.css";
+
+export type ChatHeaderAction = "/rename" | "/tree" | "/fork" | "/copy" | "/export" | "/clear" | "/restart";
+
+export function ChatHeaderMenu({ title, chatId, ready, started, run, copy }: {
+  title: string; chatId: string; ready: boolean; started: boolean; run: (action: ChatHeaderAction) => void; copy: (value: string, label: string) => void;
+}) {
+  return <Menu.Root modal={false}>
+    <Menu.Trigger asChild><button type="button" className="chat-title" aria-label={`Actions for ${title}`}><h1>{title}</h1><CaretDownIcon size={11} /></button></Menu.Trigger>
+    <Menu.Portal><Menu.Content align="start" sideOffset={5} collisionPadding={8} className="omp-thread-menu">
+      <Menu.Item disabled={!ready} onSelect={() => requestAnimationFrame(() => run("/rename"))}><PencilSimpleIcon /> Rename</Menu.Item>
+      <Menu.Item disabled={!ready} onSelect={() => requestAnimationFrame(() => run("/tree"))}><ClockCounterClockwiseIcon /> Conversation history</Menu.Item>
+      <Menu.Item disabled={!ready || !started} onSelect={() => run("/fork")}><GitForkIcon /> Fork chat</Menu.Item>
+      <Menu.Separator />
+      <Menu.Item disabled={!started} onSelect={() => requestAnimationFrame(() => run("/copy"))}><CopyIcon /> Copy a reply…</Menu.Item>
+      <ThreadCopySubmenu thread={{ kind: "omp", id: chatId }} copy={copy} />
+      <Menu.Item disabled={!started} onSelect={() => run("/export")}><ExportIcon /> Export chat</Menu.Item>
+      <Menu.Separator />
+      <Menu.Item onSelect={() => run("/restart")}><ArrowsClockwiseIcon /> Reconnect</Menu.Item>
+      <Menu.Item disabled={!ready || !started} onSelect={() => requestAnimationFrame(() => run("/clear"))}><BroomIcon /> Clear context…</Menu.Item>
+    </Menu.Content></Menu.Portal>
+  </Menu.Root>;
+}

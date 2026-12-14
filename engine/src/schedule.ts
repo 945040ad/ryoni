@@ -7,7 +7,7 @@ export function runnableTask(workspace: Workspace, task: Task) {
   if (task.assignment || task.botId === controllerBotId) return false;
   const bot = workspace.bots.find(item => item.id === task.botId);
   return !!bot && ((task.action === "storage-review" && bot.capabilities.includes("storage"))
-    || (task.action === "prompt" && !!task.detail?.trim()));
+    || (task.action !== "storage-review" && !!(task.detail || task.title).trim()));
 }
 
 export function syncSchedule(workspace: Workspace, previous: Workspace) {

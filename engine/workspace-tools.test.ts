@@ -1,0 +1,119 @@
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
+import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
+import { workspaceDiff, workspaceFile, workspaceFiles } from "./src/workspace-tools";
+
+async function project(t: { after: (run: () => Promise<void>) => void }) {
+  const root = await mkdtemp(join(tmpdir(), "ryoni-tools-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, "app");
+  await mkdir(join(cwd, "src"), { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { cwd, stdio: "pipe" }).toString();
+  git("init", "--quiet", "-b", "main");
+  await writeFile(join(cwd, "src/keep.ts"), "one\ntwo\nthree\n");
+  await writeFile(join(cwd, "src/old name.ts"), Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n") + "\n");
+  await writeFile(join(cwd, "gone.ts"), "bye\n");
+  await writeFile(join(cwd, ".gitignore"), "ignored.log\n");
+  git("add", "."); git("commit", "--quiet", "-m", "Start");
+  return { root, cwd, git };
+}
+
+test("the diff pairs every file with its own patch, including renames, deletions and untracked files", async t => {
+  const { cwd, git } = await project(t);
+  await writeFile(join(cwd, "src/keep.ts"), "one\n2\nthree\ndiff --git a/fake b/fake\n");
+  git("mv", "src/old name.ts", "src/new name.ts");
+  await rm(join(cwd, "gone.ts"));
+  await writeFile(join(cwd, "src/größe.ts"), "a\nb");
+  await writeFile(join(cwd, "ignored.log"), "no");
+  await writeFile(join(cwd, "blob.bin"), Buffer.from([1, 0, 2]));
+  const diff = await workspaceDiff(cwd, "working");
+  assert.equal(diff.repository, true);
+  assert.equal(diff.branch, "main");
+  const by = new Map(diff.files.map(file => [file.path, file]));
+  assert.deepEqual([...by.keys()].sort(), ["blob.bin", "gone.ts", "src/größe.ts", "src/keep.ts", "src/new name.ts"].sort());
+  assert.equal(by.get("src/new name.ts")!.status, "renamed");
+  assert.equal(by.get("src/new name.ts")!.previousPath, "src/old name.ts");
+  assert.equal(by.get("gone.ts")!.status, "deleted");
+  assert.match(by.get("gone.ts")!.patch!, /^diff --git a\/gone\.ts[\s\S]*-bye/);
+  assert.match(by.get("src/keep.ts")!.patch!, /\+diff --git a\/fake b\/fake/);
+  assert.deepEqual([by.get("src/keep.ts")!.added, by.get("src/keep.ts")!.removed], [2, 1]);
+  assert.equal(by.get("src/größe.ts")!.status, "untracked");
+  assert.equal(by.get("src/größe.ts")!.added, 2);
+  assert.equal(by.get("blob.bin")!.binary, true);
+});
+
+test("the branch diff starts where the branch left its base", async t => {
+  const { cwd, git } = await project(t);
+  git("switch", "--quiet", "-c", "feature");
+  await writeFile(join(cwd, "src/added.ts"), "new\n");
+  git("add", "."); git("commit", "--quiet", "-m", "Add");
+  assert.equal((await workspaceDiff(cwd, "working")).files.length, 0);
+  const diff = await workspaceDiff(cwd, "branch");
+  assert.equal(diff.base, "main");
+  assert.deepEqual(diff.files.map(file => [file.path, file.status]), [["src/added.ts", "added"]]);
+});
+
+test("folders without Git and repositories without commits still open", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ryoni-plain-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "node_modules/x"), { recursive: true });
+  await writeFile(join(root, "node_modules/x/index.js"), "");
+  await writeFile(join(root, "a.txt"), "hi");
+  assert.equal((await workspaceDiff(root, "working")).repository, false);
+  assert.deepEqual((await workspaceFiles(root)).files, ["a.txt"]);
+  execFileSync("git", ["init", "--quiet"], { cwd: root });
+  execFileSync("git", ["add", "a.txt"], { cwd: root });
+  assert.equal((await workspaceDiff(root, "working")).files.find(file => file.path === "a.txt")?.status, "added");
+});
+
+test("project files list what Git sees, and reading stays inside the project", async t => {
+  const { root, cwd } = await project(t);
+  await writeFile(join(root, "secret.txt"), "outside");
+  await symlink(join(root, "secret.txt"), join(cwd, "link.txt"));
+  await symlink(join(cwd, "src/keep.ts"), join(cwd, "inside.ts"));
+  await writeFile(join(cwd, "ignored.log"), "no");
+  await rm(join(cwd, "gone.ts"));
+  const { files } = await workspaceFiles(cwd);
+  assert.ok(files.includes("src/keep.ts"));
+  assert.ok(!files.includes("ignored.log") && !files.includes("gone.ts"));
+  assert.equal((await workspaceFile(cwd, "src/keep.ts")).text, "one\ntwo\nthree\n");
+  assert.equal((await workspaceFile(cwd, "inside.ts")).text, "one\ntwo\nthree\n");
+  await assert.rejects(workspaceFile(cwd, "link.txt"), /outside the project/);
+  await assert.rejects(workspaceFile(cwd, "../secret.txt"), /outside the project/);
+  await assert.rejects(workspaceFile(cwd, "/etc/hostname"), /Choose a file/);
+  await assert.rejects(workspaceFile(cwd, "src"), /regular file/);
+});
+
+test("a terminal runs in its project, resizes, replays its output and closes", async t => {
+  const { cwd } = await project(t);
+  process.env.SHELL = "/bin/sh";
+  const { id } = await openTerminal(cwd, 90, 21);
+  t.after(() => closeTerminal(id));
+  let text = "";
+  const unwatch = watchTerminal(id, (frame: TerminalFrame) => { text += frame.replay ?? frame.data ?? ""; });
+  const until = async (pattern: RegExp) => {
+    for (let i = 0; i < 200 && !pattern.test(text); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.match(text, pattern);
+  };
+  writeTerminal(id, "echo \"at=$(pwd) size=$(stty size)\"\r");
+  await until(/at=\S+\/app size=21 90/);
+  await resizeTerminal(id, 120, 40);
+  writeTerminal(id, "echo \"size=$(stty size)\"\r");
+  await until(/size=40 120/);
+  assert.equal(await terminalsBusy(), false);
+  writeTerminal(id, "echo \"shell=$SHELL\"; sleep 1; echo fin\"ished\"\r");
+  await until(/shell=\/bin\/sh/);
+  assert.equal(await terminalsBusy(), true);
+  await until(/finished/);
+  unwatch();
+  let replay = "";
+  watchTerminal(id, frame => { replay += frame.replay ?? ""; })();
+  assert.match(replay, /size=40 120/);
+  closeTerminal(id);
+  assert.throws(() => writeTerminal(id, "x"), /has closed/);
+});

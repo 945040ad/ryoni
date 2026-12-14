@@ -65,6 +65,8 @@ export interface Bot extends ModelSelection {
   memory: string;
   permission: Permission;
   capabilities: Capability[];
+  /** Holds scheduled, manual and team work. Its chats still answer. */
+  paused?: boolean;
 }
 
 export interface Attachment {
@@ -100,6 +102,8 @@ export interface Thread {
   draft: string;
   files: Attachment[];
   permission?: Permission;
+  /** Messages to send when the current reply ends. */
+  queued?: { id: string; text: string }[];
 }
 
 export const taskStatusLabels = {
@@ -117,6 +121,8 @@ export interface Task {
   threadId?: string;
   messageId?: string;
   action?: "storage-review" | "prompt";
+  /** Set while the engine is running this task. */
+  running?: { at: number; threadId: string };
 }
 
 export const cadences = ["Hourly", "Daily", "Weekdays", "Weekly", "Once", "Cron", "RRULE"] as const;
@@ -147,6 +153,8 @@ export interface Run {
   at: number;
   routineId?: string;
   failed?: boolean;
+  /** The owner dismissed this result from the inbox. */
+  seen?: boolean;
 }
 
 export interface Approval {

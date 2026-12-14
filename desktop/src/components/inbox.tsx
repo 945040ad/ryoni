@@ -1,0 +1,109 @@
+// The inbox follows Paperclip's, MIT. See licenses/paperclip-MIT.txt.
+import { ArrowClockwiseIcon, CheckIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { ConversationApproval } from "../conversation-tools-api";
+import type { EngineCall } from "../engine-api";
+import { inboxItems, type InboxItem } from "../lib/inbox";
+import { ago, clock } from "../lib/relative-time";
+import type { Bot, Run, Task, Workspace } from "../model";
+import { BotItemStatusIcon } from "../ui/bot-item-icon";
+import { BotPortrait, characterOf } from "../ui/bot-portrait";
+import { Button } from "../ui/button";
+import { approvalTitle, useSettled } from "./conversation-approval";
+import "./inbox.css";
+
+const groups = [
+  { title: "Waiting for your answer", kinds: ["approval"] },
+  { title: "Needs attention", kinds: ["failed", "goal"] },
+  { title: "Ready for review", kinds: ["review"] },
+] as const;
+
+function lastReply(workspace: Workspace, run?: Run) {
+  const message = run && workspace.threads.find(thread => thread.id === run.threadId)?.messages.find(item => item.id === run.id);
+  return message?.text.replace(/[*_`#>]+/g, "").replace(/\s+/g, " ").trim().slice(0, 260);
+}
+
+function Row({ icon, title, meta, detail, open, children }: { icon: ReactNode; title: string; meta: string; detail?: string; open?: () => void; children: ReactNode }) {
+  return <li className="inbox-row">
+    <button type="button" className="inbox-open" disabled={!open} onClick={open}>
+      <span className="inbox-icon">{icon}</span>
+      <span className="inbox-copy"><strong>{title}</strong><small>{meta}</small>{detail && <span>{detail}</span>}</span>
+    </button>
+    <div className="inbox-actions">{children}</div>
+  </li>;
+}
+
+export function Inbox({ workspace, active, approvals, call, approved, openTask, openGoal, openThread, start, finish, dismiss }: {
+  workspace: Workspace; active: string[]; approvals: ConversationApproval[]; call: EngineCall; approved: (approval: ConversationApproval) => void;
+  openTask: (task: Task) => void; openGoal: (id: string) => void; openThread: (id: string, message?: string) => void;
+  start: (task: Task) => void; finish: (task: Task) => void; dismiss: (run: Run) => void;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const [answering, setAnswering] = useState("");
+  const items = inboxItems(workspace, approvals);
+  const bot = (id: string) => workspace.bots.find(row => row.id === id);
+  const face = (owner?: Bot, working = false) => owner && <BotPortrait character={characterOf(owner)} working={working} />;
+  const running = [
+    ...workspace.threads.filter(thread => active.includes(thread.id)).map(thread => {
+      const task = workspace.tasks.find(row => row.running?.threadId === thread.id);
+      return { id: thread.id, owner: bot(thread.botId), title: task?.title ?? thread.title, since: task?.running?.at ?? thread.messages.at(-1)?.at, open: () => openThread(thread.id), thread: thread.id };
+    }),
+    ...(workspace.teams ?? []).flatMap(team => team.current ? [{ id: team.id, owner: bot(team.current.botId), since: team.current.startedAt, thread: undefined,
+      title: workspace.tasks.find(row => row.id === team.current!.taskId)?.title ?? team.name, open: () => { if (team.current!.goalId) openGoal(team.current!.goalId); } }] : []),
+  ];
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), running.length ? 1000 : 30_000);
+    return () => window.clearInterval(timer);
+  }, [running.length]);
+
+  const settled = useSettled(approvals.map(item => item.id).join());
+  async function answer(approval: ConversationApproval, allow: boolean) {
+    if (!settled.current) return;
+    setAnswering(approval.id);
+    if (await call({ op: "conversation-approval", approvalId: approval.id, allow }) && allow) approved(approval);
+    setAnswering("");
+  }
+
+  function row(item: InboxItem) {
+    if (item.kind === "approval") {
+      const { approval } = item;
+      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${approval.origin.title}`} detail={approval.detail || approval.projectTool?.command}
+        open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>
+        <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={() => void answer(approval, false)}>Deny</Button>
+        <Button size="compact" disabled={!!answering} onClick={() => void answer(approval, true)}>Allow once</Button>
+      </Row>;
+    }
+    if (item.kind === "goal") return <Row key={item.id} icon={<FlagIcon size={18} />} title={item.goal.title} meta="Goal paused" detail={item.goal.reason} open={() => openGoal(item.goal.id)}>
+      <Button size="compact" variant="outline" onClick={() => openGoal(item.goal.id)}>Open goal</Button>
+    </Row>;
+    const { task, run } = item, owner = bot(task.botId), failed = item.kind === "failed";
+    return <Row key={item.id} icon={face(owner)} title={task.title} meta={[owner?.name, failed ? "Run failed" : "Finished", item.at ? ago(item.at, now) : ""].filter(Boolean).join(" · ")}
+      detail={lastReply(workspace, run)} open={() => openTask(task)}>
+      {failed ? <>
+        <Button size="compact" variant="ghost-muted" onClick={() => dismiss(item.run)}>Dismiss</Button>
+        <Button size="compact" variant="outline" onClick={() => start(task)}><ArrowClockwiseIcon /> Retry</Button>
+      </> : <>
+        <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Review</Button>
+        <Button size="compact" variant="outline" onClick={() => finish(task)}><CheckIcon /> Done</Button>
+      </>}
+      {failed && <WarningCircleIcon className="inbox-failed" size={14} aria-hidden="true" />}
+    </Row>;
+  }
+
+  return <section className="inbox" aria-label="Inbox"><div>
+    {!!running.length && <section aria-label="Running now">
+      <h2>Running now <span>{running.length}</span></h2>
+      <ul>{running.map(item => <Row key={item.id} icon={face(item.owner, true)} title={item.title} open={item.open}
+        meta={[item.owner?.name, item.since ? clock(now - item.since) : ""].filter(Boolean).join(" · ")}>
+        <BotItemStatusIcon status="working" className="inbox-working" />
+        {item.thread && <Button size="compact" variant="ghost-muted" onClick={() => void call({ op: "bot-cancel", threadId: item.thread! })}><SquareIcon weight="fill" /> Stop</Button>}
+      </Row>)}</ul>
+    </section>}
+    {groups.map(group => {
+      const rows = items.filter(item => (group.kinds as readonly string[]).includes(item.kind));
+      return !!rows.length && <section key={group.title} aria-label={group.title}><h2>{group.title} <span>{rows.length}</span></h2><ul>{rows.map(row)}</ul></section>;
+    })}
+    {!items.length && <div className="inbox-empty"><TrayIcon size={26} /><h2>Nothing needs you</h2>
+      <p>Approvals, finished tasks and failed runs show up here.</p></div>}
+  </div></section>;
+}

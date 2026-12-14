@@ -45,7 +45,7 @@ func main() {
 		"selection": roles.Container, "ink": roles.Fg, "muted": roles.Fg2, "subtle": roles.Fg3,
 		"line": roles.Vein, "edge": edge, "action": roles.Sel, "on-action": roles.OnSel,
 		"focus": roles.Sel, "signal": roles.Sel, "signal-wash": roles.Container, "signal-quiet": roles.Fg3,
-		"danger": roles.Jasper, "danger-fill": roles.Jasper, "warning": roles.Amber, "scrim": roles.Scrim,
+		"success": roles.Jade, "danger": roles.Jasper, "danger-fill": roles.Jasper, "warning": roles.Amber, "scrim": roles.Scrim,
 		"native-pane-stroke": planes.PaneStroke, "native-card-stroke": planes.CardStroke,
 	}
 	variables := make(map[string]string, len(pal)+3)

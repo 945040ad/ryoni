@@ -15,16 +15,21 @@ import { OmpModelPicker } from "./omp-model-picker";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse } from "./omp-transcript";
 import { useRecoverableDraft } from "../chat-recovery";
 import { LiveTurnStatus } from "./live-turn-status";
-import { useVisualWorkspace, VisualWorkspace, VisualWorkspaceButton } from "./visual-workspace";
+import { ConversationApprovalNotice } from "./conversation-approval";
+import { panelKinds, RightPanel, useRightPanel, type PanelChoice } from "./right-panel";
+import { useVisualAutoOpen, VisualSurface } from "./visual-workspace";
+import { useRyokuHost } from "../use-ryoku-native";
+import { panelTab, type PanelKind } from "../lib/panel-state";
+import { FilesPanel } from "./files-panel";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { OmpLiveState } from "../omp-chat-api";
 import {
   ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CalendarDotsIcon as CalendarClock,
   CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
-  CircleNotchIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
-  PlusIcon as Plus, SquareIcon, XIcon as X,
+  CircleNotchIcon, SidebarSimpleIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
+  PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
 } from "@phosphor-icons/react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { botAccess, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -33,6 +38,7 @@ import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
 import "./bot-conversation.css";
 
+const TerminalPanel = lazy(() => import("./terminal-panel"));
 const transcriptDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 function TranscriptDate({ at }: { at: number }) {
@@ -52,7 +58,8 @@ interface Props {
   target?: string;
   busy: boolean;
   sending: boolean;
-  waitingForApproval: boolean;
+  approvals: ConversationApproval[];
+  onApproved: (approval: ConversationApproval) => void;
   autoOpenVisual: boolean;
   approvedGuestView?: ConversationApproval;
   onNew: () => void;
@@ -85,8 +92,8 @@ function TaskCard({ task, open, run, schedule }: { task: Task; open: () => void;
       <button className="text-link" onClick={open}>{task.title}</button>
       <div className="row-actions">
         <Button size="icon-xs" variant="ghost-muted" aria-label={`Schedule ${task.title}`} title="Schedule task"
-          disabled={!task.action && !task.detail.trim()} onClick={schedule}><CalendarClock /></Button>
-        <Button size="icon-xs" variant="ghost-muted" aria-label={`Run ${task.title}`} title="Run task" disabled={!task.action} onClick={run}><Play /></Button>
+          onClick={schedule}><CalendarClock /></Button>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={`Run ${task.title}`} title="Run task" disabled={!!task.running} onClick={run}><Play /></Button>
       </div>
     </div>
   );
@@ -121,7 +128,52 @@ export function Conversation(props: Props) {
     ? live.streamParts.some(part => part.kind === "activity" || (part.kind !== "prompt" && part.text.trim()))
     : !!(live?.stream?.trim() || live?.streamThinking?.trim() || live?.streamActivity?.some(row => row.kind !== "reasoning"));
   const character = characterOf(bot);
-  const visual = useVisualWorkspace(thread ? `bot-${thread.id}` : "", live?.streamActivity, props.autoOpenVisual, props.approvedGuestView);
+  const call = props.call;
+  const panel = useRightPanel(thread ? `bot-${thread.id}` : "");
+  const { machines } = useRyokuHost();
+  useVisualAutoOpen(panel, thread ? `bot-${thread.id}` : "", live?.streamActivity, props.autoOpenVisual, props.approvedGuestView);
+  const [home, setHome] = useState<{ bot: string; path?: string }>();
+  const panelOpen = panel.state.open;
+  useEffect(() => {
+    if (!panelOpen || home?.bot === bot.id) return;
+    void call({ op: "bot-home", botId: bot.id }).then(reply => setHome({ bot: bot.id, path: reply?.botHome }));
+  }, [call, bot.id, home?.bot, panelOpen]);
+  const homePath = home?.bot === bot.id ? home.path : undefined;
+  const panelChoices: PanelChoice[] = [{ kind: "browser" }, { kind: "terminal", unavailable: homePath ? undefined : "Opening workspace" },
+    { kind: "files", unavailable: homePath ? undefined : "Opening workspace" }, { kind: "computer" }, ...(machines ? [{ kind: "machine" } as const] : [])];
+
+  async function openTerminal(replace?: string) {
+    const cwd = homePath ?? (await call({ op: "bot-home", botId: bot.id }))?.botHome;
+    if (!cwd) return;
+    const { terminal } = await call({ op: "terminal-open", cwd, cols: 80, rows: 24 }) ?? {};
+    if (!terminal) return;
+    if (replace) {
+      void call({ op: "terminal-close", terminalId: replace.slice("terminal:".length) });
+      panel.replace(replace, panelTab("terminal", terminal.id, panelKinds.terminal.label));
+    }
+    else panel.show("terminal", { ref: terminal.id });
+  }
+  function launchPanel(kind: PanelKind) {
+    if (kind === "terminal") void openTerminal();
+    else panel.show(kind);
+  }
+  // The same keys as in coding chats. They are also the way out of a terminal, which takes Tab for itself.
+  const panelKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (!event.ctrlKey || event.shiftKey || document.querySelector('[data-app-modal], [role="dialog"][aria-modal="true"]')) return;
+    const key = event.key.toLowerCase();
+    if (event.altKey ? key !== "b" : key !== "j") return;
+    event.preventDefault();
+    const tab = panel.state.tabs.find(item => item.kind === "terminal");
+    if (panel.state.open && (event.altKey || panel.tab?.kind === "terminal")) { panel.toggle(false); composer.current?.focus(); }
+    else if (event.altKey) panel.toggle(true);
+    else if (tab) panel.activate(tab.id);
+    else launchPanel("terminal");
+  });
+  useEffect(() => {
+    const receive = (event: globalThis.KeyboardEvent) => panelKey(event);
+    window.addEventListener("keydown", receive);
+    return () => window.removeEventListener("keydown", receive);
+  }, []);
 
   useEffect(() => {
     if (!thread?.id) return;
@@ -138,7 +190,6 @@ export function Conversation(props: Props) {
     let stop = watch();
     return () => { stop?.(); window.clearTimeout(retry); };
   }, [thread?.id]);
-  const call = props.call;
   const threadId = thread?.id;
   const persistDraft = useCallback(async (text: string) => !!await call({ op: "draft", botId: bot.id, threadId, text, background: true }), [call, bot.id, threadId]);
   const recoveryKey = threadId ? `bot-${threadId}` : "";
@@ -148,6 +199,9 @@ export function Conversation(props: Props) {
   const imageDraft = useChatImages(thread?.id ?? "", composer);
   const hasDraft = !!(draft.value.trim() || thread?.files.length || imageDraft.images.length);
   const sendReady = !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
+  const asked = props.approvals[0];
+  const canQueue = !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
+  const queue = (action: "add" | "remove" | "send", fields: { id?: string; text?: string } = {}) => thread && call({ op: "bot-queue", botId: bot.id, threadId: thread.id, action, ...fields });
 
   async function changeAccess(permission: ChatAccessChoice) {
     if (!thread || changingAccess) return;
@@ -206,6 +260,11 @@ export function Conversation(props: Props) {
 
   async function submit(event: { preventDefault: () => void }) {
     event.preventDefault();
+    if (canQueue) {
+      const text = draft.value;
+      if (await queue("add", { text })) draft.clear(text);
+      return;
+    }
     if (!sendReady || voice.current?.finalize(() => composerForm.current?.requestSubmit()) || !hasDraft) return;
     followBottom.current = true;
     const outgoing = imageDraft.images;
@@ -316,10 +375,15 @@ export function Conversation(props: Props) {
       </div>
       <div className="composer-footer">
         {!atBottom && <Button className="jump-to-latest" variant="outline" size="compact" onClick={() => jump()}><ArrowDown /> Latest</Button>}
-        {(waiting || props.waitingForApproval) && <LiveTurnStatus key={thread?.id} output={waiting ?? { busy: true }}
-          waiting={props.waitingForApproval ? "approval" : undefined} />}
+        {asked ? <ConversationApprovalNotice key={asked.id} inline approval={asked} count={props.approvals.length} call={call} onApproved={props.onApproved} />
+          : waiting && <LiveTurnStatus key={thread?.id} output={waiting} />}
         <form className="composer" ref={composerForm} onSubmit={submit}>
           <InputGroup className="composer-group" aria-label="Message composer">
+            {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
+              <QueueIcon size={14} /><span>{item.text}</span>
+              {!busy && !index && <Button type="button" size="xs" variant="ghost-muted" onClick={() => void queue("send")}>Send now</Button>}
+              <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
+            </li>)}</ul>}
             {mentions.popup}
             {mentions.chips}
             {imageDraft.busy && <small className="chat-image-preparing" role="status">Preparing attachment…</small>}
@@ -343,7 +407,8 @@ export function Conversation(props: Props) {
             <InputGroupAddon align="block-end" className="composer-tools">
               <input ref={input} type="file" multiple hidden onChange={event => { attach(event.target.files); event.target.value = ""; }} />
               <Button variant="ghost-muted" size="icon-sm" aria-label="Attach files" title="Attach files" disabled={props.sending} onClick={() => input.current?.click()}><Paperclip /></Button>
-              {thread && <VisualWorkspaceButton open={!!visual.surface} click={() => visual.select(visual.surface ? undefined : "browser")} />}
+              {thread && <Button type="button" size="icon-sm" variant={panel.state.open ? "secondary" : "ghost-muted"} aria-label="Side panel" title="Side panel"
+                aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><SidebarSimpleIcon className="-scale-x-100" /></Button>}
               <span className="omp-composer-divider" />
               <OmpModelPicker call={props.call} model={bot.provider !== "auto" ? { provider: bot.provider, id: bot.model, name: bot.model || "Provider default" } : inheritedModel.model}
                 onPick={async ({ provider, id }) => { props.onModel({ provider, id }); return true; }}
@@ -360,6 +425,7 @@ export function Conversation(props: Props) {
               <span className="ml-auto" />
               <VoiceComposerControl key={threadId ?? bot.id} ref={voice} composer={composer} disabled={!thread || props.sending}
                 onActiveChange={setDictating} openSettings={props.voiceSettings} />
+              {canQueue && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
               {busy && thread ? <Button type="button" size="icon-sm" aria-label="Stop response" title="Stop response"
                 onClick={() => void props.call({ op: "bot-cancel", threadId: thread.id })}><SquareIcon weight="fill" /></Button>
                 : <Button type="submit" size="icon-sm" aria-label={props.sending ? "Sending message" : "Send message"} title={props.sending ? "Sending…" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
@@ -367,14 +433,23 @@ export function Conversation(props: Props) {
             </InputGroupAddon>
           </InputGroup>
           <div className="composer-context">
-            <span>{dropActive ? "Drop files to attach them" : busy && hasDraft ? "Send your draft when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
+            <span>{dropActive ? "Drop files to attach them" : busy && hasDraft && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
           </div>
         </form>
       </div>
     </div>
-    {thread && visual.surface && <VisualWorkspace key={thread.id} scope={`bot-${thread.id}`} surface={visual.surface} change={visual.select}
-      attach={props.sending ? undefined : imageDraft.attach} initialMachine={visual.machine} close={() => visual.select()} messages={messages} live={live?.streamActivity}
-      stopAgent={() => { void props.call({ op: "bot-cancel", threadId: thread.id }); }} />}
+    {thread && panel.state.open && <RightPanel key={thread.id} panel={panel} choices={panelChoices} launch={launchPanel}
+      closed={tab => { if (tab.kind === "terminal" && tab.ref) void call({ op: "terminal-close", terminalId: tab.ref }); }}
+      render={(tab, { mini, resizing, active }) => {
+        if (tab.kind === "terminal") return <Suspense fallback={null}><TerminalPanel key={tab.ref} call={call} id={tab.ref ?? ""} restart={() => void openTerminal(tab.id)}
+          openLink={url => void call({ op: "visual-browser-action", scope: `bot-${thread.id}`, action: "new", url }).then(() => panel.show("browser"))} /></Suspense>;
+        if (tab.kind === "files") return homePath && <FilesPanel key={homePath} call={call} cwd={homePath} active={active}
+          mention={path => { composer.current?.captureText()("`" + path + "` "); composer.current?.focus(); }} />;
+        if (tab.kind !== "browser" && tab.kind !== "computer" && tab.kind !== "machine") return null;
+        return <VisualSurface scope={`bot-${thread.id}`} surface={tab.kind} attach={props.sending ? undefined : imageDraft.attach} initialMachine={tab.ref}
+          openBrowser={() => panel.show("browser")} messages={messages} live={live?.streamActivity} mini={mini} resizing={resizing}
+          stopAgent={() => { void call({ op: "bot-cancel", threadId: thread.id }); }} />;
+      }} />}
     </div>
   );
 }

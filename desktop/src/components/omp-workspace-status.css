@@ -1,7 +1,7 @@
 .omp-workspace-strip {
-  position: relative; display: flex; justify-content: safe flex-end; align-items: center; gap: 3px; flex: 0 0 27px; min-width: 0;
-  padding-inline: 8px; border-top: 1px solid var(--line); background: var(--sidebar); color: var(--muted);
-  white-space: nowrap; font-size: 11px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain;
+  position: relative; display: flex; justify-content: safe flex-end; align-items: center; gap: 3px; flex: 0 0 30px; min-width: 0;
+  padding-inline: 10px; background: var(--paper); color: var(--muted);
+  white-space: nowrap; font-size: 12px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain;
 }
 .omp-workspace-item {
   display: inline-flex; align-items: center; flex: none; min-width: 0; gap: 5px; height: 21px; padding-inline: 5px;

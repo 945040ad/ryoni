@@ -1,0 +1,23 @@
+.command-palette {
+  position: fixed; z-index: 41; inset: 14vh auto auto 50%; translate: -50% 0; width: min(580px, calc(100vw - 32px)); max-height: min(480px, 72vh);
+  display: flex; flex-direction: column; overflow: hidden; outline: none; border: 1px solid var(--edge); border-radius: 16px; background: var(--surface);
+  color: var(--ink); box-shadow: 0 32px 80px -16px #000000a6;
+}
+.command-palette > label { display: flex; align-items: center; gap: 10px; flex: none; height: 50px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.command-palette input { flex: 1; min-width: 0; outline: none; background: none; color: var(--ink); font-size: 15px; }
+.command-palette input::placeholder { color: var(--subtle); }
+#command-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px; scroll-padding-block: 30px 6px; }
+.command-palette h3 { padding: 8px 10px 4px; color: var(--subtle); font-size: 12px; font-weight: 500; }
+.command-palette [role=option] { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 8px; text-align: start; font-size: 14px; }
+.command-palette [role=option][data-cursor] { background: var(--selection); }
+.command-palette [role=option] > svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.command-palette [role=option] > span:not(.bot-portrait, .omp-project-icon, .avatar) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette [role=option] small { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); font-size: 12px; }
+.command-palette [role=option] kbd { margin-inline-start: auto; }
+.command-palette .bot-portrait { --portrait-size: 22px; flex: none; }
+.command-palette p { padding: 28px 12px; text-align: center; color: var(--muted); }
+.command-palette footer { display: flex; gap: 16px; flex: none; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--subtle); font-size: 12px; }
+.command-palette footer kbd { display: inline-block; margin-inline-end: 3px; padding: 3px 5px; border-radius: 4px; background: var(--hover); }
+.command-palette footer kbd + kbd { margin-inline-end: 6px; }
+@media (prefers-reduced-motion: no-preference) { .command-palette { animation: palette-in 130ms cubic-bezier(0.32, 0.72, 0, 1); } }
+@keyframes palette-in { from { opacity: 0; scale: .98; } }

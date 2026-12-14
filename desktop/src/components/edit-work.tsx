@@ -1,40 +1,38 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
-import { cadences, taskStatusLabels, weekdays, type Bot, type Cadence, type Routine, type Task, type TaskStatus } from "../model";
+import { cadences, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
 import { scheduleError } from "../lib/automation-timing";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
 import { Textarea } from "../ui/textarea";
 
-export function TaskEditor({ task, existing, close, save, remove }: {
-  task: Task; existing: boolean; close: () => void; save: (task: Task) => void; remove: () => void;
-}) {
+export function TaskEditor({ task, bots, close, save }: { task: Task; bots: Bot[]; close: () => void; save: (task: Task, start: boolean) => void }) {
   const [draft, setDraft] = useState(task);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (draft.title.trim()) save({ ...draft, title: draft.title.trim(), detail: draft.detail.trim() });
+    if (!draft.title.trim() || !draft.botId) return;
+    save({ ...draft, title: draft.title.trim(), detail: draft.detail.trim() }, (event.nativeEvent as SubmitEvent).submitter?.dataset.start === "true");
   }
 
   return (
-    <Overlay title={existing ? "Edit task" : "New task"} open close={close} footer={
+    <Overlay title="New task" open close={close} footer={
       <>
-        <Button variant="ghost-muted" className="mr-auto" onClick={close}><ArrowLeftIcon /> Back</Button>
-        {existing && <Button variant="ghost-destructive" onClick={remove}>Delete task</Button>}
-        <Button form="task-editor" type="submit" disabled={!draft.title.trim()}>{existing ? "Save task" : "Create task"}</Button>
+        <Button form="task-editor" type="submit" variant="outline" disabled={!draft.title.trim()}>Add to Planned</Button>
+        <Button form="task-editor" type="submit" data-start="true" disabled={!draft.title.trim() || bots.find(bot => bot.id === draft.botId)?.paused}>Create and run</Button>
       </>
     }>
       <form id="task-editor" className="settings-fields" onSubmit={submit}>
         <label className="field"><span>Title</span>
           <input autoFocus required maxLength={100} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} />
         </label>
-        <label className="field"><span>Details</span>
-          <Textarea rows={3} aria-label="Details" value={draft.detail} onChange={event => setDraft({ ...draft, detail: event.target.value })} />
+        <label className="field"><span>Instructions</span>
+          <Textarea rows={4} aria-label="Instructions" placeholder="What should the bot do? Say what a good result looks like." value={draft.detail} onChange={event => setDraft({ ...draft, detail: event.target.value })} />
         </label>
-        <label className="field"><span>Status</span>
-          <ChoiceSelect aria-label="Status" value={draft.status} onValueChange={selectedValue => setDraft({ ...draft, status: selectedValue as TaskStatus })}>
-            {Object.entries(taskStatusLabels).map(([status, label]) => <option value={status} key={status}>{label}</option>)}
+        <label className="field"><span>Assign to</span>
+          <ChoiceSelect aria-label="Assign to" value={draft.botId} onValueChange={botId => setDraft({ ...draft, botId, threadId: undefined, messageId: undefined })}>
+            {bots.map(bot => <option value={bot.id} key={bot.id}>{bot.name}{bot.paused ? " (paused)" : ""}</option>)}
           </ChoiceSelect>
         </label>
       </form>
@@ -53,7 +51,7 @@ export function RoutineEditor({ routine, tasks, owners, existing, close, save, r
   const [saving, setSaving] = useState(false);
   const ownerTasks = owners ? tasks.filter(task => task.botId === draft.botId) : tasks;
   const selected = ownerTasks.find(task => task.id === draft.taskId);
-  const editablePrompt = !selected || selected.action === "prompt";
+  const editablePrompt = !selected || selected.action !== "storage-review";
   const expression = draft.cadence === "Cron" || draft.cadence === "RRULE";
   const update = (patch: Partial<Routine>) => setDraft(value => ({ ...value, ...patch }));
 

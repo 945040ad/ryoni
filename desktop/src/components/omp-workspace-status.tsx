@@ -60,11 +60,11 @@ export function OmpWorkspaceStatusStrip({ status, onReveal, onOpenPort, lineage,
         {git.commit && <><dt>Latest commit</dt><dd><code>{git.commit.hash}</code>{git.commit.subject && ` ${git.commit.subject}`}</dd></>}
       </dl>
     </StatusPopover>}
-    {changes && <StatusPopover label="Tracked changes" className="omp-workspace-diff" trigger={<>
+    {changes && <StatusPopover label="Changes" className="omp-workspace-diff" trigger={<>
       <FileDiff size={13} /><span>{changes.count.toLocaleString()} {changes.count === 1 ? "file" : "files"}</span>
       {changes.count > 0 && <DiffNumbers added={changes.added} removed={changes.removed} />}
     </>}>
-      <h2>Tracked changes {changes.count > 0 && <DiffNumbers added={changes.added} removed={changes.removed} />}</h2>
+      <h2>Changes {changes.count > 0 && <DiffNumbers added={changes.added} removed={changes.removed} />}</h2>
       {changes.count ? <ul className="omp-workspace-files">
         {changes.files.map((file, index) => <li key={`${file.path}-${index}`}>
           <Tooltip label={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path} target={<span>{file.path}</span>} />
@@ -72,7 +72,7 @@ export function OmpWorkspaceStatusStrip({ status, onReveal, onOpenPort, lineage,
             : <DiffNumbers added={file.added} removed={file.removed} />}
         </li>)}
         {changes.files.length < changes.count && <li className="omp-workspace-file-limit">{(changes.count - changes.files.length).toLocaleString()} more files</li>}
-      </ul> : <p>No tracked changes.</p>}
+      </ul> : <p>No changes.</p>}
     </StatusPopover>}
     {!!ports.length && <StatusPopover label="Local project ports" trigger={<>
       <RadioTower size={13} /><span>{ports.length === 1 ? `:${ports[0].port}` : `${ports.length} ports`}</span>

@@ -25,6 +25,7 @@ export function Overlay({ title, description, open, close, children, footer, sid
           onEscapeKeyDown={event => {
             if (content.current?.querySelector('[data-slot="choice-select-popup"][data-open]')) event.preventDefault();
           }}
+          data-app-modal=""
           data-side={side || undefined}
           className="overlay-content"
           {...(!description && { "aria-describedby": undefined })}

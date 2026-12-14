@@ -24,3 +24,5 @@
 .home-content .home-section { padding: 2px 0 5px; }
 .home-empty { padding: 3px 7px 4px; color: var(--muted); font-size: 11px; }
 .home-run-failed { color: var(--danger); }
+
+.home-paused { margin-inline-start: 6px; color: var(--warning); font-weight: 550; }

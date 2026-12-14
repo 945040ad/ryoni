@@ -1,8 +1,8 @@
 .omp-conversation-layout { display: flex; position: relative; }
 .omp-conversation-layout > .conversation { flex: 1; min-width: 0; }
 .omp-conversation-details {
-  position: absolute; z-index: 14; inset-block-start: 8px; inset-inline-end: 10px;
-  width: min(298px, calc(100% - 20px)); max-height: calc(100% - 20px);
+  position: absolute; z-index: 14; inset-block-start: calc(var(--bar-height) + 8px); inset-inline-end: 10px;
+  width: min(298px, calc(100% - 20px)); max-height: calc(100% - var(--bar-height) - 20px);
   overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line);
   border-radius: calc(var(--control-radius) + 3px); background: var(--surface); box-shadow: 0 5px 17px var(--scrim);
 }
@@ -122,8 +122,8 @@
 .omp-detail-todo[data-status=completed] > svg { color: var(--signal); }
 /* Keep the left text edge fixed where the floating card meets the reading column. */
 @container (min-width: 780px) {
-  .omp-conversation:has(+ .omp-conversation-details) .reading-thread {
-    padding-inline-end: max(18px, calc(320px - (100cqw - 760px) / 2));
+  .omp-conversation:has(+ .omp-conversation-details) :is(.reading-thread, .composer-footer) {
+    padding-inline-end: max(24px, calc(324px - (100cqw - 784px) / 2));
   }
 }
 @container (min-width: 860px) {

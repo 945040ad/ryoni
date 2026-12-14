@@ -16,6 +16,13 @@
 /* Ryoni's own parts in the desktop's style: each takes the corner, colour and size of the
    part it is like from that style's file. */
 :root[data-ryoku-look] {
+  --edge-focus: var(--focus);
+  --code-keyword: var(--signal);
+  --code-title: var(--ink);
+  --code-name: var(--ink);
+  --code-string: var(--muted);
+  --code-number: var(--warning);
+  --code-comment: var(--subtle);
   --state-hover: color-mix(in srgb, currentColor var(--lithic-alpha-hover-ink), transparent);
   --state-press: color-mix(in srgb, currentColor var(--lithic-alpha-press-row), transparent);
 
@@ -85,6 +92,7 @@
     &:focus-within { border-color: var(--lithic-paint-field-focus); }
   }
   & .composer-group { border-radius: min(var(--native-panel-radius), 24px); }
+  & .composer-group [data-slot="textarea-control"] { border: 0; background: none; }
   & :is(.omp-search, .settings-search-field) {
     border-radius: min(var(--lithic-corner-search), 20px);
     border-color: var(--lithic-paint-search-stroke);

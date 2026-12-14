@@ -1,5 +1,12 @@
 export type RyoniChatLink = ({ kind: "omp"; id: string } | { kind: "bot"; botId: string; id: string }) & { prompt?: string };
-export type RyoniLaunchTarget = RyoniChatLink;
+export const launchViews = ["chats", "inbox", "bots", "goals", "tasks", "routines", "dashboard", "new-chat", "new-task"] as const;
+export type RyoniLaunchTarget = RyoniChatLink | { kind: "view"; view: typeof launchViews[number] };
+
+/** Links the desktop may open Ryoni with: a conversation, or `ryoni://view/inbox` and friends. */
+export function parseLaunchLink(value: string): RyoniLaunchTarget | undefined {
+  const view = launchViews.find(name => value === `ryoni://view/${name}`);
+  return view ? { kind: "view", view } : parseRyoniChatLink(value);
+}
 
 const ompId = /^[a-z0-9][a-z0-9-]{5,89}$/i;
 const botId = /^[a-z0-9:-]{1,90}$/i;

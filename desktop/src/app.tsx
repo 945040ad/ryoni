@@ -2,7 +2,7 @@ import {
   ArrowLeftIcon, CaretRightIcon as ChevronRight, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight,
   PlusIcon as Plus, MagnifyingGlassIcon as Search, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { RemoteFolderPicker } from "./components/remote-folder-picker";
 import { showWelcome, Welcome } from "./components/release-settings";
 import { AppSettings } from "./components/app-settings";
@@ -22,10 +22,15 @@ import type { RyoniLaunchTarget } from "./chat-links-api";
 import type { UserTimer } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 
+import { Inbox } from "./components/inbox";
+import { TaskDetail } from "./components/task-detail";
+import { inboxItems } from "./lib/inbox";
+import { useNotifications } from "./use-notifications";
 import { RoutineEditor, TaskEditor } from "./components/edit-work";
 import { SearchWorkspace } from "./components/search";
 import { RoutineCalendar } from "./components/routine-calendar";
 import { ActivityRail, Sidebar, type Activity } from "./components/sidebar";
+import { toggleSidebar } from "./lib/sidebar-frame";
 import { Goals, type GoalView } from "./components/goals";
 import { TaskBoard } from "./components/task-board";
 import { readLastView, saveLastView } from "./chat-recovery";
@@ -34,7 +39,7 @@ import { RyokuHost, useRyokuNative } from "./use-ryoku-native";
 import { dayKey, weekday } from "./lib/calendar";
 import {
   controllerBotId, newBot, newRoutine, newTask, newThread, replaceById,
-  type Approval, type Bot, type Message, type Routine, type Run, type Task, type Thread,
+  type Bot, type Message, type Routine, type Run, type Task, type Thread,
 } from "./model";
 import { nextCharacters } from "./bot-characters";
 import { BotPortrait, characterOf } from "./ui/bot-portrait";
@@ -63,6 +68,8 @@ export function App() {
   const [previousActivity, setPreviousActivity] = useState<Activity>("omp");
   const [ompChat, setOmpChat] = useState(() => readLastView().chat);
   useLayoutEffect(() => { saveLastView(activity, ompChat); }, [activity, ompChat]);
+  const [chatWanted, setChatWanted] = useState(false);
+  const chatCreated = useCallback(() => setChatWanted(false), []);
   const [linkedChat, setLinkedChat] = useState<Extract<RyoniLaunchTarget, { kind: "omp" }>>();
   const [ompProject, setOmpProject] = useState<string>();
   const [credentialsChanged, setCredentialsChanged] = useState(false);
@@ -89,17 +96,19 @@ export function App() {
   const tasks = workspace.tasks.filter(task => task.botId === bot?.id);
   const routines = workspace.routines.filter(routine => routine.botId === bot?.id);
   const runs = workspace.runs.filter(run => run.botId === bot?.id);
-  const approvals = workspace.approvals.filter(approval => approval.botId === bot?.id);
   const showingChat = activity === "chats";
   const showingBots = activity === "bots";
   const showingWork = activity === "tasks" || activity === "routines" || activity === "goals";
   const scheduleScope = workspace.bots.some(profile => profile.id === scheduleBot) ? scheduleBot : "";
-  const showBotHome = !showingWork || activity === "routines" && !!scheduleScope;
+  const showBotHome = activity !== "inbox" && !showingWork || activity === "routines" && !!scheduleScope;
   const homeOpen = showBotHome && (wide ? (showingWork ? workHome : showingBots ? botDetailsOpen : desktopHome) : compactHome);
   const homeLabel = showingBots ? "Bot details" : "Bot home";
   const timerBot = editor?.type === "bot" ? editor.bot.id : bot?.id;
   const timerScope = showingBots || activity === "routines" || activity === "tasks" ? workspace.bots.map(profile => profile.id).join("\0") : timerBot ?? "";
   const timer = bot && timers[bot.id];
+
+  useNotifications({ workspace, approvals: conversationApprovals, call, openInbox: () => { setEditor(undefined); selectActivity("inbox"); },
+    openThread: (id, message) => { setCompactHome(false); selectThread(id, message); } });
 
   useEffect(() => {
     if (!timerScope || timerPending || activity === "omp" && editor?.type !== "bot") return;
@@ -129,12 +138,22 @@ export function App() {
     return () => query.removeEventListener("change", update);
   }, []);
 
+  const openView = useEffectEvent((view: Extract<RyoniLaunchTarget, { kind: "view" }>["view"]) => {
+    if (view === "new-chat") { selectActivity("omp"); setChatWanted(true); }
+    else if (view === "new-task") { selectActivity("tasks"); addTask(); }
+    else selectActivity(view === "chats" ? "omp" : view);
+  });
   useEffect(() => {
     let active = true;
     let generation = 0;
     const open = async (link?: RyoniLaunchTarget) => {
       if (!active || !link) return;
       const request = ++generation;
+      if (link.kind === "view") {
+        setEditor(undefined);
+        openView(link.view);
+        return;
+      }
       if (link.kind === "omp") {
         setLinkedChat(link);
         setActivity("omp");
@@ -174,16 +193,21 @@ export function App() {
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.repeat
-        && activity !== "omp" && editor?.type !== "settings" && editor?.type !== "bot") {
+        && editor?.type !== "settings" && editor?.type !== "bot") {
         event.preventDefault();
         setEditor({ type: "search" });
         setNavOpen(false);
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b" && !event.repeat && activity === "chats" && !editor
+        && !(event.target as HTMLElement | null)?.closest?.(".terminal-panel")) {
+        event.preventDefault();
+        toggleSidebar(open => setNavOpen(!!open));
       }
       if (event.key === "Escape") setNavOpen(false);
     };
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
-  }, [activity, editor?.type]);
+  }, [activity, editor]);
 
   useEffect(() => {
     if (!notice) return;
@@ -272,7 +296,9 @@ export function App() {
   function saveBot(next: Bot) {
     const existing = workspace.bots.some(item => item.id === next.id);
     const home = !existing ? { ...newThread(next.id), title: "Home Chat" } : undefined;
-    setWorkspace(state => ({ ...state, selectedBot: existing ? state.selectedBot : next.id, bots: replaceById(state.bots, next),
+    setWorkspace(state => ({ ...state, selectedBot: existing ? state.selectedBot : next.id,
+      // Pausing has its own button, which may have been used since these settings were opened.
+      bots: replaceById(state.bots, { ...next, paused: state.bots.find(item => item.id === next.id)?.paused }),
       ...(home && { threads: [...state.threads, home], selectedThreads: { ...state.selectedThreads, [next.id]: home.id } }),
     }));
     if (!existing) setActivity("bots");
@@ -337,7 +363,24 @@ export function App() {
     selectThread(next.threadId, next.messageId, next.workspace.threads);
   }
 
-  const runStorageTask = (task: Task) => runBotWork({ op: "run", taskId: task.id });
+  /** Runs in the background. The board, inbox and notifications follow it. */
+  async function startTask(task: Task, note?: string) {
+    const next = await call({ op: "run", taskId: task.id, note });
+    if (next?.botTurnBusy) setNotice("This task’s conversation is busy. Try again when the reply finishes.");
+    return !!next && !next.botTurnBusy;
+  }
+  function changeTask(id: string, update: Partial<Task>) {
+    setWorkspace(state => ({ ...state, tasks: state.tasks.map(task => task.id === id ? { ...task, ...update } : task) }));
+  }
+  function addTask(status: Task["status"] = "planned") {
+    const owner = workspace.bots.find(item => item.id === workspace.selectedBot && item.id !== controllerBotId) ?? workspace.bots.find(item => item.id !== controllerBotId);
+    if (!owner) { setNotice("Create a bot first, then give it a task."); return; }
+    setEditor({ type: "task", task: { ...newTask(owner.id), status } });
+  }
+  function pauseBot(profile: Bot) {
+    setWorkspace(state => ({ ...state, bots: state.bots.map(item => item.id === profile.id ? { ...item, paused: !profile.paused || undefined } : item) }));
+    setNotice(profile.paused ? `${profile.name} is back at work` : `${profile.name} is paused`);
+  }
   const runAutomation = (routine: Routine) => runBotWork({ op: "automation-run", id: routine.id });
 
   async function changeTimer(botId: string, active: boolean) {
@@ -352,12 +395,14 @@ export function App() {
     } finally { setTimerPending(false); }
   }
 
-  function saveTask(task: Task) {
+  function saveTask(task: Task, start: boolean) {
     setWorkspace(state => ({ ...state, tasks: replaceById(state.tasks, task) }));
     setEditor(undefined);
     setBoardGoal("");
     setActivity("tasks");
-    setNotice("Task saved");
+    // Workspace edits and calls share one queue, so the task is saved before it starts.
+    if (start) void startTask(task);
+    else setNotice("Task added");
   }
 
   function openTask(task: Task) {
@@ -399,7 +444,7 @@ export function App() {
   }
 
   function scheduleTask(task: Task) {
-    editRoutine(routines.find(routine => routine.taskId === task.id)
+    editRoutine(workspace.routines.find(routine => routine.taskId === task.id)
       ?? { ...newRoutine(task.botId, task.id), startsOn: dayKey(new Date()) });
   }
 
@@ -459,17 +504,18 @@ export function App() {
     else setCompactHome(value => !value);
   }
 
-  function decide(approval: Approval, status: Approval["status"]) {
-    setWorkspace(state => ({ ...state, approvals: replaceById(state.approvals, { ...approval, status }) }));
-  }
-
+  const onApproved = (approval: ConversationApproval) => { if (approval.action === "ryoport-view") setApprovedGuestView(approval); };
+  // A conversation asks its own questions above its composer. The floating card is for everything else.
+  const askedHere = showingChat ? conversationApprovals.filter(item => item.origin.kind === "bot" && item.origin.id === thread?.id) : [];
+  const askedElsewhere = conversationApprovals.filter(item => !askedHere.includes(item));
+  const waiting = inboxItems(workspace, conversationApprovals).length;
   const openConnectorThread = (id: string) => {
     setEditor(undefined);
     setCompactHome(false);
     selectThread(id);
   };
   const home = bot && (
-    <BotHome key={bot.id} bot={bot} call={call} openThread={openConnectorThread} openChats={() => openBotChat(bot)} view={activity} approvals={approvals} runs={runs} tasks={tasks} routines={routines}
+    <BotHome key={bot.id} bot={bot} call={call} openThread={openConnectorThread} openChats={() => openBotChat(bot)} view={activity} runs={runs} togglePause={() => pauseBot(bot)} tasks={tasks} routines={routines}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
       timer={timer} timerPending={timerPending} changeTimer={active => void changeTimer(bot.id, active)}
       addAutomation={() => { setCompactHome(false); addRoutine(); }}
@@ -482,7 +528,7 @@ export function App() {
       }}
       openTask={task => { setCompactHome(false); openTask(task); }}
       openRoutine={routine => { setCompactHome(false); editRoutine(routine); }}
-      openRun={run => { setCompactHome(false); openRun(run); }} decide={decide} />
+      openRun={run => { setCompactHome(false); openRun(run); }} />
   );
 
   const botNavigation = { workspace, thread: showingChat ? thread : undefined, openBot: openBotChat, openThread: selectThread,
@@ -502,6 +548,7 @@ export function App() {
     else if (welcome === "first") selectActivity("bots");
   }} /></RyokuHost>;
 
+  const openedTask = editor?.type === "task" ? workspace.tasks.find(item => item.id === editor.task.id) : undefined;
   const settingsPage = editor?.type === "settings" ? (
     <AppSettings welcome={() => showIntro("replay")} key={editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
       credentialsChanged={() => setCredentialsChanged(true)} call={call} change={update => setWorkspace(state => ({ ...state, ...update(state) }))} />
@@ -522,28 +569,28 @@ export function App() {
 
   return (
     <RyokuHost value={host}><div className="app-shell">
-      <ActivityRail activity={activity} onSelect={selectActivity} environment={environment?.name}
+      <ActivityRail activity={activity} waiting={waiting} onSelect={selectActivity} environment={environment?.name}
         openEnvironments={() => setEditor({ type: "settings", section: "environments" })}
         onSettings={() => setEditor({ type: "settings" })} />
-      {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => setNavOpen(false)} onNewThread={chooseChat} />}
+      {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
       {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
         : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={setOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
-        linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
+        newChat={chatWanted} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
         activeBots={active}
         waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
         onSettings={section => setEditor({ type: "settings", section })} /></Suspense>
         : <div className="workspace">
-        {bot || showingBots || activity === "routines" ? <>
+        {bot || showingBots || activity === "routines" || activity === "inbox" ? <>
           <header className="workspace-bar">
               {showingChat && bot ? <div className="workspace-path">
-                <Button className="open-nav" aria-label="Open sidebar" aria-expanded={navOpen} size="icon" variant="ghost-muted" onClick={() => setNavOpen(true)}><PanelLeft /></Button>
+                <Button className="open-nav" aria-label="Open sidebar" title="Open sidebar" aria-keyshortcuts="Control+B" aria-expanded={navOpen} size="icon-sm" variant="ghost-muted" onClick={() => toggleSidebar(open => setNavOpen(!!open), true)}><PanelLeft /></Button>
                 {back}
                 <BotPortrait character={characterOf(bot)} />
                 <span className="workspace-bot">{bot.name}</span>
                 <ChevronRight size={12} aria-hidden="true" />
                 <h1>{thread?.title || "New conversation"}</h1>
-              </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Bots" : activity === "tasks" ? "Tasks" : activity === "goals" ? "Goals" : "Schedule"}</h1></div>}
+              </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Bots" : activity === "inbox" ? "Inbox" : activity === "tasks" ? "Tasks" : activity === "goals" ? "Goals" : "Schedule"}</h1></div>}
               <div className="workspace-actions">
                 {showingChat && bot && thread && <ThreadCopyMenu thread={{ kind: "bot", botId: bot.id, id: thread.id }} />}
                 {showingChat && <Button className="open-nav" size="icon" variant="ghost-muted" aria-label="New conversation" onClick={chooseChat}><SquarePen /></Button>}
@@ -553,12 +600,13 @@ export function App() {
                 </>}
                 {showingBots && <Button size="compact" variant="outline" onClick={() => {
                   setGoalView({ kind: "team" }); selectActivity("goals");
-                }}>Worker teams</Button>}
+                }}>Team chats</Button>}
                 {activity === "tasks" && <Button size="compact" variant="ghost-muted" onClick={() => {
                   setGoalView(undefined); selectActivity("goals");
                 }}>Goals</Button>}
                 {activity === "goals" && <Button size="compact" variant="ghost-muted" onClick={() => selectActivity("tasks")}>Team board</Button>}
-                {(activity === "tasks" || activity === "goals") && <Button size="compact" onClick={() => openGoal()}><Plus /> New goal</Button>}
+                {(activity === "tasks" || activity === "goals") && <Button size="compact" variant={activity === "tasks" ? "outline" : "default"} onClick={() => openGoal()}><Plus /> New goal</Button>}
+                {activity === "tasks" && <Button size="compact" onClick={() => addTask()}><Plus /> New task</Button>}
                 {bot && showBotHome && <Button variant={homeOpen ? "secondary" : "ghost-muted"} size="sm"
                   aria-expanded={homeOpen} onClick={toggleHome}><PanelRight className="-scale-x-100" /> {homeLabel}</Button>}
               </div>
@@ -579,18 +627,22 @@ export function App() {
                   roster={workspace.bots} openWorker={openBotChat} configureWorker={profile => setEditor({ type: "bot", bot: profile, initialTab: "access" })}
                   autoOpenVisual={workspace.preferences.visualBrowser?.openPanel !== false} approvedGuestView={approvedGuestView}
                   busy={!!thread && active.includes(thread.id)} sending={!!thread && sending.includes(thread.id)}
-                  waitingForApproval={conversationApprovals.some(item => item.origin.kind === "bot" && item.origin.id === thread?.id)}
+                  approvals={askedHere} onApproved={onApproved}
                   voiceSettings={() => setEditor({ type: "settings", section: "voice" })}
                   onNew={chooseChat}
                   onFiles={files => changeThread(value => ({ ...value, files }))}
                   onSend={sendMessage} onCreateTask={createTaskFrom}
-                  onTask={openTask} onRun={runStorageTask} onSchedule={scheduleTask}
+                  onTask={openTask} onRun={task => void startTask(task)} onSchedule={scheduleTask}
                   key={bot.id} call={call} credentials={() => setEditor({ type: "settings", section: "credentials" })}
                   onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
                     profile.id === bot.id ? { ...profile, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}
+              {activity === "inbox" && <Inbox workspace={workspace} active={active} approvals={conversationApprovals} call={call} approved={onApproved}
+                openTask={openTask} openGoal={openGoal} openThread={selectThread} start={task => void startTask(task)} finish={task => changeTask(task.id, { status: "done" })}
+                dismiss={run => setWorkspace(state => ({ ...state, runs: state.runs.map(item => item.id === run.id ? { ...item, seen: true } : item) }))} />}
               {activity === "goals" && <Goals workspace={workspace} call={call} view={goalView} select={setGoalView}
                 board={openTeamBoard} openWorker={openBotChat} />}
               {activity === "tasks" && <TaskBoard workspace={workspace} active={active} scope={boardGoal} setScope={setBoardGoal}
+                openTask={openTask} add={addTask} move={(task, status) => changeTask(task.id, { status })}
                 timers={timers} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
                 goal={openGoal} ask={() => askController()} openSource={task => { if (task.threadId) selectThread(task.threadId, task.messageId); }} />}
               {activity === "routines" && <RoutineCalendar bots={workspace.bots} botFilter={scheduleScope} filterByBot={filterSchedule}
@@ -615,17 +667,20 @@ export function App() {
         <Overlay title={homeLabel} open close={() => setCompactHome(false)} side>{home}</Overlay>}
       {settingsPage}
       <RemoteFolderPicker />
-      {!!conversationApprovals.length && <ConversationApprovalNotice key={conversationApprovals[0].id} approval={conversationApprovals[0]}
-        count={conversationApprovals.length} call={call} onApproved={approval => {
-          if (approval.action === "ryoport-view") setApprovedGuestView(approval);
-        }} />}
+      {!!askedElsewhere.length && activity !== "inbox" && <ConversationApprovalNotice key={askedElsewhere[0].id} approval={askedElsewhere[0]}
+        count={askedElsewhere.length} call={call} onApproved={onApproved} />}
       <div role="status" aria-live="polite" className="status-announcement">{(error || notice) && <div>{error || notice}</div>}</div>
-      {editor?.type === "search" && <SearchWorkspace workspace={workspace} close={closeEditor} selectBot={inspectBot} selectThread={selectThread} />}
+      {editor?.type === "search" && <SearchWorkspace workspace={workspace} call={call} close={closeEditor} selectBot={inspectBot} selectThread={selectThread}
+        selectChat={id => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id } }))}
+        newChat={() => { selectActivity("omp"); setChatWanted(true); }} newBotChat={chooseChat} newBot={createBot} newGoal={() => openGoal()}
+        newTask={() => addTask()}
+        go={selectActivity} settings={section => setEditor({ type: "settings", section })} />}
       {editor?.type === "choose-chat" && <ChooseChatBot bots={workspace.bots} close={closeEditor} choose={addThread} create={createBot} />}
-      {editor?.type === "task" && <TaskEditor key={editor.task.id} task={editor.task}
-        existing={workspace.tasks.some(item => item.id === editor.task.id)} close={closeEditor} save={saveTask}
+      {editor?.type === "task" && !openedTask && <TaskEditor key={editor.task.id} task={editor.task} bots={workspace.bots.filter(item => item.id !== controllerBotId)} close={closeEditor} save={saveTask} />}
+      {openedTask && <TaskDetail key={openedTask.id} workspace={workspace} task={openedTask} close={closeEditor} change={update => changeTask(openedTask.id, update)}
+        start={note => startTask(openedTask, note)} stop={threadId => void call({ op: "bot-cancel", threadId })} schedule={() => scheduleTask(openedTask)} openThread={selectThread}
         remove={() => setConfirm({ title: "Delete this task?", description: "Its linked routines will also be removed.", accept: () => {
-          const id = editor.task.id;
+          const id = openedTask.id;
           setWorkspace(state => ({ ...state, tasks: state.tasks.filter(item => item.id !== id), routines: state.routines.filter(item => item.taskId !== id) }));
           closeEditor();
         } })} />}

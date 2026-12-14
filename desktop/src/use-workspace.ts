@@ -77,7 +77,7 @@ export function useWorkspace() {
         });
       },
       call: (action: EngineRequest) => {
-        if (action.op === "mention-search" || action.op === "ryoku-agent-reference" || action.op === "bot-model-preview" || action.op === "bot-files" || action.op.startsWith("bot-file-") || action.op === "bot-effective-prompt" || action.op === "bot-timer" || action.op === "bot-apps-list" || action.op === "bot-apps-tools" || action.op.startsWith("usage-") || action.op.startsWith("prowl-") || action.op.startsWith("forge-") || (action.op.startsWith("omp-") && action.op !== "omp-project-add" && action.op !== "omp-project-remove" && action.op !== "omp-chat-organize" && action.op !== "omp-chat-draft" && action.op !== "omp-chat-access")) {
+        if (action.op === "mention-search" || action.op === "ryoku-agent-reference" || action.op === "bot-model-preview" || action.op === "bot-files" || action.op.startsWith("bot-file-") || action.op === "bot-effective-prompt" || action.op === "bot-timer" || action.op === "bot-apps-list" || action.op === "bot-apps-tools" || action.op.startsWith("usage-") || action.op.startsWith("prowl-") || action.op.startsWith("forge-") || action.op.startsWith("terminal-") || action.op.startsWith("workspace-") || (action.op.startsWith("omp-") && action.op !== "omp-project-add" && action.op !== "omp-project-remove" && action.op !== "omp-chat-organize" && action.op !== "omp-chat-draft" && action.op !== "omp-chat-access")) {
           return request(action).catch(cause => { report(cause); return undefined; });
         }
         return queue(async () => {
@@ -90,7 +90,9 @@ export function useWorkspace() {
 
   useEffect(() => {
     void backend.refresh();
-    const timer = window.setInterval(() => { if (!document.hidden) void backend.refresh(); }, 1000);
+    // A hidden window still checks now and then, so its notifications arrive.
+    let skipped = 0;
+    const timer = window.setInterval(() => { if (!document.hidden || ++skipped % 5 === 0) void backend.refresh(); }, 1000);
     return () => window.clearInterval(timer);
   }, [backend]);
 

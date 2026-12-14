@@ -22,6 +22,7 @@ import { ompLibrary } from "./omp-library";
 import { sourceControl } from "./source-control";
 import { ompWorkspaceStatus } from "./omp-workspace-status";
 import { openStore } from "./store";
+import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { nextOccurrence, runnableTask, syncSchedule } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
@@ -47,6 +48,8 @@ import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisu
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
+import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
+import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./terminal";
 
 process.umask(0o077);
 const store = await openStore();
@@ -191,6 +194,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   const messageId = crypto.randomUUID();
   const initial = store.read();
   const live = startBotLive(origin.id);
+  let answered = false;
   void (async () => {
     let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
     let error = "";
@@ -211,7 +215,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       })] : [];
       const tools = work ? (desktop ? () => desktopTools : undefined) : (cwd: string) => [
         ...desktopTools,
-        ...botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined),
+        ...botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, manager ? taskId => runTask(taskId, { quiet: true }) : undefined),
         ...(manager && direct ? [teamTool(store, turnOrigin)] : []),
         ...(direct && !manager ? botApps.tools(connectorTarget, () => turnOrigin) : []),
         ...(direct && bot.id === controllerBotId ? botApps.controllerTools(turnOrigin, id => store.read().workspace.bots.find(item => item.id === id)?.name) : []),
@@ -227,6 +231,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
           : desktop ? { context: ryokuAgentContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete the OMP turn. Try again."; }
+    answered = !!reply;
     const activity = live.completedActivity();
     await store.write(({ workspace }) => {
       const thread = workspace.threads.find(item => item.id === origin.id);
@@ -248,16 +253,15 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         model: reply?.model, activity, run: work && (work.inbound ? "connector" : scheduled ? "scheduled" : "manual"), failed: !reply || undefined,
       };
       const next = updateThread(workspace, { ...thread, messages: [...thread.messages, response] }, false);
+      const stopped = live.signal.aborted;
       if (work && task) {
         const run: Run = { at, botId: bot.id, taskId: task.id, threadId: thread.id, id: messageId, routineId: work.routine?.id, failed: response.failed };
         if (schedule) {
           const nextAt = nextOccurrence(schedule, at);
           next.routines = replaceById(next.routines, { ...schedule, nextAt, completed: !nextAt });
         }
-        next.runs = [run, ...next.runs];
-        if (work.inbound && task.status === "working") {
-          next.tasks = replaceById(next.tasks, { ...task, status: response.failed ? "review" : "done" });
-        }
+        if (!stopped) next.runs = [run, ...next.runs];
+        next.tasks = replaceById(next.tasks, settleRun(next, task, { failed: response.failed, stopped, inbound: work.inbound }));
       } else if (task && reply?.reviewedStorage) {
         next.tasks = replaceById(next.tasks, task);
       }
@@ -267,11 +271,29 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     active.delete(origin.id);
     if (work?.routine) activeRoutines.delete(work.routine.id);
     live.finish();
+    // A stopped or failed reply holds the queue, so nothing is sent into the same problem or past a change of mind.
+    if (answered && !live.signal.aborted) void sendQueued(origin.id).catch(() => console.error("A queued bot message could not be sent."));
   });
   return result({ threadId: origin.id, messageId });
 }
 
-async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true) {
+function changeQueue(threadId: string, change: (queued: NonNullable<Thread["queued"]>) => NonNullable<Thread["queued"]>) {
+  return store.write(({ workspace }) => {
+    const thread = workspace.threads.find(item => item.id === threadId);
+    if (!thread) return { result: undefined };
+    const queued = change(thread.queued ?? []);
+    return { result: undefined, workspace: updateThread(workspace, { ...thread, queued: queued.length ? queued : undefined }, false) };
+  });
+}
+
+async function sendQueued(threadId: string) {
+  if (active.has(threadId)) return;
+  const thread = store.read().workspace.threads.find(item => item.id === threadId);
+  const next = thread?.queued?.[0];
+  if (thread && next) await createTurn({ op: "send", botId: thread.botId, threadId, text: next.text }, true, next.id);
+}
+
+async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true, queued?: string) {
   if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
   const text = request.text.slice(0, 24_000);
   const files = attachments(request.files);
@@ -298,9 +320,10 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
       reserved = thread.id;
       const sent: Message = { id: crypto.randomUUID(), role: "user", text: text.trim(), files, at: Date.now(), source: focus ? undefined : "agent",
         images: images.length ? images.map(({ ref }) => ref) : undefined };
-      const next = { ...thread, messages: [...thread.messages, sent], draft: focus ? "" : thread.draft, files: focus ? [] : thread.files,
+      const left = thread.queued?.filter(item => item.id !== queued);
+      const next = { ...thread, queued: left?.length ? left : undefined, messages: [...thread.messages, sent], draft: focus && !queued ? "" : thread.draft, files: focus && !queued ? [] : thread.files,
         title: thread.messages.length || thread.title !== "New conversation" ? thread.title : (sent.text.split("\n")[0] || files[0]?.name || images[0]?.ref.name || thread.title).slice(0, 56) };
-      return { workspace: updateThread(workspace, next, focus), result: { bot, thread } };
+      return { workspace: updateThread(workspace, next, focus && !queued), result: { bot, thread } };
     });
     if (setup.busy) {
       if (!focus) throw new OmpError("The destination conversation is already waiting for a reply.");
@@ -334,7 +357,8 @@ exposeOmpConversationTools(() => `${botAutomationContext}\n${conversationToolCon
   ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable() }),
 chatId => store.read().workspace.ompChatAccess?.[chatId]);
 
-async function runTask(taskId: string, routine?: Routine, timed = false) {
+async function runTask(taskId: string, { routine, timed = false, quiet = timed, note }: { routine?: Routine; timed?: boolean; quiet?: boolean; note?: string } = {}) {
+  const feedback = typeof note === "string" ? note.trim().slice(0, 12_000) : "";
   let reserved: string | undefined;
   let claimedRoutine = false;
   try {
@@ -343,14 +367,19 @@ async function runTask(taskId: string, routine?: Routine, timed = false) {
       const task = workspace.tasks.find(item => item.id === taskId);
       if (!task || !runnableTask(workspace, task)) throw new Error("Configure a runnable bot task first.");
       const bot = workspace.bots.find(item => item.id === task.botId)!;
+      if (task.running) return { result: timed ? undefined : { busy: "conversation", threadId: task.running.threadId } };
+      if (bot.paused) {
+        if (timed) return { result: undefined };
+        throw new OmpError(`${bot.name} is paused. Resume it before starting work.`);
+      }
       if (routine && !workspace.routines.some(item => item.id === routine.id && item.taskId === task.id && (!timed || item.nextAt === routine.nextAt && !item.paused))) return { result: undefined };
       if (routine && activeRoutines.has(routine.id)) {
         if (timed) return { result: undefined };
         return { result: { busy: "automation" } };
       }
       const fresh = routine?.destination === "new";
-      const thread = fresh ? { ...newThread(bot.id), title: task.title }
-        : workspace.threads.find(item => item.id === task.threadId && item.botId === bot.id) ?? currentThread(workspace, bot.id);
+      const own = workspace.threads.find(item => item.id === task.threadId && item.botId === bot.id);
+      const thread = fresh || !own && !routine ? { ...newThread(bot.id), title: task.title } : own ?? currentThread(workspace, bot.id);
       if (active.has(thread.id)) {
         if (timed) return { result: undefined };
         return { result: { busy: "conversation", threadId: thread.id } };
@@ -358,13 +387,14 @@ async function runTask(taskId: string, routine?: Routine, timed = false) {
       active.add(thread.id);
       reserved = thread.id;
       if (routine) { activeRoutines.add(routine.id); claimedRoutine = true; }
-      const next = updateThread(workspace, thread, !timed);
-      return { workspace: fresh ? next : { ...next, tasks: replaceById(next.tasks, { ...task, threadId: thread.id }) }, result: { bot, thread, task } };
+      const sent = feedback ? { ...thread, messages: [...thread.messages, { id: crypto.randomUUID(), role: "user" as const, text: feedback, at: Date.now() }] } : thread;
+      const next = updateThread(workspace, sent, !quiet);
+      return { workspace: { ...next, tasks: replaceById(next.tasks, beginRun(fresh ? task : { ...task, threadId: thread.id }, thread.id)) }, result: { bot, thread, task } };
     });
     if (!setup) return result();
     if (setup.busy) return result({ threadId: setup.threadId, botTurnBusy: setup.busy });
     const prompt = setup.task.action === "storage-review" ? "Run a fresh Downloads review. Call the storage tool now and summarize its measured results in plain text."
-      : `${setup.task.title}\n\n${setup.task.detail}`;
+      : `${setup.task.title}\n\n${setup.task.detail}${feedback ? `\n\nThe owner reviewed your last result and sent it back with this note:\n${feedback}` : ""}`;
     return startTurn(setup.bot, setup.thread, prompt, { task: setup.task, routine, timed });
   } catch (error) {
     if (reserved) active.delete(reserved);
@@ -520,7 +550,27 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (!bot) throw new Error("This bot is no longer available.");
       return result({ botHome: await openBotHome(bot.id) });
     }
-    case "run": return runTask(request.taskId);
+    case "run": return runTask(request.taskId, { quiet: true, note: request.note });
+    case "bot-queue": {
+      const { botId, threadId, action, id: queuedId } = request;
+      if (!store.read().workspace.threads.some(thread => thread.id === threadId && thread.botId === botId)) throw new OmpError("This conversation is no longer available.");
+      const text = typeof request.text === "string" ? request.text.trim().slice(0, 24_000) : "";
+      if (action === "add" && !text) throw new OmpError("Enter a message to queue.");
+      if (action === "add") await changeQueue(threadId, queued => {
+        if (queued.length >= 20) throw new OmpError("This conversation already has 20 queued messages.");
+        return [...queued, { id: crypto.randomUUID(), text }];
+      });
+      if (action === "remove") await changeQueue(threadId, queued => queued.filter(item => item.id !== queuedId));
+      // The reply may have ended between typing and queueing, so an idle conversation sends at once.
+      if (action !== "remove") await sendQueued(threadId);
+      return result();
+    }
+    case "bot-work": {
+      const taskId = await store.write(({ workspace }) => changeBotWork(workspace, request));
+      if (request.action !== "add" || !request.start || !taskId) return result({ taskId });
+      const started = await runTask(taskId, { quiet: true });
+      return { ...started, taskId };
+    }
     case "bot-cancel": cancelBotLive(request.threadId); return result();
     case "bot-timer": return result({ botTimer: await readBotTimer(store.read().workspace.bots.find(bot => bot.id === request.botId)) });
     case "bot-timer-toggle": {
@@ -532,7 +582,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "automation-run": {
       const routine = store.read().workspace.routines.find(item => item.id === request.id);
       if (!routine) throw new OmpError("This automation no longer exists.");
-      return runTask(routine.taskId, routine);
+      return runTask(routine.taskId, { routine });
     }
     case "bot-model-preview": {
       const owner = request.botId && store.read().workspace.bots.find(bot => bot.id === request.botId);
@@ -554,6 +604,13 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "omp-project-info": return result({ ompProjectInfo: await ompProjectInfo(request.cwd) });
     case "omp-workspace-status": return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, await activeChatPid(request.chatId)) });
+    case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
+    case "workspace-files": return result({ workspaceFiles: await workspaceFiles(request.cwd) });
+    case "workspace-file": return result({ workspaceFile: await workspaceFile(request.cwd, request.path) });
+    case "terminal-open": return result({ terminal: await openTerminal(request.cwd, request.cols, request.rows) });
+    case "terminal-input": writeTerminal(request.terminalId, request.data); return result();
+    case "terminal-resize": await resizeTerminal(request.terminalId, request.cols, request.rows); return result();
+    case "terminal-close": closeTerminal(request.terminalId); return result();
     case "forge-list": case "forge-detail": case "forge-content": case "forge-options": case "forge-change": case "forge-image": case "forge-worktree": return result(await sourceControl(request));
     case "omp-project-create": return result({ ompCreatedProject: await initializeProject(request.folder, request.name) });
     case "omp-project-clone": return result({ ompClone: await beginClone(request.repository, request.folder, request.name) });
@@ -574,8 +631,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "background-check":
     case "background-release": {
       const chats = await ompChatActivity();
-      if (active.size || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length || ryoportBusy()) {
-        throw new OmpError("Finish active chats, bot runs, approvals and machine operations first.");
+      if (active.size || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length || ryoportBusy() || await terminalsBusy()) {
+        throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first.");
       }
       if (request.op === "background-check") return result();
       handingOff = true;
@@ -602,8 +659,8 @@ const timer = setInterval(async () => {
       if (routine.goalId) continue;
       if (routine.paused || routine.nextAt === undefined || routine.nextAt > Date.now()) continue;
       const task = workspace.tasks.find(item => item.id === routine.taskId && item.botId === routine.botId);
-      if (!task || !runnableTask(workspace, task)) continue;
-      try { await runTask(task.id, routine, true); }
+      if (!task || !runnableTask(workspace, task) || workspace.bots.some(bot => bot.id === task.botId && bot.paused)) continue;
+      try { await runTask(task.id, { routine, timed: true }); }
       catch { console.error("A scheduled bot automation could not start."); }
     }
   } finally { scheduling = false; }
@@ -627,6 +684,18 @@ const server = createServer(async (request, response) => {
   const liveChat = /^\/(omp|bot)-live\/([a-z0-9][a-z0-9-]{5,89})$/i.exec(path);
   const liveBrowser = /^\/visual-live\/((?:omp|bot)-[a-z0-9:-]{1,90})$/i.exec(path);
   const liveMachine = /^\/machine-live\/([a-z0-9][a-z0-9_.-]{0,62})$/i.exec(path);
+  const liveTerminal = /^\/terminal-live\/([a-f0-9-]{36})$/.exec(path);
+  if (liveTerminal) {
+    response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+    response.flushHeaders();
+    // Every chunk matters here, so this skips the latest-state buffer below.
+    const unwatch = watchTerminal(liveTerminal[1], frame => {
+      if (!response.destroyed && !response.write(JSON.stringify(frame) + "\n")) holdTerminal(liveTerminal[1], true);
+    });
+    response.on("drain", () => holdTerminal(liveTerminal[1], false));
+    response.once("close", () => { unwatch(); holdTerminal(liveTerminal[1], false); });
+    return;
+  }
   if (liveChat || liveBrowser || liveMachine) {
     response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
     response.flushHeaders();
@@ -652,9 +721,11 @@ const server = createServer(async (request, response) => {
     response.writeHead(400).end(JSON.stringify({ error: error instanceof Error ? error.message : "Ryoni could not complete the request." }));
   }
 });
+await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
 server.listen(socketPath, recoverOmpChats);
 
 async function shutdown() {
+  closeTerminals();
   stopProwlJobs();
   stopBotLive();
   clearInterval(timer);

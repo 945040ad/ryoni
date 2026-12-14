@@ -21,6 +21,7 @@ export function claimTurn(ws: Workspace, teamId: string): { workspace?: Workspac
   const team = ws.teams?.find(row => row.id === teamId);
   if (!team || team.current) return { result: undefined };
   const busy = (id: string) => ws.teams?.some(t => t.current?.botId === id);
+  const paused = (id: string) => ws.bots.some(bot => bot.id === id && bot.paused);
   let next = ws;
   let current: TeamTurn | undefined;
   if (team.replies.length && !busy(team.replies[0])) {
@@ -31,7 +32,7 @@ export function claimTurn(ws: Workspace, teamId: string): { workspace?: Workspac
       const reason = budgetStop(goal);
       if (reason) { next = setGoal(next, { ...goal, status: "paused", reason }); continue; }
       const proposal = candidate(next, goal);
-      if (!proposal || busy(proposal.botId)) continue;
+      if (!proposal || busy(proposal.botId) || paused(proposal.botId)) continue;
       current = proposal;
       if (current.kind === "research" || current.kind === "work") {
         const task = next.tasks.find(t => t.id === proposal.taskId)!;
@@ -48,7 +49,7 @@ export function finishTurn(ws: Workspace, turn: TeamTurn, answer: string, error:
   if (!group) return ws;
   const team: WorkerTeam = { ...group, current: undefined, posts: [...group.posts] };
   if (turn.kind === "chat") {
-    team.replies = error ? [] : team.replies.slice(1);
+    team.replies = team.replies.slice(1);
     const post = teamPost(error ? "notice" : "chat", error || answer, turn.botId);
     if (!error && workerIds?.length) post.workerIds = workerIds;
     team.posts.push(post);

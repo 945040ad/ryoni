@@ -1,0 +1,134 @@
+// The toolbar and file sections follow T3 Code's diff panel, MIT. See licenses/t3code-MIT.txt.
+import {
+  ArrowClockwiseIcon, ArrowElbowDownLeftIcon, CaretRightIcon, ChatCenteredTextIcon, ColumnsIcon, FileTextIcon, GitDiffIcon, ListDashesIcon, RowsIcon,
+} from "@phosphor-icons/react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { EngineCall } from "../engine-api";
+import { parsePatch, splitLines, type PatchLine } from "../lib/patch";
+import { useHighlighter } from "../lib/use-highlight";
+import type { WorkspaceDiff, WorkspaceDiffFile, WorkspaceDiffScope } from "../workspace-tools-api";
+import { Button } from "../ui/button";
+import { ChoiceSelect } from "../ui/choice-select";
+import { DiffNumbers } from "./omp-workspace-status";
+
+const expandedLines = 2400;
+const marks: Record<WorkspaceDiffFile["status"], string> = { modified: "M", added: "A", deleted: "D", renamed: "R", untracked: "U" };
+const names: Record<WorkspaceDiffFile["status"], string> = { modified: "Modified", added: "Added", deleted: "Deleted", renamed: "Renamed", untracked: "Not in Git yet" };
+
+function remembered(key: string) { try { return localStorage.getItem(key) === "true"; } catch { return false; } }
+function remember(key: string, value: boolean) { try { localStorage.setItem(key, String(value)); } catch { /* Session only. */ } }
+
+const FileDiff = memo(function FileDiff({ file, split, mention }: { file: WorkspaceDiffFile; split: boolean; mention: (text: string) => void }) {
+  const highlighter = useHighlighter();
+  const hunks = useMemo(() => parsePatch(file.patch ?? ""), [file.patch]);
+  const html = useMemo(() => {
+    const lines = new Map<PatchLine, string>();
+    if (!highlighter) return lines;
+    const language = highlighter.languageOf(file.path);
+    if (!language) return lines;
+    // Each side is highlighted as a whole, so strings and comments that span lines keep their colour.
+    for (const hunk of hunks) for (const side of ["remove", "add"] as const) {
+      const rows = hunk.lines.filter(line => line.kind === side || line.kind === "context");
+      if (!rows.length) continue;
+      highlighter.highlightLines(rows.map(row => row.text).join("\n"), language).forEach((value, index) => {
+        if (side === "add" || rows[index].kind === "remove") lines.set(rows[index], value);
+      });
+    }
+    return lines;
+  }, [highlighter, hunks, file.path]);
+  const code = (line?: PatchLine) => {
+    const value = line && html.get(line);
+    return value ? <code dangerouslySetInnerHTML={{ __html: value }} /> : <code>{line?.text}</code>;
+  };
+  const number = (line: PatchLine | undefined, side: "old" | "new") => line?.[side] === undefined ? <i className="diff-number" />
+    : <button type="button" className="diff-number" title="Mention this line in the chat" aria-label={`Mention line ${line[side]} in the chat`}
+      onClick={() => mention(`${file.path}:${line[side]}`)}>{line[side]}</button>;
+  return <div className="diff-code" data-split={split || undefined}>
+    {hunks.map((hunk, index) => <div key={index}>
+      {(hunk.skipped > 0 || hunk.header) && <div className="diff-gap"><span>{hunk.skipped > 0 && `${hunk.skipped} unchanged ${hunk.skipped === 1 ? "line" : "lines"}`}</span><span>{hunk.header}</span></div>}
+      {split ? splitLines(hunk.lines).map(({ left, right }, row) => <div className="diff-pair" key={row}>
+        <div className="diff-line" data-kind={left?.kind ?? "empty"}>{number(left, "old")}{code(left)}</div>
+        <div className="diff-line" data-kind={right?.kind ?? "empty"}>{number(right, "new")}{code(right)}</div>
+      </div>) : hunk.lines.map((line, row) => <div className="diff-line" data-kind={line.kind} key={row}>
+        {number(line, "old")}{number(line, "new")}{code(line)}
+      </div>)}
+    </div>)}
+  </div>;
+});
+
+export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
+  call: EngineCall; cwd: string; active: boolean; busy: boolean; open: (path: string) => void; mention: (text: string) => void; review: () => void;
+}) {
+  const [scope, setScope] = useState<WorkspaceDiffScope>("working");
+  const [diff, setDiff] = useState<WorkspaceDiff>();
+  const [error, setError] = useState(false);
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [split, setSplit] = useState(() => remembered("ryoni.diff.split"));
+  const [wrap, setWrap] = useState(() => remembered("ryoni.diff.wrap"));
+  const last = useRef("");
+  const load = useCallback(async () => {
+    const reply = await call({ op: "workspace-diff", cwd, scope });
+    const text = JSON.stringify(reply?.workspaceDiff);
+    setError(!reply?.workspaceDiff);
+    // An unchanged reply keeps the same objects, so an open diff does not redraw under the reader.
+    if (!reply?.workspaceDiff || text === last.current) return;
+    last.current = text;
+    setDiff(reply.workspaceDiff);
+  }, [call, cwd, scope]);
+  useEffect(() => {
+    if (!active) return;
+    const read = () => { if (!document.hidden) void load(); };
+    read();
+    const timer = window.setInterval(read, busy ? 2500 : 8000);
+    window.addEventListener("focus", read);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", read); };
+  }, [active, busy, load]);
+  const shown = diff?.scope === scope ? diff : undefined;
+  let budget = expandedLines;
+  const files = (shown?.files ?? []).map(file => {
+    budget -= file.added + file.removed;
+    return { file, closed: folded[file.path] ?? budget < 0 };
+  });
+  const allClosed = !!files.length && files.every(item => item.closed);
+  return <section className="diff-panel" aria-label="Changes">
+    <div className="panel-toolbar">
+      <ChoiceSelect compact aria-label="Changes to show" value={scope} onValueChange={value => setScope(value as WorkspaceDiffScope)}>
+        <option value="working">Uncommitted</option>
+        <option value="branch">{shown?.base ? `Since ${shown.base}` : "This branch"}</option>
+      </ChoiceSelect>
+      {!!shown?.files.length && <><span className="panel-count">{shown.files.length} {shown.files.length === 1 ? "file" : "files"}</span><DiffNumbers {...shown} /></>}
+      <span className="panel-space" />
+      {!!files.length && <>
+        <Button size="icon-xs" variant="ghost-muted" aria-label="Ask OMP to review these changes" title="Ask for a review" onClick={review}><ChatCenteredTextIcon /></Button>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={allClosed ? "Expand all files" : "Collapse all files"} title={allClosed ? "Expand all" : "Collapse all"}
+          onClick={() => setFolded(Object.fromEntries(files.map(({ file }) => [file.path, !allClosed])))}><ListDashesIcon /></Button>
+        <Button size="icon-xs" variant={wrap ? "secondary" : "ghost-muted"} aria-pressed={wrap} aria-label="Wrap long lines" title="Wrap long lines"
+          onClick={() => { remember("ryoni.diff.wrap", !wrap); setWrap(!wrap); }}><ArrowElbowDownLeftIcon /></Button>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={split ? "Show changes in one column" : "Show changes side by side"} title={split ? "One column" : "Side by side"}
+          onClick={() => { remember("ryoni.diff.split", !split); setSplit(!split); }}>{split ? <RowsIcon /> : <ColumnsIcon />}</Button>
+      </>}
+      <Button size="icon-xs" variant="ghost-muted" aria-label="Refresh changes" title="Refresh" onClick={() => void load()}><ArrowClockwiseIcon /></Button>
+    </div>
+    <div className="panel-scroll" data-wrap={wrap || undefined}>
+      {!files.length && <div className="panel-empty"><GitDiffIcon size={22} />
+        {error ? "Could not read the changes." : !shown ? "Reading changes…" : !shown.repository ? "This folder is not a Git repository."
+          : scope === "branch" ? shown.base ? `No changes since ${shown.base}.` : "No main branch to compare with." : "No uncommitted changes."}</div>}
+      {files.map(({ file, closed }) => {
+        const cut = file.path.lastIndexOf("/") + 1;
+        return <article className="diff-file" key={file.path}>
+          <header>
+            <button type="button" aria-expanded={!closed} onClick={() => setFolded({ ...folded, [file.path]: !closed })} title={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}>
+              <CaretRightIcon size={12} /><b data-status={file.status} title={names[file.status]}>{marks[file.status]}</b>
+              <span className="diff-path"><small>{file.path.slice(0, cut)}</small>{file.path.slice(cut)}</span>
+            </button>
+            {file.binary ? <small>Binary</small> : <DiffNumbers {...file} />}
+            {file.status !== "deleted" && <Button size="icon-micro" variant="ghost-muted" aria-label={`Open ${file.path}`} title="Open file" onClick={() => open(file.path)}><FileTextIcon /></Button>}
+          </header>
+          {!closed && (file.patch ? <FileDiff file={file} split={split} mention={mention} />
+            : <p className="diff-note">{file.truncated ? "This diff is too large to show here." : file.binary ? "Binary file." : file.previousPath ? `Renamed from ${file.previousPath}.` : "No text changes."}</p>)}
+        </article>;
+      })}
+      {!!shown?.more && <p className="diff-note">{shown.more.toLocaleString()} more files are not shown.</p>}
+    </div>
+  </section>;
+}

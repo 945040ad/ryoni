@@ -4,13 +4,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, shell, type WebContents } from "electron";
-import { parseRyoniChatLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
+import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
 import { githubAssetUrl } from "./github-asset-url.mjs";
@@ -40,6 +41,44 @@ let selected = getTarget(process.argv);
 const checkoutLauncher = fileURLToPath(new URL("../../bin/ryoku-ryoni-engine", import.meta.url));
 const launcher = process.env.RYONI_ENGINE_LAUNCHER || checkoutLauncher;
 const watchers = new Map<string, { key: number; cancel: () => void }>();
+
+// Asking the launcher once for the socket lets every later request skip starting a process.
+let engineSocket: Promise<string | undefined> | undefined;
+function localSocket() {
+  return engineSocket ??= new Promise(resolve => {
+    execFile(launcher, ["ssh-ensure"], { timeout: 12_000 }, (_error, stdout) => {
+      const path = (() => { try { return JSON.parse(/^RYONI_SSH (.+)$/m.exec(stdout)?.[1] ?? "").socket; } catch { return undefined; } })();
+      if (typeof path !== "string") engineSocket = undefined;
+      resolve(typeof path === "string" ? path : undefined);
+    });
+  });
+}
+
+/** Undefined means nothing was sent, so the launcher can start the engine and take the request. */
+function directRequest<T>(socketPath: string | undefined, body: string, timeout: number) {
+  return new Promise<T | undefined>((resolve, reject) => {
+    if (!socketPath) { resolve(undefined); return; }
+    const client = httpRequest({ socketPath, method: "POST", path: "/rpc", timeout,
+      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, response => {
+      const parts: Buffer[] = [];
+      response.on("data", part => parts.push(part));
+      response.on("error", reject);
+      response.on("end", () => {
+        try {
+          const reply = JSON.parse(Buffer.concat(parts).toString("utf8"));
+          if (response.statusCode === 200) resolve(reply);
+          else reject(new Error(String(reply.error || "Ryoni could not complete the request.").slice(0, 500)));
+        } catch { reject(new Error("Ryoni returned an incomplete response.")); }
+      });
+    });
+    client.on("timeout", () => client.destroy(new Error("Ryoni did not respond.")));
+    client.on("error", error => {
+      if (["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "")) { engineSocket = undefined; resolve(undefined); }
+      else reject(error);
+    });
+    client.end(body);
+  });
+}
 
 function watchEngine(sender: WebContents, channel: string, key: number, args: string[]) {
   if (restarting) return;
@@ -104,7 +143,7 @@ function getId(args: string[], flag: string) {
 
 function getTarget(args: string[]): RyoniLaunchTarget | undefined {
   const link = args.find(arg => /^ryoni:\/\//i.test(arg));
-  if (link) return parseRyoniChatLink(link);
+  if (link) return parseLaunchLink(link);
   const botId = getId(args, "--bot=");
   if (botId) return { kind: "bot", botId, id: getId(args, "--thread=") };
 }
@@ -121,6 +160,9 @@ function presentTarget(target?: RyoniLaunchTarget) {
 // Keep the workspace capability out of renderer replies and agent tool arguments.
 const vaultOwners = new Map<string, string>();
 let unlockedWorkspace: { id?: string; socket?: string } | undefined;
+
+type EngineReply = { ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
+  botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string; vault?: { status?: string } };
 
 async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
   // A renderer refresh during the handoff must not respawn the old engine.
@@ -141,16 +183,19 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
     : request.op === "omp-skill-search" || request.op === "omp-send" || request.op === "omp-cancel" || request.op === "omp-chat-queue" || request.op === "prowl-overview" || request.op.startsWith("forge-") ? 34_000 : 22_000;
   const socket = remote ? scope?.socket ?? await ssh.socket() : undefined;
   if (environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");
-  return new Promise<{ ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
-    botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string } >((resolve, reject) => {
+  const handled = (reply: EngineReply) => {
+    if (request.op === "agent-vault" && reply.vault && environment === ssh.active) {
+      unlockedWorkspace = reply.vault.status === "open" ? { id: environment, socket } : undefined;
+    }
+    return reply;
+  };
+  const direct = await directRequest<EngineReply>(socket ?? await localSocket(), input, timeout);
+  if (direct) return handled(direct);
+  return new Promise<EngineReply>((resolve, reject) => {
     const child = execFile(launcher, ["rpc"], { timeout, maxBuffer: 16 * 1024 * 1024, env: launchEnvironment(socket) }, (error, stdout, stderr) => {
       if (error) { reject(new Error(stderr.trim().slice(0, 500) || "Ryoni is unavailable.")); return; }
       try {
-        const reply = JSON.parse(stdout);
-        if (request.op === "agent-vault" && reply.vault && environment === ssh.active) {
-          unlockedWorkspace = reply.vault.status === "open" ? { id: environment, socket } : undefined;
-        }
-        resolve(reply);
+        resolve(handled(JSON.parse(stdout)));
       } catch { reject(new Error("Ryoni returned an incomplete response.")); }
     });
     child.stdin?.on("error", () => undefined);
@@ -185,7 +230,7 @@ function openWindow() {
     height: 750,
     minWidth: 540,
     minHeight: 440,
-    backgroundColor: "#151821",
+    backgroundColor: "#050506",
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -197,7 +242,9 @@ function openWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", event => event.preventDefault());
-  window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+  window.webContents.session.setPermissionCheckHandler((contents, permission, origin, details) =>
+    // A notification check names only the origin. This session loads no other page.
+    permission === "notifications" ? (!contents || contents === window?.webContents) && origin.startsWith("file://") :
     (String(permission) === "display-capture" || (permission === "media" && details.mediaType === "audio")) &&
     contents === window?.webContents && details.isMainFrame && details.requestingUrl === rendererUrl);
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -205,7 +252,7 @@ function openWindow() {
       (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 0);
     const microphone = permission === "media" && "mediaTypes" in details &&
       details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio";
-    callback((display || microphone) && contents === window?.webContents &&
+    callback((display || microphone || permission === "notifications") && contents === window?.webContents &&
       details.isMainFrame && details.requestingUrl === rendererUrl);
   });
   window.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
@@ -245,7 +292,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", (_event, args) => presentTarget(getTarget(args)));
   app.on("open-url", (event, value) => {
-    const target = parseRyoniChatLink(value);
+    const target = parseLaunchLink(value);
     if (target || value === "ryoni://open") { event.preventDefault(); presentTarget(target); }
   });
 
@@ -320,6 +367,14 @@ if (!app.requestSingleInstanceLock()) {
     if (event.senderFrame?.url !== rendererUrl || typeof name !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,62}$/i.test(name) ||
       typeof key !== "number" || !Number.isSafeInteger(key)) return;
     watchEngine(event.sender, "ryoni:machine-live", key, ["watch-machine", name]);
+  });
+  ipcMain.on("ryoni:watch-terminal", (event, id: unknown, key: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) ||
+      typeof key !== "number" || !Number.isSafeInteger(key)) return;
+    watchEngine(event.sender, "ryoni:terminal-live", key, ["watch-terminal", id]);
+  });
+  ipcMain.on("ryoni:unwatch-terminal", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:terminal-live", key);
   });
   ipcMain.on("ryoni:unwatch-machine", (event, key: unknown) => {
     if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:machine-live", key);

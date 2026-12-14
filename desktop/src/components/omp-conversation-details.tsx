@@ -57,7 +57,7 @@ function TodoList({ phases }: { phases: OmpTodoPhase[] }) {
   </section>;
 }
 
-function AgentRow({ agent }: { agent: OmpSubagent }) {
+export function AgentRow({ agent }: { agent: OmpSubagent }) {
   const context = useContext(AgentContext)!;
   const live = runningAgent(agent.status);
   const model = agent.model && providerName(agent.model.provider) + " · " + agent.model.id;
@@ -115,7 +115,7 @@ export function OmpConversationDetails({ call, detail, busy, close, setGoal, new
     questions: !!detail?.questions?.length && <section className="omp-detail-section">
       <header className="omp-detail-heading"><ChatCircleIcon size={15} /><h3>Side chats</h3><small>{detail.questions.length}</small></header>
       <div className="omp-detail-agent-list">{detail.questions.map(question => <button key={question.id} className="omp-detail-link"
-        title={"Follow up · " + question.question} onClick={() => follow(question.id)}>
+        title={question.question} onClick={() => follow(question.id)}>
         <span>{question.question}</span><ChevronRight size={12} /></button>)}</div>
     </section>,
     project: status && <ProjectDetails status={status} draft={draft} pulls={pulls} />,

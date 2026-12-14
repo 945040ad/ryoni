@@ -22,6 +22,7 @@ import { WorkspaceConnectors } from "./workspace-connectors";
 import { defaultRyokuPreferences, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Switch } from "../ui/switch";
+import { notificationsOn, setNotifications } from "../use-notifications";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { RyokuAgentSettings } from "./ryoku-agent-settings";
@@ -65,6 +66,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
   const [section, setSection] = useState(initialSection);
+  const [notify, setNotify] = useState(notificationsOn);
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
   const ryoku = workspace.preferences.ryoku ?? defaultRyokuPreferences;
@@ -102,6 +104,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               {[1, 3, 7, 14, 30, 90].map(days => <option key={days} value={days}>{days} {days === 1 ? "day" : "days"}</option>)}
             </ChoiceSelect>
           </label>
+        </SettingsGroup>
+        <SettingsGroup title="Notifications">
+          <div className="field settings-row"><span>Desktop notifications<small>When work finishes or a question waits while Ryoni is in the background.</small></span>
+            <Switch aria-label="Desktop notifications" checked={notify} onCheckedChange={value => { setNotifications(value); setNotify(value); }} /></div>
         </SettingsGroup>
         <BackgroundSettings />
       </TabsContent>

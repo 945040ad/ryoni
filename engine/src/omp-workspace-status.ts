@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import type { OmpWorkspaceChange, OmpWorkspacePort, OmpWorkspaceStatus } from "../../desktop/src/omp-workspace-api";
 import { ompProjectInfo, projectDirectory } from "./omp-projects";
+import { untrackedFile } from "./workspace-tools";
 
 const exec = promisify(execFile);
 const snapshots = new Map<string, { until: number; pending: Promise<Omit<OmpWorkspaceStatus, "ports">> }>();
@@ -21,6 +22,14 @@ async function readGit(cwd: string, args: string[]) {
       cwd, timeout: 2200, maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
     })).stdout;
   } catch { return undefined; }
+}
+
+/** New files count as changes too. Their lines are read for the first hundred. */
+async function withUntracked(cwd: string, changes: ReturnType<typeof changesFrom>) {
+  const paths = (await readGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]))?.split("\0").filter(Boolean) ?? [];
+  const found = await Promise.all(paths.slice(0, fileDisplayLimit).map(path => untrackedFile(cwd, path)));
+  return { ...changes, count: changes.count + paths.length, added: changes.added + found.reduce((sum, file) => sum + file.added, 0),
+    files: [...changes.files, ...found.map(({ path, added, binary }) => ({ path: label(path, 512), added, removed: 0, binary }))].slice(0, fileDisplayLimit) };
 }
 
 function changesFrom(output: string) {
@@ -61,7 +70,7 @@ async function gitStatus(cwd: string): Promise<OmpWorkspaceStatus["git"]> {
   return { origin, branch: branch && label(branch, 160), worktrees,
     upstream: upstream ? label(upstream, 160) : undefined,
     commit: hash && /^[a-f0-9]{4,64}$/.test(hash) ? { hash, subject: label(subject ?? "", 240) } : undefined,
-    changes: output === undefined ? undefined : changesFrom(output) };
+    changes: output === undefined ? undefined : await withUntracked(cwd, changesFrom(output)) };
 }
 
 function inProject(cwd: string, candidate: string) {

@@ -1,0 +1,156 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { open, readdir, realpath } from "node:fs/promises";
+import { extname, isAbsolute, join, sep } from "node:path";
+import { promisify } from "node:util";
+import type { WorkspaceDiff, WorkspaceDiffFile, WorkspaceDiffScope, WorkspaceFile, WorkspaceFileList } from "../../desktop/src/workspace-tools-api";
+import { OmpError } from "./omp";
+import { projectDirectory } from "./omp-projects";
+
+const exec = promisify(execFile);
+const fileLimit = 400;
+const patchLimit = 240 * 1024;
+const totalPatchLimit = 5 * 1024 * 1024;
+const listLimit = 20_000;
+const textLimit = 1024 * 1024;
+const imageLimit = 6 * 1024 * 1024;
+const images: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
+};
+const skippedFolders = new Set([".git", "node_modules", ".cache", "__pycache__", ".venv", "target"]);
+
+async function git(cwd: string, args: string[], maxBuffer = 48 * 1024 * 1024) {
+  return (await exec("git", ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args], {
+    cwd, timeout: 9000, maxBuffer, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+  })).stdout;
+}
+const tryGit = (cwd: string, args: string[]) => git(cwd, args).then(text => text.trim(), () => "");
+
+const statuses: Record<string, WorkspaceDiffFile["status"]> = { A: "added", D: "deleted", R: "renamed", C: "added" };
+
+/** Reads `git diff --raw --numstat -p -z`: raw rows, numstat rows, then the patches in the same order. */
+export function parseDiff(output: string): WorkspaceDiffFile[] {
+  const start = output.search(/(^|\0)diff --(git|cc|combined) /);
+  const records = (start < 0 ? output : output.slice(0, start)).split("\0");
+  const patches = start < 0 ? [] : output.slice(start).replace(/^\0/, "").split(/^(?=diff --(?:git|cc|combined) )/m);
+  const kinds: WorkspaceDiffFile["status"][] = [];
+  const files: WorkspaceDiffFile[] = [];
+  for (let i = 0; i < records.length; i++) {
+    const raw = /^:+[0-7 ]+ [0-9a-f.]+ [0-9a-f. ]+ ([A-Z])/.exec(records[i]);
+    if (raw) { kinds.push(statuses[raw[1]] ?? "modified"); i += raw[1] === "R" || raw[1] === "C" ? 2 : 1; continue; }
+    const row = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(records[i]);
+    if (!row) continue;
+    const previousPath = row[3] ? undefined : records[++i];
+    const path = row[3] || records[++i];
+    const binary = row[1] === "-" || undefined;
+    files.push({ path, previousPath, status: kinds[files.length] ?? "modified", binary,
+      added: binary ? 0 : Number(row[1]), removed: binary ? 0 : Number(row[2]), patch: binary ? undefined : patches[files.length] });
+  }
+  return files;
+}
+
+async function readBytes(path: string, limit: number) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new OmpError("Choose a regular file.");
+    const data = Buffer.alloc(Math.min(info.size, limit));
+    let length = 0;
+    while (length < data.length) {
+      const { bytesRead } = await file.read(data, length, data.length - length, length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    return { size: info.size, data: data.subarray(0, length) };
+  } finally { await file.close(); }
+}
+
+export async function untrackedFile(cwd: string, path: string): Promise<WorkspaceDiffFile> {
+  const file: WorkspaceDiffFile = { path, status: "untracked", added: 0, removed: 0 };
+  try {
+    const { data, size } = await readBytes(join(cwd, path), patchLimit);
+    if (data.includes(0)) return { ...file, binary: true };
+    const lines = data.toString("utf8").replace(/\n$/, "").split("\n");
+    const added = data.length ? lines.length : 0;
+    return { ...file, added, truncated: size > data.length || undefined,
+      patch: added ? `--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${added} @@\n${lines.map(line => "+" + line).join("\n")}\n` : undefined };
+  } catch { return file; }
+}
+
+async function branchBase(cwd: string) {
+  const head = await tryGit(cwd, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
+  for (const name of [head, "origin/main", "origin/master", "main", "master"]) {
+    if (!name || name === "origin/HEAD") continue;
+    const commit = await tryGit(cwd, ["merge-base", "HEAD", name]);
+    if (commit) return { name, commit };
+  }
+}
+
+export async function workspaceDiff(path: string, scope: WorkspaceDiffScope): Promise<WorkspaceDiff> {
+  const cwd = await projectDirectory(path);
+  const empty: WorkspaceDiff = { repository: false, scope, added: 0, removed: 0, files: [] };
+  if (await tryGit(cwd, ["rev-parse", "--is-inside-work-tree"]) !== "true") return empty;
+  const branch = await tryGit(cwd, ["branch", "--show-current"]);
+  const base = scope === "branch" ? await branchBase(cwd) : undefined;
+  const from = base?.commit || await tryGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"])
+    || await tryGit(cwd, ["hash-object", "-t", "tree", "/dev/null"]);
+  let output: string;
+  try {
+    output = await git(cwd, ["diff", "--raw", "--numstat", "-p", "-z", "-M", "--relative", "--no-color", "--no-ext-diff", "--no-textconv", from, "--", "."]);
+  } catch { throw new OmpError("Git could not read the changes in this project."); }
+  const others = (await git(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]).catch(() => "")).split("\0").filter(Boolean);
+  const tracked = parseDiff(output);
+  const untracked = await Promise.all(others.slice(0, Math.max(0, fileLimit - tracked.length)).map(file => untrackedFile(cwd, file)));
+  const files = [...tracked, ...untracked];
+  let budget = totalPatchLimit;
+  for (const file of files) {
+    if (!file.patch) continue;
+    if (file.patch.length > patchLimit || file.patch.length > budget) { file.truncated = true; file.patch = undefined; }
+    else budget -= file.patch.length;
+  }
+  return { repository: true, scope, branch: branch || undefined, base: base?.name,
+    added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0),
+    files: files.slice(0, fileLimit).sort((a, b) => a.path.localeCompare(b.path)),
+    more: Math.max(0, tracked.length + others.length - fileLimit) || undefined };
+}
+
+async function walk(root: string) {
+  const files: string[] = [];
+  const queue = [""];
+  while (queue.length && files.length < listLimit) {
+    const folder = queue.shift()!;
+    const entries = await readdir(join(root, folder), { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const path = folder ? `${folder}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) { if (!skippedFolders.has(entry.name)) queue.push(path); }
+      else if (entry.isFile()) files.push(path);
+    }
+  }
+  return files;
+}
+
+export async function workspaceFiles(path: string): Promise<WorkspaceFileList> {
+  const cwd = await projectDirectory(path);
+  const listed = await git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."]).catch(() => undefined);
+  let files: string[];
+  if (listed === undefined) files = await walk(cwd);
+  else {
+    const deleted = new Set((await git(cwd, ["ls-files", "--deleted", "-z", "--", "."]).catch(() => "")).split("\0"));
+    files = [...new Set(listed.split("\0"))].filter(file => file && !deleted.has(file));
+  }
+  return { files: files.slice(0, listLimit).sort(), more: files.length > listLimit || undefined };
+}
+
+export async function workspaceFile(root: string, path: string): Promise<WorkspaceFile> {
+  const cwd = await projectDirectory(root);
+  if (typeof path !== "string" || !path || path.length > 4096 || path.includes("\0") || isAbsolute(path)) throw new OmpError("Choose a file in this project.");
+  const resolved = await realpath(join(cwd, path)).catch(() => undefined);
+  if (!resolved) throw new OmpError("This file is no longer in the project.");
+  if (!resolved.startsWith(cwd === sep ? sep : cwd + sep)) throw new OmpError("This file is outside the project.");
+  const mime = images[extname(resolved).toLowerCase()];
+  const { size, data } = await readBytes(resolved, mime ? imageLimit : textLimit);
+  if (size > data.length) return { path, size, reason: "This file is too large to preview." };
+  if (mime) return { path, size, image: `data:${mime};base64,${data.toString("base64")}` };
+  if (data.includes(0)) return { path, size, reason: "This file does not contain text." };
+  return { path, size, text: data.toString("utf8") };
+}
