@@ -48,6 +48,24 @@ async function releaseRuntime() {
 }
 
 export async function backgroundRuntime(action?: string) {
+  if (action === "check-update") {
+    await engineRequest({ op: "background-check" }).catch(error => { if (!absent(error)) throw error; });
+    return true;
+  }
+  if (action === "finish-update") {
+    const status = await backgroundStatus();
+    await mkdir(runHome, { recursive: true, mode: 0o700 });
+    await writeFile(handoffPath, "", { flag: "wx", mode: 0o600 });
+    try {
+      // A new task might have started while the package manager was running.
+      await releaseRuntime();
+      if (status.running) {
+        await systemctl("daemon-reload");
+        await systemctl("restart", unit);
+      }
+      return true;
+    } finally { await rm(handoffPath, { force: true }); }
+  }
   if (action === "status") return backgroundStatus();
   if (action !== "enable" && action !== "disable") throw new Error("Choose a background service action.");
   const status = await backgroundStatus();

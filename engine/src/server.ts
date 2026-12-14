@@ -571,11 +571,13 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-library": case "omp-note": case "omp-save-note": case "omp-library-setting":
     case "omp-skill-access": case "omp-skill-detail": case "omp-skill-save": case "omp-skill-change": case "omp-skill-restore":
     case "omp-skill-search": case "omp-skill-registry-action": return result(await ompLibrary(request));
+    case "background-check":
     case "background-release": {
       const chats = await ompChatActivity();
       if (active.size || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length || ryoportBusy()) {
-        throw new OmpError("Wait for active chats and bot runs before switching on the background service.");
+        throw new OmpError("Finish active chats, bot runs, approvals and machine operations first.");
       }
+      if (request.op === "background-check") return result();
       handingOff = true;
       setTimeout(() => { void shutdown(); }, 50);
       return result();

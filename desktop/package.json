@@ -15,7 +15,8 @@
     "test:threads": "NODE_PATH=$PWD/node_modules esbuild ../engine/omp-threads.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-omp-threads.test.cjs && node node_modules/.cache/ryoni-omp-threads.test.cjs",
     "test:tree": "NODE_PATH=$PWD/node_modules esbuild bot-tree.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-bot-tree.test.cjs && node node_modules/.cache/ryoni-bot-tree.test.cjs",
     "start": "electron .",
-    "test": "npm run test:teams && npm run test:workers && npm run test:attachments && npm run test:threads && npm run test:tree && npm run test:vault"
+    "test:updates": "esbuild desktop-update.test.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/ryoni-updates.test.cjs && node node_modules/.cache/ryoni-updates.test.cjs",
+    "test": "npm run test:updates && npm run test:teams && npm run test:workers && npm run test:attachments && npm run test:threads && npm run test:tree && npm run test:vault"
   },
   "dependencies": {
     "@base-ui/react": "^1.1.0",

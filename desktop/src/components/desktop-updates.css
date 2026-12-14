@@ -1,0 +1,47 @@
+.activity-rail .rail-action.rail-update {
+  color: var(--signal);
+  background: var(--signal-wash);
+  font-variant-numeric: tabular-nums;
+  gap: 3px;
+}
+.activity-rail .rail-action.rail-update:is(:hover,[aria-expanded=true]) { background: var(--selection); }
+.activity-rail .rail-update svg { width: 19px; height: 19px; }
+.ry-update-position { z-index: 38; }
+.ry-update-popup {
+  background: var(--surface); color: var(--ink); font-size: 13px; line-height: 1.4;
+  width: min(278px, var(--available-width)); padding: 10px 14px 12px;
+  border: 1px solid var(--edge); border-radius: calc(var(--control-radius) * 2);
+  box-shadow: 0 6px 22px var(--scrim);
+  transform-origin: var(--transform-origin);
+}
+.ry-update-popup header, .ry-update-popup footer { display: flex; align-items: center; gap: 8px; }
+.ry-update-popup header { font-size: 12px; font-weight: 600; }
+.ry-update-popup header button { margin-inline-start: auto; margin-inline-end: -5px; }
+.ry-update-popup .rail-mark { width: 19px; height: 19px; border-radius: var(--control-radius); }
+.ry-update-popup .rail-mark::before { width: 13px; height: 13px; }
+.ry-update-popup footer { margin-top: 13px; justify-content: space-between; }
+.ry-update-info { min-width: 0; display: grid; gap: 4px; flex: 1; }
+.ry-update-heading { font-weight: 590; }
+.ry-update-popup .ry-update-heading { margin-top: 7px; font-size: 16px; letter-spacing: -.02em; }
+.ry-update-popup small { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.ry-update-info small[role=alert] { color: var(--danger); }
+.ry-update-versions {
+  display: inline-flex; width: fit-content; align-items: center; gap: 6px;
+  font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.ry-update-versions strong { color: var(--signal); font-weight: 600; }
+.ry-update-versions:is(:hover,:focus-visible) strong { text-decoration: underline; text-underline-offset: 2px; }
+.ry-update-versions svg { width: 12px; height: 12px; }
+.ry-update-info progress { width: 100%; height: 5px; margin-top: 7px; appearance: none; }
+.ry-update-info progress::-webkit-progress-bar { background: var(--raised); border-radius: var(--control-radius); }
+.ry-update-info progress::-webkit-progress-value { background: var(--signal); border-radius: var(--control-radius); }
+.ry-update-info small { font-variant-numeric: tabular-nums; }
+.ry-update-info small b { float: right; color: var(--signal); font-weight: 600; }
+.settings-row.ry-update-row { gap: 12px; flex-wrap: wrap; }
+.ry-update-row .ry-update-info { flex-basis: 190px; }
+.ry-update-verified { width: 24px; height: 24px; color: var(--signal); }
+@media (prefers-reduced-motion: no-preference) {
+  .ry-update-popup { transition: transform 140ms ease-out, opacity 120ms ease-out; }
+  .ry-update-popup:is([data-starting-style],[data-ending-style]) { opacity: 0; transform: translateX(-3px) scale(.98); }
+  .ry-update-info progress::-webkit-progress-value { transition: width 160ms linear; }
+}

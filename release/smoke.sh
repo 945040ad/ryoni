@@ -83,7 +83,27 @@ mv "$work/other" "$work/unavailable"
 conflict
 [[ -L $bin/ryoni && ! -e $bin/ryoni ]]
 mv -Tf "$work/owned" "$bin/ryoni"
+# Exercise the exact install mode used by a desktop with a verified download.
+"$engine" background check-update
+"$engine" background finish-update
+version=$(jq -r .version "$current/desktop/package.json")
+read -r digest _ < "$archive.sha256"
+old="$XDG_DATA_HOME/ryoni/releases/0.0.0-1234567890abcdef"
+mv "$active" "$old"
+ln -sfn "$old" "$current"
+unit=ryoni-runtime.service
+mkdir -p "$XDG_CONFIG_HOME/systemd/user"
+ln -s "$old/units/$unit" "$XDG_CONFIG_HOME/systemd/user/$unit"
+if bash "$old/release/install.sh" --update "$work/bad" "$old" "$version" "$digest"; then exit 1; fi
+if bash "$old/release/install.sh" --update "$archive" "$active" "$version" "$digest"; then exit 1; fi
+[[ $(readlink -e "$current") == "$old" ]]
+bash "$old/release/install.sh" --update "$archive" "$old" "$version" "$digest"
+[[ $(readlink -e "$current") == "$active" && $XDG_DATA_HOME/ryoni/.previous -ef $old ]]
+[[ $XDG_CONFIG_HOME/systemd/user/$unit -ef $active/units/$unit ]]
+grep -q "Owner edit" "$skill"
+"$engine" ensure
 bash install.sh --remove
+[[ ! -e $old && ! -e $active ]]
 [[ ! -L $engine && ! -L $bin/ryoni && ! -L $bin/ryoku-ryoni ]]
 [[ ! -e $XDG_DATA_HOME/applications/ryoku-ryoni.desktop && -e $skill ]]
-echo "Clean install, engine, damaged download, reinstall and removal passed."
+echo "Clean install, engine, damaged download, reinstall, in-app update and removal passed."

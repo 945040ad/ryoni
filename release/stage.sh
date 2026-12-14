@@ -15,7 +15,7 @@ while read -r -a batch; do
     install -Dm644 "skills/$name/SKILL.md" "$stage/skills/$name/SKILL.md"
   done
 done < skills/preset
-cp release/omp-install.sh "$stage/release/"
+cp release/omp-install.sh install.sh "$stage/release/"
 cp -a desktop/node_modules/electron/dist "$stage/electron"
 mkdir "$stage/runtime"
 cp -a out/runtime/{omp,prowl,prowl-agent,rtk,node,node-LICENSE} "$stage/runtime/"

@@ -13,6 +13,12 @@ function watch(channel: string, request: string, id: string, receive: (state: un
 }
 contextBridge.exposeInMainWorld("ryoni", {
   isFirstLaunch: ipcRenderer.sendSync("ryoni:welcome"),
+  desktopUpdate: (action: string) => ipcRenderer.invoke("ryoni:desktop-update", action),
+  onDesktopUpdate: (receive: (value: unknown) => void) => {
+    const listener = (_event: IpcRendererEvent, value: unknown) => receive(value);
+    ipcRenderer.on("ryoni:desktop-update-state", listener);
+    return () => ipcRenderer.removeListener("ryoni:desktop-update-state", listener);
+  },
   runtime: (action: string, enabled?: boolean) => ipcRenderer.invoke("ryoni:runtime", action, enabled),
   currentEnvironment: () => ipcRenderer.sendSync("ryoni:current-environment"),
   environment: (action: string, data?: unknown) => ipcRenderer.invoke("ryoni:environment", action, data),

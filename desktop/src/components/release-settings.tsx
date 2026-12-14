@@ -5,6 +5,7 @@ import { Switch } from "../ui/switch";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 import { AboutCredits } from "./about-credits";
+import { DesktopUpdateSettings } from "./desktop-updates";
 import "./release-settings.css";
 
 export type RuntimeInfo = {
@@ -88,6 +89,7 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
       <div><h2>Ryoni {info && <span>v{info.version}</span>}</h2><p>Desktop for OMP · Linux x86-64</p></div>
       <Button variant="outline" size="sm" onClick={welcome}>Show welcome</Button>
     </div>
+    <DesktopUpdateSettings />
     <SettingsGroup title="Runtime on this device">
       <div className="field settings-row"><span>OMP {info?.omp && "v" + info.omp}
         <small>{info?.pending ? "Checking for an update…" : info?.message ||
@@ -107,7 +109,6 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
       </div>}
     </SettingsGroup>
     {error && <p role="alert">Runtime settings are unavailable. Try again in a moment.</p>}
-    <p className="ry-about-note">Update Ryoni from Ryoku Hub → Installed apps or run the installer again.</p>
     <AboutCredits />
   </>;
 }

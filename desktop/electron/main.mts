@@ -1,4 +1,5 @@
 import { registerUpdates } from "./runtime-updates.mjs";
+import { registerDesktopUpdates } from "./desktop-updates.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -25,12 +26,23 @@ const index = fileURLToPath(new URL("../dist/index.html", import.meta.url));
 const rendererUrl = pathToFileURL(index).href;
 
 let window: BrowserWindow | null = null;
+let restarting: Promise<void> | undefined;
+let resumeEngine: (() => void) | undefined;
+function pauseForRestart(pause: boolean) {
+  if (pause) restarting = new Promise(resolve => { resumeEngine = resolve; });
+  else {
+    resumeEngine?.();
+    resumeEngine = undefined;
+    restarting = undefined;
+  }
+}
 let selected = getTarget(process.argv);
 const checkoutLauncher = fileURLToPath(new URL("../../bin/ryoku-ryoni-engine", import.meta.url));
 const launcher = process.env.RYONI_ENGINE_LAUNCHER || checkoutLauncher;
 const watchers = new Map<string, { key: number; cancel: () => void }>();
 
 function watchEngine(sender: WebContents, channel: string, key: number, args: string[]) {
+  if (restarting) return;
   watchers.get(channel)?.cancel();
   let stop = () => {};
   const watcher = { key, cancel: () => stop() };
@@ -111,6 +123,8 @@ const vaultOwners = new Map<string, string>();
 let unlockedWorkspace: { id?: string; socket?: string } | undefined;
 
 async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
+  // A renderer refresh during the handoff must not respawn the old engine.
+  if (restarting) await restarting;
   const environment = scope ? scope.id : ssh.active;
   const remote = !!environment;
   if (request?.op === "agent-vault" || request?.op?.startsWith("bot-apps-") || request?.op === "conversation-approval") {
@@ -278,7 +292,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   ipcMain.handle("ryoni:initial-target", event => event.senderFrame?.url === rendererUrl ? selected : undefined);
   ipcMain.handle("ryoni:engine", async (event, request: { op?: string }) => {
-    if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
+    if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release", "background-check"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
     const reply = await engine(request);
     // The system browser gets the sign-in link directly through open-connector-link.
     if (reply.botAppFlow) delete reply.botAppFlow.browserUrl;
@@ -498,6 +512,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(() => {
     registerUpdates(rendererUrl);
+    registerDesktopUpdates(rendererUrl, () => window, lockWorkspace, pauseForRestart);
     registerVoiceIpc(rendererUrl, new SshVoice(ssh));
     openWindow();
   });

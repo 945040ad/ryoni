@@ -1,4 +1,5 @@
 import "vite/client";
+import type { UpdateAction, UpdateState } from "../electron/desktop-updates.mjs";
 import type { EngineRequest, EngineResponse } from "./engine-api";
 import type { OmpLiveState } from "./omp-chat-api";
 import type { RyoniLaunchTarget } from "./chat-links-api";
@@ -15,6 +16,8 @@ declare global {
   interface Window {
     ryoni?: {
       isFirstLaunch: boolean;
+      desktopUpdate(action: UpdateAction): Promise<UpdateState>;
+      onDesktopUpdate(receive: (value: UpdateState) => void): () => void;
       runtime(action: "read" | "set" | "check", enabled?: boolean): Promise<import("./components/release-settings").RuntimeInfo>;
       currentEnvironment(): SshProfile | null;
       environment(action: "list" | "local", data?: undefined): Promise<EnvironmentCatalog>;

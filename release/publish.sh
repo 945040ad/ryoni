@@ -20,6 +20,10 @@ else
       --notes "Linux x86-64 desktop with OMP, Prowl, RTK and six starter skills including Ponytail. See the [installation guide](https://github.com/Ryoku-dev/ryoni/blob/$tag/README.md)."
 fi
 gh release upload "$tag" --clobber "${assets[@]}"
+if [[ ${GITHUB_REF_NAME:-} == unstable-dev ]]; then
+    gh release edit "$tag" --draft=false --prerelease --latest=false
+    exit 0
+fi
 latest=true
 previous=$(gh release view --json tagName --jq .tagName)
 if [[ $previous == ryoni-v* && $(printf '%s\n' "$previous" "$tag" | sort -V | tail -1) != "$tag" ]]; then latest=false; fi

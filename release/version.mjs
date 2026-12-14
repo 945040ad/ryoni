@@ -14,6 +14,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const path = new URL("../" + folder + "/" + manifest, import.meta.url);
       const data = JSON.parse(readFileSync(path, "utf8"));
       data.version = next;
+      // The app reads this to pick the releases it updates from.
+      if (folder === "desktop" && manifest === "package.json") data.releaseBranch = process.env.GITHUB_REF_NAME === "unstable-dev" ? "unstable-dev" : "main";
       if (data.packages?.[""]) data.packages[""].version = next;
       writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
     }

@@ -28,7 +28,7 @@ assert.deepEqual(skills.sort(), ["ponytail", "ryoni-debug", "ryoni-file-care", "
   .map(name => `skills/${name}/SKILL.md`));
 assert.equal(createHash("sha256").update(readFileSync(join(root, "skills/ponytail/SKILL.md"))).digest("hex"),
   "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509");
-for (const file of ["runtime/rtk", "desktop/licenses/rtk.txt", "desktop/licenses/ponytail.txt"]) {
+for (const file of ["runtime/rtk", "release/install.sh", "desktop/licenses/rtk.txt", "desktop/licenses/ponytail.txt"]) {
   assert(lstatSync(join(root, file)).size > 0, file);
 }
 console.log("Release data audit passed.");

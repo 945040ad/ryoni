@@ -53,7 +53,7 @@ export type EngineRequest =
   | { op: "providers" }
   | { op: "bot-model-preview"; selection: ModelSelection; botId?: string }
   | { op: "provider-models"; provider: string }
-  | { op: "background-release" }
+  | { op: "background-release" | "background-check" }
   | { op: "stop" };
 
 export interface EngineResponse extends Snapshot, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, ConversationToolsReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {

@@ -23,6 +23,18 @@ The desktop targets glibc-based Linux on x86-64 with a graphical session, GTK 3,
 
 The script installs under `$XDG_DATA_HOME/ryoni` (normally `~/.local/share/ryoni`) with links in `~/.local/bin`. An existing launcher owned by a different installation is left alone. Use one installation method per machine. Workspace and desktop state live under `$XDG_STATE_HOME/ryoku`. A fresh profile uses `~/.omp/profiles/ryoni/agent`. Explicit OMP profile variables and existing Ryoni workspaces keep their current OMP configuration. A local OMP installation may discover the recipient's own skills, project context or credentials. File access depends on the permissions granted to the local process. Review access before running a task.
 
+### Desktop updates
+
+Every push to `main` publishes a stable release and every push to `unstable-dev` a GitHub prerelease. A copy updates from the branch it was built from, and Ryoku's unstable channel installs the prereleases.
+
+Per-user and Hub installations check GitHub for a stable desktop release once a day while open. **Settings → About** has a manual check and a switch for automatic checks. The app checks for its own release independently of the OMP update preference. Downloading, installing and restarting require user action. A development checkout can check the published version manually and stays under source control.
+
+For per-user installs, **Download** fetches the Linux archive for the exact release tag. Ryoni checks the file size and GitHub's SHA-256 digest before offering **Install and restart**. Choosing **Later** keeps the verified file for the next check. The installer bundled with the running copy checks the digest again, confirms the expected version and launcher ownership, and switches the active release. It keeps one previous release until the next upgrade or removal.
+
+For Hub installs under `/opt/ryoni`, **Update and restart** uses the Installed apps helper through the desktop authorization prompt. If the helper is unavailable, use the system package manager. Update requests always apply to the local desktop, including when an SSH environment is open.
+
+Finish active chats, bot runs, approvals and machine operations before restarting. Ryoni checks for work again after installation. If something started in the meantime, wait for it to finish and choose **Restart Ryoni**. An active user service restarts with the updated engine.
+
 ### Launcher conflicts
 
 The v0.1.1 per-user installer creates `~/.local/bin/ryoni` and `~/.local/bin/ryoku-ryoni` pointing to `~/.local/share/ryoni/app/bin/ryoku-ryoni` by default. A third link, `ryoku-ryoni-engine`, starts the local engine. The installer checks all three before it changes the active release.

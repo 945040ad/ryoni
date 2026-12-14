@@ -1,0 +1,189 @@
+import { app, ipcMain, shell, type BrowserWindow } from "electron";
+import { execFile } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { cachedRelease, downloadRelease, installation, latestRelease, newer, releasePage, type Installation, type Release } from "./desktop-release.mjs";
+
+const run = promisify(execFile);
+const day = 86_400_000;
+const pkexec = "/usr/bin/pkexec";
+const host = "/usr/bin/ryoku-host";
+export type UpdateAction = "read" | "check" | "enable" | "disable" | "download" | "cancel" | "install" | "notes";
+export type UpdateState = {
+  kind: Installation; current: string; latest?: string; automatic: boolean; lastCheck: number;
+  phase: "idle" | "checking" | "available" | "downloading" | "ready" | "installing" | "restart" | "restarting";
+  size: number; received: number; error?: string;
+};
+
+export function registerDesktopUpdates(renderer: string, getWindow: () => BrowserWindow | null,
+  lock: () => Promise<void>, setRestarting: (value: boolean) => void) {
+  const base = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "ryoni");
+  const root = realpathSync(dirname(app.getAppPath()));
+  const kind = installation(root, base, existsSync(pkexec) && existsSync(host));
+  const stable = kind === "user" ? join(base, "app") : root;
+  const file = join(app.getPath("userData"), "desktop-updates.json");
+  const state: UpdateState = { kind, current: app.getVersion(), automatic: kind === "user" || kind === "hub",
+    lastCheck: 0, phase: "idle", received: 0, size: 0 };
+  let release: Release | undefined;
+  let download: string | undefined;
+  let controller: AbortController | undefined;
+  let transfer: Promise<void> | undefined;
+  const installing = () => state.phase === "installing" || state.phase === "restarting";
+  const busy = () => installing() || state.phase === "checking" || state.phase === "downloading";
+  function change(patch: Partial<UpdateState>) {
+    Object.assign(state, patch);
+    const target = getWindow()?.webContents;
+    if (target && !target.isDestroyed() && target.getURL() === renderer) target.send("ryoni:desktop-update-state", state);
+  }
+
+  const ready = readFile(file, "utf8").then(text => {
+    const saved = JSON.parse(text);
+    if (saved.kind !== kind) return;
+    if (typeof saved.automatic === "boolean") state.automatic = saved.automatic;
+    if (saved.current !== state.current || saved.pending) return;
+    if (Number.isSafeInteger(saved.lastCheck) && saved.lastCheck > 0 && saved.lastCheck <= Date.now()) state.lastCheck = saved.lastCheck;
+  }).catch(() => {});
+  let saving = Promise.resolve();
+  function save(pending = !!release) {
+    if (kind === "development") return Promise.resolve();
+    const json = JSON.stringify({ kind, current: state.current, automatic: state.automatic, lastCheck: state.lastCheck, pending });
+    saving = saving.then(async () => {
+      await writeFile(file + ".tmp", json, { mode: 0o600 });
+      await rename(file + ".tmp", file);
+    }).catch(() => change({ error: "Couldn’t save update preferences on this device." }));
+    return saving;
+  }
+
+  async function check() {
+    if (busy() || download || state.phase === "restart") return;
+    change({ phase: "checking", error: undefined });
+    try {
+      const manifest = JSON.parse(await readFile(join(root, "desktop/package.json"), "utf8"));
+      const next = await latestRelease(kind, manifest.releaseBranch === "unstable-dev");
+      release = kind !== "development" && newer(next.version, state.current) ? next : undefined;
+      if (release && kind === "user") download = await cachedRelease(base, release).catch(() => undefined);
+      change({ latest: next.version, phase: download ? "ready" : release ? "available" : "idle",
+        received: download ? next.size : 0, size: next.size, lastCheck: Date.now() });
+      await save();
+    } catch {
+      change({ phase: release ? "available" : "idle", error: "Couldn’t check GitHub for releases. Check your connection and try again." });
+    }
+  }
+
+  async function startDownload() {
+    if (!release || kind !== "user" || state.phase !== "available") return;
+    controller = new AbortController();
+    const { signal } = controller;
+    change({ phase: "downloading", received: 0, error: undefined });
+    try {
+      let last = 0;
+      download = await downloadRelease(base, release, signal, received => {
+        if (Date.now() - last > 160) { change({ received }); last = Date.now(); }
+      });
+      change({ phase: "ready", received: state.size });
+    } catch (error) {
+      const diskFull = (error as NodeJS.ErrnoException).code === "ENOSPC";
+      change({ phase: "available", received: 0, error: signal.aborted ? undefined
+        : diskFull ? "Free up disk space, then try again." : "Couldn’t download and verify Ryoni. Try again." });
+    } finally { controller = undefined; }
+  }
+
+  async function install() {
+    if (!release || busy()) return;
+    const restartOnly = state.phase === "restart";
+    if (!restartOnly && !(kind === "user" && download && state.phase === "ready") && !(kind === "hub" && state.phase === "available")) return;
+    const retry = state.phase;
+    const engine = join(root, "bin/ryoku-ryoni-engine");
+    const env = { ...process.env };
+    delete env.RYONI_TUNNEL_SOCKET;
+    change({ phase: "installing", error: undefined });
+    try {
+      await run(engine, ["background", "check-update"], { env, timeout: 18000 });
+    } catch (error) {
+      const busy = String((error as {stderr?: string}).stderr).includes("Finish active chats");
+      change({ phase: retry, error: busy ? "Finish active chats, bot runs, approvals and machine operations first."
+        : "Couldn’t verify that the local engine is idle. Retry in a moment." });
+      return;
+    }
+    if (!restartOnly) {
+      try {
+        if (kind === "hub") {
+          // The same policy and signed-in user prompt as Installed apps in Ryoku Hub.
+          await run(pkexec, [host, "apps", "ryoku", "update", "ryoni"], { maxBuffer: 4 * 1024 * 1024 });
+        } else if (download) {
+          await run("/bin/bash", [join(root, "release/install.sh"), "--update", download, root, release.version, release.digest], { env });
+        }
+        const manifest = JSON.parse(await readFile(join(stable, "desktop/package.json"), "utf8"));
+        if (typeof manifest.version !== "string" || !newer(manifest.version, state.current)) throw new Error("Unchanged installation.");
+      } catch (error) {
+        if (download && !(await cachedRelease(base, release).catch(() => undefined))) {
+          download = undefined;
+          change({ phase: "available", received: 0, error: "The download changed. Download a fresh copy to continue." });
+          return;
+        }
+        const cancelled = kind === "hub" && (error as { code?: number }).code === 126;
+        change({ phase: retry, error: cancelled ? "Authorization cancelled." : kind === "hub"
+          ? "Couldn’t apply the update. Retry or open Installed apps in Ryoku Hub."
+          : "Couldn’t install the release. Check disk space and launcher ownership, then retry." });
+        return;
+      }
+    }
+    change({ phase: "restarting" });
+    try {
+      await lock();
+      setRestarting(true);
+      await run(engine, ["background", "finish-update"], { env, timeout: 55000 });
+      if (download) await rm(download, { force: true }).catch(() => {});
+      download = undefined;
+      await save(false);
+      app.relaunch({ execPath: join(stable, "bin/ryoku-ryoni"), args: [] });
+      app.quit();
+    } catch {
+      setRestarting(false);
+      change({ phase: "restart", error: "Update installed. Finish any active work and retry the restart." });
+    }
+  }
+
+  ipcMain.handle("ryoni:desktop-update", async (event, action: unknown) => {
+    if (event.sender !== getWindow()?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame?.url !== renderer) throw new Error("Invalid desktop update request.");
+    await ready;
+    switch (action) {
+      case "read": break;
+      case "check": void check(); break;
+      case "download": if (state.phase === "available" && kind === "user") transfer = startDownload(); break;
+      case "cancel": controller?.abort(); break;
+      case "install": void install(); break;
+      case "notes": if (state.latest) await shell.openExternal(releasePage(state.latest)); break;
+      case "enable": case "disable":
+        if (kind === "development" || busy()) break;
+        change({ automatic: action === "enable" });
+        await save();
+        if (state.automatic && Date.now() - state.lastCheck >= day) void check();
+        break;
+      default: throw new Error("Unknown desktop update action.");
+    }
+    return state;
+  });
+
+  function checkIfDue() {
+    if (state.automatic && Date.now() - state.lastCheck >= day) void check();
+  }
+  void ready.then(checkIfDue);
+  const timer = setInterval(checkIfDue, 3600000);
+  timer.unref();
+  app.on("browser-window-created", (_event, win) => {
+    win.on("close", event => { if (win === getWindow() && state.phase === "installing") event.preventDefault(); });
+  });
+  app.on("before-quit", event => {
+    if (controller && transfer) {
+      event.preventDefault();
+      controller.abort();
+      void transfer.finally(() => app.quit());
+    }
+  });
+  app.once("will-quit", () => clearInterval(timer));
+}

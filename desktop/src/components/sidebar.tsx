@@ -5,6 +5,7 @@ import {
 import { OmpMark } from "../ui/omp-mark";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
+import { RailUpdate } from "./desktop-updates";
 import { BotSidebarGroup, type BotSidebarActions } from "./bot-sidebar-group";
 
 export type Activity = "dashboard" | "chats" | "bots" | "goals" | "tasks" | "routines" | "omp";
@@ -46,6 +47,7 @@ export function ActivityRail({ activity, onSelect, onSettings, environment, open
           title={`SSH environment ${environment}`} tooltipSide="right" onClick={openEnvironments}>
           <HardDrivesIcon weight="duotone" /><span>SSH</span>
         </Button>}
+        <RailUpdate />
         <Button className="rail-action" variant="ghost-muted" size="icon" aria-label="Settings" title="Settings" tooltipSide="right"
           onClick={onSettings}><Settings weight="fill" /><span>Settings</span></Button>
       </div>

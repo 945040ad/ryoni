@@ -35,7 +35,7 @@
 .ry-about .rail-mark { width: 54px; height: 54px; }
 .ry-about .rail-mark::before { width: 36px; height: 36px; }
 .ry-about h2 { font-weight: 650; font-size: 23px; }
-.ry-about h2 span, .ry-about p, .ry-about-note { font-weight: 450; font-size: 13px; color: var(--muted); }
+.ry-about h2 span, .ry-about p { font-weight: 450; font-size: 13px; color: var(--muted); }
 @media (max-width: 780px) {
   .ry-welcome section { max-width: 470px; grid-template-columns: 1fr; }
   .welcome-orbit { height: 108px; }
