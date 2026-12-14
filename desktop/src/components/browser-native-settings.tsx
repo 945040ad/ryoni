@@ -1,8 +1,8 @@
 import { CheckIcon, CircleNotchIcon, DownloadSimpleIcon, KeyIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
-import type { OmpSetting, OmpSettingsCatalog, OmpSettingsRequest, OmpSettingValue, OmpSpecializedRole } from "../omp-settings-api";
-import type { OmpAuthAccount } from "../omp-auth-api";
+import type { OmpSetting, OmpSettingsCatalog, OmpSettingsRequest, OmpSettingValue, OmpSpecializedRole } from "../harness/omp/settings-api";
+import type { OmpAuthAccount } from "../harness/omp/auth-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { SettingsGroup } from "../ui/settings-group";

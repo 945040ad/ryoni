@@ -7,8 +7,8 @@ import { machineFields, type RyoportBuild, type RyoportImage, type RyoportInstal
 import { engineHome } from "./paths";
 import { installed, localCommand, openDesktopApp, openRyoport, ryokuNative } from "./ryoku-native";
 import { machineInput, machineName, machineScreen, vmLaunchEnvironment } from "./ryoport-console";
-import { OmpError } from "./omp";
-import type { HostTool } from "./omp-host-tools";
+import { OmpError } from "./harness/omp/client";
+import type { HostTool } from "./chat/host-tools";
 import { approveConversationAction } from "./conversation-approvals";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { guardMachineStorage, guestCommand, guestLogin, machineIdentity, nativeMachine, runGuestCommand, type GuestCommand, type NativeMachine } from "./ryoport-guest";

@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { ProxyAgent } from "undici";
 import type { VaultInput, VaultSource } from "../../desktop/src/agent-vault-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { projectPolicy } from "./project-policy";
 
 export type SecretSource = VaultSource & { secret: string; ca?: string; userId: string; inputSchema?: Record<string, unknown> };

@@ -49,7 +49,7 @@ import { BotPortrait, characterOf } from "./ui/bot-portrait";
 import { Button } from "./ui/button";
 import { Overlay } from "./ui/overlay";
 
-const OmpChatsView = lazy(() => import("./components/omp-chats").then(module => ({ default: module.OmpChatsView })));
+const OmpChatsView = lazy(() => import("./components/chat/chats").then(module => ({ default: module.OmpChatsView })));
 const UsageDashboard = lazy(() => import("./components/usage-dashboard").then(module => ({ default: module.UsageDashboard })));
 
 type BotEditor = { type: "bot"; bot: Bot; initialTab?: string };

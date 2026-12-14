@@ -1,15 +1,15 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { controllerBotId, type Bot, type ModelSelection, type Thread } from "../../desktop/src/model";
-import { openOmp, OmpError, type OmpFrame } from "./omp";
+import { openOmp, OmpError, type OmpFrame } from "./harness/omp/client";
 import { botSessionDirectory, openBotHome } from "./bot-home";
 import { formatStorage, reviewStorage } from "./storage";
-import { installHostTools, type HostTool } from "./omp-host-tools";
+import { installHostTools, type HostTool } from "./chat/host-tools";
 import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt } from "./bot-prompt";
-import { botModelSelection, openBotSession } from "./omp-connections";
+import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
 import { watchBotToolApprovals } from "./bot-tool-approval";
-import { continuationConfig } from "./omp-chat-recovery";
+import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 

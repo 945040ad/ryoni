@@ -4,8 +4,8 @@ import { open, readdir, realpath } from "node:fs/promises";
 import { extname, isAbsolute, join, sep } from "node:path";
 import { promisify } from "node:util";
 import type { WorkspaceDiff, WorkspaceDiffFile, WorkspaceDiffScope, WorkspaceFile, WorkspaceFileList } from "../../desktop/src/workspace-tools-api";
-import { OmpError } from "./omp";
-import { projectDirectory } from "./omp-projects";
+import { OmpError } from "./harness/omp/client";
+import { projectDirectory } from "./projects/projects";
 
 const exec = promisify(execFile);
 const fileLimit = 400;

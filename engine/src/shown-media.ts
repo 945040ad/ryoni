@@ -7,8 +7,8 @@ import { pipeline } from "node:stream/promises";
 import { shownType, shownTypes, type ShownMedia } from "../../desktop/src/shown-media-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { approveConversationAction } from "./conversation-approvals";
-import { OmpError } from "./omp";
-import type { HostTool } from "./omp-host-tools";
+import { OmpError } from "./harness/omp/client";
+import type { HostTool } from "./chat/host-tools";
 import { engineHome } from "./paths";
 
 const root = join(engineHome, "shown");

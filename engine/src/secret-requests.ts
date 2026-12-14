@@ -4,8 +4,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConversationApproval, SecretField } from "../../desktop/src/conversation-tools-api";
 import { answerConversationApproval, askOwner } from "./conversation-approvals";
-import { OmpError } from "./omp";
-import type { HostTool } from "./omp-host-tools";
+import { OmpError } from "./harness/omp/client";
+import type { HostTool } from "./chat/host-tools";
 import { runHome } from "./paths";
 import { rememberSecret, scrubSecrets } from "./secret-mask";
 

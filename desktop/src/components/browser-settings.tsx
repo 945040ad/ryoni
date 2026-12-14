@@ -1,7 +1,7 @@
 import { ArrowsClockwiseIcon, BrowserIcon, CpuIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
-import type { OmpSettingsCatalog, OmpSettingsRequest } from "../omp-settings-api";
+import type { OmpSettingsCatalog, OmpSettingsRequest } from "../harness/omp/settings-api";
 import { browserViewports, type VisualBrowserPreferences } from "../visual-browser-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";

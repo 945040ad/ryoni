@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpIcon, ChatTeardropTextIcon, PencilSimpleIcon, SquareIcon } from "@phosphor-icons/react";
 import type { EngineCall } from "../engine-api";
-import type { OmpLiveState } from "../omp-chat-api";
+import type { OmpLiveState } from "../chat/chat-api";
 import { controllerBotId, type Bot, type Workspace } from "../model";
 import { ControllerAnswer } from "./controller-answer";
 import { useResolvedBotModel } from "./model-fields";
@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { TeamFace } from "./team-members";
 import { dateTime } from "./goal-form";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 
 const labels: Record<TeamPost["kind"], string> = {
   chat: "", owner: "", report: "Research report", work: "Submitted for review", plan: "Plan", revision: "Changes requested", accepted: "Accepted", notice: "Needs attention",

@@ -1,7 +1,7 @@
 import { CircleNotchIcon, HandPalmIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import type { OmpLiveState } from "../omp-chat-api";
-import type { OmpActivity } from "../omp-transcript-api";
+import type { OmpLiveState } from "../chat/chat-api";
+import type { OmpActivity } from "../chat/transcript-api";
 import { toolPhrase } from "../lib/tool-phrase";
 import "./live-turn-status.css";
 

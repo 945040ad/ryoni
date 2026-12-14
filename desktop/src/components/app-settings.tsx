@@ -11,7 +11,7 @@ import { VoiceSettings } from "./voice-settings";
 import { EnvironmentSettings } from "./environment-settings";
 import { BackgroundSettings } from "./background-settings";
 import type { Workspace } from "../model";
-import { defaultAutoSettleDays } from "../omp-thread-state";
+import { defaultAutoSettleDays } from "../chat/thread-state";
 import { SettingsGroup } from "../ui/settings-group";
 import { TabsContent } from "../ui/tabs";
 import { SettingsPage, type SettingsDestination } from "./settings-page";
@@ -28,9 +28,9 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { RyokuAgentSettings } from "./ryoku-agent-settings";
 
-const OmpSettingsPanel = lazy(() => import("./omp-settings").then(module => ({ default: module.OmpSettingsPanel })));
-const OmpSkillsPanel = lazy(() => import("./omp-library").then(module => ({ default: module.OmpSkillsPanel })));
-const OmpMemoryPanel = lazy(() => import("./omp-library").then(module => ({ default: module.OmpMemoryPanel })));
+const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));
+const OmpSkillsPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpSkillsPanel })));
+const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpMemoryPanel })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
 const sections: SettingsDestination[] = [

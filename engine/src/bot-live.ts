@@ -1,8 +1,8 @@
 import { toolPhrase } from "../../desktop/src/lib/tool-phrase";
-import type { OmpChatDetail, OmpLiveState } from "../../desktop/src/omp-chat-api";
-import { applyOmpEvent } from "./omp-chat-events";
-import { OmpError, type OmpFrame } from "./omp";
-import { settleTranscriptActivity } from "./omp-transcript";
+import type { OmpChatDetail, OmpLiveState } from "../../desktop/src/chat/chat-api";
+import { applyOmpEvent } from "./chat/events";
+import { OmpError, type OmpFrame } from "./harness/omp/client";
+import { settleTranscriptActivity } from "./chat/transcript";
 
 const turns = new Map<string, { abort: AbortController; detail: OmpChatDetail }>();
 const watchers = new Map<string, Set<() => void>>();

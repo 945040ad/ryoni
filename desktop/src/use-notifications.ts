@@ -3,8 +3,8 @@ import { approvalTitle } from "./components/conversation-approval";
 import type { ConversationApproval } from "./conversation-tools-api";
 import type { EngineCall } from "./engine-api";
 import { playSound, type AlertSound } from "./lib/alert-sounds";
-import { displayOmpTitle } from "./omp-chat-api";
-import type { OmpThreadActivity } from "./omp-thread-state";
+import { displayOmpTitle } from "./chat/chat-api";
+import type { OmpThreadActivity } from "./chat/thread-state";
 import { isFlow } from "./task-flow-api";
 import type { Task, Workspace } from "./model";
 

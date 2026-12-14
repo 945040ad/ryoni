@@ -44,8 +44,8 @@ test("Controller manages workers through an isolated OMP provider", async t => {
   await writeFile(join(agent, "config.yml"), "modelRoles:\n  default: mock-provider/smart\n  smol: mock-provider/swift\n");
   const { openStore } = await import("./src/store");
   const { botAutomationTools, saveAutomation } = await import("./src/bot-automation");
-  const { botModelSelection, openBotSession } = await import("./src/omp-connections");
-  const { openOmp } = await import("./src/omp");
+  const { botModelSelection, openBotSession } = await import("./src/harness/omp/models/connections");
+  const { openOmp } = await import("./src/harness/omp/client");
   const { pendingConversationApprovals, answerConversationApproval } = await import("./src/conversation-approvals");
   const store = await openStore();
   const { initialWorkspace } = await import("../desktop/test-workspace");

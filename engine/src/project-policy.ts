@@ -2,7 +2,7 @@ import { constants, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { ProjectTool } from "../../desktop/src/agent-vault-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 const variableName = /^[A-Z][A-Z0-9_]{0,79}_(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)$/;
 const allowedName = (name: string) => variableName.test(name) && !/^(?:VARLOCK|NODE|LD|BASH|DYLD|XDG|RYONI)_/.test(name);

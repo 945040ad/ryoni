@@ -5,8 +5,8 @@ import { agentReply } from "./agent";
 import { openBotHome } from "./bot-home";
 import { botLiveStep, cancelBotLive, onBotLive, startBotLive } from "./bot-live";
 import { approveConversationAction, onApprovalChange, pendingConversationApprovals } from "./conversation-approvals";
-import { OmpError } from "./omp";
-import type { HostTool } from "./omp-host-tools";
+import { OmpError } from "./harness/omp/client";
+import type { HostTool } from "./chat/host-tools";
 import type { openStore } from "./store";
 import * as flow from "./task-flow";
 

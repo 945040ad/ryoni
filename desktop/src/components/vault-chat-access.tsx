@@ -1,7 +1,7 @@
 import { CaretDownIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
-import type { OmpChat } from "../omp-chat-api";
+import type { OmpChat } from "../chat/chat-api";
 import { Switch } from "../ui/switch";
 
 export function VaultChatAccess({ granted, call, pending, change, directory }: {

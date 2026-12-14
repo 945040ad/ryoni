@@ -3,9 +3,9 @@ import { cleanupOptions, defaultCleanupMinutes, goalStage, goalTasks, teamInUse,
 import { cleanupDelay, deleteTeam, getTeam, keepTeam } from "./team-lifecycle";
 import { approveConversationAction } from "./conversation-approvals";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
-import type { HostTool } from "./omp-host-tools";
+import type { HostTool } from "./chat/host-tools";
 import type { openStore } from "./store";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 export type TeamStore = Awaited<ReturnType<typeof openStore>>;
 export const clean = (value: unknown, length: number) => typeof value === "string" ? value.trim().slice(0, length) : "";

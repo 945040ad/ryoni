@@ -7,8 +7,8 @@ import type { ComposerMentionKind, ComposerMentionOption, ComposerMentionRef, Co
 import type { Message, Workspace } from "../../desktop/src/model";
 import { openBotHome } from "./bot-home";
 import { messageTextWithImages } from "./chat-images";
-import { findOmpChat, ompChats, readOmpMessages } from "./omp-chats";
-import { projectDirectory } from "./omp-projects";
+import { findOmpChat, ompChats, readOmpMessages } from "./chat/saved-chats";
+import { projectDirectory } from "./projects/projects";
 
 const exec = promisify(execFile);
 const limit = 12;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 const pending = new Map<string, { request: ConversationApproval; answer: (allow: boolean) => void }>();
 

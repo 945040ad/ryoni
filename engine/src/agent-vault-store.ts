@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
 
 const version = "ryoni-vault-v1";

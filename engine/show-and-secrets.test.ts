@@ -5,7 +5,7 @@ import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import type { OmpClient } from "./src/omp";
+import type { OmpClient } from "./src/harness/omp/client";
 
 // The engine folders are read when the modules load, so they are set first.
 const root = await mkdtemp(join(tmpdir(), "ryoni-show-"));
@@ -13,9 +13,9 @@ process.env.RYONI_ENGINE_HOME = join(root, "engine");
 const { byteRange, serveShown, shownFromAnswer, shownText, showMedia } = await import("./src/shown-media");
 const { answerSecretRequest, clearSecretFiles, endSecretTurn, requestSecret } = await import("./src/secret-requests");
 const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
-const { approveOwnTool } = await import("./src/omp-host-tools");
+const { approveOwnTool } = await import("./src/chat/host-tools");
 const { maskSecrets, parseMasked } = await import("./src/secret-mask");
-const { applyTranscriptEvent, nativeTranscript } = await import("./src/omp-transcript");
+const { applyTranscriptEvent, nativeTranscript } = await import("./src/chat/transcript");
 const { parseCsv } = await import("../desktop/src/lib/csv");
 const { justTyped, mayAnswer, noteTyping } = await import("../desktop/src/lib/typing-guard");
 const { claimSound } = await import("../desktop/src/lib/alert-sounds");

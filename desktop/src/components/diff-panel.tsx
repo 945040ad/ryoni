@@ -9,7 +9,7 @@ import { useHighlighter } from "../lib/use-highlight";
 import type { WorkspaceDiff, WorkspaceDiffFile, WorkspaceDiffScope } from "../workspace-tools-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
-import { DiffNumbers } from "./omp-workspace-status";
+import { DiffNumbers } from "./projects/workspace-status";
 
 const expandedLines = 2400;
 const marks: Record<WorkspaceDiffFile["status"], string> = { modified: "M", added: "A", deleted: "D", renamed: "R", untracked: "U" };

@@ -1,9 +1,9 @@
 import { browserViewports, type VisualBrowserAction, type VisualBrowserPreferences, type VisualBrowserRequest,
   type VisualBrowserState, type VisualTab } from "../../desktop/src/visual-browser-api";
-import type { HostTool } from "./omp-host-tools";
+import type { HostTool } from "./chat/host-tools";
 import { inspectBrowserElement } from "./browser-inspection";
 import { openChromium } from "./chromium-pipe";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { setTimeout as wait } from "node:timers/promises";
 
 type Owner = VisualBrowserState["control"];

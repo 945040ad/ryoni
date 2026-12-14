@@ -6,14 +6,14 @@ import { taskHolder, taskLine } from "../lib/task-view";
 import { clock } from "../lib/relative-time";
 import { useBotLive } from "../lib/use-bot-live";
 import { controllerBotId, formatTime, type Task, type Workspace } from "../model";
-import type { OmpTranscriptMessage } from "../omp-transcript-api";
+import type { OmpTranscriptMessage } from "../chat/transcript-api";
 import { partsOf, stageLabels, type FlowTask, type TaskFlowRequest, type TaskLive, type TaskNote } from "../task-flow-api";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { ConversationApprovalNotice } from "./conversation-approval";
 import { ShownContext } from "./shown-media";
-import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse } from "./omp-transcript";
+import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse } from "./chat/transcript";
 import { PromptText } from "./prompt-actions";
 
 /** Counts up on its own, so a busy list does not redraw every second. */

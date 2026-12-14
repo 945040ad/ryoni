@@ -1,4 +1,4 @@
-import type { OmpActivity, OmpTranscriptMessage } from "../omp-transcript-api";
+import type { OmpActivity, OmpTranscriptMessage } from "../chat/transcript-api";
 
 export type TimelineRow = { key: string; message: OmpTranscriptMessage } | { key: string; activity: OmpActivity[] } | { key: "fork-origin" };
 export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number };

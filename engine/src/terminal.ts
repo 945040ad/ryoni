@@ -5,8 +5,8 @@ import { basename } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import type { TerminalFrame, TerminalInfo } from "../../desktop/src/workspace-tools-api";
-import { OmpError } from "./omp";
-import { projectDirectory } from "./omp-projects";
+import { OmpError } from "./harness/omp/client";
+import { projectDirectory } from "./projects/projects";
 
 const exec = promisify(execFile);
 const scrollback = 400_000;

@@ -11,7 +11,7 @@ import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { dateTime, GoalForm } from "./goal-form";
 import { TeamEditor, TeamFace } from "./team-members";
 import { TeamChat, progressLabels } from "./team-chat";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 import "./goals.css";
 
 export type GoalView = { kind: "new" | "team" | "goal"; id?: string };

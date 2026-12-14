@@ -1,6 +1,6 @@
 import { controllerBotId, replaceById, type Workspace } from "../../desktop/src/model";
 import { cleanupOptions, teamInUse, type TeamGoal, type WorkerTeam } from "../../desktop/src/team-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 export function cleanupDelay(value: number) {
   if (!cleanupOptions.includes(value)) throw new OmpError("Choose a valid team cleanup interval.");

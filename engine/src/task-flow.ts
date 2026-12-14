@@ -2,7 +2,7 @@
 import { nextCharacters } from "../../desktop/src/bot-characters";
 import { controllerBotId, newBot, newTask, newThread, replaceById, type Bot, type Task, type TaskStatus, type Workspace } from "../../desktop/src/model";
 import { isFlow, partsOf, type FlowTask, type TaskFlow, type TaskNote, type TaskStage } from "../../desktop/src/task-flow-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { structured } from "./team-goals";
 import { clean } from "./worker-teams";
 

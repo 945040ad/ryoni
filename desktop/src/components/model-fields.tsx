@@ -2,10 +2,10 @@ import { CpuIcon, EyeIcon, KeyIcon, ShieldCheckIcon, ShieldWarningIcon } from "@
 import { useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { permissionLabels, providerName, type ModelSelection, type Permission } from "../model";
-import type { OmpChatModel } from "../omp-chat-api";
+import type { OmpChatModel } from "../chat/chat-api";
 import { Button } from "../ui/button";
 import { ProviderMark } from "../ui/provider-mark";
-import { OmpModelPicker } from "./omp-model-picker";
+import { OmpModelPicker } from "./chat/model-picker";
 import "./bot-model-access.css";
 
 export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inherited?: ModelSelection, botId?: string, enabled = true) {

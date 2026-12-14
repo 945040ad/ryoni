@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { foldTurns, type TimelineRow } from "./src/lib/turn-fold";
-import type { OmpActivity, OmpTranscriptMessage } from "./src/omp-transcript-api";
+import type { OmpActivity, OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
 const row = (id: string, role: "user" | "bot", at: number, rest: Partial<OmpTranscriptMessage> = {}): TimelineRow => ({ key: id, message: { id, role, text: id, at, ...rest } });

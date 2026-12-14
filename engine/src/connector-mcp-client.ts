@@ -3,7 +3,7 @@ import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { callback, refreshGoogle, type ConnectorSignIn, type GoogleCredentials } from "./connector-browser-auth";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 export interface ConnectorCredentials {
   header?: { name: "authorization" | "x-api-key"; value: string };

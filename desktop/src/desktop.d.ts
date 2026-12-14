@@ -1,7 +1,7 @@
 import "vite/client";
 import type { UpdateAction, UpdateState } from "../electron/desktop-updates.mjs";
 import type { EngineRequest, EngineResponse } from "./engine-api";
-import type { OmpLiveState } from "./omp-chat-api";
+import type { OmpLiveState } from "./chat/chat-api";
 import type { RyoniLaunchTarget } from "./chat-links-api";
 import type { BotFilesReply } from "./bot-files-api";
 import type { VisualBrowserReply } from "./visual-browser-api";

@@ -10,8 +10,8 @@ import { connectGoogle, refreshGoogle } from "./connector-browser-auth";
 import { openAgentVault } from "./agent-vault";
 import type { GoogleEventService } from "./connector-google-events";
 import { connectorUrl, useConnectorMcp, type ConnectorCredentials } from "./connector-mcp-client";
-import type { HostTool } from "./omp-host-tools";
-import { OmpError } from "./omp";
+import type { HostTool } from "./chat/host-tools";
+import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
 
 type Connection = BotAppConnection & { url: string; credentials: ConnectorCredentials };

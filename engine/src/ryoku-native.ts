@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RyokuLook, RyokuNativeStatus } from "../../desktop/src/ryoku-native-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 export async function installed(name: string) {
   for (const directory of (process.env.PATH ?? "").split(delimiter).filter(directory => directory.startsWith("/"))) {

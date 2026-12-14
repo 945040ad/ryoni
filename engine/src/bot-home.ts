@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { engineHome } from "./paths";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 const digest = (id: string) => createHash("sha256").update(id).digest("hex");
 

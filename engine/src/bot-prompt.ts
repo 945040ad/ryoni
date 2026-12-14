@@ -1,7 +1,7 @@
 import { controllerBotId, type Bot } from "../../desktop/src/model";
 import type { BotDocumentName, BotTurnMode } from "../../desktop/src/bot-files-api";
 import { botAutomationContext, controllerTeamContext, workerAutomationContext } from "./bot-automation";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { conversationToolContext } from "./conversation-tools";
 
 export function botSystemPrompt(bot: Bot, documents: Record<BotDocumentName, string>, mode: BotTurnMode, direct = true) {

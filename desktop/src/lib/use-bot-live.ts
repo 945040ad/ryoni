@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { OmpLiveState } from "../omp-chat-api";
+import type { OmpLiveState } from "../chat/chat-api";
 
 /** Follows one bot conversation while it is on screen. */
 export function useBotLive(threadId?: string) {

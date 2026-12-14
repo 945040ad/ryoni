@@ -1,7 +1,7 @@
 import type { Assignment, TeamGoal, WorkerTeam } from "./team-api";
 import type { BotCharacter } from "./bot-characters";
-import type { OmpThreadState } from "./omp-thread-state";
-import type { OmpTranscriptMessage } from "./omp-transcript-api";
+import type { OmpThreadState } from "./chat/thread-state";
+import type { OmpTranscriptMessage } from "./chat/transcript-api";
 import type { ChatImageRef } from "./chat-images-api";
 import type { ComposerMentionOption, SharedChat } from "./composer-mentions-api";
 import type { VisualBrowserPreferences } from "./visual-browser-api";

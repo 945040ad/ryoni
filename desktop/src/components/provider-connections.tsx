@@ -6,7 +6,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentProvider, EngineCall } from "../engine-api";
 import type { ModelSelection } from "../model";
-import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpProviderApi } from "../omp-auth-api";
+import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpProviderApi } from "../harness/omp/auth-api";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";

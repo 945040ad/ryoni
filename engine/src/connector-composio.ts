@@ -1,6 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { checkedMetadata, vaultRequest, type SecretSource } from "./agent-vault-transport";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 export type ComposioAccount = { accountId: string; configId: string };
 type Routing = { id: string; user_id: string; status: string; is_disabled: boolean;

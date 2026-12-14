@@ -1,10 +1,10 @@
 import { ArrowUpIcon, CaretRightIcon, ChatsCircleIcon, SquareIcon } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { readRecovery, writeRecovery } from "../chat-recovery";
-import type { OmpQuestion, OmpQuestionTurn } from "../omp-chat-api";
+import type { OmpQuestion, OmpQuestionTurn } from "../chat/chat-api";
 import { Button } from "../ui/button";
 import { withQuote } from "./chat-reading";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 import { PromptText } from "./prompt-actions";
 
 const statuses: Partial<Record<OmpQuestionTurn["status"], string>> = {

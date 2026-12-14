@@ -4,7 +4,7 @@ import { access, mkdir, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { maxChatImages, type ChatImageRef, type OmpImage } from "../../desktop/src/chat-images-api";
 import type { Attachment } from "../../desktop/src/model";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
 
 export function localAttachmentPath(path: unknown): path is string {

@@ -41,7 +41,7 @@ test("original audio/video, sampled preview, recovered draft and both chat histo
     await rm(dir, { recursive: true, force: true });
   });
   const { savedChatImage, saveChatImages, messageTextWithImages } = await import("../engine/src/chat-images");
-  const { nativeTranscript } = await import("../engine/src/omp-transcript");
+  const { nativeTranscript } = await import("../engine/src/chat/transcript");
   const path = join(dir, 'Clip "A" #1.mp4');
   execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=duration=1:size=160x90:rate=24",
     "-f", "lavfi", "-i", "sine=frequency=420:duration=1", "-c:v", "mpeg4", "-c:a", "aac", "-shortest", "-threads", "1", path]);

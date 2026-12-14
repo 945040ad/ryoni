@@ -1,6 +1,6 @@
 import type { ConnectorProvider } from "../../desktop/src/bot-connectors-api";
 import type { ConnectorEvent } from "./bot-connector-sources";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 export type GoogleEventService = "gmail" | "calendar";
 export const googleEventService = (provider: ConnectorProvider): GoogleEventService | undefined =>

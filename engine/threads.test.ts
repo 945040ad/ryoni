@@ -1,0 +1,110 @@
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { OmpActivity } from "../desktop/src/chat/transcript-api";
+import { fitDetails } from "../desktop/src/lib/conversation-details";
+import { recoveryAction } from "./src/harness/omp/recovery";
+import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
+import { applyTranscriptEvent } from "./src/chat/transcript";
+import { ompWorkspaceStatus } from "./src/projects/workspace-status";
+
+test("subagent lifecycle and nested tools retain the assignment and provider under a single task", () => {
+  const turn: { streamActivity: OmpActivity[] } = { streamActivity: [] };
+  const tool = { toolName: "task", toolCallId: "dispatch" };
+  const child = { id: "CheckFocus", agent: "task", parentToolCallId: "dispatch" };
+  applyTranscriptEvent(turn, { type: "tool_execution_start", ...tool,
+    args: { tasks: [{ name: child.id, agent: "task", task: "Check tab order" }] } });
+  applyTranscriptEvent(turn, { type: "subagent_lifecycle", payload: { ...child, status: "started" } });
+  applyTranscriptEvent(turn, { type: "subagent_event", payload: { ...child, event: {
+    type: "tool_execution_start", toolName: "read", toolCallId: "file", args: { path: "menu.tsx" }, model: { provider: "local" },
+  } } });
+  applyTranscriptEvent(turn, { type: "tool_execution_end", ...tool, result: { details: { progress: [child] } } });
+  applyTranscriptEvent(turn, { type: "subagent_lifecycle", payload: { ...child, status: "completed" } });
+  assert.equal(turn.streamActivity.length, 1);
+  const agents = turn.streamActivity[0].children!;
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].name, "CheckFocus");
+  assert.equal(agents[0].summary, "Check tab order");
+  assert.equal(agents[0].state, "complete");
+  assert.equal(agents[0].provider, "local");
+  assert.equal(agents[0].children?.[0].summary, "menu.tsx");
+});
+
+test("lineage includes only validated OMP descendants and pages backwards without duplicates", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ryoni-lineage-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const parent = join(dir, "chat.jsonl");
+  const folder = join(dir, "chat");
+  const worker = join(folder, "CheckFocus.jsonl");
+  await mkdir(join(folder, "CheckFocus"), { recursive: true });
+  const header = { type: "session", forkTrigger: "task", parentSession: parent };
+  const rows = Array.from({ length: 140 }, (_, i) => ({ type: "message", id: "turn-" + i,
+    parentId: i ? "turn-" + (i - 1) : null, message: { role: "user", content: "Check item " + i } }));
+  await writeFile(worker, [header, { type: "model_change", model: "example/nested/model" }, ...rows].map(row => JSON.stringify(row)).join("\n"));
+  await writeFile(join(folder, "CheckFocus", "Nested.jsonl"), JSON.stringify({ ...header, parentSession: worker }));
+  await writeFile(join(folder, "Other.jsonl"), JSON.stringify({ ...header, parentSession: "elsewhere" }));
+  await writeFile(join(folder, "Fork.jsonl"), JSON.stringify({ ...header, forkTrigger: "fork" }));
+  await symlink(worker, join(folder, "Alias.jsonl"));
+  const lineage = await childSessions(parent);
+  assert.deepEqual([...lineage.keys()], ["CheckFocus", "Nested"]);
+  assert.equal(lineage.get("Nested")?.agent.parentId, "CheckFocus");
+  assert.equal(lineage.get("CheckFocus")?.agent.model?.id, "nested/model");
+  assert.equal(lineage.get("CheckFocus")?.agent.assignment, "Check item 0");
+  const recent = await readOmpMessages(worker);
+  const older = await readOmpMessages(worker, undefined, recent[0].id);
+  assert.equal(recent.length, 120);
+  assert.deepEqual([...older, ...recent].map(row => row.id), rows.map(row => row.id));
+  assert.deepEqual(await readOmpMessages(worker, undefined, "unknown"), []);
+});
+
+test("server detection finds a listener by process ownership outside the project and excludes unrelated listeners", async t => {
+  if (process.platform !== "linux") return t.skip("Linux process ownership");
+  try { execFileSync("ss", ["-V"]); } catch { return t.skip("ss is unavailable"); }
+  const project = await mkdtemp(join(tmpdir(), "ryoni-project-"));
+  const server = createServer();
+  t.after(async () => { if (server.listening) server.close(); await rm(project, { recursive: true, force: true }); });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const owned = await ompWorkspaceStatus(project, true, process.pid);
+  assert.equal(owned.ports.find(item => item.port === address.port)?.agent, true);
+  const unrelated = await ompWorkspaceStatus(project);
+  assert.ok(!unrelated.ports.some(item => item.port === address.port));
+  const closed = once(server, "close");
+  server.close();
+  await closed;
+  const stopped = await ompWorkspaceStatus(project, false, process.pid);
+  assert.ok(!stopped.ports.some(item => item.port === address.port));
+});
+
+test("recovery only resumes the exact interrupted goal and never duplicates an active session", () => {
+  const interrupted = { goalId: "goal-A", agents: ["CheckFocus"], attempts: 1 };
+  const paused = { id: "goal-A", status: "paused" };
+  assert.equal(recoveryAction(interrupted, paused, false), "resume");
+  assert.equal(recoveryAction(interrupted, paused, true), undefined);
+  assert.equal(recoveryAction(interrupted, { ...paused, id: "goal-B" }, false), undefined);
+  assert.equal(recoveryAction(interrupted, { ...paused, status: "budget-limited" }, false), undefined);
+  assert.equal(recoveryAction(interrupted, { ...paused, status: "active" }, false), undefined);
+  assert.equal(recoveryAction(interrupted, undefined, false), undefined);
+  const agentsOnly = { agents: interrupted.agents, attempts: 1 };
+  assert.equal(recoveryAction(agentsOnly, undefined, false), "revive");
+  assert.equal(recoveryAction(agentsOnly, paused, false), undefined);
+  assert.equal(recoveryAction({ agents: [], attempts: 1 }, undefined, false), undefined);
+});
+
+test("conversation details return as space opens, keeping live work and the last visible section", () => {
+  const sections = { goal: 84, tasks: 90, agents: 120, servers: 80, project: 52, lineage: 50, usage: 36 };
+  assert.deepEqual(fitDetails(sections, 512), []);
+  assert.deepEqual(fitDetails(sections, 426), ["usage", "lineage"]);
+  assert.deepEqual(fitDetails(sections, 374), ["usage", "lineage", "project"]);
+  assert.deepEqual(fitDetails(sections, 110), ["usage", "lineage", "project", "servers"]);
+  assert.deepEqual(fitDetails({ project: 130 }, 40), []);
+  assert.deepEqual(fitDetails({ ...sections, agents: 0, tasks: 0 }, 302), []);
+  assert.deepEqual(fitDetails(sections, 512), []);
+});

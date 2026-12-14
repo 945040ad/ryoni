@@ -5,7 +5,7 @@ import { lstat, mkdir, open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import type { RyoportGuest, RyoportMachine } from "../../desktop/src/ryoku-native-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
 import { localCommand } from "./ryoku-native";
 

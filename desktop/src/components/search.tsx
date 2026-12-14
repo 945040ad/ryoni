@@ -6,9 +6,9 @@ import * as Dialog from "radix-ui/dialog";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
 import { controllerBotId, type Workspace } from "../model";
-import { displayOmpTitle, type OmpChat } from "../omp-chat-api";
+import { displayOmpTitle, type OmpChat } from "../chat/chat-api";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
-import { ProjectIcon, projectName } from "./omp-project-menu";
+import { ProjectIcon, projectName } from "./projects/project-menu";
 import type { Activity } from "./sidebar";
 import "./search.css";
 

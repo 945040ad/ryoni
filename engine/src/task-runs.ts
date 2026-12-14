@@ -1,6 +1,6 @@
 import type { EngineRequest } from "../../desktop/src/engine-api";
 import { controllerBotId, replaceById, type Task, type Workspace } from "../../desktop/src/model";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { closeFlow, createFlow, stopFlow } from "./task-flow";
 
 export function beginRun(task: Task, threadId: string): Task {

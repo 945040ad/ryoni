@@ -1,6 +1,6 @@
 import type { BrowserElement } from "../../desktop/src/visual-browser-api";
 import type { openChromium } from "./chromium-pipe";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 // Runs in an isolated Chromium world. Never collect form values, text content or raw attributes.
 function inspectPoint(x: number, y: number): BrowserElement | undefined {

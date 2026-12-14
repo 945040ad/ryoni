@@ -5,7 +5,7 @@ import { startContextDrag } from "../lib/context-drag";
 import { useHighlighter } from "../lib/use-highlight";
 import type { WorkspaceFile } from "../workspace-tools-api";
 import { Button } from "../ui/button";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 
 const matchLimit = 300;
 

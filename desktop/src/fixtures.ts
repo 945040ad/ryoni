@@ -1,7 +1,7 @@
 import { readCharacter } from "./bot-characters";
 import { controllerDocuments } from "./controller-documents";
 import { controllerBotId, defaultPreferences, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
-import { normalizeOmpThreadStates } from "./omp-thread-state";
+import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
 
 const diskId = "demo:disk";

@@ -6,8 +6,8 @@ import { basename, isAbsolute, join } from "node:path";
 import { prowlOperations, type Operation } from "./prowl-catalog";
 import { findProwlIndex, prowlIdentity, readProwlCounters, readProwlIndexDetails, type ProwlIdentity } from "./prowl-index";
 import { engineHome } from "./paths";
-import { OmpError } from "./omp";
-import type { HostTool } from "./omp-host-tools";
+import { OmpError } from "./harness/omp/client";
+import type { HostTool } from "./chat/host-tools";
 import type { ProwlProject, ProwlReply, ProwlRequest, ProwlSnapshot } from "../../desktop/src/prowl-api";
 
 const record = (value: unknown): Record<string, unknown> => value && !Array.isArray(value) && typeof value === "object" ? value as Record<string, unknown> : {};

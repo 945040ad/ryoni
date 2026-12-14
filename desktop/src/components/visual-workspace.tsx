@@ -2,7 +2,7 @@ import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BrowserIcon, CameraI
   MonitorIcon, PlusIcon, ScreencastIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ChatImageRef } from "../chat-images-api";
-import type { OmpActivity, OmpTranscriptMessage } from "../omp-transcript-api";
+import type { OmpActivity, OmpTranscriptMessage } from "../chat/transcript-api";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { browserViewports, type VisualBrowserAction, type VisualBrowserState } from "../visual-browser-api";
 import { ChoiceSelect } from "../ui/choice-select";

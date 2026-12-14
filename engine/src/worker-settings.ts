@@ -1,6 +1,6 @@
 import { characterIds, readCharacter } from "../../desktop/src/bot-characters";
 import { capabilityLabels, icons, permissionLabels, type Bot, type Capability, type Permission } from "../../desktop/src/model";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { workerSelection, type WorkerModels } from "./worker-models";
 
 const fields = {

@@ -1,13 +1,13 @@
 import { controllerBotId, newThread, type Workspace } from "../../desktop/src/model";
 import type { TeamGoal, TeamRequest, TeamTurn } from "../../desktop/src/team-api";
-import type { OmpActivity } from "../../desktop/src/omp-transcript-api";
+import type { OmpActivity } from "../../desktop/src/chat/transcript-api";
 import type { UsageAllowance } from "../../desktop/src/usage-api";
 import { agentReply } from "./agent";
 import { botAutomationTools } from "./bot-automation";
 import { cancelBotLive, startBotLive } from "./bot-live";
-import { OmpError, type OmpFrame } from "./omp";
-import { ompUsageAllowances } from "./omp-allowances";
-import { usageFields } from "./omp-usage";
+import { OmpError, type OmpFrame } from "./harness/omp/client";
+import { ompUsageAllowances } from "./harness/omp/usage/allowances";
+import { usageFields } from "./harness/omp/usage/usage";
 import { claimTurn, finishTurn } from "./team-dispatch";
 import { budgetStop, controlGoal, createGoal } from "./team-goals";
 import { teamPrompt } from "./team-prompts";

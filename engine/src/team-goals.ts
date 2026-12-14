@@ -1,7 +1,7 @@
 import { dayKey, weekday } from "../../desktop/src/lib/calendar";
 import { controllerBotId, newRoutine, newTask, replaceById, type Routine, type Task, type Workspace } from "../../desktop/src/model";
 import { activeGoal, goalTasks, type TeamBrief, type TeamGoal, type TeamGoalLimits, type TeamRequest } from "../../desktop/src/team-api";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { clean, teamPost } from "./worker-teams";
 import { cleanupDelay } from "./team-lifecycle";
 

@@ -1,7 +1,7 @@
 import type { ModelSelection } from "../../desktop/src/model";
-import type { OmpModelRow } from "../../desktop/src/omp-chat-api";
-import { OmpError, openOmp, ompModels, type OmpModel } from "./omp";
-import { botModelSelection, modelEffort } from "./omp-connections";
+import type { OmpModelRow } from "../../desktop/src/chat/chat-api";
+import { OmpError, openOmp, ompModels, type OmpModel } from "./harness/omp/client";
+import { botModelSelection, modelEffort } from "./harness/omp/models/connections";
 import { engineHome } from "./paths";
 
 interface ModelInfo extends OmpModel {

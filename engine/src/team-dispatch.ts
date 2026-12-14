@@ -3,7 +3,7 @@ import { goalTasks, type TeamGoal, type TeamTurn, type WorkerTeam } from "../../
 import { budgetStop, readPlan, readReview, remainingTurnMinimum, schedulePhases, setGoal } from "./team-goals";
 import { teamPost } from "./worker-teams";
 import { scheduleCleanup } from "./team-lifecycle";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 function withTeam(ws: Workspace, team: WorkerTeam) {
   return { ...ws, teams: replaceById(ws.teams ?? [], team) };

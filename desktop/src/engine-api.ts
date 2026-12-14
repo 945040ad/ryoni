@@ -2,14 +2,14 @@ import type { BotFilesReply, BotFilesRequest } from "./bot-files-api";
 import type { BotAppsReply, BotAppsRequest } from "./connector-app-api";
 import type { ChatImageRef, OmpImage } from "./chat-images-api";
 import type { BotConnectorReply, BotConnectorRequest } from "./bot-connectors-api";
-import type { OmpProjectReply, OmpProjectRequest } from "./omp-project-api";
-import type { OmpAuthReply, OmpAuthRequest } from "./omp-auth-api";
+import type { OmpProjectReply, OmpProjectRequest } from "./projects/project-api";
+import type { OmpAuthReply, OmpAuthRequest } from "./harness/omp/auth-api";
 import type { Attachment, ModelSelection, Workspace } from "./model";
-import type { OmpChatModel, OmpChatReply, OmpChatRequest } from "./omp-chat-api";
-import type { OmpLibraryReply, OmpLibraryRequest } from "./omp-library-api";
-import type { OmpSettingsCatalog, OmpSettingsRequest } from "./omp-settings-api";
+import type { OmpChatModel, OmpChatReply, OmpChatRequest } from "./chat/chat-api";
+import type { OmpLibraryReply, OmpLibraryRequest } from "./harness/omp/library-api";
+import type { OmpSettingsCatalog, OmpSettingsRequest } from "./harness/omp/settings-api";
 import type { ForgeRequest, ForgeReply } from "./source-control-api";
-import type { OmpWorkspaceStatusRequest, OmpWorkspaceStatusReply } from "./omp-workspace-api";
+import type { OmpWorkspaceStatusRequest, OmpWorkspaceStatusReply } from "./projects/workspace-api";
 import type { WorkspaceToolsReply, WorkspaceToolsRequest } from "./workspace-tools-api";
 import type { ShownMediaReply, ShownMediaRequest } from "./shown-media-api";
 import type { ConversationToolsReply, ConversationToolsRequest } from "./conversation-tools-api";
@@ -20,7 +20,7 @@ import type { BotAutomationReply, BotAutomationRequest } from "./bot-automation-
 import type { VisualBrowserReply, VisualBrowserRequest } from "./visual-browser-api";
 import type { RyoportReply, RyoportRequest } from "./ryoku-native-api";
 import type { RyokuAgentReply, RyokuAgentRequest } from "./ryoku-agent-api";
-import type { OmpTranscriptMessage } from "./omp-transcript-api";
+import type { OmpTranscriptMessage } from "./chat/transcript-api";
 
 export interface AgentProvider {
   id: string;

@@ -1,4 +1,4 @@
-import type { ProwlActivity, ProwlReference } from "../../desktop/src/omp-transcript-api";
+import type { ProwlActivity, ProwlReference } from "../../desktop/src/chat/transcript-api";
 
 const tabularHeader = /^(?:- )?(?:[\w-]+)?\[\d+\]\{([\w,]+)\}:$/;
 const limit = 8;

@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { UserTimer } from "../../desktop/src/bot-automation-api";
 import type { Bot } from "../../desktop/src/model";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 const exec = promisify(execFile);
 const stamp = /^\w{3} (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?:\.\d+)?(?: .*)?$/;

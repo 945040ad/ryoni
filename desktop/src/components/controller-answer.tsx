@@ -5,7 +5,7 @@ import { controllerCards, type WorkerCard } from "../lib/controller-cards";
 import { permissionLabels, type Bot } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 import "./controller-answer.css";
 
 type Actions = { open: (bot: Bot) => void; configure?: (bot: Bot) => void; defaultModel?: string };

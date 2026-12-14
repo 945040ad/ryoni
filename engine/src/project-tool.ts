@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SecretSource } from "./agent-vault-transport";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { commandArguments, projectPolicy, projectSchema } from "./project-policy";
 
 const failure = () => new OmpError("Could not run this project tool. Check its command, proxy support and allowed route in Agent Vault.");

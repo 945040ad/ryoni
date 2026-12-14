@@ -9,7 +9,7 @@ import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Overlay } from "../ui/overlay";
 import { Textarea } from "../ui/textarea";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 import "./task-detail.css";
 
 export function TaskDetail({ workspace, task, close, change, remove, start, stop, schedule, openThread }: {

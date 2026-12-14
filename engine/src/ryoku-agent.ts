@@ -1,8 +1,8 @@
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import type { RyokuAgentAccess, RyokuAgentInfo, RyokuAgentManifest, RyokuCommandReference } from "../../desktop/src/ryoku-agent-api";
 import { approveConversationAction } from "./conversation-approvals";
-import { OmpError } from "./omp";
-import type { HostTool } from "./omp-host-tools";
+import { OmpError } from "./harness/omp/client";
+import type { HostTool } from "./chat/host-tools";
 import { localCommand } from "./ryoku-native";
 
 export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Tell the user before requesting an operation marked confirm and wait for their decision. Only use the desktop for the user's requested work.";

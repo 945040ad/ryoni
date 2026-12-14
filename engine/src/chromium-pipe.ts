@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { setTimeout as wait } from "node:timers/promises";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { runHome } from "./paths";
 
 type Response = { id?: number; result?: unknown; error?: { message?: string } };

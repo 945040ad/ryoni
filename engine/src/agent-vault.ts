@@ -9,7 +9,7 @@ import { boundedResult, checkedMetadata, checkedSecret, checkSession, expiry, ne
 import { matchesProject, projectVariables } from "./project-policy";
 import { runProjectTool } from "./project-tool";
 import { vaultStore } from "./agent-vault-store";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 
 type Link = BotAppConnection & { vaultId: string; account?: ComposioAccount };
 type Data = { sources: SecretSource[]; apps: Link[]; events: VaultEvent[] };

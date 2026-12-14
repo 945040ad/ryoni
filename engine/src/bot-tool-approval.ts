@@ -1,7 +1,7 @@
 import type { Bot, Thread } from "../../desktop/src/model";
 import { approveConversationAction } from "./conversation-approvals";
-import type { OmpClient, OmpFrame } from "./omp";
-import { approveOwnTool } from "./omp-host-tools";
+import type { OmpClient, OmpFrame } from "./harness/omp/client";
+import { approveOwnTool } from "./chat/host-tools";
 
 export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal) {
   const pending = new Map<string, AbortController>();

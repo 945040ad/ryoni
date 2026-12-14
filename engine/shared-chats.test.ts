@@ -8,7 +8,7 @@ import { newThread, type Workspace } from "../desktop/src/model";
 import { describeComposerMentions, messageTail, shareChats } from "./src/composer-mentions";
 import { answerConversationApproval, pendingConversationApprovals } from "./src/conversation-approvals";
 import { conversationTools, sharedChatTool } from "./src/conversation-tools";
-import { displayUserText, transcriptEntry } from "./src/omp-transcript";
+import { displayUserText, transcriptEntry } from "./src/chat/transcript";
 
 function workspaceWithChats() {
   const workspace = initialWorkspace();

@@ -5,7 +5,7 @@ import { engineHome } from "./paths";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ForgeChange, ForgeComment, ForgeDetail, ForgeItem, ForgeKind, ForgeReply, ForgeRepository, ForgeRequest } from "../../desktop/src/source-control-api";
-import { projectDirectory } from "./omp-projects";
+import { projectDirectory } from "./projects/projects";
 import { forgeImage } from "./forge-images";
 
 const exec = promisify(execFile);

@@ -4,7 +4,7 @@ import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isChatImageMimeType, maxChatImageBytes, maxChatImages, type ChatImageMimeType, type ChatImageRef, type OmpImage } from "../../desktop/src/chat-images-api";
 import type { Message } from "../../desktop/src/model";
-import { OmpError } from "./omp";
+import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
 import { attachmentData, localAttachmentPath } from "./attachment-context";
 

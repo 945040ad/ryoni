@@ -1,7 +1,7 @@
 import { ArrowSquareOutIcon, ImageSquareIcon } from "@phosphor-icons/react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
-import { OmpAnswerBody } from "./omp-transcript";
+import { OmpAnswerBody } from "./chat/transcript";
 
 const loadContext = createContext<EngineCall | undefined>(undefined);
 
