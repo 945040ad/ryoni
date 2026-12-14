@@ -12,7 +12,7 @@ import { rememberSecret, scrubSecrets } from "./secret-mask";
 const root = join(runHome, "secrets");
 const lifetime = 30 * 60_000;
 type Files = Map<string, string>;
-type Request = { origin: string; fields: SecretField[]; files?: Files };
+type Request = { origin: string; fields: SecretField[]; files?: Files; keep?: boolean; value?: string };
 const asking = new Map<string, Request>();
 const handedOut = new Map<string, Set<() => void>>();
 const answered = new Set<string>();
@@ -52,6 +52,12 @@ export async function answerSecretRequest(id: string, values: unknown) {
     return { ...field, value };
   });
   const files: Files = request.files = new Map();
+  if (request.keep) {
+    request.value = given[0].value;
+    rememberSecret(request.value);
+    answerConversationApproval(id, true);
+    return;
+  }
   try {
     await mkdir(root, { recursive: true, mode: 0o700 });
     for (const field of given) {
@@ -112,6 +118,15 @@ Use it only inside a command, for example "$(cat <file>)" or sudo -S -p '' <comm
   }
   return answer === undefined ? "Nobody answered within 30 minutes. Continue without it if you can. Otherwise finish, and say what you still need and why."
     : "The user declined. Do not ask for it again or look for it elsewhere. Continue without it, or say what cannot be done without it.";
+}
+
+/** One password for the engine's own use. It goes to the program that asked, never to a file or the model. */
+export async function askPassword(origin: ConversationApproval["origin"], reason: string, signal: AbortSignal) {
+  const id = randomUUID(), fields = readFields(undefined, "Password");
+  const request: Request = { origin: origin.id, fields, keep: true };
+  asking.set(id, request);
+  const allowed = await askOwner({ action: "secret", origin, target: "Password", detail: reason, secret: { fields, unseen: true } }, signal, id).finally(() => asking.delete(id));
+  return allowed ? request.value : undefined;
 }
 
 export const secretContext = "When you need a password, token, key or code that only the user has, call ryoni_secret. Never ask for one in chat. If the user pastes one anyway, do not repeat it.";

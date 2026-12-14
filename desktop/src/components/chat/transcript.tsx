@@ -35,7 +35,7 @@ const toolNames = new Map([
   ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
   ["ryoni_workspace", "List chats"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
   ["todo", "Update tasks"], ["ask", "Ask for input"],
-  ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
+  ["ryoni_doctor", "Ryoku doctor"], ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
 ]);
 const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
 

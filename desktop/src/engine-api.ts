@@ -49,6 +49,8 @@ export type EngineRequest =
   | { op: "update"; revision: number; workspace: Workspace }
   | { op: "draft"; botId: string; threadId?: string; text: string; files?: Attachment[]; background?: boolean }
   | { op: "send"; botId: string; threadId?: string; text: string; files?: Attachment[]; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
+  // Ryoku starts this when the owner presses Ask Doctor.
+  | { op: "doctor-start"; about?: "checks" | "update" }
   | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
   | { op: "paste-file"; text: string }
   | { op: "omp-prompt-history"; chatId: string; prompt: string }

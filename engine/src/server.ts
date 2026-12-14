@@ -30,7 +30,7 @@ import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { nextOccurrence, runnableTask, syncSchedule } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
-import { controllerBotId, newTask, newThread, permissionLabels, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
+import { controllerBotId, doctorBotId, newTask, newThread, permissionLabels, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
@@ -53,6 +53,7 @@ import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisu
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
+import { doctorAvailable, doctorRequest, doctorTool, withDoctor } from "./doctor";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
 import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
@@ -204,7 +205,7 @@ function normalizeForWrite(input: unknown, prior: Workspace) {
   }
   // Handed-over tasks move only through their own requests, so an older copy in a window cannot rewind one.
   const handed = prior.tasks.filter(t => t.flow && workspace.bots.some(b => b.id === t.botId));
-  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals,
+  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals, doctorAdded: prior.doctorAdded,
     tasks: [...workspace.tasks.filter(t => !t.assignment && !t.flow && !assigned.has(t.id) && !prior.tasks.some(p => p.flow && p.id === t.id)), ...handed, ...prior.tasks.filter(t => t.assignment)],
     routines: [...workspace.routines.filter(r => !r.goalId && !managed.has(r.id) && !assigned.has(r.taskId)), ...prior.routines.filter(r => r.goalId)] };
   return { ...next, routines: syncSchedule(next, prior) };
@@ -227,6 +228,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const codeIntelligence = !manager && (!work || handed) && prowlEnabled() && bot.capabilities.includes("knowledge") && await prowlAvailable();
       const machines = !manager && direct && ryoportEnabled() && await ryoportAvailable();
       const desktop = !manager && !work?.inbound && ryokuDesktopEnabled() && await ryokuAgentAvailable();
+      const doctor = bot.id === doctorBotId && !work?.inbound && await doctorAvailable();
       const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
       // A secret is only useful to a bot that can run commands.
       const secrets = direct && !manager && profile.permission !== "read-only";
@@ -239,8 +241,15 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
         return !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
       })] : [];
-      const tools = work && !handed ? (desktop ? () => desktopTools : undefined) : (cwd: string) => [
-        ...desktopTools,
+      // A scheduled check has nobody to approve a repair, so it only looks and reports.
+      const doctorTools = doctor ? [doctorTool(() => turnOrigin, () => {
+        const { workspace } = store.read();
+        const permission = workspace.threads.find(row => row.id === origin.id)?.permission ?? workspace.bots.find(row => row.id === bot.id)?.permission;
+        return !!work && !handed || !permission || permission === "read-only";
+      })] : [];
+      const ownTools = [...doctorTools, ...desktopTools];
+      const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
+        ...ownTools,
         showTool(() => ({ ...turnOrigin, cwd })),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
         ...(handed ? [] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, manager ? taskId => runTask(taskId, { quiet: true }) : undefined)),
@@ -255,9 +264,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
-        direct ? { context: manager ? "Only use the team management, assignment, conversation and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || machines || browserPreferences().agent ||
+        direct ? { context: manager ? "Only use the team management, assignment, conversation and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : desktop ? { context: ryokuAgentContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
+          : ownTools.length ? { context: desktop ? ryokuAgentContext : "Use ryoni_doctor to check this desktop.", interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     answered = !!reply;
@@ -573,6 +582,18 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ conflict: !applied });
     }
     case "draft": case "send": return createTurn(request);
+    case "doctor-start": {
+      if (!await doctorAvailable()) throw new OmpError("Doctor works on a Ryoku desktop, and Ryoku was not found here.");
+      const { title, text } = await doctorRequest(request.about);
+      const thread = await store.write(({ workspace }) => {
+        const next = withDoctor(workspace, true) ?? workspace;
+        // A second press while Doctor works on the same thing returns to it.
+        const working = next.threads.find(row => row.botId === doctorBotId && active.has(row.id) && row.messages.some(message => message.text === text));
+        const thread = working ?? { ...newThread(doctorBotId), title };
+        return { workspace: updateThread(next, thread), result: thread };
+      });
+      return active.has(thread.id) ? result({ threadId: thread.id }) : createTurn({ op: "send", botId: doctorBotId, threadId: thread.id, text });
+    }
     case "conversation-approval": {
       const pending = pendingConversationApprovals().find(row => row.id === request.approvalId);
       if (pending?.action === "vault" || pending?.vault) botApps.requireOwner(request.vaultOwner);
@@ -806,6 +827,7 @@ const server = createServer(async (request, response) => {
   }
 });
 await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
+if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: withDoctor(workspace), result: undefined }));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
 
 async function shutdown() {

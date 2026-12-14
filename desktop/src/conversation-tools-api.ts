@@ -6,12 +6,12 @@ export interface ConversationApproval {
   id: string;
   vault?: boolean;
   projectTool?: ProjectTool & { method: string; endpoint: string; header: string; arguments?: string };
-  action: "vault" | "team" | "configure" | "read" | "create" | "rename" | "draft" | "send" | "settle" | "snooze" | "wake" | "schedule" | "hire" | "assign" | "tool" | "connector-access" | "ryoport" | "ryoport-view" | "ryoku-desktop" | "show" | "secret";
+  action: "vault" | "team" | "configure" | "read" | "create" | "rename" | "draft" | "send" | "settle" | "snooze" | "wake" | "schedule" | "hire" | "assign" | "tool" | "connector-access" | "ryoport" | "ryoport-view" | "ryoku-desktop" | "doctor" | "show" | "secret";
   origin: { id: string; title: string; kind: "project" | "bot"; fullAccess?: boolean };
   target: string;
   detail?: string;
-  /** What to ask for. The values themselves only travel in `secret-answer`. */
-  secret?: { url?: string; fields: SecretField[] };
+  /** What to ask for. The values themselves only travel in `secret-answer`, and the agent never gets an `unseen` one. */
+  secret?: { url?: string; fields: SecretField[]; unseen?: boolean };
 }
 
 export type ConversationToolsRequest =

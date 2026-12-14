@@ -18,7 +18,7 @@ export function approveOwnTool(client: OmpClient, frame: OmpFrame) {
   if (frame.type !== "extension_ui_request" || frame.method !== "select" || frame.approval !== true || !Array.isArray(frame.options)) return false;
   const text = [frame.title, frame.message].filter(value => typeof value === "string").join("\n");
   const value = ["Approve Once", "Approve"].find(option => (frame.options as unknown[]).includes(option));
-  if (!value || !/^Allow tool: ryoni_(show|secret)(\nArguments:|$)/.test(text)) return false;
+  if (!value || !/^Allow tool: ryoni_(show|secret|doctor)(\nArguments:|$)/.test(text)) return false;
   client.send({ id: frame.id, type: "extension_ui_response", value });
   return true;
 }

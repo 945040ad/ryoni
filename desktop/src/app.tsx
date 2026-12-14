@@ -63,6 +63,7 @@ export function App() {
   const { workspace, live, setWorkspace, active, error, conversationApprovals, call } = useWorkspace();
   const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
   const host = useRyokuNative(workspace.preferences.ryoku, workspace.theme);
+  const linked = useRef(false); // something outside asked for a conversation, so the first screen must not move on from it
   const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
   const [environment] = useState(() => window.ryoni?.currentEnvironment());
   const [goalView, setGoalView] = useState<GoalView>();
@@ -178,6 +179,7 @@ export function App() {
         return { ...state, selectedBot: botId,
           selectedThreads: known ? { ...state.selectedThreads, [botId]: threadId } : state.selectedThreads };
       });
+      linked.current = true;
       setActivity("chats");
       setFile(undefined);
       const prompt = link.prompt && destination?.messages.find(message => message.id === link.prompt && message.role === "user");
@@ -540,7 +542,7 @@ export function App() {
   if (welcome) return <RyokuHost value={host}><Welcome replay={welcome === "replay"} finish={connect => {
     showIntro(null);
     if (connect) setEditor({ type: "settings", section: "credentials" });
-    else if (welcome === "first") selectActivity("bots");
+    else if (welcome === "first" && !linked.current) selectActivity("bots");
   }} /></RyokuHost>;
 
   const openedTask = editor?.type === "task" ? workspace.tasks.find(item => item.id === editor.task.id) : undefined;

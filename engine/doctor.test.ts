@@ -1,0 +1,86 @@
+import { strict as assert } from "node:assert";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import test, { after } from "node:test";
+
+const root = await mkdtemp(join(tmpdir(), "ryoni-doctor-"));
+process.env.RYONI_ENGINE_HOME = join(root, "engine");
+process.env.XDG_STATE_HOME = join(root, "state");
+process.env.XDG_RUNTIME_DIR = join(root, "run");
+process.env.PATH = join(root, "bin") + delimiter + process.env.PATH;
+const { doctorAvailable, doctorRequest, doctorTool, runRepair, withDoctor } = await import("./src/doctor");
+const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
+const { answerSecretRequest } = await import("./src/secret-requests");
+const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
+const { doctorBotId } = await import("../desktop/src/model");
+after(() => rm(root, { recursive: true, force: true }));
+
+// Stands in for `ryoku doctor`: one finding, whose repair wants the password "open sesame".
+await Promise.all(["bin", "state/ryoku", "run"].map(name => mkdir(join(root, name), { recursive: true })));
+const finding = { id: "boot-images", name: "boot images", status: "todo", detail: "one image is stale" };
+await writeFile(join(root, "bin/ryoku"), `#!/usr/bin/env bash
+case "$*" in
+  *--json*) echo '[${JSON.stringify(finding)}]';;
+  *--events*)
+    echo '{"event":"password"}'; again=false
+    while IFS= read -r p; do
+      [ "$p" = "open sesame" ] && { echo '{"event":"line","text":"rebuilt"}'; echo '{"event":"finding","finding":${JSON.stringify({ ...finding, status: "fixed" })}}'; echo '{"event":"done","ok":true}'; exit; }
+      [ -z "$p" ] && { echo '{"event":"finding","finding":${JSON.stringify({ ...finding, status: "warn" })}}'; echo '{"event":"done","ok":true}'; exit; }
+      echo '{"event":"password","again":true}'
+    done;;
+esac
+`, { mode: 0o755 });
+const origin = { id: "t1", title: "Doctor", kind: "bot" as const };
+const asked = async (action: string) => {
+  for (let turn = 0; turn < 200; turn++) {
+    const row = pendingConversationApprovals().find(item => item.action === action);
+    if (row) return row;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(`${action} was never asked`);
+};
+
+test("Doctor is added once, and stays away after the owner deletes it", async () => {
+  assert.equal(await doctorAvailable(), true);
+  const first = withDoctor(initialWorkspace())!;
+  assert.equal(first.bots.filter(bot => bot.id === doctorBotId).length, 1);
+  assert.equal(first.bots.find(bot => bot.id === doctorBotId)!.provider, "auto");
+  assert.equal(withDoctor(first), undefined);
+  const gone = normalizeWorkspace({ ...first, bots: first.bots.filter(bot => bot.id !== doctorBotId) })!;
+  assert.equal(withDoctor(gone), undefined);
+  assert.ok(withDoctor(gone, true)!.bots.some(bot => bot.id === doctorBotId));
+});
+
+test("a repair asks, takes the password in a private card, and never returns it", async () => {
+  const tool = doctorTool(() => origin, () => false);
+  const job = tool.run({ action: "repair", id: "boot-images" }, new AbortController().signal);
+  const approval = await asked("doctor");
+  assert.deepEqual([approval.target, approval.detail], ["boot images", "one image is stale"]);
+  answerConversationApproval(approval.id, true);
+  await answerSecretRequest((await asked("secret")).id, { value: "wrong one" });
+  const second = await asked("secret");
+  assert.match(second.detail ?? "", /not accepted/);
+  await answerSecretRequest(second.id, { value: "open sesame" });
+  const said = String(await job);
+  assert.equal(JSON.parse(said).repaired, true);
+  assert.doesNotMatch(said, /sesame/);
+});
+
+test("a declined password, a read-only chat and a bad id change nothing", async () => {
+  const signal = new AbortController().signal;
+  assert.equal(JSON.parse(await runRepair("boot-images", async () => undefined, signal)).repaired, false);
+  await assert.rejects(doctorTool(() => origin, () => true).run({ action: "repair", id: "boot-images" }, signal), /read-only/);
+  await assert.rejects(doctorTool(() => origin, () => false).run({ action: "repair", id: "--dismiss" }, signal), /id of a finding/);
+  await assert.rejects(doctorTool(() => origin, () => false).run({ action: "evidence", source: "service", unit: "--all" }, signal), /unit name/);
+});
+
+test("Ask Doctor carries the open findings, or why the update failed", async () => {
+  assert.match((await doctorRequest("checks")).text, /Check this computer/);
+  await writeFile(join(root, "state/ryoku/doctor.json"), JSON.stringify({ at: 1, findings: [finding, { ...finding, id: "x", status: "ok" }] }));
+  const { text } = await doctorRequest("checks");
+  assert.match(text, /found a problem/);
+  assert.match(text, /- boot images: one image is stale/);
+  await writeFile(join(root, "run/ryoku-update.json"), JSON.stringify({ phase: "error", label: "Installing packages", error: "conflicting files" }));
+  assert.match((await doctorRequest("update")).text, /Installing packages: conflicting files/);
+});

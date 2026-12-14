@@ -33,6 +33,8 @@ Open [Settings → Agent Vault](docs/AGENT-VAULT.md) to connect Composio apps, s
 
 In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.
 
+**Doctor** · On a Ryoku desktop, Ryoni comes with Doctor, a bot that repairs it. **Ask Doctor** in **Ryoku Hub → System check**, or `ryoku doctor --ask`, opens a chat with what is wrong. Doctor uses the model you chose for bots. It asks before each repair, and your password goes straight to the repair, never to the model. Delete Doctor and it stays gone until you ask for it again.
+
 New workspaces start with Controller. The teams above and the sample dashboard below are examples. No accounts, conversations or usage history come with the app.
 
 ![Ryoni dashboard with sample usage enabled](docs/dashboard.png)

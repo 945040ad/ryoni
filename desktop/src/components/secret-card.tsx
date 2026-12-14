@@ -40,7 +40,7 @@ export function SecretCard({ approval, count, placement, call }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mayAnswer = useSettled(approval.id);
-  const { url, fields } = approval.secret!;
+  const { url, fields, unseen } = approval.secret!;
 
   async function send(request: () => ReturnType<EngineCall>, failed: () => void = () => undefined) {
     if (sending.current) return;
@@ -77,12 +77,12 @@ export function SecretCard({ approval, count, placement, call }: {
         <div className="secret-fields">
           {fields.map(field => <SecretInput key={field.name} field={field} label={fields.length === 1 ? approval.target : undefined} describedBy={noteId} disabled={busy} />)}
         </div>
-        <small id={noteId}>Kept in a temporary file the agent can read until this turn ends.</small>
+        <small id={noteId}>{unseen ? "Goes straight to the repair. The agent never sees it, and it is not saved." : "Kept in a temporary file the agent can read until this turn ends."}</small>
         {error && <p role="alert">{error}</p>}
       </div>
       <footer><Button type="button" size="compact" variant="ghost-muted" disabled={busy}
         onClick={event => { if (mayAnswer(event)) void send(() => call({ op: "conversation-approval", approvalId: approval.id, allow: false })); }}>Decline</Button>
-        <Button type="submit" size="compact" disabled={busy}>Save</Button></footer>
+        <Button type="submit" size="compact" disabled={busy}>{unseen ? "Continue" : "Save"}</Button></footer>
     </form>
   </section>;
 }

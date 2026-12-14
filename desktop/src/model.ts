@@ -53,6 +53,7 @@ export const defaultPreferences: Preferences = {
 };
 
 export const controllerBotId = "controller";
+export const doctorBotId = "doctor";
 
 // Earlier versions stored read-only on Controller but prompted for every management action.
 export const botAccess = (bot: Bot) => bot.id === controllerBotId && bot.permission === "read-only" ? "ask" : bot.permission;
@@ -196,6 +197,8 @@ export interface Workspace {
   ompDrafts?: Record<string, string>;
   /** Chats the owner shared, by the conversation that may read them. Only the engine changes this. */
   sharedChats?: Record<string, SharedChat[]>;
+  /** Ryoni gave this Ryoku desktop its Doctor. Only the engine changes this. */
+  doctorAdded?: boolean;
 }
 
 export function newBot(): Bot {

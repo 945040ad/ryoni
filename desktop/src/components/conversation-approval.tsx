@@ -17,10 +17,12 @@ const actions: Record<ConversationApproval["action"], string> = {
   ryoport: "Approve a Ryoport action?",
   "ryoport-view": "Open the guest view?",
   "ryoku-desktop": "Approve a desktop action?",
+  doctor: "Repair this?",
   show: "Show this file?", secret: "A secret is needed",
 };
 
-export const approvalTitle = (approval: ConversationApproval) => approval.projectTool ? "Run this project tool?" : actions[approval.action];
+export const approvalTitle = (approval: ConversationApproval) => approval.projectTool ? "Run this project tool?"
+  : approval.action === "doctor" ? `Repair ${approval.target}?` : actions[approval.action];
 
 /** True for a click made after the question on screen has been there long enough to read. */
 export function useSettled(question: string) {
