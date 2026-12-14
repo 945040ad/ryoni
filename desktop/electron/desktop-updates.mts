@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { cachedRelease, downloadRelease, installation, latestRelease, newer, releasePage, type Installation, type Release } from "./desktop-release.mjs";
+import { sourceCopy } from "./source-copy.mjs";
 
 const run = promisify(execFile);
 const day = 86_400_000;
@@ -62,7 +63,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
     change({ phase: "checking", error: undefined });
     try {
       const manifest = JSON.parse(await readFile(join(root, "desktop/package.json"), "utf8"));
-      const next = await latestRelease(kind, manifest.releaseBranch === "unstable-dev");
+      const next = await latestRelease(kind, (kind === "development" ? (await sourceCopy(root)).branch !== "main" : manifest.releaseBranch === "unstable-dev"));
       release = kind !== "development" && newer(next.version, state.current) ? next : undefined;
       if (release && kind === "user") download = await cachedRelease(base, release).catch(() => undefined);
       change({ latest: next.version, phase: download ? "ready" : release ? "available" : "idle",

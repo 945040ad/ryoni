@@ -4,9 +4,11 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { app, ipcMain } from "electron";
+import { sourceCopy } from "./source-copy.mjs";
 
 const run = promisify(execFile);
-const release = join(import.meta.dirname, "../../release/omp-install.sh");
+const root = join(import.meta.dirname, "../..");
+const release = join(root, "release/omp-install.sh");
 const day = 86_400_000;
 const stable = "https://build.stencil.so/api/products/omp/latest/linux-x86_64?channel=stable";
 
@@ -89,9 +91,9 @@ export function registerUpdates(renderer: string) {
       await write;
     } else if (action === "check") await check();
     else if (action !== "read") throw new Error("Invalid update option.");
-    const [omp, prowl, rtk, usage] = await Promise.all([version("omp", "--version"), version("prowl", "--version"),
+    const [source, omp, prowl, rtk, usage] = await Promise.all([existsSync(join(root, "desktop/src")) ? sourceCopy(root).then(copy => copy.name) : undefined, version("omp", "--version"), version("prowl", "--version"),
       process.env.RYONI_RTK && version(process.env.RYONI_RTK, "--version"), rtkUsage()]);
-    return { version: app.getVersion(), omp, prowl, rtk, usage, rtkDisabled: process.env.RTK_DISABLED === "1",
+    return { version: app.getVersion(), source, omp, prowl, rtk, usage, rtkDisabled: process.env.RTK_DISABLED === "1",
       automatic, pending: !!pending, lastCheck, message };
   });
 }

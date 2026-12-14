@@ -31,7 +31,7 @@ test("only a newer stable release on Ryoni's desktop channel is eligible", () =>
 
 test("a build from the unstable branch takes the newest prerelease and others never see one", async t => {
   const unstable = { ...metadata, prerelease: true };
-  const list = [{ ...unstable, draft: true, tag_name: "ryoni-v0.1.12" }, { ...metadata, tag_name: "ryoni-v0.1.11" }, unstable];
+  const list = [{ ...unstable, draft: true, tag_name: "ryoni-v0.1.12" }, { ...metadata, tag_name: "ryoni-v0.1.11" }, { ...unstable, tag_name: "ryoni-v0.1.9" }, unstable];
   t.mock.method(globalThis, "fetch", async (url: string) => Response.json(url.endsWith("/latest") ? metadata : list));
   assert.deepEqual(await latestRelease("user", true), release);
   assert.deepEqual(await latestRelease("user"), release);

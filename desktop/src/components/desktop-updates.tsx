@@ -42,13 +42,13 @@ function summary(s: UpdateState) {
   if (s.phase === "installing") return "Installing Ryoni…";
   if (s.phase === "restarting") return "Restarting Ryoni…";
   if (s.phase === "available") return "Update available";
-  if (s.kind === "development") return "Development build";
+  if (s.kind === "development") return "Runs from source";
   if (s.error || !s.lastCheck) return "Ryoni updates";
   return "Ryoni is up to date";
 }
 
 function detail(s: UpdateState) {
-  if (s.phase === "checking") return "Looking for a stable release on GitHub.";
+  if (s.phase === "checking") return "Looking for a release on GitHub.";
   if (s.phase === "downloading") return size(s.received) + " of " + size(s.size);
   if (s.phase === "ready") return "Verified. Install when chats are idle.";
   if (s.phase === "installing") return s.kind === "hub" ? "Approve the Ryoku prompt to continue." : "Keep this window open while Ryoni installs.";
@@ -59,9 +59,9 @@ function detail(s: UpdateState) {
     if (s.kind === "manual") return "Download the new bundle from GitHub.";
     return size(s.size) + " · You choose when to restart.";
   }
-  if (s.kind === "development") return (s.latest ? "Latest release v" + s.latest + ". " : "") + "This copy updates from source.";
+  if (s.kind === "development") return (s.latest ? "Newest published build: v" + s.latest + ". " : "") + "This copy changes when its source folder is pulled and built.";
   return s.lastCheck ? "Last checked " + new Date(s.lastCheck).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-    : "Check for stable releases on GitHub.";
+    : "Check for releases on GitHub.";
 }
 
 function Actions({ state: s, request }: { state: UpdateState; request: Request }) {

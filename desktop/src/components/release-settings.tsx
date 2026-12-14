@@ -9,7 +9,7 @@ import { DesktopUpdateSettings } from "./desktop-updates";
 import "./release-settings.css";
 
 export type RuntimeInfo = {
-  version: string; omp?: string; prowl?: string; automatic: boolean; pending: boolean;
+  version: string; source?: string; omp?: string; prowl?: string; automatic: boolean; pending: boolean;
   rtk?: string; rtkDisabled?: boolean; usage?: { commands: number; saved: number };
   lastCheck: number; message: string;
 };
@@ -86,7 +86,7 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
   return <>
     <div className="ry-about">
       <span className="rail-mark" />
-      <div><h2>Ryoni {info && <span>v{info.version}</span>}</h2><p>Desktop for coding agents · Linux x86-64</p></div>
+      <div><h2>Ryoni {info && <span>{info.source ?? `v${info.version}`}</span>}</h2><p>Desktop for coding agents · Linux x86-64</p></div>
       <Button variant="outline" size="sm" onClick={welcome}>Show welcome</Button>
     </div>
     <DesktopUpdateSettings />

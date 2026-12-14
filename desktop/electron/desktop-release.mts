@@ -64,8 +64,11 @@ export async function latestRelease(kind: Installation, unstable = false) {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "Ryoni-Desktop" } });
   if (!response.ok) throw new Error("Release service unavailable.");
   const found: unknown = await response.json();
-  const newest = unstable && Array.isArray(found) ? found.find(item => item?.prerelease === true && item.draft === false) : found;
-  return parseRelease(newest, kind, unstable);
+  if (!unstable || !Array.isArray(found)) return parseRelease(found, kind, unstable);
+  // GitHub puts v0.1.9 before v0.1.10 when both came out on the same day.
+  const number = (item: { tag_name?: unknown }) => String(item.tag_name).replace("ryoni-v", "");
+  const builds = found.filter(item => item?.prerelease === true && item.draft === false && versionPattern.test(number(item)));
+  return parseRelease(builds.reduce((best, item) => best && !newer(number(item), number(best)) ? best : item, undefined), kind, unstable);
 }
 
 const pendingArchive = (base: string) => join(base, ".ryoni-update.tar.gz");
