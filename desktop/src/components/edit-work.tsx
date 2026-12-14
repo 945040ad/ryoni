@@ -7,39 +7,6 @@ import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
 import { Textarea } from "../ui/textarea";
 
-export function TaskEditor({ task, bots, close, save }: { task: Task; bots: Bot[]; close: () => void; save: (task: Task, start: boolean) => void }) {
-  const [draft, setDraft] = useState(task);
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!draft.title.trim() || !draft.botId) return;
-    save({ ...draft, title: draft.title.trim(), detail: draft.detail.trim() }, (event.nativeEvent as SubmitEvent).submitter?.dataset.start === "true");
-  }
-
-  return (
-    <Overlay title="New task" open close={close} footer={
-      <>
-        <Button form="task-editor" type="submit" variant="outline" disabled={!draft.title.trim()}>Add to Planned</Button>
-        <Button form="task-editor" type="submit" data-start="true" disabled={!draft.title.trim() || bots.find(bot => bot.id === draft.botId)?.paused}>Create and run</Button>
-      </>
-    }>
-      <form id="task-editor" className="settings-fields" onSubmit={submit}>
-        <label className="field"><span>Title</span>
-          <input autoFocus required maxLength={100} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} />
-        </label>
-        <label className="field"><span>Instructions</span>
-          <Textarea rows={4} aria-label="Instructions" placeholder="What should the bot do? Say what a good result looks like." value={draft.detail} onChange={event => setDraft({ ...draft, detail: event.target.value })} />
-        </label>
-        <label className="field"><span>Assign to</span>
-          <ChoiceSelect aria-label="Assign to" value={draft.botId} onValueChange={botId => setDraft({ ...draft, botId, threadId: undefined, messageId: undefined })}>
-            {bots.map(bot => <option value={bot.id} key={bot.id}>{bot.name}{bot.paused ? " (paused)" : ""}</option>)}
-          </ChoiceSelect>
-        </label>
-      </form>
-    </Overlay>
-  );
-}
-
 export function RoutineEditor({ routine, tasks, owners, existing, close, save, remove }: {
   routine: Routine; tasks: Task[]; owners?: Bot[]; existing: boolean; close: () => void;
   save: (routine: Routine, title?: string, prompt?: string) => Promise<boolean>; remove: () => void;

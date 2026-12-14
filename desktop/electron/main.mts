@@ -21,6 +21,7 @@ import { SshFileTransfer } from "./ssh-file-transfer.mjs";
 import { SshEnvironments } from "./ssh-environments.mjs";
 import { clipboardVideo, sampleVideo, type VideoSource } from "./video-frames.mjs";
 import { registerVoiceIpc } from "./voice.mjs";
+import { keepShownFrames, registerShownMedia } from "./shown-media.mjs";
 
 const directory = import.meta.dirname;
 const index = fileURLToPath(new URL("../dist/index.html", import.meta.url));
@@ -242,6 +243,7 @@ function openWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", event => event.preventDefault());
+  keepShownFrames(window);
   window.webContents.session.setPermissionCheckHandler((contents, permission, origin, details) =>
     // A notification check names only the origin. This session loads no other page.
     permission === "notifications" ? (!contents || contents === window?.webContents) && origin.startsWith("file://") :
@@ -354,6 +356,12 @@ if (!app.requestSingleInstanceLock()) {
 
   ipcMain.on("ryoni:unwatch-omp-chat", (event, key: unknown) => {
     if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:omp-live", key);
+  });
+  ipcMain.on("ryoni:watch-workspace", (event, _id: unknown, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl && typeof key === "number" && Number.isSafeInteger(key)) watchEngine(event.sender, "ryoni:workspace-live", key, ["watch-workspace"]);
+  });
+  ipcMain.on("ryoni:unwatch-workspace", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:workspace-live", key);
   });
   ipcMain.on("ryoni:watch-visual", (event, scope: unknown, key: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || typeof scope !== "string" || !/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(scope) ||
@@ -569,6 +577,7 @@ if (!app.requestSingleInstanceLock()) {
     registerUpdates(rendererUrl);
     registerDesktopUpdates(rendererUrl, () => window, lockWorkspace, pauseForRestart);
     registerVoiceIpc(rendererUrl, new SshVoice(ssh));
+    registerShownMedia(rendererUrl, () => ssh.active ? ssh.socket() : localSocket(), () => window);
     openWindow();
   });
   app.on("before-quit", event => {

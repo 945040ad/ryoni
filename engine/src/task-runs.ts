@@ -1,6 +1,7 @@
 import type { EngineRequest } from "../../desktop/src/engine-api";
-import { controllerBotId, newTask, replaceById, type Task, type Workspace } from "../../desktop/src/model";
+import { controllerBotId, replaceById, type Task, type Workspace } from "../../desktop/src/model";
 import { OmpError } from "./omp";
+import { closeFlow, createFlow, stopFlow } from "./task-flow";
 
 export function beginRun(task: Task, threadId: string): Task {
   return { ...task, status: "working", running: { at: Date.now(), threadId } };
@@ -32,15 +33,20 @@ export function changeBotWork(workspace: Workspace, request: Extract<EngineReque
     const task = workspace.tasks.find(item => item.id === request.taskId);
     if (!task || task.assignment || task.running) throw new OmpError("This task cannot be changed right now.");
     if (request.status !== "planned" && request.status !== "done") throw new OmpError("Choose a task status.");
+    if (task.flow) return { result: task.id, workspace: request.status === "done" ? closeFlow(workspace, task.id) : stopFlow(workspace, task.id) };
     return { result: task.id, workspace: { ...workspace, tasks: replaceById(workspace.tasks, { ...task, status: request.status }) } };
+  }
+  if (request.action === "add") {
+    const title = typeof request.title === "string" ? request.title.trim().slice(0, 240) : "";
+    const detail = typeof request.detail === "string" ? request.detail.trim() : "";
+    if (!title) throw new OmpError("Give the task a title.");
+    const made = createFlow(workspace, { text: `${title}\n\n${detail}`, botId: request.botId });
+    return request.start === false ? { ...made, workspace: stopFlow(made.workspace, made.result) } : made;
   }
   const bot = workspace.bots.find(item => item.id === request.botId);
   if (!bot || bot.id === controllerBotId) throw new OmpError("Choose a worker.");
   if (request.action === "pause") {
     return { result: undefined, workspace: { ...workspace, bots: replaceById(workspace.bots, { ...bot, paused: request.paused === true || undefined }) } };
   }
-  const title = typeof request.title === "string" ? request.title.trim().slice(0, 240) : "";
-  if (request.action !== "add" || !title) throw new OmpError("Give the task a title.");
-  const task = { ...newTask(bot.id), title, detail: typeof request.detail === "string" ? request.detail.trim().slice(0, 24_000) : "" };
-  return { result: task.id, workspace: { ...workspace, tasks: replaceById(workspace.tasks, task) } };
+  throw new OmpError("Choose a bot action.");
 }

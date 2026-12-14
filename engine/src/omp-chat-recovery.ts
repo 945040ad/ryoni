@@ -14,10 +14,11 @@ const agentName = /^[\w.-]{1,180}$/;
 let configured = false;
 let shuttingDown = false;
 
+/** Settings every Ryoni chat adds to OMP's own. Reading another chat asks through Ryoni, which knows what the owner shared, so OMP need not ask first. */
 export function continuationConfig() {
   if (!configured) {
     mkdirSync(engineHome, { recursive: true, mode: 0o700 });
-    writeFileSync(overlay + ".tmp", "goal:\n  continuationModes: [rpc]\n", { mode: 0o600 });
+    writeFileSync(overlay + ".tmp", "goal:\n  continuationModes: [rpc]\ntools:\n  approval:\n    ryoni_inspect_conversation: allow\n", { mode: 0o600 });
     renameSync(overlay + ".tmp", overlay);
     configured = true;
   }

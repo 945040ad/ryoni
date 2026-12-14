@@ -1,8 +1,10 @@
 import { FolderOpenIcon, GlobeIcon, KeyIcon, ShieldCheckIcon as ShieldCheck, TerminalWindowIcon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
+import { justTyped, mayAnswer } from "../lib/typing-guard";
 import { Button } from "../ui/button";
+import { SecretCard } from "./secret-card";
 import "./conversation-approval.css";
 
 const actions: Record<ConversationApproval["action"], string> = {
@@ -15,29 +17,30 @@ const actions: Record<ConversationApproval["action"], string> = {
   ryoport: "Approve a Ryoport action?",
   "ryoport-view": "Open the guest view?",
   "ryoku-desktop": "Approve a desktop action?",
+  show: "Show this file?", secret: "A secret is needed",
 };
 
 export const approvalTitle = (approval: ConversationApproval) => approval.projectTool ? "Run this project tool?" : actions[approval.action];
 
-/** True once the question on screen has been there long enough to read. The next one takes the same place, so a double click must not answer it. */
-export function useSettled(question: string): RefObject<boolean> {
-  const settled = useRef(false);
-  useEffect(() => {
-    settled.current = false;
-    const timer = window.setTimeout(() => { settled.current = true; }, 450);
-    return () => window.clearTimeout(timer);
-  }, [question]);
-  return settled;
+/** True for a click made after the question on screen has been there long enough to read. */
+export function useSettled(question: string) {
+  const shown = useRef({ at: Infinity, typing: false });
+  useEffect(() => { shown.current = { at: Date.now(), typing: justTyped() }; }, [question]);
+  return (event: { detail: number }) => mayAnswer(shown.current, event);
 }
 
-export function ConversationApprovalNotice({ approval, count, inline, call, onApproved }: {
-  approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void;
-}) {
+type NoticeProps = { approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void };
+
+export function ConversationApprovalNotice(props: NoticeProps) {
+  return props.approval.secret ? <SecretCard {...props} placement={props.inline ? "chat" : "floating"} /> : <ApprovalNotice {...props} />;
+}
+
+function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticeProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const settled = useSettled(approval.id);
-  async function decide(allow: boolean) {
-    if (!settled.current) return;
+  async function decide(allow: boolean, event: { detail: number }) {
+    if (!settled(event)) return;
     setPending(true);
     const reply = await call({ op: "conversation-approval", approvalId: approval.id, allow });
     if (!reply) setError(true);
@@ -63,7 +66,7 @@ export function ConversationApprovalNotice({ approval, count, inline, call, onAp
       </> : approval.detail && <div className="conversation-approval-detail">{approval.detail}</div>}
       {error && <p role="alert">Could not save this decision. Try again.</p>}
     </div>
-    <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={() => void decide(false)}>Deny</Button>
-      <Button type="button" size="compact" disabled={pending} onClick={() => void decide(true)}>{approval.action.startsWith("ryoport") || approval.action === "ryoku-desktop" ? "Approve once" : "Allow once"}</Button></footer>
+    <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={event => void decide(false, event)}>Deny</Button>
+      <Button type="button" size="compact" disabled={pending} onClick={event => void decide(true, event)}>{approval.action.startsWith("ryoport") || approval.action === "ryoku-desktop" ? "Approve once" : "Allow once"}</Button></footer>
   </section>;
 }

@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   desktopRecovery: (key: string, value?: string | null) => ipcRenderer.sendSync("ryoni:desktop-recovery", key, value),
   engine: (request: object) => ipcRenderer.invoke("ryoni:engine", request),
   watchOmpChat: (id: string, receive: (state: unknown) => void, kind?: "bot") => watch("ryoni:omp-live", "omp-chat", id, receive, kind),
+  watchWorkspace: (receive: (state: unknown) => void) => watch("ryoni:workspace-live", "workspace", "", receive),
   watchVisualBrowser: (scope: string, receive: (state: unknown) => void) => watch("ryoni:visual-live", "visual", scope, receive),
   watchMachine: (name: string, receive: (state: unknown) => void) => watch("ryoni:machine-live", "machine", name, receive),
   watchTerminal: (id: string, receive: (frame: unknown) => void) => watch("ryoni:terminal-live", "terminal", id, receive),
@@ -74,6 +75,7 @@ contextBridge.exposeInMainWorld("ryoni", {
     ipcRenderer.on("ryoni:voice-download", listener);
     return () => ipcRenderer.removeListener("ryoni:voice-download", listener);
   },
+  saveShown: (id: string, title: string): Promise<boolean | undefined> => ipcRenderer.invoke("ryoni:save-shown", id, title),
   openDocumentLink: (url: string): Promise<boolean> => ipcRenderer.invoke("ryoni:open-document-link", url),
   openGitHubPage: (url: string): Promise<boolean> => ipcRenderer.invoke("ryoni:open-github-page", url),
   workspaceEditors: (): Promise<string[]> => ipcRenderer.invoke("ryoni:workspace-editors"),

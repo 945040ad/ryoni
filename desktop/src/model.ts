@@ -3,7 +3,9 @@ import type { BotCharacter } from "./bot-characters";
 import type { OmpThreadState } from "./omp-thread-state";
 import type { OmpTranscriptMessage } from "./omp-transcript-api";
 import type { ChatImageRef } from "./chat-images-api";
+import type { ComposerMentionOption, SharedChat } from "./composer-mentions-api";
 import type { VisualBrowserPreferences } from "./visual-browser-api";
+import type { TaskFlow } from "./task-flow-api";
 import type { RyokuPreferences } from "./ryoku-native-api";
 
 export const icons = ["bot", "disk", "memory", "radar", "focus", "shield", "terminal", "wrench", "network", "book", "flame", "compass"] as const;
@@ -92,6 +94,9 @@ export interface Message {
   tool?: "storage-review";
   run?: "manual" | "scheduled" | "connector";
   failed?: boolean;
+  /** What the owner attached to this message. */
+  references?: ComposerMentionOption[];
+  skill?: { name: string; text: string };
 }
 
 export interface Thread {
@@ -123,6 +128,8 @@ export interface Task {
   action?: "storage-review" | "prompt";
   /** Set while the engine is running this task. */
   running?: { at: number; threadId: string };
+  /** Set when the owner handed the task over, so Controller finds the bot and checks the result. */
+  flow?: TaskFlow;
 }
 
 export const cadences = ["Hourly", "Daily", "Weekdays", "Weekly", "Once", "Cron", "RRULE"] as const;
@@ -185,6 +192,8 @@ export interface Workspace {
   ompThreadStates?: Record<string, OmpThreadState>;
   ompChatAccess?: Record<string, ProjectChatAccess>;
   ompDrafts?: Record<string, string>;
+  /** Chats the owner shared, by the conversation that may read them. Only the engine changes this. */
+  sharedChats?: Record<string, SharedChat[]>;
 }
 
 export function newBot(): Bot {

@@ -1,0 +1,53 @@
+import type { Task, Workspace } from "./model";
+
+/** Where a handed-over task is. The owner never sets this by hand, the bots move it. */
+export const stageLabels = {
+  assign: "Finding a bot", ready: "Up next", work: "Working", check: "Checking", parts: "In parts",
+  ask: "Needs you", held: "Stopped", done: "Done",
+} as const;
+export type TaskStage = keyof typeof stageLabels;
+
+export interface TaskNote {
+  at: number;
+  kind: "created" | "assigned" | "hired" | "split" | "started" | "reported" | "returned" | "accepted" | "asked" | "answered" | "stopped" | "failed";
+  botId?: string;
+  text?: string;
+}
+
+export interface TaskFlow {
+  stage: TaskStage;
+  /** The owner's own words. Controller rewrites the title and the brief, never this. */
+  request: string;
+  /** Why Controller chose this bot. */
+  reason?: string;
+  criteria?: string;
+  /** Folder the work happens in. */
+  project?: string;
+  parentId?: string;
+  /** Parts that must finish first. */
+  after?: string[];
+  tries: number;
+  report?: string;
+  feedback?: string;
+  question?: string;
+  answer?: string;
+  /** The bot was created for this task. */
+  hired?: boolean;
+  /** Finished, and the owner has not opened the result. */
+  fresh?: boolean;
+  log: TaskNote[];
+}
+
+export type TaskFlowRequest =
+  | { op: "task-create"; text: string; botId?: string; project?: string }
+  | { op: "task-answer"; taskId: string; text: string }
+  | { op: "task-stop" | "task-resume" | "task-done" | "task-seen" | "task-delete"; taskId: string }
+  | { op: "task-assign"; taskId: string; botId: string };
+
+/** What a bot is doing right now, pushed while it works. */
+export interface TaskLive { botId: string; step?: string; text?: string; startedAt?: number; tools: number }
+export interface WorkspacePulse { revision: number; active: string[]; approvals: number; live: Record<string, TaskLive> }
+
+export type FlowTask = Task & { flow: TaskFlow };
+export const isFlow = (task: Task): task is FlowTask => !!task.flow;
+export const partsOf = (ws: Workspace, id: string) => ws.tasks.filter((task): task is FlowTask => task.flow?.parentId === id);

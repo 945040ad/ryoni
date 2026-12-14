@@ -24,8 +24,8 @@ function scan(dir) {
   }
 }
 scan(root);
-assert.deepEqual(skills.sort(), ["ponytail", "ryoni-debug", "ryoni-file-care", "ryoni-plan-work", "ryoni-project-tour", "ryoni-review"]
-  .map(name => `skills/${name}/SKILL.md`));
+const starters = readFileSync(join(root, "skills/preset"), "utf8").trim().split("\n").flatMap(line => line.split(" ").slice(1));
+assert.deepEqual(skills.sort(), starters.map(name => `skills/${name}/SKILL.md`).sort());
 assert.equal(createHash("sha256").update(readFileSync(join(root, "skills/ponytail/SKILL.md"))).digest("hex"),
   "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509");
 for (const file of ["runtime/rtk", "release/install.sh", "desktop/licenses/rtk.txt", "desktop/licenses/ponytail.txt"]) {

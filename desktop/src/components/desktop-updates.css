@@ -29,14 +29,14 @@
   display: inline-flex; width: fit-content; align-items: center; gap: 6px;
   font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted);
 }
-.ry-update-versions strong { color: var(--signal); font-weight: 600; }
+.ry-update-versions strong { color: var(--ink); font-weight: 600; }
 .ry-update-versions:is(:hover,:focus-visible) strong { text-decoration: underline; text-underline-offset: 2px; }
 .ry-update-versions svg { width: 12px; height: 12px; }
 .ry-update-info progress { width: 100%; height: 5px; margin-top: 7px; appearance: none; }
 .ry-update-info progress::-webkit-progress-bar { background: var(--raised); border-radius: var(--control-radius); }
 .ry-update-info progress::-webkit-progress-value { background: var(--signal); border-radius: var(--control-radius); }
 .ry-update-info small { font-variant-numeric: tabular-nums; }
-.ry-update-info small b { float: right; color: var(--signal); font-weight: 600; }
+.ry-update-info small b { float: right; color: var(--muted); font-weight: 600; }
 .settings-row.ry-update-row { gap: 12px; flex-wrap: wrap; }
 .ry-update-row .ry-update-info { flex-basis: 190px; }
 .ry-update-verified { width: 24px; height: 24px; color: var(--signal); }

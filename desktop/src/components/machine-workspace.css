@@ -9,7 +9,7 @@
 .machine-login p { color: var(--muted); font-size: 12px; }
 .machine-toolbar [data-slot="button"] { min-width: 0; }
 .machine-picker { padding: 8px 9px 0; }
-.machine-picker > svg { color: var(--signal); flex: none; }
+.machine-picker > svg { color: var(--muted); flex: none; }
 .machine-picker .choice-select { flex: 1; }
 .machine-picker small, .machine-console-strip > span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; font-size: 11px; }
 .machine-picker small i { width: 6px; height: 6px; border: 1px solid var(--subtle); border-radius: 50%; }

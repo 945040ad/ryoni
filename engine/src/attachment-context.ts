@@ -1,9 +1,11 @@
 import { constants } from "node:fs";
-import { access, stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { randomUUID } from "node:crypto";
+import { access, mkdir, stat, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { maxChatImages, type ChatImageRef, type OmpImage } from "../../desktop/src/chat-images-api";
 import type { Attachment } from "../../desktop/src/model";
 import { OmpError } from "./omp";
+import { engineHome } from "./paths";
 
 export function localAttachmentPath(path: unknown): path is string {
   return typeof path === "string" && path.length <= 4096 && isAbsolute(path) && !/[\p{Cc}]/u.test(path);
@@ -20,6 +22,16 @@ async function checkFile(path: string) {
     || !await access(path, constants.R_OK).then(() => true, () => false)) {
     throw new OmpError("An attached file is no longer readable. Reattach the original file.");
   }
+}
+
+/** Text too long for a message becomes a private file the agent can read. */
+export async function savePastedText(text: unknown) {
+  if (typeof text !== "string" || !text || text.length > 4_000_000) throw new OmpError("This paste is too long. Save it as a file and attach that.");
+  const root = join(engineHome, "pasted-text");
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const path = join(root, `Pasted text ${randomUUID().slice(0, 8)}.txt`);
+  await writeFile(path, text, { mode: 0o600, flag: "wx" });
+  return path;
 }
 
 export async function attachmentContext(context?: string, images: OmpImage[] = [], files: Attachment[] = []) {

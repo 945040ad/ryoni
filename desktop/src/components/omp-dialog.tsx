@@ -6,7 +6,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import type { OmpAnswer, OmpDialog } from "../omp-chat-api";
 import { ChoiceSelect } from "../ui/choice-select";
+import { justTyped } from "../lib/typing-guard";
 import { Button } from "../ui/button";
+import { useSettled } from "./conversation-approval";
 import "./omp-dialog.css";
 
 type Field = { name: string; label: string; required: boolean };
@@ -239,11 +241,12 @@ function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
   const pending = useRef(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const mayAnswer = useSettled(dialog.id);
   const schema = useMemo(() => dialog.kind === "form" ? parseForm(dialog.html || "") : undefined, [dialog.kind, dialog.html]);
 
   useEffect(() => {
     const body = panel.current;
-    if (dialog.approval || body?.contains(document.activeElement)) return;
+    if (dialog.approval || justTyped() || body?.contains(document.activeElement)) return;
     const preferred = body?.querySelector<HTMLElement>("[data-omp-preferred]");
     preferred?.focus({ preventScroll: true });
   }, [dialog.approval]);
@@ -312,7 +315,8 @@ function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
   const formStyle = dialog.kind === "input" || dialog.kind === "editor" || dialog.kind === "ask" || dialog.kind === "form";
   const Icon = dialog.approval ? ShieldQuestion : dialog.kind === "open_url" ? ArrowUpRight : CircleHelp;
   return <section className="omp-dialog" data-approval={dialog.approval || undefined} ref={panel}
-    role="group" aria-labelledby={titleId} aria-busy={sending} onKeyDown={handleKey}>
+    role="group" aria-labelledby={titleId} aria-busy={sending} onKeyDown={handleKey}
+    onClickCapture={event => { if ((event.target as Element).closest("button") && !mayAnswer(event)) { event.preventDefault(); event.stopPropagation(); } }}>
     <header className="omp-dialog-title">
       <Icon size={15} aria-hidden="true" />
       <h3 id={titleId}>{dialog.title || (dialog.kind === "form" || dialog.kind === "ask" ? "Questions" : "Reply to agent")}</h3>

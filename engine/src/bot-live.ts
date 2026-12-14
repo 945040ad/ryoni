@@ -1,3 +1,4 @@
+import { toolPhrase } from "../../desktop/src/lib/tool-phrase";
 import type { OmpChatDetail, OmpLiveState } from "../../desktop/src/omp-chat-api";
 import { applyOmpEvent } from "./omp-chat-events";
 import { OmpError, type OmpFrame } from "./omp";
@@ -6,7 +7,25 @@ import { settleTranscriptActivity } from "./omp-transcript";
 const turns = new Map<string, { abort: AbortController; detail: OmpChatDetail }>();
 const watchers = new Map<string, Set<() => void>>();
 
-function notify(id: string) { for (const refresh of watchers.get(id) ?? []) refresh(); }
+const listeners = new Set<() => void>();
+
+function notify(id: string) {
+  for (const refresh of watchers.get(id) ?? []) refresh();
+  for (const refresh of listeners) refresh();
+}
+
+/** Called on every change in any running turn. */
+export function onBotLive(refresh: () => void) { listeners.add(refresh); }
+
+/** One line about a running turn, for cards that show many at once. */
+export function botLiveStep(id: string) {
+  const detail = turns.get(id)?.detail;
+  if (!detail) return;
+  const tools = detail.streamActivity?.filter(row => row.kind !== "reasoning") ?? [];
+  const last = tools.findLast(row => row.state === "running") ?? tools.at(-1);
+  return { step: last ? [toolPhrase(last.name, last.visual), last.summary].filter(Boolean).join(" · ") : detail.status, text: detail.stream?.trim().slice(-220) || undefined,
+    startedAt: detail.startedAt, tools: tools.length };
+}
 
 export function startBotLive(id: string) {
   const abort = new AbortController();
@@ -41,8 +60,8 @@ export function cancelBotLive(id: string) {
 export function stopBotLive() { for (const id of turns.keys()) cancelBotLive(id); }
 
 export function watchBotLive(id: string, send: (state: OmpLiveState) => void) {
-  const listeners = watchers.get(id) ?? new Set<() => void>();
-  watchers.set(id, listeners);
+  const own = watchers.get(id) ?? new Set<() => void>();
+  watchers.set(id, own);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const refresh = () => {
     timer ??= setTimeout(() => {
@@ -53,11 +72,11 @@ export function watchBotLive(id: string, send: (state: OmpLiveState) => void) {
         streamThinking: detail?.streamThinking, streamActivity: detail?.streamActivity, streamParts: detail?.streamParts });
     }, 32);
   };
-  listeners.add(refresh);
+  own.add(refresh);
   refresh();
   return () => {
     clearTimeout(timer);
-    listeners.delete(refresh);
-    if (!listeners.size) watchers.delete(id);
+    own.delete(refresh);
+    if (!own.size) watchers.delete(id);
   };
 }

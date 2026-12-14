@@ -4,10 +4,18 @@ import { parseRyoniChatLink, ryoniChatLink, type RyoniChatLink } from "../chat-l
 import { formatTime } from "../model";
 import { Button } from "../ui/button";
 import { Tooltip } from "../ui/tooltip";
+import "./chat-reading.css";
 
 const promptUris = /(ryoni:\/\/(?:chat\/[a-z0-9-]{6,90}|bot\/[a-z0-9:-]{1,90}\/[a-z0-9:-]{1,90})#prompt=[a-z0-9-]{1,128})/gi;
 
 export function PromptText({ text }: { text: string }) {
+  if (!/^> ?/m.test(text)) return <PromptLines text={text} />;
+  const parts = text.split(/((?:^>.*(?:\n|$))+)/m).filter(part => part.trim());
+  return <div className="prompt-lines">{parts.map((part, index) => part.startsWith(">")
+    ? <blockquote key={index} className="prompt-quote">{part.trimEnd().replace(/^> ?/gm, "")}</blockquote> : <PromptLines key={index} text={part.trim()} />)}</div>;
+}
+
+function PromptLines({ text }: { text: string }) {
   return <p>{text.split(promptUris).map((part, index) => {
     if (index % 2 === 0) return part;
     const target = parseRyoniChatLink(part);

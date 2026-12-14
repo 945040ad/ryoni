@@ -37,6 +37,7 @@ declare global {
       desktopRecovery(key: string, value?: string | null): string | null | boolean;
       engine(request: EngineRequest): Promise<EngineResponse>;
       watchOmpChat(chatId: string, receive: (state?: OmpLiveState) => void, kind?: "bot"): () => void;
+      watchWorkspace(receive: (state?: import("./task-flow-api").WorkspacePulse) => void): () => void;
       watchVisualBrowser(scope: string, receive: (state?: VisualBrowserReply & { error?: string }) => void): () => void;
       watchMachine(name: string, receive: (state?: { screen?: RyoportConsole; error?: string }) => void): () => void;
       watchTerminal(id: string, receive: (frame?: TerminalFrame) => void): () => void;
@@ -58,6 +59,7 @@ declare global {
       voiceInstall(id: string, model: string): Promise<VoiceStatus | undefined>;
       onVoiceDownload(receive: (id: string, progress: number) => void): () => void;
       openGitHubPage(url: string): Promise<boolean>;
+      saveShown(id: string, title: string): Promise<boolean | undefined>;
       openDocumentLink(url: string): Promise<boolean>;
       workspaceEditors(): Promise<string[]>;
       editWorkspace(name: string, path: string): Promise<boolean>;

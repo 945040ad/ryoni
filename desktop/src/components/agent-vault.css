@@ -13,7 +13,7 @@
 .vault-fields > label { min-width: 0; }
 .vault-gate .vault-row, .vault-access label { justify-content: space-between; flex-wrap: wrap; }
 .vault-about { align-items: flex-start; padding: 0 4px; max-width: 66ch; }
-.vault-about svg, .vault-row > svg, .vault-choices svg { flex: none; color: var(--signal); }
+.vault-about svg, .vault-row > svg, .vault-choices svg { flex: none; color: var(--muted); }
 .vault-row { padding: 9px 11px; }
 .vault-row > span:not(.connector-mark), .vault-choices button > span:not(.connector-mark) { display: grid; gap: 1px; flex: 1; min-width: 0; text-align: start; }
 .vault-row :is(small, strong), .vault-choices :is(small, strong) { overflow-wrap: anywhere; }
@@ -51,7 +51,7 @@
 .vault-chat-access label.connector-search { padding-inline: 6px; height: 28px; flex-wrap: nowrap; }
 
 .agent-vault { container-type: inline-size; }
-.vault-gate.connector-form { gap: 15px; padding: 18px; background: linear-gradient(120deg, var(--signal-wash), var(--paper) 70%); }
+.vault-gate.connector-form { gap: 15px; padding: 18px; background: var(--surface); }
 .vault-gate .vault-seal { width: 46px; height: 46px; background: var(--paper); border: 1px solid var(--line); }
 .vault-lead p { max-width: 64ch; padding-top: 3px; }
 .vault-about, .vault-guide { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); max-width: none; gap: 0; padding: 8px 0; }

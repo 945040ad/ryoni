@@ -138,11 +138,7 @@ button.diff-number:is(:hover, :focus-visible) { color: var(--ink); text-decorati
 .side-composer textarea { flex: 1; min-width: 0; field-sizing: content; max-height: 160px; resize: none; outline: none; background: none; padding: 4px 0; font-size: 14px; line-height: 20px; }
 .side-composer textarea::placeholder { color: var(--subtle); }
 .panel-agents { padding: 8px; display: grid; align-content: start; }
-[data-live], .text-live {
-  background: linear-gradient(90deg, var(--muted) 35%, var(--ink) 50%, var(--muted) 65%) 0 0 / 220% 100%; background-clip: text; color: transparent;
-}
-@media (prefers-reduced-motion: no-preference) { :is([data-live], .text-live) { animation: text-live 1.8s linear infinite; } }
-@keyframes text-live { from { background-position: 110% 0; } to { background-position: -110% 0; } }
+[data-live], .text-live { color: var(--muted); }
 
 .right-panel .omp-child-panel { position: static; width: auto; border: 0; box-shadow: none; animation: none; }
 :root[data-ryoku-look] .panel-tab, :root[data-ryoku-look] .tree-row { border-radius: min(var(--lithic-corner-nav), 12px); }

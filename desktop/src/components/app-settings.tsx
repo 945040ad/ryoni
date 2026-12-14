@@ -2,7 +2,7 @@ import { About } from "./release-settings";
 import { InfoIcon, VaultIcon } from "@phosphor-icons/react";
 import {
   BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, KeyIcon as KeyRound, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
-  SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
+  PlayIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useState } from "react";
 import type { EngineCall } from "../engine-api";
@@ -22,7 +22,8 @@ import { WorkspaceConnectors } from "./workspace-connectors";
 import { defaultRyokuPreferences, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Switch } from "../ui/switch";
-import { notificationsOn, setNotifications } from "../use-notifications";
+import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
+import { playBoth } from "../lib/alert-sounds";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { RyokuAgentSettings } from "./ryoku-agent-settings";
@@ -66,7 +67,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
   const [section, setSection] = useState(initialSection);
-  const [notify, setNotify] = useState(notificationsOn);
+  const [notify, setNotify] = useState(alertMode);
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
   const ryoku = workspace.preferences.ryoku ?? defaultRyokuPreferences;
@@ -106,8 +107,13 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           </label>
         </SettingsGroup>
         <SettingsGroup title="Notifications">
-          <div className="field settings-row"><span>Desktop notifications<small>When work finishes or a question waits while Ryoni is in the background.</small></span>
-            <Switch aria-label="Desktop notifications" checked={notify} onCheckedChange={value => { setNotifications(value); setNotify(value); }} /></div>
+          <div className="field settings-row"><span>When a chat finishes or needs you<small>Not for the chat you are looking at.</small></span>
+            <span className="settings-alerts">
+              <Button type="button" size="sm" variant="ghost-muted" aria-label="Play both sounds" onClick={playBoth}><PlayIcon weight="fill" /> Play</Button>
+              <ChoiceSelect aria-label="When a chat finishes or needs you" value={notify} onValueChange={value => { setAlertMode(value as AlertMode); setNotify(value as AlertMode); }}>
+                <option value="off">Off</option><option value="notifications">Notifications</option><option value="sound">Sound</option><option value="both">Both</option>
+              </ChoiceSelect>
+            </span></div>
         </SettingsGroup>
         <BackgroundSettings />
       </TabsContent>

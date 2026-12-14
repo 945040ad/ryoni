@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "./workspace.css";
-@import "./bot-directory.css";
 @import "./settings-page.css";
 @import "./task-board.css";
 @import "./routine-calendar.css";
@@ -128,7 +127,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 
 .app-shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
 .conversation { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.conversation[data-dropping] .composer-group { outline: 2px dashed var(--focus); outline-offset: 2px; }
 .conversation-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
 .reading-thread, .composer-footer { width: min(100%, 784px); margin-inline: auto; padding-inline: 24px; }
 .reading-thread { min-height: 100%; padding-top: 24px; padding-bottom: 28px; display: flex; flex-direction: column; justify-content: flex-end; gap: 24px; }
@@ -141,7 +139,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .message-meta strong { font-weight: 600; font-size: 13px; }
 .message-meta time, .user-meta time { font-size: 12px; color: var(--subtle); font-variant-numeric: tabular-nums; }
 .message-meta small { font-size: 12px; color: var(--subtle); }
-.message-body > p, .user-bubble > p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+.message-body > p, .user-bubble > p, .user-bubble > .prompt-lines > p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
 .message-content { overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; }
 .message-content > * + * { margin-block-start: 10px; }
 .message-content :is(h1, h2, h3, h4, h5, h6, strong) { font-size: inherit; font-weight: 620; }

@@ -2,8 +2,11 @@ import {
   CaretDownIcon as ChevronDown, CaretRightIcon as ChevronRight, HouseIcon as House, PlusIcon as Plus,
   MagnifyingGlassIcon as Search, ChatTeardropTextIcon, RobotIcon, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { Popover } from "@base-ui/react/popover";
+import { ContextMenu } from "radix-ui";
+import type { ComposerMentionOption } from "../composer-mentions-api";
+import { addContext, startContextDrag } from "../lib/context-drag";
 import { controllerBotId, type Bot, type Thread, type Workspace } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
@@ -27,6 +30,15 @@ function recency(timestamp?: number) {
   if (minutes < 60) return `${minutes}m`;
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
   return `${Math.floor(minutes / 1440)}d`;
+}
+
+function AddToChat({ item, children }: { item: ComposerMentionOption; children: ReactElement }) {
+  return <ContextMenu.Root modal={false}>
+    <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+    <ContextMenu.Portal><ContextMenu.Content className="omp-thread-menu" collisionPadding={8}>
+      <ContextMenu.Item onSelect={() => addContext(item)}><ChatTeardropTextIcon /> Add to this chat</ContextMenu.Item>
+    </ContextMenu.Content></ContextMenu.Portal>
+  </ContextMenu.Root>;
 }
 
 export function BotSidebarGroup({ workspace, thread, openBot, openThread, openTeam, newChat, newBot, createBot, search }: BotSidebarActions) {
@@ -64,21 +76,27 @@ export function BotSidebarGroup({ workspace, thread, openBot, openThread, openTe
         const active = thread?.botId === bot.id;
         const all = expanded.includes(bot.id);
         const nested = all ? threads : threads.filter(item => item.id === home?.id || item.id === thread?.id);
+        const reference: ComposerMentionOption = { kind: "bot", id: bot.id, label: bot.name, detail: bot.purpose };
         return <div className="bot-sidebar-item" key={bot.id}>
           <div className="bot-sidebar-card" data-active={active || undefined} data-manager={bot.id === controllerBotId || undefined}>
-            <button type="button" className="bot-sidebar-open" aria-label={`Open ${bot.name}`} onClick={() => openBot(bot)}>
+            <AddToChat item={reference}><button type="button" className="bot-sidebar-open" aria-label={`Open ${bot.name}`}
+              onPointerDown={event => startContextDrag(event, reference)} onClick={() => openBot(bot)}>
               <BotPortrait character={characterOf(bot)} />
               <span className="bot-sidebar-copy"><span><strong>{bot.name}</strong><time>{recency(recent?.at)}</time></span>
                 <small>{bot.id === controllerBotId ? "Team manager" : recent?.text || bot.purpose || "New bot"}</small></span>
-            </button>
+            </button></AddToChat>
             <Button className="bot-sidebar-new" size="icon-xs" variant="ghost-muted" title="New bot conversation"
               aria-label={`New chat with ${bot.name}`} onClick={() => newChat(bot)}><SquarePen /></Button>
           </div>
           <div className="bot-sidebar-threads">
-            {home ? nested.map(item => <button className="bot-sidebar-thread" type="button" key={item.id}
-              aria-current={item.id === thread?.id || undefined} onClick={() => openThread(item.id)}>
-              {item.id === home.id && <House size={13} />}<span>{item.id === home.id ? "Home Chat" : item.title}</span><time>{recency(item.messages.at(-1)?.at)}</time>
-            </button>) : <button className="bot-sidebar-thread" type="button" onClick={() => openBot(bot)}><House size={13} /><span>Home Chat</span></button>}
+            {home ? nested.map(item => {
+              const chat: ComposerMentionOption = { kind: "chat", id: item.id, botId: bot.id, label: item.title === "Home Chat" ? `${bot.name} Home Chat` : item.title, detail: bot.name };
+              const row = <button className="bot-sidebar-thread" type="button" key={item.id}
+                aria-current={item.id === thread?.id || undefined} onPointerDown={event => startContextDrag(event, chat)} onClick={() => openThread(item.id)}>
+                {item.id === home.id && <House size={13} />}<span>{item.id === home.id ? "Home Chat" : item.title}</span><time>{recency(item.messages.at(-1)?.at)}</time>
+              </button>;
+              return item.id === thread?.id ? row : <AddToChat key={item.id} item={chat}>{row}</AddToChat>;
+            }) : <button className="bot-sidebar-thread" type="button" onClick={() => openBot(bot)}><House size={13} /><span>Home Chat</span></button>}
             {threads.length > threads.filter(item => item.id === home?.id || item.id === thread?.id).length &&
               <button className="bot-sidebar-more" type="button" aria-expanded={all}
                 onClick={() => setExpanded(items => all ? items.filter(id => id !== bot.id) : [...items, bot.id])}>

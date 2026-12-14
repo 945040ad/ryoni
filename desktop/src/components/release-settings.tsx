@@ -56,7 +56,7 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean) => void
         <h1 id="welcome-title">Meet Controller</h1>
         <p>Tell Controller what you want to get done. It can build your team, assign tasks and schedule work.</p>
         <div className="welcome-kit"><CheckIcon size={18} weight="bold" />OMP with Prowl search and RTK summaries</div>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Six starter skills, including Ponytail</div>
+        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Starter skills, including Ponytail</div>
         <UpdateSwitch value={auto} set={set} busy={busy} />
         {error && <p role="alert">Couldn’t save preferences on this device. Check storage and try again.</p>}
         <footer><Button variant="ghost-muted" disabled={busy} onClick={() => void enter(false)}>Explore first</Button>

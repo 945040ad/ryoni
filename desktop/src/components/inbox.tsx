@@ -5,22 +5,24 @@ import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { inboxItems, type InboxItem } from "../lib/inbox";
 import { ago, clock } from "../lib/relative-time";
+import { plain } from "../lib/task-view";
 import type { Bot, Run, Task, Workspace } from "../model";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { approvalTitle, useSettled } from "./conversation-approval";
+import { SecretCard } from "./secret-card";
 import "./inbox.css";
 
 const groups = [
-  { title: "Waiting for your answer", kinds: ["approval"] },
+  { title: "Waiting for your answer", kinds: ["approval", "question"] },
   { title: "Needs attention", kinds: ["failed", "goal"] },
-  { title: "Ready for review", kinds: ["review"] },
+  { title: "New results", kinds: ["review"] },
 ] as const;
 
 function lastReply(workspace: Workspace, run?: Run) {
   const message = run && workspace.threads.find(thread => thread.id === run.threadId)?.messages.find(item => item.id === run.id);
-  return message?.text.replace(/[*_`#>]+/g, "").replace(/\s+/g, " ").trim().slice(0, 260);
+  return message && plain(message.text).slice(0, 260);
 }
 
 function Row({ icon, title, meta, detail, open, children }: { icon: ReactNode; title: string; meta: string; detail?: string; open?: () => void; children: ReactNode }) {
@@ -57,8 +59,8 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
   }, [running.length]);
 
   const settled = useSettled(approvals.map(item => item.id).join());
-  async function answer(approval: ConversationApproval, allow: boolean) {
-    if (!settled.current) return;
+  async function answer(approval: ConversationApproval, allow: boolean, event: { detail: number }) {
+    if (!settled(event)) return;
     setAnswering(approval.id);
     if (await call({ op: "conversation-approval", approvalId: approval.id, allow }) && allow) approved(approval);
     setAnswering("");
@@ -67,23 +69,26 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
   function row(item: InboxItem) {
     if (item.kind === "approval") {
       const { approval } = item;
+      if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
       return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${approval.origin.title}`} detail={approval.detail || approval.projectTool?.command}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>
-        <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={() => void answer(approval, false)}>Deny</Button>
-        <Button size="compact" disabled={!!answering} onClick={() => void answer(approval, true)}>Allow once</Button>
+        <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={event => void answer(approval, false, event)}>Deny</Button>
+        <Button size="compact" disabled={!!answering} onClick={event => void answer(approval, true, event)}>Allow once</Button>
       </Row>;
     }
     if (item.kind === "goal") return <Row key={item.id} icon={<FlagIcon size={18} />} title={item.goal.title} meta="Goal paused" detail={item.goal.reason} open={() => openGoal(item.goal.id)}>
       <Button size="compact" variant="outline" onClick={() => openGoal(item.goal.id)}>Open goal</Button>
     </Row>;
+    if (item.kind === "question") return <Row key={item.id} icon={face(bot(item.task.botId))} title={item.task.title} detail={plain(item.task.flow.question)} open={() => openTask(item.task)}
+      meta={[bot(item.task.botId)?.name, ago(item.at, now)].filter(Boolean).join(" · ")}><Button size="compact" variant="outline" onClick={() => openTask(item.task)}>Answer</Button></Row>;
     const { task, run } = item, owner = bot(task.botId), failed = item.kind === "failed";
     return <Row key={item.id} icon={face(owner)} title={task.title} meta={[owner?.name, failed ? "Run failed" : "Finished", item.at ? ago(item.at, now) : ""].filter(Boolean).join(" · ")}
-      detail={lastReply(workspace, run)} open={() => openTask(task)}>
+      detail={task.flow ? plain(task.flow.report).slice(0, 260) : lastReply(workspace, run)} open={() => openTask(task)}>
       {failed ? <>
         <Button size="compact" variant="ghost-muted" onClick={() => dismiss(item.run)}>Dismiss</Button>
         <Button size="compact" variant="outline" onClick={() => start(task)}><ArrowClockwiseIcon /> Retry</Button>
       </> : <>
-        <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Review</Button>
+        <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Open</Button>
         <Button size="compact" variant="outline" onClick={() => finish(task)}><CheckIcon /> Done</Button>
       </>}
       {failed && <WarningCircleIcon className="inbox-failed" size={14} aria-hidden="true" />}

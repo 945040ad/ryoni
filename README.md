@@ -1,8 +1,8 @@
 # Ryoni
 
-A Linux desktop for OMP. Chat in a project, ask Controller to assemble a team, then follow the work on a task board or calendar.
+A Linux desktop for OMP. Chat in a project, or describe a task and let Controller give it to the right bot. You can watch the work as it happens.
 
-![Controller and three example teams in Ryoni](docs/teams.png)
+![Controller and two example teams at work in Ryoni](docs/teams.png)
 
 ## Install
 
@@ -29,7 +29,7 @@ Open **Ryoni** from the launcher. Connect a provider or explore first. Electron,
 
 Open [Settings → Agent Vault](docs/AGENT-VAULT.md) to connect Composio apps, set up a fixed HTTPS service or give a project tool access to one API route. Keep credentials encrypted locally or use an Infisical session for managed services. Project secrets use the bundled Varlock proxy. Each agent action requires your approval.
 
-In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [six starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.
+In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.
 
 New workspaces start with Controller. The teams above and the sample dashboard below are examples. No accounts, conversations or usage history come with the app.
 

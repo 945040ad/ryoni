@@ -1,7 +1,7 @@
-import { OmpError, type OmpClient } from "./omp";
+import { OmpError, type OmpClient, type OmpFrame } from "./omp";
 import type { ChatImageBlock } from "./chat-images";
 
-type HostResult = string | { content: (ChatImageBlock | { type: "text"; text: string })[] };
+type HostResult = string | { content: (ChatImageBlock | { type: "text"; text: string })[]; details?: Record<string, unknown> };
 
 export interface HostTool {
   name: string;
@@ -10,6 +10,17 @@ export interface HostTool {
   loadMode?: "essential" | "discoverable";
   parameters: Record<string, unknown>;
   run: (input: Record<string, unknown>, signal: AbortSignal) => Promise<HostResult>;
+}
+
+/** These tools ask the user themselves when there is something to decide. OMP's question before them would only repeat it.
+ *  One that gives a reason, such as a folder the user restricted, still goes to the user. */
+export function approveOwnTool(client: OmpClient, frame: OmpFrame) {
+  if (frame.type !== "extension_ui_request" || frame.method !== "select" || frame.approval !== true || !Array.isArray(frame.options)) return false;
+  const text = [frame.title, frame.message].filter(value => typeof value === "string").join("\n");
+  const value = ["Approve Once", "Approve"].find(option => (frame.options as unknown[]).includes(option));
+  if (!value || !/^Allow tool: ryoni_(show|secret)(\nArguments:|$)/.test(text)) return false;
+  client.send({ id: frame.id, type: "extension_ui_response", value });
+  return true;
 }
 
 export async function installHostTools(client: OmpClient, tools: HostTool[]) {

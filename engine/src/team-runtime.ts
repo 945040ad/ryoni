@@ -1,5 +1,6 @@
 import { controllerBotId, newThread, type Workspace } from "../../desktop/src/model";
 import type { TeamGoal, TeamRequest, TeamTurn } from "../../desktop/src/team-api";
+import type { OmpActivity } from "../../desktop/src/omp-transcript-api";
 import type { UsageAllowance } from "../../desktop/src/usage-api";
 import { agentReply } from "./agent";
 import { botAutomationTools } from "./bot-automation";
@@ -12,6 +13,13 @@ import { budgetStop, controlGoal, createGoal } from "./team-goals";
 import { teamPrompt } from "./team-prompts";
 import { queueTeamChat, saveTeam, teamTool, type TeamStore } from "./worker-teams";
 import { deleteTeam, expireTeams, keepTeam } from "./team-lifecycle";
+
+/** Which tools ran and how they ended, so Controller can hold a report against it. */
+export function toolReceipt(activity: OmpActivity[] = []) {
+  const count = new Map<string, number>();
+  for (const item of activity) count.set(`${item.name} · ${item.state}`, (count.get(`${item.name} · ${item.state}`) ?? 0) + 1);
+  return [...count].slice(0, 12).map(([name, times]) => `${name} × ${times}`).join(", ");
+}
 
 export function checkAllowance(rows: UsageAllowance[], provider: string, reserve: number) {
   const blocked = rows.find(row => row.provider === provider && (!row.resetsAt || row.resetsAt > Date.now())
@@ -82,13 +90,7 @@ export function openTeamRuntime(store: TeamStore, active: Set<string>) {
       signal.throwIfAborted();
       answer = response.text.slice(0, 64000);
       if (turn.kind === "work" || turn.kind === "research") {
-        const activity = live.completedActivity() ?? [];
-        const summary = new Map<string, number>();
-        for (const item of activity) {
-          const label = item.name + " · " + item.state;
-          summary.set(label, (summary.get(label) ?? 0) + 1);
-        }
-        receipt = [...summary].slice(0, 12).map(([name, count]) => name + " × " + count).join(", ");
+        receipt = toolReceipt(live.completedActivity());
       }
     } catch (cause) {
       error = cause instanceof OmpError ? cause.message : "The model turn was interrupted. Check the assigned bot and retry.";

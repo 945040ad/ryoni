@@ -75,6 +75,8 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
       .filter(([id, access]) => /^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) && (access === "ask" || access === "full"))) : undefined,
     ompDrafts: state.ompDrafts && typeof state.ompDrafts === "object" ? Object.fromEntries(Object.entries(state.ompDrafts)
       .filter(([id, text]) => /^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) && typeof text === "string" && text.length && text.length <= 24_000).slice(-140)) : undefined,
+    sharedChats: state.sharedChats && typeof state.sharedChats === "object" ? Object.fromEntries(Object.entries(state.sharedChats)
+      .flatMap(([id, chats]) => Array.isArray(chats) ? [[id, chats.filter(chat => typeof chat?.id === "string" && (chat.kind === "project" || chat.kind === "bot"))]] : [])) : undefined,
     preferences: {
       sharedModel: modelSelection(state.preferences?.sharedModel),
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },

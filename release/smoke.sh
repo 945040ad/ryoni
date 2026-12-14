@@ -31,9 +31,9 @@ printf '%s' '{"op":"prowl-overview","refresh":true}' | "$engine" rpc | jq -e '
   any(.prowlOverview.projects[]; .name == "example" and .indexed and .policy.memory == true)'
 "$engine" get | jq -e '(.workspace.bots | map(.id)) == ["controller"] and .workspace.tasks == [] and .workspace.routines == []'
 printf '%s' '{"op":"omp-library","kind":"skills"}' | "$engine" rpc > "$work/library.json"
-jq -e '
-  [.ompLibrary.skills[] | select(.origin == "preinstalled" and .starter) | .name] | sort
-  == ["ponytail","ryoni-debug","ryoni-file-care","ryoni-plan-work","ryoni-project-tour","ryoni-review"]' "$work/library.json"
+jq -e --arg preset "$(cut -d' ' -f2- skills/preset)" '
+  ([.ompLibrary.skills[] | select(.origin == "preinstalled" and .starter) | .name] | sort)
+  == ($preset | [splits("\\s+")] | sort)' "$work/library.json"
 pony=$(jq -er '.ompLibrary.skills[] | select(.name == "ponytail").id' "$work/library.json")
 jq -nc --arg id "$pony" '{op:"omp-skill-detail",id:$id}' | "$engine" rpc > "$work/detail.json"
 jq -e '.ompSkillDetail.selected.editable and .ompSkillDetail.selected.version == 1' "$work/detail.json"

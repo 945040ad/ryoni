@@ -1,0 +1,6 @@
+.recent-chats { position: fixed; z-index: 60; top: 22%; left: 50%; width: min(420px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px var(--scrim); transform: translateX(-50%); }
+.recent-chats button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 8px; color: var(--ink); font-size: 13px; text-align: start; }
+.recent-chats button:is(:hover, [data-current]) { background: var(--hover); }
+.recent-chats :is(svg, small) { flex: none; color: var(--muted); }
+.recent-chats small { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.recent-chats button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

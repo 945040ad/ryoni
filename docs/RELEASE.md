@@ -4,7 +4,7 @@ The desktop and its local engine ship together from this repository. The first p
 
 ## What reaches a machine
 
-- Bundle the Electron app, Node runtime, engine, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and six starter skills. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
+- Bundle the Electron app, Node runtime, engine, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
 - A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
 - Include only the reviewed [skill preset](../skills/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
 - Ryoku Hub consumes a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
@@ -61,10 +61,25 @@ If the path points to another installation, update through its original installe
 | [Project tour](../skills/ryoni-project-tour/SKILL.md) | Find entry points and tests with Prowl. |
 | [Plan work](../skills/ryoni-plan-work/SKILL.md) | Assign clear deliverables and verify completed tasks. |
 | [File care](../skills/ryoni-file-care/SKILL.md) | Process original attachments and preserve source files. |
+| [Lead work](../skills/ryoni-lead-work/SKILL.md) | Split work between agents, hand it to a bot and check the result. |
+| [Conversations](../skills/ryoni-conversations/SKILL.md) | Find, read, message and tidy other chats. |
+| [Browser](../skills/ryoni-browser/SKILL.md) | Work in the browser beside the chat and act on element notes. |
+| [Show results](../skills/ryoni-show-results/SKILL.md) | Put charts, pages, audio and files in the conversation. |
+| [Ask for a secret](../skills/ryoni-ask-secret/SKILL.md) | Request a password or key in a private card. |
+| [CI failure](../skills/ci-failure-triage/SKILL.md) | Tell a real failure from a flaky check or broken infrastructure. |
+| [Dependencies](../skills/dependency-upgrade/SKILL.md) | Upgrade packages one group at a time. |
+| [Issue triage](../skills/issue-triage/SKILL.md) | Propose labels and duplicates, and ask for missing details. |
+| [Release notes](../skills/release-notes-style/SKILL.md) | Write new, fixed and changed for users. |
+| [Release readiness](../skills/release-readiness/SKILL.md) | List what blocks a release. |
+| [Security](../skills/security-checklist/SKILL.md) | Check a change for leaked secrets, injection and unsafe defaults. |
+| [Spec](../skills/spec-format/SKILL.md) | Turn a discussion into one page. |
+| [Status brief](../skills/status-brief/SKILL.md) | Say what changed, what is blocked and what needs a decision. |
+| [Feedback themes](../skills/feedback-themes/SKILL.md) | Group feedback with counts and quotes. |
+| [Incident timeline](../skills/incident-timeline/SKILL.md) | Keep a timeline, then draft the write-up. |
 
 Type `/skill:` in a project chat to choose a skill. **Settings → Skills → Preinstalled** lets you edit your local copy, see changes, restore a revision or exclude a skill. OMP's bundled agents have a separate filter. Restricted bot sessions keep their own instructions and permissions.
 
-The launcher adds each batch once to the Ryoni-managed OMP profile. Upgrading an earlier profile adds Ponytail, Debug and Review. Edits, deletions and existing same-name folders survive. Explicit custom profiles and workspaces using the original shared profile keep their own setup. The build checks the file list and the digest of the unchanged [Ponytail snapshot](https://github.com/DietrichGebert/ponytail/tree/542ac6b59d2a178360218b27d3a4cd438fcea19e/skills/ponytail). The optional sample dashboard exists only in memory.
+The launcher adds each batch once to the Ryoni-managed OMP profile. Upgrading an earlier profile adds only the batches it does not have. Skills already installed keep their text. Edits, deletions and existing same-name folders survive. Explicit custom profiles and workspaces using the original shared profile keep their own setup. The build checks the file list and the digest of the unchanged [Ponytail snapshot](https://github.com/DietrichGebert/ponytail/tree/542ac6b59d2a178360218b27d3a4cd438fcea19e/skills/ponytail). The optional sample dashboard exists only in memory.
 
 ### Shorter command output
 

@@ -71,5 +71,6 @@ grep -q "Owner edit" "$skill"
 [[ ! -e "$skills/ryoni-plan-work" ]]
 cmp "$skills/ponytail/SKILL.md" skills/ponytail/SKILL.md
 cmp "$skills/ryoni-debug/SKILL.md" skills/ryoni-debug/SKILL.md
+cmp "$skills/ryoni-browser/SKILL.md" skills/ryoni-browser/SKILL.md
 grep -Fxq "Owner review" "$skills/ryoni-review/SKILL.md"
 echo "v0.1.1 to v$version passed. Draft, skill edits, removals and personal overrides preserved."

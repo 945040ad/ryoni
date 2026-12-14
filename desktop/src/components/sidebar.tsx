@@ -5,6 +5,7 @@ import {
 import { OmpMark } from "../ui/omp-mark";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
+import { contextDragging } from "../lib/context-drag";
 import { SidebarResizer } from "../lib/sidebar-frame";
 import { RailUpdate } from "./desktop-updates";
 import { BotSidebarGroup, type BotSidebarActions } from "./bot-sidebar-group";
@@ -38,7 +39,7 @@ export function ActivityRail({ activity, waiting, onSelect, onSettings, environm
           return <div className="rail-item" data-section-gap={id === "inbox" || undefined} key={id}>
             <Button className="rail-action" variant="ghost-muted" size="icon" title={label} tooltipSide="right"
               aria-label={id === "inbox" && waiting ? `Inbox, ${waiting} waiting` : label} aria-current={activity === id || (id === "bots" && activity === "chats") ? "page" : undefined}
-              onClick={() => onSelect(id)}>
+              data-drag-open={id === "omp" || id === "bots" || undefined} onClick={() => onSelect(id === "bots" && contextDragging() ? "chats" : id)}>
               {Icon ? <Icon weight="fill" /> : <OmpMark />}
               <span>{caption}</span>
             </Button>

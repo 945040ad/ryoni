@@ -19,6 +19,10 @@ export function streamTerminal(id: string) {
   return stream(`/terminal-live/${id}`);
 }
 
+export function streamWorkspace() {
+  return stream("/workspace-live");
+}
+
 function stream(path: string) {
   return new Promise<void>((resolve, reject) => {
     const client = request({ socketPath, path }, response => {

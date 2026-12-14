@@ -1,6 +1,7 @@
 import type { OmpAnswer, OmpChatDetail, OmpCommand, OmpDialog, OmpQuestion, OmpQuestionTurn } from "../../desktop/src/omp-chat-api";
 import { OmpError, type OmpFrame } from "./omp";
 import type { OmpOutputPart } from "../../desktop/src/omp-transcript-api";
+import { maskSecrets } from "./secret-mask";
 import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./omp-transcript";
 
 export const copy = (value: unknown, max = 2000) => typeof value === "string" ? value.slice(0, max) : undefined;
@@ -42,7 +43,7 @@ function streamPrompt(detail: OmpChatDetail, frame: OmpFrame) {
 
 function streamMessage(detail: OmpChatDetail, frame: OmpFrame) {
   const message = record(frame.message);
-  if (message.role === "user" && frame.type === "message_end") streamPrompt(detail, frame);
+  if ((message.role === "user" || message.role === "custom") && frame.type === "message_end") streamPrompt(detail, frame);
   if (message.role !== "assistant") return;
   const event = record(frame.assistantMessageEvent);
   const kind = typeof event.type === "string" && event.type.startsWith("thinking_") ? "thinking" : "text";
@@ -69,8 +70,9 @@ function streamMessage(detail: OmpChatDetail, frame: OmpFrame) {
   } else if (boundary) {
     const index = typeof event.contentIndex === "number" ? event.contentIndex : 0;
     const previous = blocks.get(index)?.content ?? "";
+    // A secret can be split over several deltas, so the joined text is checked too.
     const content = boundary[2] === "start" ? "" : boundary[2] === "end" ? copy(event.content, 30_000) ?? previous
-      : (previous + (copy(event.delta, 30_000) ?? "")).slice(-30_000);
+      : maskSecrets(previous + (copy(event.delta, 30_000) ?? "")).slice(-30_000);
     blocks.set(index, { kind, content });
   }
   recordParts(detail, [...blocks].map(([index, block]) => ({

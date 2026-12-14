@@ -101,3 +101,5 @@
   .settings-modal-viewport { padding: 0; }
   .settings-modal-popup { border: 0; border-radius: 0; }
 }
+.settings-alerts { display: flex; align-items: center; justify-content: flex-end; gap: 6px; max-width: 70%; }
+.settings-page .settings-row.field .settings-alerts .choice-select { flex: 0 1 224px; width: 224px; }

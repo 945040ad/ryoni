@@ -10,6 +10,7 @@ import { parseRyoniChatLink } from "../chat-links-api";
 import type { OmpProjectInfo } from "../omp-project-api";
 import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity,
   type OmpThreadSection, type OmpThreadState } from "../omp-thread-state";
+import { addContext, startContextDrag } from "../lib/context-drag";
 import { SidebarResizer } from "../lib/sidebar-frame";
 import { Button } from "../ui/button";
 import { ProviderMark } from "../ui/provider-mark";
@@ -84,9 +85,10 @@ function ThreadRow({ chat, state, activity, selected, section, activeModel, now,
   const snooze = section === "snoozed" ? state?.snoozedUntil : undefined;
   const project = chat.local ? null : chat.cwd;
   const model = (selected ? activeModel : undefined) ?? chat.model;
+  const reference = { kind: "chat" as const, id: chat.id, label: title, detail: project ? projectName(project) : undefined };
   return <li className="omp-thread-row" data-current={selected || undefined} data-menu-open={menu || undefined}>
     <Tooltip side="right" disabled={menu} label={title} target={<button type="button" className="omp-project-chat"
-      aria-label={title} aria-current={selected ? "page" : undefined} onClick={choose} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
+      aria-label={title} aria-current={selected ? "page" : undefined} onPointerDown={event => startContextDrag(event, reference)} onClick={choose} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
       <span className="omp-thread-heading"><span className="omp-thread-title">{title}</span>
         {activity?.attention ? <CircleAlert size={13} weight="fill" className="omp-thread-attention" role="img" aria-label="Needs input" />
           : activity?.working && <span className="omp-project-thread-progress" role="img" aria-label="Working" />}
@@ -99,7 +101,7 @@ function ThreadRow({ chat, state, activity, selected, section, activeModel, now,
         <ProviderMark provider={model?.provider} size={13} />
       </span>
     </button>} />
-    <OmpThreadMenu title={title} chatId={chat.id} open={menu} setOpen={setMenu} section={section} state={state} activity={activity} action={organize} custom={custom} copy={copy} />
+    <OmpThreadMenu title={title} chatId={chat.id} add={selected ? undefined : () => addContext(reference)} open={menu} setOpen={setMenu} section={section} state={state} activity={activity} action={organize} custom={custom} copy={copy} />
   </li>;
 }
 

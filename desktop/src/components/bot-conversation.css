@@ -8,7 +8,7 @@
 .bot-conversation .message-body { flex: 1; min-width: 0; max-width: 71ch; }
 .bot-conversation .message-meta { min-height: 18px; align-content: center; margin-bottom: 3px; }
 .bot-conversation .message-meta strong { font-size: 13px; }
-.bot-conversation .message-content, .bot-conversation .user-bubble > p { font-size: 14px; line-height: 1.58; }
+.bot-conversation .message-content, .bot-conversation .user-bubble p { font-size: 14px; line-height: 1.58; }
 .bot-conversation .user-bubble { padding: 7px 10px; }
 .bot-conversation .message-task { gap: 6px; padding: 3px 6px; border-radius: var(--control-radius); background: var(--surface); }
 .bot-conversation .message-task .text-link { font-size: 12px; }

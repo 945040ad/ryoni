@@ -2,6 +2,7 @@ import { CalendarDotsIcon, CaretLeftIcon, CaretRightIcon, PlusIcon } from "@phos
 import { useMemo, useState } from "react";
 import { calendarDay, calendarDays, calendarTitle, dayKey, routineDateLabel, stepCalendar, type CalendarView } from "../lib/calendar";
 import type { Bot, Routine, Run, Task } from "../model";
+import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import type { UserTimer } from "../bot-automation-api";
@@ -30,9 +31,9 @@ function CalendarEvent({ entry, date, open }: { entry: ScheduleEntry; date: Date
   return <button type="button" className="calendar-event" data-inactive={state !== "Enabled" || undefined}
     title={`${entry.title} · ${entry.bot.name} · ${when}`}
     aria-label={`${entry.title}, ${entry.bot.name}, ${when}${state !== "Enabled" ? `, ${state}` : ""}`} onClick={open}>
-    <span className="calendar-event-time">{when}</span>
+    <BotPortrait character={characterOf(entry.bot)} />
     <span className="calendar-event-title">{entry.title}</span>
-    <small>{entry.bot.name}</small>
+    <span className="calendar-event-time">{state === "Paused" ? state : when}</span>
   </button>;
 }
 
@@ -45,7 +46,9 @@ export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks,
   const visibleBots = useMemo(() => botFilter ? bots.filter(bot => bot.id === botFilter) : bots, [bots, botFilter]);
   const entries = useMemo(() => scheduleEntries(visibleBots, tasks, routines, timers), [visibleBots, tasks, routines, timers]);
   const days = calendarDays(anchor, view);
-  const plannedDays = days.map(date => ({ date, planned: scheduledOn(entries, date) }));
+  // In a month, what runs every day is said once above the days instead of thirty times inside them.
+  const daily = view === "Month" ? entries.filter(entry => days.every(date => scheduledOn([entry], date).length)) : [];
+  const plannedDays = days.map(date => ({ date, planned: scheduledOn(entries, date).filter(entry => !daily.includes(entry)) }));
   const dayEntries = scheduledOn(entries, selected);
   const renderEvent = (entry: ScheduleEntry, date: Date) =>
     <CalendarEvent key={entry.key} entry={entry} date={date} open={() => actions.edit(entry)} />;
@@ -93,7 +96,7 @@ export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks,
           <option value="">All bots</option>
           {bots.map(bot => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
         </ChoiceSelect>
-        <Button size="sm" disabled={!bots.length} onClick={() => actions.add(selected)}><PlusIcon /> New automation</Button>
+        <Button size="sm" variant="outline" disabled={!bots.length} onClick={() => actions.add(selected)}><PlusIcon /> New automation</Button>
       </div>
     </div>
     <div className="calendar-workspace">
@@ -109,18 +112,19 @@ export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks,
           <Button size="compact" variant="outline" onClick={() => actions.add(selected)}><PlusIcon /> Schedule a task</Button>
         </div>}
       </div> : <div className="calendar-grid" data-compact-week={view === "Week" || undefined}>
+        {daily.length > 0 && <div className="calendar-daily"><span>Every day</span>{daily.map(entry => renderEvent(entry, today))}</div>}
         <div className="calendar-weekdays" aria-hidden="true">
           {days.slice(0, 7).map(date => <span key={dayKey(date)}>{weekdayFormat.format(date)}</span>)}
         </div>
         <ul className="calendar-days" aria-label={`${view} days`}>
           {plannedDays.map(({ date, planned }) => {
             const key = dayKey(date);
-            const limit = view === "Month" ? 2 : 7;
+            const limit = view === "Month" ? 3 : 7;
             const isToday = key === dayKey(today);
             const isSelected = key === dayKey(selected);
             return <li key={key} className="calendar-day" data-selected={isSelected || undefined}
               data-outside={view === "Month" && date.getMonth() !== anchor.getMonth() || undefined}
-              data-weekend={date.getDay() === 0 || date.getDay() === 6 || undefined}>
+              data-past={key < dayKey(today) || undefined}>
               <div className="calendar-day-header">
                 <button className="calendar-date" type="button" aria-current={isToday ? "date" : undefined} aria-pressed={isSelected}
                   aria-label={`${routineDateLabel(date)}, ${planned.length} ${planned.length === 1 ? "automation" : "automations"}`}

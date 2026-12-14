@@ -18,10 +18,10 @@ env -i HOME="$HOME" LANG=C.UTF-8 PATH=/usr/bin:/bin OPENAI_API_KEY=unused-offlin
 {"id":"menu","type":"get_available_commands"}
 {"id":"shell","type":"bash","command":"command -v rtk && rtk --version && rtk git status"}
 RPC
-jq -se --arg binary "$app/runtime/rtk" '
+jq -se --arg binary "$app/runtime/rtk" --arg preset "$(cut -d' ' -f2- "$app/skills/preset")" '
   any(.[]; .id == "menu" and .success and
     ([.data.commands[] | select(.source == "skill") | .name] | sort) ==
-    ["skill:ponytail","skill:ryoni-debug","skill:ryoni-file-care","skill:ryoni-plan-work","skill:ryoni-project-tour","skill:ryoni-review"])
+    ($preset | [splits("\\s+") | "skill:" + .] | sort))
   and any(.[]; .id == "shell" and .success and .data.exitCode == 0 and
     (.data.output | contains($binary) and contains("rtk 1.3.0") and contains("sample file.txt")))' "$work/omp.jsonl"
 RTK_DB_PATH="$HOME/.local/share/ryoni/rtk/history.db" "$app/runtime/rtk" gain --format json | jq -e '.summary.total_commands == 1'

@@ -1,0 +1,9 @@
+:root[data-context-drag], :root[data-context-drag] * { cursor: grabbing !important; user-select: none; }
+.context-ghost { position: fixed; z-index: 90; top: 0; left: 0; display: flex; align-items: center; gap: 6px; max-width: 250px; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12px; pointer-events: none; opacity: .88; }
+.context-ghost[data-accepted] { border-color: var(--focus); opacity: 1; }
+.context-ghost svg { flex: none; color: var(--muted); }
+.context-ghost span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-group[data-drop]::after { content: attr(data-drop); position: absolute; z-index: 19; inset: 0; display: grid; place-items: center; padding: 8px 20px; overflow: hidden; border: 1px solid var(--focus); border-radius: inherit; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 570; text-align: center; overflow-wrap: anywhere; pointer-events: none; animation: context-drop 120ms ease-out; }
+@keyframes context-drop { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .composer-group[data-drop]::after { animation: none; } }
+:root[data-ryoku-reduced-motion] .composer-group[data-drop]::after { animation: none; }

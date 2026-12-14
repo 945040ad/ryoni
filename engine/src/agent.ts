@@ -1,3 +1,5 @@
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { controllerBotId, type Bot, type ModelSelection, type Thread } from "../../desktop/src/model";
 import { openOmp, OmpError, type OmpFrame } from "./omp";
 import { botSessionDirectory, openBotHome } from "./bot-home";
@@ -7,6 +9,8 @@ import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt } from "./bot-prompt";
 import { botModelSelection, openBotSession } from "./omp-connections";
 import { watchBotToolApprovals } from "./bot-tool-approval";
+import { continuationConfig } from "./omp-chat-recovery";
+import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 
 const storageTool = {
@@ -31,7 +35,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const directory = await botSessionDirectory(home, thread.id);
   live?.signal.throwIfAborted();
   live?.phase("Connecting to OMP");
-  const flags = ["--session-dir", directory, "--system-prompt", visual ? `${context}\n\n${visual.context}` : context];
+  const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", visual ? `${context}\n\n${visual.context}` : context];
   if (toolAccess) flags.push("--tools", `read,grep,glob,edit,write,bash${visual?.desktop ? ",eval" : ""}`, "--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
   else if (visual?.team?.web && !manager) flags.push("--tools", "web_search");
   else if (approvalUi) flags.push("--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
@@ -74,5 +78,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     unsubscribe?.();
     stopApprovals?.();
     await client.close();
+    const sessionFiles = (await readdir(directory).catch(() => [])).filter(name => name.endsWith(".jsonl"));
+    await endSecretTurn(thread.id, sessionFiles.map(name => join(directory, name)));
   }
 }

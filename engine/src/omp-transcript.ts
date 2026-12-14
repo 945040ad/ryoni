@@ -5,6 +5,8 @@ import { prowlOperations } from "./prowl-catalog";
 import { prowlReferences } from "./prowl-references";
 import { cacheChatImage, chatImageBlock, chatImageReference, maxToolImageBytes } from "./chat-images";
 import { restoreVideoPaths } from "./attachment-context";
+import { sentReferences } from "./composer-mentions";
+import { isShownMedia } from "./shown-media";
 
 const activityLimit = 20;
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -100,6 +102,10 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     const operation = typeof code === "string" ? /\b(?:computer|browser)\s*\.\s*(\w+)/.exec(code)?.[1] : input.action;
     activity.summary = summary(operation);
   }
+  if (name === "ryoni_show") {
+    activity.summary = summary(input.title);
+    if (status === "complete" && isShownMedia(meta.shown)) activity.shown = meta.shown;
+  }
   if (name === "bash") activity.summary = summary(input.command);
   if (name === "read" || name === "edit" || name === "write") activity.summary = summary(input.path ?? input.file_path);
   if (name === "grep" || name === "find") activity.summary = summary(input.pattern ?? input.query);
@@ -136,16 +142,21 @@ function projection(id: string, name: string, status: OmpActivityState, details:
   return activity;
 }
 
+/** Long turns keep their latest steps, and everything that was shown to the user. */
+function recentActivity(rows: OmpActivity[]) {
+  return rows.length > activityLimit ? rows.filter((row, index) => row.name === "ryoni_show" || index >= rows.length - activityLimit) : rows;
+}
+
 function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   const position = rows.findIndex(row => row.id === value.id);
-  if (position < 0) return [...rows, value].slice(-activityLimit);
+  if (position < 0) return recentActivity([...rows, value]);
   const current = rows[position];
   const next = rows.slice();
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
-    visual: value.visual ?? current.visual, images: value.images ?? current.images,
+    visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
     prowl: value.prowl && { ...current.prowl, ...value.prowl },
     children: value.children?.reduce(mergeActivity, current.children ?? []) ?? current.children,
   };
@@ -213,6 +224,19 @@ export function applyTranscriptEvent(detail: { streamActivity?: OmpActivity[] },
   }
 }
 
+// OMP stores a /skill: message as the whole skill file followed by the person's words.
+function skillMessage(row: Record<string, unknown>, id: string, textLimit: number): OmpTranscriptMessage | undefined {
+  const details = record(row.details), name = typeof details.name === "string" ? details.name.slice(0, 120) : "";
+  if (row.customType !== "skill-prompt" || !name) return;
+  const content = typeof row.content === "string" ? row.content : items(row.content).map(item => record(item).text).filter(text => typeof text === "string").join("\n");
+  const args = typeof details.args === "string" ? details.args : "";
+  const at = typeof row.timestamp === "number" ? row.timestamp : Date.parse(String(row.timestamp)) || 0;
+  const references = sentReferences(content);
+  return { id, role: "user", at, text: displayUserText(args).slice(0, textLimit), ...(references?.length ? { references } : {}),
+    skill: { name, text: content.replace(/^\[IMPORTANT:[^\n]*\]\s*/, "").split(/\n+---\n+\[Skill directory: /)[0].slice(0, textLimit) },
+    promptId: createHash("sha256").update(JSON.stringify([at, name, args])).digest("hex").slice(0, 32) };
+}
+
 type TranscriptEntry = { type: "message"; value: OmpTranscriptMessage } | { type: "result"; value: OmpActivity };
 
 export function transcriptEntry(item: unknown, prefix: string, index: number, textLimit = 30000): TranscriptEntry | undefined {
@@ -225,6 +249,10 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
       return { type: "result", value };
     }
     return;
+  }
+  if (row.role === "custom" || row.type === "custom_message") {
+    const value = skillMessage(row, identifier(entry.id) || `${prefix}:skill:${index}`, textLimit);
+    return value && { type: "message", value };
   }
   if (row.role !== "user" && row.role !== "assistant") return;
   const blocks = items(row.content), doer = row.role === "assistant";
@@ -243,6 +271,13 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
   const timestamp = typeof row.timestamp === "number" && Number.isFinite(row.timestamp) ? row.timestamp : typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) || 0 : 0;
   const message: OmpTranscriptMessage = { id: (native && identifier(entry.id)) || `${prefix}:${timestamp}:${index}`,
     text, at: timestamp, role: doer ? "bot" : "user" };
+  const references = doer ? undefined : sentReferences(typeof row.content === "string" ? row.content : blocks.map(item => {
+    const block = record(item);
+    return block.type === "text" && typeof block.text === "string" ? block.text : "";
+  }).join("\n"));
+  if (references?.length) message.references = references;
+  const written = doer && native && typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+  if (written > timestamp) message.endedAt = written;
   if (!doer) message.promptId = createHash("sha256").update(JSON.stringify([
     typeof row.timestamp === "number" ? row.timestamp : null,
     typeof row.content === "string" ? row.content : blocks.flatMap(item => {
@@ -255,10 +290,10 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
   const provider = identifier(row.provider), model = identifier(row.model);
   if (doer && provider && model) message.model = { provider, id: model };
   if (doer) {
-    const activity = blocks.flatMap(item => {
+    const activity = recentActivity(blocks.flatMap(item => {
       const block = record(item), id = toolId(block.id), name = identifier(block.name);
       return block.type === "toolCall" && id && name ? [projection(id, name, "cancelled", undefined, block.arguments)] : [];
-    }).slice(-activityLimit);
+    }));
     if (activity.length) {
       message.activity = activity;
       if (text) message.sequence = blocks.flatMap<NonNullable<OmpTranscriptMessage["sequence"]>[number]>(item => {

@@ -11,6 +11,8 @@ export interface ComposerMentionOption extends ComposerMentionRef {
   detail?: string;
 }
 
+export interface SharedChat { kind: "project" | "bot"; id: string }
+
 export type ComposerMentionScope = { chatId: string } | { botId: string };
 export type ComposerMentionRequest = { op: "mention-search"; scope: ComposerMentionScope; query: string };
 export type ComposerMentionReply = { mentionOptions: ComposerMentionOption[] };

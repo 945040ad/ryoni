@@ -1,11 +1,12 @@
 import type { Bot, Thread } from "../../desktop/src/model";
 import { approveConversationAction } from "./conversation-approvals";
 import type { OmpClient, OmpFrame } from "./omp";
+import { approveOwnTool } from "./omp-host-tools";
 
 export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal) {
   const pending = new Map<string, AbortController>();
   const stop = client.subscribe((frame: OmpFrame) => {
-    if (frame.type !== "extension_ui_request") return;
+    if (frame.type !== "extension_ui_request" || approveOwnTool(client, frame)) return;
     if (frame.method === "cancel" && typeof frame.targetId === "string") {
       pending.get(frame.targetId)?.abort();
       return;

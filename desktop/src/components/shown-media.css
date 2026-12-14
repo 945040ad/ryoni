@@ -1,0 +1,46 @@
+.shown { position: relative; display: block; margin-block: 10px; min-width: 0; }
+.message-body > .shown:first-child { margin-block-start: 2px; }
+/* A page keeps 8px inside for focus rings. Pulling it out lines its text up with the reply. */
+.shown-page { display: block; width: calc(100% + 16px); margin-inline: -8px; border: 0; border-radius: var(--control-radius); background: none; }
+.shown-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.shown-image { display: block; max-width: 100%; overflow: hidden; border-radius: var(--control-radius); cursor: zoom-in; }
+.shown-image img { display: block; max-width: 100%; max-height: min(460px, 60vh); object-fit: contain; }
+.shown video { display: block; max-width: 100%; max-height: min(460px, 60vh); border-radius: var(--control-radius); background: var(--raised); }
+.shown-pdf { display: block; width: 100%; height: min(520px, 64vh); border: 1px solid var(--line); border-radius: var(--control-radius); }
+.shown-document { max-height: 320px; overflow: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.shown-document:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.shown-document[aria-busy] { height: 72px; }
+pre.shown-document { font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.shown-document[data-table] { padding: 0; }
+.shown-document table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.shown-document[data-table] :is(th, td) { padding: 6px 12px; text-align: start; white-space: nowrap; }
+.shown-document[data-table] th { position: sticky; top: 0; background: var(--raised); font-weight: 600; }
+.shown-document[data-table] td { border-top: 1px solid var(--line); }
+.shown-document[data-table] > p { padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+
+.shown-tools { position: absolute; z-index: 1; inset-block-start: 6px; inset-inline-end: 6px; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); opacity: 0; pointer-events: none; transition: opacity 120ms; }
+.shown:is(:hover, :focus-within) > .shown-tools, .shown-tools:has([role=status]) { opacity: 1; pointer-events: auto; }
+.shown-tools [role=status] { padding-inline: 6px 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+@media (hover: none) { .shown-tools { opacity: 1; pointer-events: auto; } }
+
+.shown-audio { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.shown[data-kind=audio] { display: flex; align-items: center; gap: 4px; max-width: 560px; }
+.shown[data-kind=audio] > .shown-audio { flex: 1; min-width: 0; }
+.shown[data-kind=audio] > .shown-tools { position: static; border-color: transparent; background: none; }
+.shown-audio-title { flex: 0 1 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.shown-audio-time { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.shown-audio input { flex: 1; min-width: 60px; height: 20px; appearance: none; background: none; cursor: pointer; }
+.shown-audio input:disabled { cursor: default; opacity: .5; }
+.shown-audio input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--action) var(--played), var(--edge) var(--played)); }
+.shown-audio input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--ink); }
+.shown-audio input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.shown-missing { display: block; margin-block: 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+.overlay-content:has(> .overlay-body > .shown-large) { width: min(1120px, calc(100vw - 32px)); }
+.overlay-content:has(.shown-large[data-kind=image]) { width: fit-content; max-width: calc(100vw - 32px); }
+.shown-large .shown-page { width: 100%; margin-inline: 0; }
+.shown-large .shown-pdf { height: calc(100dvh - 130px); }
+.shown-large .shown-document { max-height: calc(100dvh - 130px); }
+.shown-large > img { display: block; max-width: 100%; max-height: calc(100dvh - 130px); object-fit: contain; margin-inline: auto; }
+@media (prefers-reduced-motion: reduce) { .shown-tools { transition: none; } }
+:root[data-ryoku-reduced-motion] .shown-tools { transition: none; }

@@ -10,9 +10,15 @@ import type { EngineCall } from "../engine-api";
 import type { ComposerMentionRef } from "../composer-mentions-api";
 import type { OmpModelRow } from "../omp-chat-api";
 import type { OmpTranscriptMessage } from "../omp-transcript-api";
-import { useComposerMentions } from "./composer-mentions";
+import { SentReferences, useComposerMentions } from "./composer-mentions";
+import { fileDrop } from "../lib/context-drag";
 import { OmpModelPicker } from "./omp-model-picker";
-import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse } from "./omp-transcript";
+import { ShownContext } from "./shown-media";
+import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./omp-transcript";
+import { splitWork } from "../lib/turn-fold";
+import { AnswerSelection, FindInChat, withQuote } from "./chat-reading";
+import { useComposerComfort } from "./composer-comfort";
+import { useRecentChat } from "./recent-chats";
 import { useRecoverableDraft } from "../chat-recovery";
 import { LiveTurnStatus } from "./live-turn-status";
 import { ConversationApprovalNotice } from "./conversation-approval";
@@ -22,14 +28,14 @@ import { useRyokuHost } from "../use-ryoku-native";
 import { panelTab, type PanelKind } from "../lib/panel-state";
 import { FilesPanel } from "./files-panel";
 import type { ConversationApproval } from "../conversation-tools-api";
-import type { OmpLiveState } from "../omp-chat-api";
+import { useBotLive } from "../lib/use-bot-live";
 import {
   ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CalendarDotsIcon as CalendarClock,
   CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
   CircleNotchIcon, SidebarSimpleIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
   PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
 } from "@phosphor-icons/react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { botAccess, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -113,13 +119,12 @@ export function Conversation(props: Props) {
   const voice = useRef<VoiceSubmitHandle>(null);
   const [dictating, setDictating] = useState(false);
   const followBottom = useRef(true);
+  const lastTop = useRef(0);
   const currentThread = useRef("");
   const [atBottom, setAtBottom] = useState(true);
-  const [dropActive, setDropActive] = useState(false);
   const messages = thread?.messages;
   const last = messages?.at(-1);
-  const [wire, setWire] = useState<{ id: string; state: OmpLiveState }>();
-  const live = wire && wire.id === thread?.id && wire.state.busy ? wire.state : undefined;
+  const live = useBotLive(thread?.id);
   const busy = props.busy || !!live;
   const waiting = live || (busy || props.sending ? {
     busy: true, status: props.sending ? "Sending your message" : "Opening the bot workspace",
@@ -175,31 +180,19 @@ export function Conversation(props: Props) {
     return () => window.removeEventListener("keydown", receive);
   }, []);
 
-  useEffect(() => {
-    if (!thread?.id) return;
-    const id = thread.id;
-    const watch = () => window.ryoni?.watchOmpChat(id, state => {
-      if (!state) {
-        stop?.();
-        retry = window.setTimeout(() => { stop = watch(); }, 600);
-        return;
-      }
-      setWire({ id, state });
-    }, "bot");
-    let retry: number | undefined;
-    let stop = watch();
-    return () => { stop?.(); window.clearTimeout(retry); };
-  }, [thread?.id]);
   const threadId = thread?.id;
   const persistDraft = useCallback(async (text: string) => !!await call({ op: "draft", botId: bot.id, threadId, text, background: true }), [call, bot.id, threadId]);
   const recoveryKey = threadId ? `bot-${threadId}` : "";
   const draft = useRecoverableDraft(recoveryKey, thread?.draft ?? "", persistDraft);
   const mentions = useComposerMentions({ value: draft.value, change: draft.edit, input: composer,
     scope: { botId: bot.id }, identity: thread?.id ? `${bot.id}/${thread.id}` : bot.id, call: props.call });
+  const comfort = useComposerComfort({ identity: recoveryKey, value: draft.value, change: draft.edit, messages, input: composer, call, enabled: !props.sending });
+  useRecentChat("bot", thread?.id, thread?.title, bot.name, bot.id);
   const imageDraft = useChatImages(thread?.id ?? "", composer);
   const hasDraft = !!(draft.value.trim() || thread?.files.length || imageDraft.images.length);
   const sendReady = !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
   const asked = props.approvals[0];
+  const shownIn = useMemo(() => ({ call, threadId: thread?.id }), [call, thread?.id]);
   const canQueue = !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
   const queue = (action: "add" | "remove" | "send", fields: { id?: string; text?: string } = {}) => thread && call({ op: "bot-queue", botId: bot.id, threadId: thread.id, action, ...fields });
 
@@ -238,12 +231,12 @@ export function Conversation(props: Props) {
       if (followBottom.current) pane.scrollTop = pane.scrollHeight;
     });
     resize.observe(content);
+    resize.observe(pane);
     return () => resize.disconnect();
   }, [target]);
 
-  function attach(files: FileList | null) {
-    if (!files?.length || props.sending) return;
-    const incoming = Array.from(files);
+  function attach(incoming: File[]) {
+    if (!incoming.length || props.sending) return;
     void imageDraft.add(incoming.filter(isChatMedia));
     const local = !window.ryoni?.currentEnvironment();
     const items = incoming.filter(file => !isChatMedia(file)).map(file => ({
@@ -255,7 +248,6 @@ export function Conversation(props: Props) {
       items.forEach(file => attached.set(file.id, file));
       props.onFiles([...attached.values()]);
     }
-    setDropActive(false);
   }
 
   async function submit(event: { preventDefault: () => void }) {
@@ -275,7 +267,7 @@ export function Conversation(props: Props) {
     }
   }
 
-  function renderMessage(message: OmpTranscriptMessage) {
+  function renderMessage(message: OmpTranscriptMessage, asked?: OmpTranscriptMessage) {
     const task = tasks.find(item => item.id === message.taskId);
     const madeTask = tasks.some(item => item.messageId === message.id);
     if (message.role === "event") return (
@@ -291,7 +283,7 @@ export function Conversation(props: Props) {
     if (message.role === "user") return (
       <div className="user-message" data-prompt-target={target === message.id || undefined} id={`message-${message.id}`}>
         <div className="user-bubble">
-          <SentChatImages images={message.images} />
+          <SentReferences references={message.references} /><SentChatImages images={message.images} />
           {message.text && <PromptText text={message.text} />}
           {!!message.files?.length && <div className="file-row">{message.files.map(file => <FileChip key={file.id} file={file} />)}</div>}
         </div>
@@ -301,6 +293,8 @@ export function Conversation(props: Props) {
         </PromptActions>
       </div>
     );
+    const worked = asked && message.text ? message.at - asked.at : 0;
+    const { work, kept } = splitWork(message.activity);
     return (
       <article className="bot-message" id={`message-${message.id}`}>
         <BotPortrait character={character} />
@@ -312,7 +306,8 @@ export function Conversation(props: Props) {
             {message.model && <small title={providerName(message.model.provider)}>{message.model.id}</small>}
             {message.tool === "storage-review" && <small>Downloads reviewed</small>}
           </div>
-          <OmpActivityGroup items={message.activity} />
+          {worked > 0 && !!work.length ? <><WorkedFor ms={worked}><OmpActivityGroup items={work} /></WorkedFor><OmpActivityGroup items={kept} /></>
+            : <OmpActivityGroup items={message.activity} />}
           {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
             defaultModel={inheritedModel.model?.name || inheritedModel.model?.id || props.inherited.model}
             open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} />}
@@ -323,19 +318,15 @@ export function Conversation(props: Props) {
   }
 
   return (
-    <div className="visual-chat-layout">
-    <div className="conversation bot-conversation" data-dropping={dropActive || undefined}
-      onDragOver={event => { if (event.dataTransfer.types.some(type => type === "Files" || type === "text/uri-list")) { event.preventDefault(); setDropActive(true); } }}
-      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropActive(false); }}
-      onDrop={event => {
-        event.preventDefault();
-        setDropActive(false);
-        if (!props.sending && !imageDraft.attachUri(event.dataTransfer)) attach(event.dataTransfer.files);
-      }}>
+    <ShownContext value={shownIn}><div className="visual-chat-layout">
+    <div className="conversation bot-conversation" data-context-drop={props.sending ? undefined : thread?.id}
+      {...fileDrop({ enabled: !!thread && !props.sending, references: () => false, take: (files, data) => { if (!imageDraft.attachUri(data)) attach(files); } })}>
       <div className="bot-transcript-viewport">
       <div ref={viewport} className="conversation-scroll" onScroll={event => {
         const scroll = event.currentTarget;
-        const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 44;
+        // A shown page can grow before the last jump's scroll event arrives. Only scrolling up stops following.
+        const near = followBottom.current && scroll.scrollTop >= lastTop.current || scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 44;
+        lastTop.current = scroll.scrollTop;
         followBottom.current = near;
         setAtBottom(near);
       }}>
@@ -347,7 +338,7 @@ export function Conversation(props: Props) {
                 const separator = !previous || new Date(previous.at).toDateString() !== new Date(message.at).toDateString();
                 return <Fragment key={message.id}>
                   {separator && <TranscriptDate at={message.at} />}
-                  {renderMessage(message)}
+                  {renderMessage(message, previous?.role === "user" ? previous : undefined)}
                 </Fragment>;
               })}
             </>
@@ -370,6 +361,11 @@ export function Conversation(props: Props) {
             </article>)}
         </div>
       </div>
+      <FindInChat key={`find-${thread?.id}`} content={readingThread} onJump={() => { followBottom.current = false; }} />
+      {thread && <AnswerSelection scroll={viewport} quote={text => {
+        draft.edit(withQuote(draft.value, text));
+        requestAnimationFrame(() => { composer.current?.focus(); composer.current?.setSelectionRange(Infinity, Infinity); });
+      }} />}
       <MessageTimeline key={thread?.id} messages={(messages ?? []).filter(message => message.role === "user" && !message.preview && !message.source &&
         !message.text.startsWith("Configured workflow:\n"))} viewport={viewport} jump={() => { followBottom.current = false; }} />
       </div>
@@ -385,6 +381,7 @@ export function Conversation(props: Props) {
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
             </li>)}</ul>}
             {mentions.popup}
+            {comfort.stashed}
             {mentions.chips}
             {imageDraft.busy && <small className="chat-image-preparing" role="status">Preparing attachment…</small>}
             {imageDraft.error && <p className="chat-image-error" role="alert">{imageDraft.error}</p>}
@@ -398,14 +395,14 @@ export function Conversation(props: Props) {
             <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
               placeholder={`Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={draft.edit} onImages={imageDraft.update}
               onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
-                return props.sending || imageDraft.paste(event) || mentions.paste(event, selection);
+                return props.sending || imageDraft.paste(event) || mentions.paste(event, selection) || comfort.paste(event);
               }}
               onKeyDown={event => {
-                if (mentions.keys(event)) return;
+                if (mentions.keys(event) || comfort.keys(event)) return;
                 if (event.key === "Enter" && !event.shiftKey && !event.isComposing) void submit(event);
               }} />
             <InputGroupAddon align="block-end" className="composer-tools">
-              <input ref={input} type="file" multiple hidden onChange={event => { attach(event.target.files); event.target.value = ""; }} />
+              <input ref={input} type="file" multiple hidden onChange={event => { attach(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
               <Button variant="ghost-muted" size="icon-sm" aria-label="Attach files" title="Attach files" disabled={props.sending} onClick={() => input.current?.click()}><Paperclip /></Button>
               {thread && <Button type="button" size="icon-sm" variant={panel.state.open ? "secondary" : "ghost-muted"} aria-label="Side panel" title="Side panel"
                 aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><SidebarSimpleIcon className="-scale-x-100" /></Button>}
@@ -433,7 +430,7 @@ export function Conversation(props: Props) {
             </InputGroupAddon>
           </InputGroup>
           <div className="composer-context">
-            <span>{dropActive ? "Drop files to attach them" : busy && hasDraft && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
+            <span>{busy && hasDraft && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
           </div>
         </form>
       </div>
@@ -450,6 +447,6 @@ export function Conversation(props: Props) {
           openBrowser={() => panel.show("browser")} messages={messages} live={live?.streamActivity} mini={mini} resizing={resizing}
           stopAgent={() => { void call({ op: "bot-cancel", threadId: thread.id }); }} />;
       }} />}
-    </div>
+    </div></ShownContext>
   );
 }

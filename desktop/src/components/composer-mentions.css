@@ -4,6 +4,14 @@
 .composer-reference svg { flex: none; }
 .composer-reference > button { flex: none; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 3px; }
 .composer-reference > button:is(:hover, :focus-visible) { background: var(--hover); color: var(--ink); }
+.composer-references > small { align-self: center; color: var(--muted); font-size: 11px; }
+.sent-references { display: flex; flex-wrap: wrap; gap: 4px; }
+.sent-references:not(:last-child) { margin-bottom: 6px; }
+.sent-references .composer-reference { padding-inline-end: 6px; background: var(--surface); }
+.sent-skill:not(:last-child) { margin-bottom: 6px; }
+.sent-skill > summary { width: fit-content; padding-inline-end: 6px; background: var(--surface); list-style: none; cursor: pointer; }
+.sent-skill > pre { max-height: 260px; margin: 6px 0 0; overflow: auto; color: var(--muted); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(button, summary).composer-reference:is(:hover, :focus-visible) { background: var(--hover); }
 .composer-mentions { position: absolute; z-index: 18; bottom: calc(100% + 6px); left: 0; width: min(345px, 100%); overflow: hidden; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 20px var(--scrim); }
 .composer-mentions > header { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .composer-mentions-list { max-height: min(284px, 38vh); padding: 4px; overflow: auto; overscroll-behavior: contain; }

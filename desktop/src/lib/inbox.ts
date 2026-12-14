@@ -1,10 +1,14 @@
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { Run, Task, Workspace } from "../model";
+import type { FlowTask } from "../task-flow-api";
+import { isFlow } from "../task-flow-api";
 import type { TeamGoal } from "../team-api";
+import { taskAt } from "./task-view";
 
 export type InboxItem =
   | { kind: "approval"; id: string; at: number; approval: ConversationApproval }
   | { kind: "failed"; id: string; at: number; task: Task; run: Run }
+  | { kind: "question"; id: string; at: number; task: FlowTask }
   | { kind: "review"; id: string; at: number; task: Task; run?: Run }
   | { kind: "goal"; id: string; at: number; goal: TeamGoal };
 
@@ -13,6 +17,10 @@ export function inboxItems(workspace: Workspace, approvals: ConversationApproval
   const latest = new Map<string, Run>();
   for (const run of workspace.runs) if (run.at > (latest.get(run.taskId)?.at ?? -1)) latest.set(run.taskId, run);
   const work = workspace.tasks.flatMap((task): InboxItem[] => {
+    if (isFlow(task)) {
+      if (task.flow.stage === "ask") return [{ kind: "question", id: task.id, at: taskAt(task), task }];
+      return task.flow.fresh ? [{ kind: "review", id: task.id, at: taskAt(task), task }] : [];
+    }
     if (task.assignment || task.status === "done" || task.status === "canceled" || task.status === "working") return [];
     const run = latest.get(task.id);
     if (run?.failed && !run.seen) return [{ kind: "failed", id: run.id, at: run.at, task, run }];
@@ -22,5 +30,5 @@ export function inboxItems(workspace: Workspace, approvals: ConversationApproval
     goal.status === "paused" && goal.reason && goal.reason !== "Paused by owner" ? [{ kind: "goal", id: goal.id, at: 0, goal }] : []);
   const newest = (items: InboxItem[]) => items.sort((a, b) => b.at - a.at);
   return [...approvals.map((approval): InboxItem => ({ kind: "approval", id: approval.id, at: Date.now(), approval })),
-    ...newest(work.filter(item => item.kind === "failed")), ...goals, ...newest(work.filter(item => item.kind === "review"))];
+    ...newest(work.filter(item => item.kind === "question")), ...newest(work.filter(item => item.kind === "failed")), ...goals, ...newest(work.filter(item => item.kind === "review"))];
 }

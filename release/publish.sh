@@ -17,7 +17,7 @@ if existing=$(gh release view "$tag" --json isDraft,targetCommitish 2>/dev/null)
     [[ $(jq -r .targetCommitish <<< "$existing") == "$GITHUB_SHA" ]]
 else
     gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Ryoni v$version" \
-      --notes "Linux x86-64 desktop with OMP, Prowl, RTK and six starter skills including Ponytail. See the [installation guide](https://github.com/Ryoku-dev/ryoni/blob/$tag/README.md)."
+      --notes "Linux x86-64 desktop with OMP, Prowl, RTK and starter skills including Ponytail. See the [installation guide](https://github.com/Ryoku-dev/ryoni/blob/$tag/README.md)."
 fi
 gh release upload "$tag" --clobber "${assets[@]}"
 if [[ ${GITHUB_REF_NAME:-} == unstable-dev ]]; then

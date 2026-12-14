@@ -29,7 +29,7 @@
 .goal-create .goal-fields + .goal-fields { border-left: 1px solid var(--line); padding-left: clamp(16px,3vw,40px); }
 .goal-form h3 { font-size: 13px; font-weight: 625; }
 .goal-form h3:not(:first-child), .goal-form-row { padding-top: 6px; }
-.goal-form h3 svg, .new-team-start, .brief-roster svg { color: var(--signal); }
+.goal-form h3 svg, .new-team-start, .brief-roster svg { color: var(--muted); }
 .goal-form p, .goal-form small { margin: 0; font-size: 12px; }
 .goal-form small { font-size: 11px; }
 .goal-form input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--action); }

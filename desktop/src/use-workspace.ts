@@ -3,6 +3,7 @@ import { initialWorkspace, loadWorkspace } from "./fixtures";
 import type { EngineRequest, EngineResponse } from "./engine-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 import type { Workspace } from "./model";
+import type { TaskLive } from "./task-flow-api";
 
 type Edit = (workspace: Workspace) => Workspace;
 
@@ -12,6 +13,7 @@ export function useWorkspace() {
   const [active, setActive] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [conversationApprovals, setConversationApprovals] = useState<ConversationApproval[]>([]);
+  const [live, setLive] = useState<Record<string, TaskLive>>({});
   const backend = useMemo(() => {
     let confirmed: EngineResponse | undefined;
     let connecting: Promise<EngineResponse> | undefined;
@@ -77,7 +79,7 @@ export function useWorkspace() {
         });
       },
       call: (action: EngineRequest) => {
-        if (action.op === "mention-search" || action.op === "ryoku-agent-reference" || action.op === "bot-model-preview" || action.op === "bot-files" || action.op.startsWith("bot-file-") || action.op === "bot-effective-prompt" || action.op === "bot-timer" || action.op === "bot-apps-list" || action.op === "bot-apps-tools" || action.op.startsWith("usage-") || action.op.startsWith("prowl-") || action.op.startsWith("forge-") || action.op.startsWith("terminal-") || action.op.startsWith("workspace-") || (action.op.startsWith("omp-") && action.op !== "omp-project-add" && action.op !== "omp-project-remove" && action.op !== "omp-chat-organize" && action.op !== "omp-chat-draft" && action.op !== "omp-chat-access")) {
+        if (action.op === "mention-search" || action.op === "ryoku-agent-reference" || action.op === "bot-model-preview" || action.op === "bot-files" || action.op.startsWith("bot-file-") || action.op === "bot-effective-prompt" || action.op === "bot-timer" || action.op === "bot-apps-list" || action.op === "bot-apps-tools" || action.op.startsWith("usage-") || action.op.startsWith("prowl-") || action.op.startsWith("forge-") || action.op.startsWith("terminal-") || action.op.startsWith("workspace-") || action.op.startsWith("shown-") || (action.op.startsWith("omp-") && action.op !== "omp-project-add" && action.op !== "omp-project-remove" && action.op !== "omp-chat-organize" && action.op !== "omp-chat-draft" && action.op !== "omp-chat-access")) {
           return request(action).catch(cause => { report(cause); return undefined; });
         }
         return queue(async () => {
@@ -90,11 +92,22 @@ export function useWorkspace() {
 
   useEffect(() => {
     void backend.refresh();
-    // A hidden window still checks now and then, so its notifications arrive.
-    let skipped = 0;
-    const timer = window.setInterval(() => { if (!document.hidden || ++skipped % 5 === 0) void backend.refresh(); }, 1000);
-    return () => window.clearInterval(timer);
+    let open = true, unwatch: (() => void) | undefined, retry = 0;
+    let seen = "";
+    // The engine pushes every change. The slow check covers a stream that dropped, or an older engine on another machine.
+    const listen = () => {
+      unwatch = window.ryoni?.watchWorkspace(pulse => {
+        if (!open) return;
+        if (!pulse) { unwatch?.(); unwatch = undefined; seen = ""; retry = window.setTimeout(listen, 3000); return; }
+        setLive(pulse.live);
+        const now = [pulse.revision, pulse.approvals, ...pulse.active].join();
+        if (now !== seen) { seen = now; void backend.refresh(); }
+      });
+    };
+    listen();
+    const timer = window.setInterval(() => void backend.refresh(), 5000);
+    return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
   }, [backend]);
 
-  return { workspace, active, error, conversationApprovals, setWorkspace: backend.edit, call: backend.call };
+  return { workspace, live, active, error, conversationApprovals, setWorkspace: backend.edit, call: backend.call };
 }

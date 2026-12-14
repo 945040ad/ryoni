@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon, ArrowLeftIcon, AtIcon, CaretRightIcon, CopyIcon, FileTextIcon, FolderIcon, FolderOpenIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
+import { startContextDrag } from "../lib/context-drag";
 import { useHighlighter } from "../lib/use-highlight";
 import type { WorkspaceFile } from "../workspace-tools-api";
 import { Button } from "../ui/button";
@@ -90,10 +91,12 @@ export function FilesPanel({ call, cwd, active, target, mention }: {
   const matches = useMemo(() => term ? (files ?? []).map(item => ({ item, score: matchFile(item, term) })).filter(row => row.score > 0)
     .sort((a, b) => b.score - a.score).slice(0, matchLimit).map(row => row.item) : [], [files, term]);
 
+  const reference = (kind: "file" | "folder", item: string) => ({ kind, id: `${cwd}/${item}`, label: item.slice(item.lastIndexOf("/") + 1), detail: item });
   const fileRow = (item: string, depth: number, full = false, index = -1) => {
     const cut = item.lastIndexOf("/") + 1;
     return <button type="button" key={item} className="tree-row" style={{ paddingInlineStart: 10 + depth * 13 }} title={item}
-      data-selected={item === path || undefined} data-cursor={index === cursor || undefined} onClick={() => choose(item)}>
+      data-selected={item === path || undefined} data-cursor={index === cursor || undefined}
+      onPointerDown={event => startContextDrag(event, reference("file", item))} onClick={() => choose(item)}>
       <FileTextIcon size={14} /><span>{item.slice(cut)}</span>{full && <small>{item.slice(0, cut - 1)}</small>}</button>;
   };
   const rows = (at: Folder, prefix: string, depth: number): React.ReactNode[] => [
@@ -106,7 +109,7 @@ export function FilesPanel({ call, cwd, active, target, mention }: {
       }
       const expanded = open.has(id);
       return [<button type="button" key={id + "/"} className="tree-row" aria-expanded={expanded} style={{ paddingInlineStart: 10 + depth * 13 }}
-        onClick={() => setOpen(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; })}>
+        onPointerDown={event => startContextDrag(event, reference("folder", id))} onClick={() => setOpen(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; })}>
         <CaretRightIcon size={11} />{expanded ? <FolderOpenIcon size={14} /> : <FolderIcon size={14} />}<span>{label}</span></button>,
       ...(expanded ? rows(inner, id + "/", depth + 1) : [])];
     }),

@@ -3,7 +3,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { handoffPath, lockPath, runHome, socketPath } from "./paths";
-import { engineRequest, streamMachine, streamOmpChat, streamTerminal, streamVisualBrowser } from "./transport";
+import { engineRequest, streamMachine, streamOmpChat, streamTerminal, streamVisualBrowser, streamWorkspace } from "./transport";
 import { backgroundRuntime, recordSupervisor, supervisorStarting } from "./background-runtime";
 import type { EngineRequest } from "../../desktop/src/engine-api";
 
@@ -55,6 +55,9 @@ try {
     const action = JSON.parse(input) as EngineRequest;
     await connect();
     process.stdout.write(JSON.stringify(await engineRequest(action)));
+  } else if (command === "watch-workspace") {
+    await connect();
+    await streamWorkspace();
   } else if (command === "watch-chat") {
     const id = process.argv[3];
     if (typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{5,89}$/i.test(id)) throw new Error("Choose an OMP conversation.");

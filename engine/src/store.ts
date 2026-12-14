@@ -20,8 +20,11 @@ export async function openStore() {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   let queue = Promise.resolve();
+  const listeners = new Set<() => void>();
   return {
     read: () => state,
+    /** Called after every saved change. */
+    onChange(listener: () => void) { listeners.add(listener); },
     write<T>(change: Change<T>) {
       const job = queue.then(async () => {
         const { workspace, imported, result } = change(state);
@@ -32,6 +35,7 @@ export async function openStore() {
             await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flush: true });
             await rename(temporary, path);
             state = next;
+            for (const listener of listeners) listener();
           } finally {
             await rm(temporary, { force: true });
           }

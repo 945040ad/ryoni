@@ -20,7 +20,7 @@
 .bot-profile-overview {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px;
   border: 1px solid var(--line); border-radius: var(--control-radius);
-  background: linear-gradient(110deg, var(--signal-wash), var(--surface) 62%);
+  background: var(--raised);
 }
 .bot-profile-overview .bot-portrait { --portrait-size: 49px; }
 .bot-profile-overview > span:nth-child(2) { flex: 1; min-width: 0; }

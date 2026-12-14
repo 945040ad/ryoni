@@ -119,7 +119,7 @@ export function controlGoal(ws: Workspace, action: Extract<TeamRequest, { op: "t
   return { workspace: retime ? schedulePhases(updated, goal) : setGoal(updated, goal), result: { goalId: goal.id } };
 }
 
-function structured(text: string) {
+export function structured(text: string) {
   try {
     const data = JSON.parse(text.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/, ""));
     if (data && typeof data === "object" && !Array.isArray(data)) return data;

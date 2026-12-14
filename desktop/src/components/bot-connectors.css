@@ -67,8 +67,8 @@
 .connector-setup-label { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
 .connector-confirmation {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px;
-  padding: 7px 6px 7px 8px; color: var(--ink); border: 1px solid var(--line); border-inline-start: 2px solid var(--signal);
-  border-radius: var(--control-radius); background: color-mix(in srgb, var(--signal-wash) 55%, var(--surface));
+  padding: 7px 6px 7px 8px; color: var(--ink); border: 1px solid var(--line);
+  border-radius: var(--control-radius); background: var(--raised);
 }
 .connector-confirmation-mark { position: relative; margin-inline-end: 3px; }
 .connector-confirmation-mark > span:last-child {

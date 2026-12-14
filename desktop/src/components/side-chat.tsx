@@ -1,9 +1,11 @@
 import { ArrowUpIcon, CaretRightIcon, ChatsCircleIcon, SquareIcon } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { readRecovery, writeRecovery } from "../chat-recovery";
 import type { OmpQuestion, OmpQuestionTurn } from "../omp-chat-api";
 import { Button } from "../ui/button";
+import { withQuote } from "./chat-reading";
 import { OmpAnswerBody } from "./omp-transcript";
+import { PromptText } from "./prompt-actions";
 
 const statuses: Partial<Record<OmpQuestionTurn["status"], string>> = {
   error: "OMP could not answer this question.", cancelled: "Stopped", interrupted: "Interrupted",
@@ -12,8 +14,8 @@ const statuses: Partial<Record<OmpQuestionTurn["status"], string>> = {
 export const latestTurn = (question: OmpQuestion) => question.followUps?.at(-1) ?? question;
 
 /** A question beside the chat. Closing its tab puts it away; it stays under “Earlier side chats”. */
-export function SideChat({ chatId, question, questions, connected, active, pending, ask, stop, open }: {
-  chatId: string; question?: OmpQuestion; questions: OmpQuestion[]; connected: boolean; active: boolean; pending?: string;
+export function SideChat({ chatId, question, questions, connected, active, pending, seed, seeded, ask, stop, open }: {
+  chatId: string; question?: OmpQuestion; questions: OmpQuestion[]; connected: boolean; active: boolean; pending?: string; seed?: string; seeded: () => void;
   ask: (text: string, follow?: string) => Promise<boolean>; stop: (id: string) => void; open: (question: OmpQuestion) => void;
 }) {
   const key = `side.omp-${chatId}:q`;
@@ -33,6 +35,8 @@ export function SideChat({ chatId, question, questions, connected, active, pendi
     setText(value);
     writeRecovery(key, value ? JSON.stringify({ id, text: value }) : null);
   }
+  const plant = useEffectEvent((quote: string) => { edit(withQuote(text, quote)); seeded(); input.current?.focus(); });
+  useEffect(() => { if (seed) plant(seed); }, [seed]);
   async function send() {
     const value = text.trim();
     if (!value || pending || running || elsewhere || !connected) return;
@@ -54,12 +58,12 @@ export function SideChat({ chatId, question, questions, connected, active, pendi
         </div>}
       </div>}
       {turns.map((turn, index) => <div className="side-turn" key={index}>
-        <div className="user-bubble"><p>{turn.question}</p></div>
+        <div className="user-bubble"><PromptText text={turn.question} /></div>
         {turn.answer && <OmpAnswerBody text={turn.answer} />}
         {turn.status === "running" && !turn.answer && <p className="side-status" data-live role="status">Thinking</p>}
         {statuses[turn.status] && <p className="side-status">{statuses[turn.status]}</p>}
       </div>)}
-      {pending && <div className="side-turn"><div className="user-bubble"><p>{pending}</p></div><p className="side-status" data-live role="status">Thinking</p></div>}
+      {pending && <div className="side-turn"><div className="user-bubble"><PromptText text={pending} /></div><p className="side-status" data-live role="status">Thinking</p></div>}
     </div>
     <form className="side-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
       <textarea ref={input} rows={1} value={text} maxLength={12000} aria-label="Side question" placeholder={turns.length ? "Ask a follow-up" : "Ask about this chat"}

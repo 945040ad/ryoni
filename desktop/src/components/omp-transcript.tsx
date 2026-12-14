@@ -10,12 +10,16 @@ import { useContext, isValidElement, lazy, memo, Suspense, useEffect, useMemo, u
 import type { Components, Options } from "react-markdown";
 import { parseRyoniChatLink } from "../chat-links-api";
 import { useHighlighter } from "../lib/use-highlight";
+import type { TimelineRow } from "../lib/turn-fold";
 import { providerName } from "../model";
 import type { OmpLiveState } from "../omp-chat-api";
 import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpTranscriptMessage } from "../omp-transcript-api";
+import { elapsed } from "./live-turn-status";
 import { PromptActions, PromptText } from "./prompt-actions";
 import { ProviderMark } from "../ui/provider-mark";
 import { SentChatImages } from "./chat-images";
+import { SentReferences } from "./composer-mentions";
+import { AnswerMedia, ShownContext, ShownView } from "./shown-media";
 import "./omp-transcript.css";
 
 const Markdown = lazy(async () => {
@@ -29,7 +33,9 @@ const toolNames = new Map([
   ["ryoni_bots", "Manage bots"], ["ryoni_automations", "Manage bot automations"], ["review_downloads_storage", "Review Downloads"], ["ryoni_connected_apps", "Connected apps"],
   ["web_search", "Web search"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
   ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
+  ["ryoni_workspace", "List chats"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
   ["todo", "Update tasks"], ["ask", "Ask for input"],
+  ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
 ]);
 const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
 
@@ -186,8 +192,6 @@ export function OmpTranscriptActivity({ items, chatId, live = false, nested = fa
   </ul>;
 }
 
-type TimelineRow = { key: string; message: OmpTranscriptMessage } | { key: string; activity: OmpActivity[] } | { key: "fork-origin" };
-
 export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number, hasFork: boolean): TimelineRow[] {
   const rows: TimelineRow[] = [];
   let pending: { key: string; activity: OmpActivity[] } | undefined;
@@ -213,6 +217,12 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
   flush();
   if (hasFork && forkIndex < 0) rows.push({ key: "fork-origin" });
   return rows;
+}
+
+/** The steps of a finished turn, behind one row. */
+export function WorkedFor({ ms, children }: { ms: number; children: ReactNode }) {
+  return <details className="turn-fold"><summary><ChevronRight size={13} />Worked for {elapsed(Math.max(1, Math.round(ms / 1000)))}</summary>
+    <div className="turn-fold-body">{children}</div></details>;
 }
 
 function labelsForActivity(items: readonly OmpActivity[]) {
@@ -253,6 +263,12 @@ function AgentBatch({ rows, chatId }: { rows: OmpActivity[]; chatId?: string }) 
 
 export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivity[]; chatId?: string }) {
   if (!items?.length) return null;
+  const at = items.findIndex(row => row.shown), shown = items[at]?.shown;
+  if (shown) return <>
+    <OmpActivityGroup items={items.slice(0, at)} chatId={chatId} />
+    <ShownView media={shown} markdown={text => <OmpAnswerBody text={text} />} />
+    <OmpActivityGroup items={items.slice(at + 1)} chatId={chatId} />
+  </>;
   const unique = new Map<string, OmpActivity>();
   for (const item of items) {
     const agents = (item.name === "task" || item.name === "spawn_agent") && item.children?.filter(row => row.kind === "subagent");
@@ -314,6 +330,8 @@ const markdownComponents: Components = {
 
 export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink }: { text: string; image?: Components["img"];
   documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void } }) {
+  const media = !image && !!useContext(ShownContext);
+  if (media) image = AnswerMedia;
   if (!text.trim()) return null;
   const components: Components = { ...markdownComponents, ...(image && { img: image }), ...(documentLink && {
     a: (props: { href?: string; children?: ReactNode }) => {
@@ -324,7 +342,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
   }) };
   return <div className="message-content omp-native-response">
     <Suspense fallback={<p>{text}</p>}><Markdown skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
-      urlTransform={url => parseRyoniChatLink(url) || ompSourceUrl(url) || documentLink?.resolve(url) ? url : ""}>{text}</Markdown></Suspense>
+      urlTransform={(url, key) => media && key === "src" && url.startsWith("/") || parseRyoniChatLink(url) || ompSourceUrl(url) || documentLink?.resolve(url) ? url : ""}>{text}</Markdown></Suspense>
   </div>;
 });
 
@@ -356,7 +374,7 @@ function OrderedLiveResponse({ parts, thinking, writing, name, mark, chatId }: {
     if ("message" in group) {
       const { message } = group;
       return <div className="user-message" key={group.key}><div className="user-bubble" id={message.promptId ? `prompt-${message.promptId}` : undefined}>
-        <SentChatImages images={message.images} chatId={chatId} />{message.text && <PromptText text={message.text} />}
+        <SentReferences references={message.references} /><SentChatImages images={message.images} chatId={chatId} />{message.text && <PromptText text={message.text} />}
       </div><PromptActions at={message.at} text={message.text} reference={chatId && message.promptId
         ? { kind: "omp", id: chatId, prompt: message.promptId } : undefined} /></div>;
     }

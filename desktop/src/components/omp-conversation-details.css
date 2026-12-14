@@ -114,8 +114,6 @@
   @keyframes child-panel-enter { from { opacity: .4; transform: translateX(12px); } }
 }
 
-.omp-detail-section[aria-label="Conversation goal"]:has(.omp-detail-objective) { background: linear-gradient(115deg, color-mix(in srgb, var(--signal) 7%, transparent), transparent); }
-.omp-detail-section[aria-label="Conversation goal"]:has(.omp-detail-objective) .omp-detail-heading > svg { color: var(--signal); }
 .omp-detail-heading h3 { font-size: 12.5px; }
 .omp-details-header h2 { font-size: 13px; }
 .omp-detail-heading .omp-detail-state[data-active=true] { color: var(--signal); }

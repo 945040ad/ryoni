@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 import type { ChatImageBlock } from "./chat-images";
+import { parseMasked } from "./secret-mask";
 
 export type OmpFrame = { id?: string; type: string; [key: string]: unknown };
 type Frame = OmpFrame;
@@ -42,7 +43,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
   function emit(frame: Frame) { for (const listener of readers) listener(frame); }
   createInterface({ input: child.stdout }).on("line", line => {
     try {
-      const frame = JSON.parse(line) as Frame;
+      const frame = parseMasked(line) as Frame;
       if (frame.type !== "rpc_chunk" && !chunks) { emit(frame); return; }
       const { chunkId, index, count, byteLength, data } = frame;
       if (frame.type !== "rpc_chunk" || typeof chunkId !== "string" || typeof data !== "string"
@@ -58,7 +59,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
         if (chunks.size !== byteLength) throw new Error("Incomplete OMP response");
         const data = Buffer.concat(chunks.buffers);
         chunks = undefined;
-        emit(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data)) as Frame);
+        emit(parseMasked(new TextDecoder("utf-8", { fatal: true }).decode(data)) as Frame);
       }
     } catch { fail("Ryoni could not read the OMP response."); }
   });

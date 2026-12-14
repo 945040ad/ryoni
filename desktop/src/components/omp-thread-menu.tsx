@@ -1,5 +1,5 @@
 import {
-  AlarmIcon as AlarmClock, ArchiveIcon as Archive, TrayArrowUpIcon as ArchiveRestore,
+  AlarmIcon as AlarmClock, ChatTeardropTextIcon, ArchiveIcon as Archive, TrayArrowUpIcon as ArchiveRestore,
   BellRingingIcon as BellRing, CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight,
   DotsThreeIcon as Ellipsis, MoonIcon as Moon, PushPinSlashIcon as PinOff, TimerIcon as TimerReset,
 } from "@phosphor-icons/react";
@@ -8,8 +8,8 @@ import { snoozeChoices, type OmpThreadAction, type OmpThreadActivity, type OmpTh
 import { Button } from "../ui/button";
 import { ThreadCopySubmenu } from "./thread-copy-menu";
 
-export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, activity, action, custom, copy }: {
-  title: string; chatId: string; open: boolean; setOpen: (value: boolean) => void; section: OmpThreadSection; state?: OmpThreadState;
+export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, activity, action, custom, copy, add }: {
+  title: string; chatId: string; add?: () => void; open: boolean; setOpen: (value: boolean) => void; section: OmpThreadSection; state?: OmpThreadState;
   activity?: OmpThreadActivity; action: (action: OmpThreadAction, until?: number) => void; custom: () => void;
   copy: (value: string, label: string) => void;
 }) {
@@ -21,6 +21,7 @@ export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, ac
         // A right-click can open over the pointer before release. Radix would select that item.
         if (event.button === 2) event.stopPropagation();
       }}>
+      {add && <><Menu.Item onSelect={add}><ChatTeardropTextIcon /> Add to this chat</Menu.Item><Menu.Separator /></>}
       {section === "settled" ? <Menu.Item onSelect={() => action("reopen")}><ArchiveRestore /> Reopen chat</Menu.Item>
         : section === "snoozed" ? <Menu.Item onSelect={() => action("wake")}><BellRing /> Wake chat</Menu.Item>
           : <Menu.Item disabled={activity?.working || activity?.attention} onSelect={() => action("settle")}><Archive /> Settle chat</Menu.Item>}

@@ -2,7 +2,7 @@
   display: flex; align-items: center; gap: 4px; min-width: 0;
 }
 .capture-actions { flex: none; position: relative; gap: 1px; }
-.capture-actions [aria-pressed=true], .capture-note svg, .capture-toast > div > svg { color: var(--signal); }
+.capture-actions [aria-pressed=true], .capture-note svg, .capture-toast > div > svg { color: var(--muted); }
 .capture-toast, .capture-note, .capture-hint {
   font-size: 12px; color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-md);
   background: var(--raised); box-shadow: 0 6px 18px color-mix(in srgb, var(--scrim) 50%, transparent);

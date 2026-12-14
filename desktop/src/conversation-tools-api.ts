@@ -1,17 +1,22 @@
 import type { ProjectTool } from "./agent-vault-api";
 
+export interface SecretField { name: string; label: string; placeholder?: string; secret: boolean }
+
 export interface ConversationApproval {
   id: string;
   vault?: boolean;
   projectTool?: ProjectTool & { method: string; endpoint: string; header: string; arguments?: string };
-  action: "vault" | "team" | "configure" | "read" | "create" | "rename" | "draft" | "send" | "settle" | "snooze" | "wake" | "schedule" | "hire" | "assign" | "tool" | "connector-access" | "ryoport" | "ryoport-view" | "ryoku-desktop";
+  action: "vault" | "team" | "configure" | "read" | "create" | "rename" | "draft" | "send" | "settle" | "snooze" | "wake" | "schedule" | "hire" | "assign" | "tool" | "connector-access" | "ryoport" | "ryoport-view" | "ryoku-desktop" | "show" | "secret";
   origin: { id: string; title: string; kind: "project" | "bot"; fullAccess?: boolean };
   target: string;
   detail?: string;
+  /** What to ask for. The values themselves only travel in `secret-answer`. */
+  secret?: { url?: string; fields: SecretField[] };
 }
 
 export type ConversationToolsRequest =
   | { op: "conversation-approval"; approvalId: string; allow: boolean }
+  | { op: "secret-answer"; approvalId: string; values: Record<string, string> }
   | { op: "omp-chat-draft"; chatId: string; text: string };
 
 export interface ConversationToolsReply {

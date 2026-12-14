@@ -31,7 +31,7 @@
 .omp-registry-heading small { display: block; margin-inline-start: 0; }
 .omp-registry-search { display: flex; align-items: center; gap: 6px; }
 .omp-registry-search .credential-search { flex: 1; min-width: 0; }
-.omp-registry-error { padding: 7px 10px; border-inline-start: 2px solid var(--color-destructive); font-size: 12px; line-height: 1.5; }
+.omp-registry-error { padding: 7px 10px; border-radius: var(--control-radius); background: var(--raised); color: var(--danger); font-size: 12px; line-height: 1.5; }
 .omp-registry-remove { min-height: 36px; background: var(--raised); }
 .omp-skill-filters, .omp-skill-viewer .omp-library-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .omp-skill-filters button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid transparent; padding: 4px 7px; border-radius: var(--control-radius); font-size: 12px; color: var(--muted); }
@@ -56,7 +56,7 @@
 .omp-skill-files > button span { overflow-wrap: anywhere; min-width: 0; }
 .omp-skill-files > button small { display: block; font-size: 10px; color: var(--muted); }
 .omp-skill-files > button:hover, .omp-skill-files > button[aria-current=true] { background: var(--hover); }
-.omp-skill-files > button[aria-current=true] { box-shadow: inset 2px 0 var(--signal); }
+.omp-skill-files > button[aria-current=true] { font-weight: 600; }
 .omp-skill-file-view { min-width: 0; background: var(--surface); }
 .omp-skill-file-content { min-height: 155px; max-height: 55vh; overflow: auto; padding: 12px; font-size: 12px; }
 .omp-skill-file-content > pre { font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -75,7 +75,7 @@
 .omp-skill-history-grid > nav { background: var(--sidebar); border-inline-end: 1px solid var(--line); max-height: 54vh; overflow: auto; }
 .omp-skill-history-grid > nav button { display: grid; gap: 1px; width: 100%; padding: 6px 8px; text-align: start; font-size: 11px; border-bottom: 1px solid var(--line); }
 .omp-skill-history-grid > nav button:hover, .omp-skill-history-grid > nav button[aria-current=true] { background: var(--hover); }
-.omp-skill-history-grid > nav button[aria-current=true] { box-shadow: inset 2px 0 var(--signal); }
+.omp-skill-history-grid > nav button[aria-current=true] { font-weight: 600; }
 .omp-skill-history-grid > nav button > span, .omp-skill-history-compare > header > span { display: flex; gap: 5px; align-items: baseline; min-width: 0; }
 .omp-skill-history-grid :is(small,time) { font-size: 10px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .omp-skill-history-compare { min-width: 0; background: var(--surface); }

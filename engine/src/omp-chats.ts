@@ -14,6 +14,7 @@ import { composeTranscript, displayUserText, transcriptEntry } from "./omp-trans
 import { nativeModel } from "./omp-chat-events";
 import { retireStagedOmpChats, stagedOmpChats } from "./omp-staged-chats";
 import { chatImageBlock, chatImageReference, maxToolImageBytes } from "./chat-images";
+import { parseMasked } from "./secret-mask";
 
 type RecordEntry = {
   id?: string; type?: string; title?: string; name?: string; cwd?: string; parentId?: string; timestamp?: string;
@@ -35,7 +36,7 @@ const transcripts = new Map<string, { stamp: string; messages: OmpTranscriptMess
 const missingParent = "Unavailable conversation";
 
 function parse(line: string): RecordEntry {
-  try { return JSON.parse(line) as RecordEntry || {}; } catch { return {}; }
+  try { return parseMasked(line) as RecordEntry || {}; } catch { return {}; }
 }
 
 function sessionModel(entry?: RecordEntry & { provider?: string; modelId?: string }) {
@@ -208,7 +209,7 @@ export async function readOmpMessages(path: string, promptId?: string, before?: 
       if (!entry.id || entry.type === "session") continue;
       leaf = entry.id;
       const parent = entry.parentId || undefined;
-      branch.set(leaf, { parent, row: entry.type === "message" ? transcriptEntry(entry, "history", branch.size, 18000) : undefined });
+      branch.set(leaf, { parent, row: entry.type === "message" || entry.type === "custom_message" ? transcriptEntry(entry, "history", branch.size, 18000) : undefined });
     }
   } finally { file.destroy(); }
   const records: TranscriptRow[] = [];

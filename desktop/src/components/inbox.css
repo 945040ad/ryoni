@@ -6,6 +6,7 @@
 .inbox-row { display: flex; align-items: center; gap: 12px; padding-inline-end: 14px; transition: background-color 100ms; }
 .inbox-row + .inbox-row { border-top: 1px solid var(--line); }
 .inbox-row:hover { background: var(--nav-hover); }
+.inbox-secret:hover { background: none; }
 .inbox-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 12px 0 12px 14px; text-align: start; }
 .inbox-open:focus-visible { outline-offset: -2px; }
 .inbox-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; color: var(--warning); }

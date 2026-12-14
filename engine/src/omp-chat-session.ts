@@ -11,11 +11,12 @@ import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands
 import { modelKey, openOmp, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "./omp";
 import { projectDirectory } from "./omp-projects";
 import { engineHome } from "./paths";
-import { installHostTools, type HostTool } from "./omp-host-tools";
+import { approveOwnTool, installHostTools, type HostTool } from "./omp-host-tools";
 import { pendingConversationApprovals } from "./conversation-approvals";
 import { updateStagedOmpChat } from "./omp-staged-chats";
 import { nativeChatUsage, savedChatUsage } from "./omp-usage";
 import { saveChatImages } from "./chat-images";
+import { endSecretTurn } from "./secret-requests";
 
 type State = { sessionId?: string; sessionFile?: string; sessionName?: string; model?: unknown;
   goal?: { goal?: unknown } | null; todoPhases?: unknown; configuredThinkingLevel?: string; thinkingLevel?: string; thinkingLevels?: string[]; isStreaming?: boolean; isSettled?: boolean; queuedMessages?: { steering?: string[]; followUp?: string[] } };
@@ -403,6 +404,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   storedEvents.set(entry.id, session.events);
   if (storedEvents.size > 20) storedEvents.delete(storedEvents.keys().next().value!);
   client.subscribe(frame => {
+    if (approveOwnTool(client, frame)) return;
     if (frame.type === "goal_updated") {
       session.detail.goal = nativeGoal(frame.goal);
       if (session.detail.goal?.status !== "active") session.goalStarting = false;
@@ -429,11 +431,13 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
       recordSubagent(session, frame.payload as NativeSubagent);
     }
     if (["goal_updated", "agent_start", "session_settled", "subagent_lifecycle"].includes(frame.type)) rememberWork(session);
+    if (frame.type === "session_settled") void endSecretTurn(session.entry.id, [session.entry.path]);
     if (frame.type === "session_settled" && !session.pending && !session.interrupting) void archiveSettledTurn(session);
     notifyLive(session.entry.id);
     if ((frame.type === "session_settled" || frame.type === "btw_record" || frame.type === "subagent_lifecycle") && session.detached && canClose(session)) void closeSession(session);
   });
   void client.closed.then(() => {
+    void endSecretTurn(session.entry.id, [session.entry.path]);
     const key = session.entry.id;
     void sessions.get(key)?.then(other => { if (other === session) { sessions.delete(key); notifyLive(key); } }).catch(() => undefined);
   });
@@ -576,15 +580,16 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   if (name && !session.detail.commands?.some(command => command.name === name || command.aliases?.includes(name))) {
     throw new OmpError("This command is unavailable in the current OMP session. Use the command picker to see its commands.");
   }
+  const command = !!name && !name.startsWith("skill:");
   const controller = new AbortController();
   const interruptions = session.interruptions;
   session.controller = controller;
   session.pending = true;
   clearOmpLiveOutput(session.detail);
   Object.assign(session.detail, { error: undefined, status: undefined, startedAt: Date.now(),
-    queued: name ? undefined : text, queuedImages: !name && attachments.length ? attachments.map(({ ref }) => ref) : undefined });
+    queued: command ? undefined : text, queuedImages: !name && attachments.length ? attachments.map(({ ref }) => ref) : undefined });
   notifyLive(session.entry.id);
-  if (name) {
+  if (command) {
     commandOutput(session, `/${name}`);
     session.commandOutput = session.events.at(-1);
   }

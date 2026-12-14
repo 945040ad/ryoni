@@ -13,7 +13,7 @@
 .prowl-metrics > div + div { border-block-start: 1px solid var(--line); }
 .prowl-metrics dt { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .prowl-metrics dd { margin: 0; font-size: 25px; font-weight: 575; letter-spacing: -.04em; line-height: 1.13; font-variant-numeric: tabular-nums; }
-.prowl-metrics > div:first-child dd { color: var(--signal); font-size: 32px; }
+.prowl-metrics > div:first-child dd { color: var(--muted); font-size: 25px; }
 .prowl-metrics small, .prowl-dashboard-card > footer, .prowl-empty { color: var(--muted); font-size: 11px; }
 .prowl-dashboard-card > footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: first baseline; gap: 3px 10px; }
 .prowl-dashboard-card > footer > span:last-child { font-weight: 600; }

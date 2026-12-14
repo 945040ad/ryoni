@@ -1,5 +1,5 @@
 import { MessageTimeline } from "./message-timeline";
-import { chatMediaAccept, SentChatImages, useChatImages } from "./chat-images";
+import { chatMediaAccept, isChatMedia, SentChatImages, useChatImages } from "./chat-images";
 import { PromptActions, PromptText } from "./prompt-actions";
 import type { RyoniLaunchTarget } from "../chat-links-api";
 import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-input";
@@ -12,7 +12,7 @@ import {
   SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square, NotePencilIcon as SquarePen,
   CrosshairIcon as Target, XIcon as X,
 } from "@phosphor-icons/react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { formatTime, providerName } from "../model";
 import { displayOmpTitle, type OmpChat, type OmpChatDetail, type OmpCommand, type OmpHistoryEntry, type OmpLiveState, type OmpModelRow } from "../omp-chat-api";
@@ -29,11 +29,17 @@ import { chatMatchesProject, OmpProjectSidebar } from "./omp-project-sidebar";
 import type { ProjectScope } from "./omp-project-menu";
 import { defaultAutoSettleDays, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../omp-thread-state";
 import { Tooltip } from "../ui/tooltip";
-import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse } from "./omp-transcript";
+import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor } from "./omp-transcript";
+import { foldTurns } from "../lib/turn-fold";
+import { AnswerSelection, FindInChat, withQuote } from "./chat-reading";
+import { useComposerComfort } from "./composer-comfort";
+import { useRecentChat } from "./recent-chats";
 import { OmpForkOrigin } from "./omp-fork-origin";
 import { desktopCommands, matchCommands, OmpCommands } from "./omp-commands";
 import { copyableMessages, OmpCopyPanel } from "./omp-command-panels";
 import { OmpDialogView } from "./omp-dialog";
+import { SecretCard } from "./secret-card";
+import { ShownContext } from "./shown-media";
 import { AgentContext, agentLabel } from "./omp-agent-context";
 import { useRyokuHost } from "../use-ryoku-native";
 import { toggleSidebar } from "../lib/sidebar-frame";
@@ -51,7 +57,8 @@ import { DiffNumbers, OmpWorkspaceStatusStrip } from "./omp-workspace-status";
 import type { OmpWorkspaceStatus } from "../omp-workspace-api";
 import { SourceControlNavigation, SourceControlView } from "./source-control-view";
 import type { ForgeKind } from "../source-control-api";
-import { useComposerMentions } from "./composer-mentions";
+import { SentReferences, SentSkill, useComposerMentions } from "./composer-mentions";
+import { fileDrop } from "../lib/context-drag";
 import { ChatUsageBadge } from "./chat-usage";
 import { readRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../chat-recovery";
 import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./omp-composer-queue";
@@ -89,9 +96,9 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, activeBots, waitingForApproval, approvedGuestView }: {
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, activeBots, waitingForApproval, secretsAsked, approvedGuestView }: {
   call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
-  schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; activeBots: string[]; waitingForApproval: boolean;
+  schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; activeBots: string[]; waitingForApproval: boolean; secretsAsked: ConversationApproval[];
   approvedGuestView?: ConversationApproval;
 }) {
   const [chats, setChats] = useState<OmpChat[]>();
@@ -191,6 +198,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const draft = intent?.text ?? chatDraft.value;
   const mentions = useComposerMentions({ value: draft, change: updateDraft, input, identity: selected,
     scope: { chatId: selected }, call, enabled: !intent });
+  const comfort = useComposerComfort({ identity: selected && `omp-${selected}`, value: draft, change: updateDraft, messages: detail?.messages, input, call, enabled: !intent });
+  useRecentChat("omp", current?.id, current && displayOmpTitle(current.title), current && (current.local ? "No project" : current.cwd.split("/").at(-1)));
+  const [sideSeed, setSideSeed] = useState<{ chat: string; text: string }>();
   const auxiliaryComposer = !!intent;
   const questions = detail?.questions ?? [];
   const inlineCommand = /^\s*\/(?:btw|goal)(?:\s|$)/i.test(draft);
@@ -432,6 +442,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     };
   }, [call, replaceDraft, select, selected]);
 
+  const lastTop = useRef(0);
   const jumpToLatest = useCallback(() => {
     follow.current = true;
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -672,7 +683,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     panel.show("files");
   }
 
-  const sideTitle = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 60);
+  const sideTitle = (text: string) => (text.replace(/^(>.*\n?)+/, "").trim() || text).replace(/\s+/g, " ").trim().slice(0, 60);
   function openSide(id = "new", text = "New side chat") { panel.show("side", { ref: id, title: sideTitle(text) }); }
 
   async function askSide(text: string, follow?: string) {
@@ -904,7 +915,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
 
   function composerKeys(event: KeyboardEvent) {
     if (event.isComposing) return;
-    if (mentions.keys(event)) return;
+    if (mentions.keys(event) || (!commandsOpen && comfort.keys(event))) return;
     if (commandsOpen && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setCommandsOpen(false); return; }
     if (commandsOpen && commands.length && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault(); setCursor(value => Math.max(0, Math.min(commands.length - 1, value + (event.key === "ArrowDown" ? 1 : -1)))); return;
@@ -934,9 +945,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
 
   const activeDialog = detail?.dialogs?.[0];
   const [environment] = useState(() => window.ryoni?.currentEnvironment());
-  const waiting = waitingForApproval || activeDialog?.approval ? "approval" : activeDialog ? "input" : undefined;
+  const waiting = secretsAsked.length ? "input" : waitingForApproval || activeDialog?.approval ? "approval" : activeDialog ? "input" : undefined;
   const origin = current?.forkedFrom;
   const sourceChat = origin && chats?.find(chat => chat.id === origin.id);
+  const shownIn = useMemo(() => ({ call, chatId: selected }), [call, selected]);
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
   const messages = historyRows ?? detail?.messages ?? [];
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");
@@ -966,6 +978,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
       case "diff": return <DiffPanel key={cwd} call={call} cwd={cwd} active={active} busy={busy} open={openFile} mention={mention}
         review={() => draftRequest("Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references.")} />;
       case "side": return <SideChat chatId={selected} question={questions.find(question => question.id === tab.ref)} questions={questions} connected={!!detail?.connected} active={active}
+        seed={sideSeed?.chat === selected && tab.ref === "new" ? sideSeed.text : undefined} seeded={() => setSideSeed(undefined)}
         pending={asking?.chat === selected && asking.id === tab.ref ? asking.text : undefined} ask={askSide}
         stop={id => void submitQuestion("stop", undefined, id)} open={question => panel.replace(tab.id, panelTab("side", question.id, sideTitle(question.question)))} />;
       case "agents": return <div className="panel-agents">{[...(detail?.agents ?? [])].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0)).map(agent => <AgentRow key={agent.id} agent={agent} />)}</div>;
@@ -1004,15 +1017,12 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           <Button size="icon-sm" variant="ghost-muted" aria-label="Back to conversation" onClick={() => setForgeView(undefined)}><ArrowLeft /></Button>
         </>} /></main>}
       <main className="workspace-content omp-conversation-layout" hidden={!!forgeView}>
-        <AgentContext.Provider value={{ agents: detail?.agents ?? [], busy, provider: detail?.model?.provider, open: id => {
+        <ShownContext value={shownIn}><AgentContext.Provider value={{ agents: detail?.agents ?? [], busy, provider: detail?.model?.provider, open: id => {
           panel.show("agent", { ref: id, title: agentLabel(detail?.agents?.find(agent => agent.id === id)?.name ?? id) });
         } }}>
         <div className="conversation omp-conversation"
-          onDragOver={event => { if (event.dataTransfer.types.some(type => type === "Files" || type === "text/uri-list")) event.preventDefault(); }}
-          onDrop={event => {
-            event.preventDefault();
-            if (current && !intent && !imageDraft.attachUri(event.dataTransfer)) void imageDraft.add(Array.from(event.dataTransfer.files));
-          }}>
+          data-context-drop={current && !intent ? selected : undefined}
+          {...fileDrop({ enabled: !!current && !intent, references: file => !isChatMedia(file), take: (files, data) => { if (!imageDraft.attachUri(data)) void imageDraft.add(files); } })}>
           <header className="workspace-bar">
             <div className="workspace-path">
               <Button className="open-nav" size="icon" variant="ghost-muted" aria-label="Open OMP chat list" title="Open sidebar" aria-keyshortcuts="Control+B" aria-expanded={navOpen} onClick={() => toggleSidebar(open => setNavOpen(!!open), true)}><PanelLeft /></Button>
@@ -1042,7 +1052,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           <div className="omp-transcript-viewport">
           <div className="conversation-scroll" ref={scroll} aria-label="OMP conversation" onScroll={event => {
             const node = event.currentTarget;
-            follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 44;
+            // A shown page can grow before the last jump's scroll event arrives. Only scrolling up stops following.
+            follow.current = follow.current && node.scrollTop >= lastTop.current || node.scrollHeight - node.scrollTop - node.clientHeight < 44;
+            lastTop.current = node.scrollTop;
             setAtBottom(follow.current);
           }}>
             <div className="reading-thread" ref={readingThread}>
@@ -1050,12 +1062,13 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 <div className="user-message"><div className="user-bubble omp-goal-prompt">
                   <span><Target size={13} /> Goal</span><PromptText text={detail.goal.objective} />
                 </div></div>}
-              {ompTimeline(messages, forkIndex, !!forkDivider).map(row => {
+              {foldTurns(ompTimeline(messages, forkIndex, !!forkDivider)).map(function renderRow(row): React.ReactNode {
+                if ("worked" in row) return <WorkedFor key={row.key} ms={row.ms}>{row.worked.map(renderRow)}</WorkedFor>;
                 if ("activity" in row) return <div className="omp-activity-between" key={row.key}><OmpActivityGroup items={row.activity} chatId={selected} /></div>;
                 if (!("message" in row)) return forkDivider;
                 const { message } = row;
                 if (message.role === "user") return <div className="user-message" data-prompt-target={!!focusedPrompt && focusedPrompt === message.promptId || undefined} id={`message-${message.id}`} key={row.key}><div className="user-bubble" id={message.promptId ? `prompt-${message.promptId}` : undefined}>
-                  <SentChatImages images={message.images} chatId={selected} />{message.text && <PromptText text={message.text} />}
+                  {message.skill && <SentSkill {...message.skill} />}<SentReferences references={message.references} /><SentChatImages images={message.images} chatId={selected} />{message.text && <PromptText text={message.text} />}
                 </div><PromptActions at={message.at} text={message.text} reference={message.promptId ? { kind: "omp", id: selected, prompt: message.promptId } : undefined} /></div>;
                 if (message.role === "event") return <details className="omp-command-result" key={row.key} open={message.text.length < 300 || undefined}>
                     <summary><OmpMark size={12} /><span>{message.text.split("\n")[0].slice(0, 110)}</span>
@@ -1086,6 +1099,12 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               </div>}
             </div>
           </div>
+          <FindInChat key={`find-${selected}`} content={readingThread} onJump={() => { follow.current = false; }} />
+          {current && <AnswerSelection scroll={scroll} quote={text => {
+            if (intent) setIntent(undefined);
+            chatDraft.edit(withQuote(chatDraft.value, text));
+            requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(Infinity, Infinity); });
+          }} ask={text => { setSideSeed({ chat: selected, text }); openSide(); }} />}
           <MessageTimeline key={selected} messages={messages.filter(message => message.role === "user")} viewport={scroll} jump={() => { follow.current = false; }} />
           {(!atBottom || historyRows) && <Button className="omp-jump-latest" variant="outline" size="compact" onClick={() => {
             setPromptHistory(undefined); setLinkedPrompt(undefined); jumpToLatest();
@@ -1104,6 +1123,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               if (response?.ompChat) setDetail(response.ompChat);
               return !!response;
             }} openLink={async () => !!(await window.ryoni?.openOmpLink(selected, activeDialog.id))} /></div>}
+          {secretsAsked[0] && <div className="omp-active-dialog"><SecretCard key={secretsAsked[0].id} approval={secretsAsked[0]} count={secretsAsked.length} placement="chat" call={call} /></div>}
           {current && <form className="composer composer-footer omp-composer" ref={composerForm} onSubmit={send}>
 
             {commandsOpen && <OmpCommands commands={commands} pick={selectCommand} cursor={cursor} setCursor={setCursor} />}
@@ -1112,6 +1132,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 force={busy && detail.connected ? () => void queue("force_queue") : undefined}
                 remove={(text, type) => void queue("remove", text, type)} />}
               {mentions.popup}
+              {comfort.stashed}
               {mentions.chips}
               {intent && <div className="omp-composer-intent">
                 <Target size={14} /><span>New goal</span>
@@ -1126,7 +1147,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 onChange={value => {
                   updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value).length > 0)); setCursor(0); setModelOpen(false);
                 }} onKeyDown={composerKeys} onPaste={(event, selection) => {
-                  return (!intent && imageDraft.paste(event)) || mentions.paste(event, selection);
+                  return (!intent && imageDraft.paste(event)) || mentions.paste(event, selection) || comfort.paste(event);
                 }} />
               <InputGroupAddon align="block-end" className="composer-tools">
                 <input type="file" hidden ref={files} multiple accept={chatMediaAccept} onChange={event => {
@@ -1178,7 +1199,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           parent={sourceChat} forks={chats?.filter(chat => chat.forkedFrom?.id === selected) ?? []} show={show}
           busy={busy || commandPending} close={closeDetails} goalAnchor={goalAnchor} agentsAnchor={agentsAnchor}
           setGoal={action => { void setGoal(action); }} newGoal={draftGoal} />}
-        </AgentContext.Provider>
+        </AgentContext.Provider></ShownContext>
       </main>
     </div>
     {dialog && <Overlay open close={() => setDialog(undefined)} title={dialog === "history" ? "Conversation history" : dialog === "rename" ? "Rename conversation" : dialog === "clear" ? "Clear conversation context" : dialog === "copy" ? "Copy from chat" : "Chat shortcuts"}>
@@ -1197,8 +1218,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
         <Button size="sm" variant="destructive-outline" onClick={() => void action("clear")}>Clear context</Button></div>}
       {dialog === "shortcuts" && <dl className="omp-shortcuts">{([["Search chats, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
           ["Show or hide the side panel", "Ctrl Alt B"], ["Expand the side panel", "Ctrl Alt E"], ["Changes", "Ctrl D"], ["Files", "Ctrl P"], ["Terminal", "Ctrl J"],
-          ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"]] as const).map(([label, keys]) => <Fragment key={keys}><dt>{label}</dt><dd>{keys.split(" ").map(value => <kbd key={value}>{value}</kbd>)}</dd></Fragment>)}
-        <dt>Show session commands</dt><dd><kbd>/</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Add a line</dt><dd><kbd>Shift</kbd> <kbd>Enter</kbd></dd></dl>}
+          ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"],
+          ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"], ["Stash or restore the draft", "Ctrl S"]] as const).map(([label, keys]) => <Fragment key={keys}><dt>{label}</dt><dd>{keys.split(" ").map(value => <kbd key={value}>{value}</kbd>)}</dd></Fragment>)}
+        <dt>Show session commands</dt><dd><kbd>/</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Add a line</dt><dd><kbd>Shift</kbd> <kbd>Enter</kbd></dd>
+        <dt>Earlier messages, in an empty composer</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd><dt>Paste long text in place</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></dd></dl>}
     </Overlay>}
   </>;
 }

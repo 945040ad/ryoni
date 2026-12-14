@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import { access, mkdir, rm } from "node:fs/promises";
-import { openTeamRuntime } from "./team-runtime";
+import { openTeamRuntime, toolReceipt } from "./team-runtime";
+import { openTaskFlow, taskTool } from "./task-flow-runtime";
+import { moveFlow } from "./task-flow";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { openBotConnectors } from "./bot-connectors";
@@ -29,12 +31,13 @@ import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { controllerBotId, newTask, newThread, permissionLabels, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders } from "../../desktop/src/bot-connectors-api";
+import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
 import type { OmpChatRequest } from "../../desktop/src/omp-chat-api";
 import type { OmpTranscriptMessage } from "../../desktop/src/omp-transcript-api";
 import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/omp-thread-state";
 import { answerConversationApproval, pendingConversationApprovals } from "./conversation-approvals";
-import { conversationToolContext, conversationTools } from "./conversation-tools";
-import { composerMentions, describeComposerMentions } from "./composer-mentions";
+import { conversationToolContext, conversationTools, sharedChatTool } from "./conversation-tools";
+import { composerMentions, describeComposerMentions, shareChats } from "./composer-mentions";
 import { ompUsageOverview } from "./omp-usage";
 import { ompUsageAllowances } from "./omp-allowances";
 import { handleProwl, prowlAvailable, prowlTool, stopProwlJobs } from "./prowl";
@@ -42,22 +45,27 @@ import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomat
 import { readBotTimer, setBotTimer } from "./bot-timer";
 import { cancelBotLive, startBotLive, stopBotLive, watchBotLive } from "./bot-live";
 import { isChatImageReference, saveChatImages, savedChatImage, type ChatImageBlock } from "./chat-images";
-import { attachmentContext, localAttachmentPath } from "./attachment-context";
+import { attachmentContext, localAttachmentPath, savePastedText } from "./attachment-context";
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
+import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
+import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
 import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./terminal";
 
 process.umask(0o077);
+clearSecretFiles();
 const store = await openStore();
 const active = new Set<string>();
 const teams = openTeamRuntime(store, active);
 await teams.recover();
 const activeRoutines = new Set<string>();
 let handingOff = false;
+const flows = openTaskFlow(store, active, startFlowTurn);
+await flows.recover();
 const botApps = await openBotApps(botId => store.read().workspace.bots.some(bot => bot.id === botId));
 const id = /^[a-z0-9:-]{1,90}$/i;
 const prowlEnabled = () => store.read().workspace.preferences.prowlEnabled !== false;
@@ -128,9 +136,17 @@ async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-o
   return result();
 }
 
+/** Attaching a chat is the owner's permission for this conversation to read it. */
+async function shareMentions(mentions: ComposerMentionRef[], scope: ComposerMentionScope, conversationId: string) {
+  const described = await describeComposerMentions(mentions, scope, conversationId, store.read().workspace);
+  if (described.chats.length) await store.write(({ workspace }) => ({ result: undefined,
+    workspace: { ...workspace, sharedChats: shareChats(workspace.sharedChats, conversationId, described.chats) } }));
+  return described;
+}
+
 async function nativeChat(request: Exclude<OmpChatRequest, { op: "omp-chat-organize" }>) {
   const modelContext = request.op === "omp-send" && request.mentions?.length
-    ? await describeComposerMentions(request.mentions, { chatId: request.chatId }, store.read().workspace) : undefined;
+    ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
   const reply = await ompChatRequest(request, request.op === "omp-send" ? await attachmentContext(modelContext, request.images) : undefined);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);
@@ -184,8 +200,10 @@ function normalizeForWrite(input: unknown, prior: Workspace) {
   if (prior.goals?.some(g => ["active", "paused"].includes(g.status) && g.members.some(m => !workspace.bots.some(b => b.id === m.botId)))) {
     throw new OmpError("This worker has an open goal.");
   }
+  // Handed-over tasks move only through their own requests, so an older copy in a window cannot rewind one.
+  const handed = prior.tasks.filter(t => t.flow && workspace.bots.some(b => b.id === t.botId));
   const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals,
-    tasks: [...workspace.tasks.filter(t => !t.assignment && !assigned.has(t.id)), ...prior.tasks.filter(t => t.assignment)],
+    tasks: [...workspace.tasks.filter(t => !t.assignment && !t.flow && !assigned.has(t.id) && !prior.tasks.some(p => p.flow && p.id === t.id)), ...handed, ...prior.tasks.filter(t => t.assignment)],
     routines: [...workspace.routines.filter(r => !r.goalId && !managed.has(r.id) && !assigned.has(r.taskId)), ...prior.routines.filter(r => r.goalId)] };
   return { ...next, routines: syncSchedule(next, prior) };
 }
@@ -195,17 +213,23 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   const initial = store.read();
   const live = startBotLive(origin.id);
   let answered = false;
+  // The owner handed this over, so the bot works with the same tools and questions as in its own chat.
+  const handed = !!work?.task.flow && !work.inbound && !work.timed;
+  if (handed) direct = true;
   void (async () => {
     let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
     let error = "";
     const workers = new Set<string>();
     try {
       const manager = bot.id === controllerBotId;
-      const codeIntelligence = !manager && !work && prowlEnabled() && bot.capabilities.includes("knowledge") && await prowlAvailable();
+      const codeIntelligence = !manager && (!work || handed) && prowlEnabled() && bot.capabilities.includes("knowledge") && await prowlAvailable();
       const machines = !manager && direct && ryoportEnabled() && await ryoportAvailable();
       const desktop = !manager && !work?.inbound && ryokuDesktopEnabled() && await ryokuAgentAvailable();
+      const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
+      // A secret is only useful to a bot that can run commands.
+      const secrets = direct && !manager && profile.permission !== "read-only";
       const turnOrigin = { kind: "bot" as const, id: origin.id, botId: bot.id, title: `${bot.name} › ${origin.title}`,
-        fullAccess: direct && !work && (origin.permission ?? bot.permission) === "full" };
+        fullAccess: direct && (!work || handed) && (origin.permission ?? bot.permission) === "full" };
       const connectorTarget = { kind: "bot" as const, id: bot.id };
       const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
         const { workspace } = store.read();
@@ -213,20 +237,23 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
         return !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
       })] : [];
-      const tools = work ? (desktop ? () => desktopTools : undefined) : (cwd: string) => [
+      const tools = work && !handed ? (desktop ? () => desktopTools : undefined) : (cwd: string) => [
         ...desktopTools,
-        ...botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, manager ? taskId => runTask(taskId, { quiet: true }) : undefined),
+        showTool(() => ({ ...turnOrigin, cwd })),
+        ...(secrets ? [secretTool(() => turnOrigin)] : []),
+        ...(handed ? [] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, manager ? taskId => runTask(taskId, { quiet: true }) : undefined)),
+        ...(direct && !handed ? [taskTool(store, flows, () => turnOrigin)] : []),
         ...(manager && direct ? [teamTool(store, turnOrigin)] : []),
         ...(direct && !manager ? botApps.tools(connectorTarget, () => turnOrigin) : []),
         ...(direct && bot.id === controllerBotId ? botApps.controllerTools(turnOrigin, id => store.read().workspace.bots.find(item => item.id === id)?.name) : []),
-        ...(bot.id === controllerBotId ? conversationTools(conversationEnvironment, () => ({ ...turnOrigin, cwd })) : []),
+        ...(bot.id === controllerBotId ? conversationTools(conversationEnvironment, () => ({ ...turnOrigin, cwd }))
+          : direct && store.read().workspace.sharedChats?.[origin.id]?.length ? [sharedChatTool(conversationEnvironment, () => ({ ...turnOrigin, cwd }))] : []),
         ...(codeIntelligence ? [prowlTool(() => cwd, prowlEnabled)] : []),
         ...(direct && !manager && browserPreferences().agent ? [visualBrowserTool(() => `bot-${origin.id}`, browserPreferences)] : []),
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
       ];
-      const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
-        direct ? { context: manager ? "Only use the team management, assignment and conversation tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || machines || browserPreferences().agent ||
+        direct ? { context: manager ? "Only use the team management, assignment, conversation and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : desktop ? { context: ryokuAgentContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
@@ -261,6 +288,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
           next.routines = replaceById(next.routines, { ...schedule, nextAt, completed: !nextAt });
         }
         if (!stopped) next.runs = [run, ...next.runs];
+        if (handed) return { result: undefined, workspace: flows.report(next, task.id, { text: response.text, failed: response.failed, stopped }, toolReceipt(activity)) };
         next.tasks = replaceById(next.tasks, settleRun(next, task, { failed: response.failed, stopped, inbound: work.inbound }));
       } else if (task && reply?.reviewedStorage) {
         next.tasks = replaceById(next.tasks, task);
@@ -271,10 +299,29 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     active.delete(origin.id);
     if (work?.routine) activeRoutines.delete(work.routine.id);
     live.finish();
+    if (handed) flows.ended(work.task.id);
     // A stopped or failed reply holds the queue, so nothing is sent into the same problem or past a change of mind.
     if (answered && !live.signal.aborted) void sendQueued(origin.id).catch(() => console.error("A queued bot message could not be sent."));
   });
   return result({ threadId: origin.id, messageId });
+}
+
+/** Gives a bot one handed-over task. Each task keeps one conversation, so a second attempt remembers the first. */
+async function startFlowTurn({ id: taskId }: Task, prompt: string) {
+  const setup = await store.write<{ bot: Bot; thread: Thread; task: Task } | undefined>(({ workspace }) => {
+    const task = workspace.tasks.find(item => item.id === taskId);
+    const bot = workspace.bots.find(item => item.id === task?.botId);
+    if (task?.flow?.stage !== "ready" || !bot || bot.paused) return { result: undefined };
+    const thread = workspace.threads.find(item => item.id === task.threadId && item.botId === bot.id) ?? { ...newThread(bot.id), title: task.title };
+    if (active.has(thread.id)) return { result: undefined };
+    active.add(thread.id);
+    const asked = { ...thread, messages: [...thread.messages, { id: crypto.randomUUID(), role: "user" as const, text: prompt, at: Date.now(), source: "agent" as const }] };
+    const started = moveFlow({ ...task, flow: task.flow, threadId: thread.id, running: { at: Date.now(), threadId: thread.id } }, "work", {}, { kind: "started", botId: bot.id });
+    return { result: { bot, thread, task: started }, workspace: { ...updateThread(workspace, asked, false), tasks: replaceById(workspace.tasks, started) } };
+  });
+  if (!setup) return false;
+  startTurn(setup.bot, setup.thread, prompt, { task: setup.task });
+  return true;
 }
 
 function changeQueue(threadId: string, change: (queued: NonNullable<Thread["queued"]>) => NonNullable<Thread["queued"]>) {
@@ -299,9 +346,9 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
   const files = attachments(request.files);
   const sending = request.op === "send";
   const images = request.op === "send" ? await saveChatImages(request.images) : [];
-  const modelContext = request.op === "send" && request.mentions?.length
-    ? await describeComposerMentions(request.mentions, { botId: request.botId }, store.read().workspace) : undefined;
-  const context = request.op === "send" ? await attachmentContext(modelContext, request.images, files) : undefined;
+  const shared = request.op === "send" && request.mentions?.length
+    ? await shareMentions(request.mentions, { botId: request.botId }, currentThread(store.read().workspace, request.botId, request.threadId).id) : undefined;
+  const context = request.op === "send" ? await attachmentContext(shared?.context, request.images, files) : undefined;
   let reserved: string | undefined;
   try {
     const setup = await store.write<{ bot: Bot; thread: Thread; busy?: never } | { threadId: string; busy: true }>(({ workspace }) => {
@@ -319,7 +366,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
       active.add(thread.id);
       reserved = thread.id;
       const sent: Message = { id: crypto.randomUUID(), role: "user", text: text.trim(), files, at: Date.now(), source: focus ? undefined : "agent",
-        images: images.length ? images.map(({ ref }) => ref) : undefined };
+        images: images.length ? images.map(({ ref }) => ref) : undefined, references: shared?.references.length ? shared.references : undefined };
       const left = thread.queued?.filter(item => item.id !== queued);
       const next = { ...thread, queued: left?.length ? left : undefined, messages: [...thread.messages, sent], draft: focus && !queued ? "" : thread.draft, files: focus && !queued ? [] : thread.files,
         title: thread.messages.length || thread.title !== "New conversation" ? thread.title : (sent.text.split("\n")[0] || files[0]?.name || images[0]?.ref.name || thread.title).slice(0, 56) };
@@ -341,8 +388,11 @@ const conversationEnvironment = {
   nativeRequest: (request: OmpChatRequest) => request.op === "omp-chat-organize" ? organizeThread(request) : nativeChat(request),
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
-exposeOmpConversationTools(() => `${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+exposeOmpConversationTools(() => `${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+  showTool(() => ({ ...getChat(), kind: "project" })),
+  secretTool(() => ({ ...getChat(), kind: "project" })),
   ...botAutomationTools(store, () => ({ ...getChat(), kind: "project" })),
+  taskTool(store, flows, () => ({ id: getChat().id, title: getChat().title, kind: "project" })),
   ...conversationTools(conversationEnvironment, () => {
     const chat = getChat();
     return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };
@@ -440,6 +490,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
   switch (request?.op) {
     case "get": return result();
     case "team-save": case "team-delete": case "team-keep": case "team-send": case "team-goal": case "team-control": return result(await teams.handle(request));
+    case "task-create": case "task-answer": case "task-stop": case "task-resume": case "task-seen": case "task-done": case "task-delete": case "task-assign":
+      return result({ taskId: await flows.handle(request) });
     case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
     case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });
     case "ryoku-native": case "ryoku-style-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
@@ -452,6 +504,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       const chat = await findOmpChat(request.chatId);
       return result({ ompPromptHistory: await readOmpMessages(chat.path, request.prompt) });
     }
+    case "paste-file": return result({ pastedFile: await savePastedText(request.text) });
     case "chat-image": {
       if (!isChatImageReference(request.image)) return result();
       const data = await savedChatImage(request.image);
@@ -513,7 +566,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "update": {
       const applied = await store.write(({ revision, workspace }) => request.revision !== revision ? { result: false }
-        : { result: true, workspace: { ...normalizeForWrite(request.workspace, workspace), ompThreadStates: workspace.ompThreadStates, ompDrafts: workspace.ompDrafts } });
+        : { result: true, workspace: { ...normalizeForWrite(request.workspace, workspace), ompThreadStates: workspace.ompThreadStates, ompDrafts: workspace.ompDrafts, sharedChats: workspace.sharedChats } });
       return result({ conflict: !applied });
     }
     case "draft": case "send": return createTurn(request);
@@ -522,6 +575,13 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (pending?.action === "vault" || pending?.vault) botApps.requireOwner(request.vaultOwner);
       answerConversationApproval(request.approvalId, request.allow);
       return result();
+    }
+    case "secret-answer": await answerSecretRequest(request.approvalId, request.values); return result();
+    case "shown-text": return result({ shownText: await shownText(request.id) });
+    case "shown-path": {
+      const thread = request.threadId && store.read().workspace.threads.find(item => item.id === request.threadId);
+      const folder = thread ? await openBotHome(thread.botId) : request.chatId ? (await findOmpChat(request.chatId).catch(() => undefined))?.cwd : undefined;
+      return result({ shown: folder ? await shownFromAnswer(request.path, folder) : undefined });
     }
     case "mention-search": return result(await composerMentions(request, store.read().workspace));
     case "usage-overview": return result({ usageOverview: await ompUsageOverview() });
@@ -550,7 +610,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (!bot) throw new Error("This bot is no longer available.");
       return result({ botHome: await openBotHome(bot.id) });
     }
-    case "run": return runTask(request.taskId, { quiet: true, note: request.note });
+    case "run": {
+      if (!store.read().workspace.tasks.find(task => task.id === request.taskId)?.flow) return runTask(request.taskId, { quiet: true, note: request.note });
+      return result({ taskId: await flows.handle(request.note?.trim() ? { op: "task-answer", taskId: request.taskId, text: request.note } : { op: "task-resume", taskId: request.taskId }) });
+    }
     case "bot-queue": {
       const { botId, threadId, action, id: queuedId } = request;
       if (!store.read().workspace.threads.some(thread => thread.id === threadId && thread.botId === botId)) throw new OmpError("This conversation is no longer available.");
@@ -567,9 +630,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "bot-work": {
       const taskId = await store.write(({ workspace }) => changeBotWork(workspace, request));
-      if (request.action !== "add" || !request.start || !taskId) return result({ taskId });
-      const started = await runTask(taskId, { quiet: true });
-      return { ...started, taskId };
+      flows.tick();
+      return result({ taskId });
     }
     case "bot-cancel": cancelBotLive(request.threadId); return result();
     case "bot-timer": return result({ botTimer: await readBotTimer(store.read().workspace.bots.find(bot => bot.id === request.botId)) });
@@ -653,6 +715,7 @@ const timer = setInterval(async () => {
       void shutdown();
       return;
     }
+    flows.tick();
     await teams.tick().catch(() => console.error("Could not dispatch a team turn."));
     const { workspace } = store.read();
     for (const routine of workspace.routines) {
@@ -665,6 +728,17 @@ const timer = setInterval(async () => {
     }
   } finally { scheduling = false; }
 }, 2000);
+
+const pulses = new Set<() => void>();
+let pulsing: ReturnType<typeof setTimeout> | undefined;
+// A busy bot changes many times a second. The cards only need a few of those.
+flows.onPulse(() => { if (pulses.size) pulsing ??= setTimeout(() => { pulsing = undefined; for (const send of pulses) send(); }, 120); });
+function watchPulse(send: (state: unknown) => void) {
+  const refresh = () => send(flows.pulse());
+  pulses.add(refresh);
+  refresh();
+  return () => { pulses.delete(refresh); };
+}
 
 async function readRequest(request: IncomingMessage) {
   const parts: Buffer[] = [];
@@ -684,6 +758,9 @@ const server = createServer(async (request, response) => {
   const liveChat = /^\/(omp|bot)-live\/([a-z0-9][a-z0-9-]{5,89})$/i.exec(path);
   const liveBrowser = /^\/visual-live\/((?:omp|bot)-[a-z0-9:-]{1,90})$/i.exec(path);
   const liveMachine = /^\/machine-live\/([a-z0-9][a-z0-9_.-]{0,62})$/i.exec(path);
+  const pulse = path === "/workspace-live";
+  const shown = /^\/shown\/([a-z0-9.]{66,70})$/.exec(path);
+  if (shown) { await serveShown(shown[1], request.headers.range, response); return; }
   const liveTerminal = /^\/terminal-live\/([a-f0-9-]{36})$/.exec(path);
   if (liveTerminal) {
     response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
@@ -696,7 +773,7 @@ const server = createServer(async (request, response) => {
     response.once("close", () => { unwatch(); holdTerminal(liveTerminal[1], false); });
     return;
   }
-  if (liveChat || liveBrowser || liveMachine) {
+  if (liveChat || liveBrowser || liveMachine || pulse) {
     response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
     response.flushHeaders();
     let last = "";
@@ -706,6 +783,7 @@ const server = createServer(async (request, response) => {
     }
     response.on("drain", flush);
     function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
+    if (pulse) { response.once("close", watchPulse(send)); return; }
     if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
     if (liveMachine) { response.once("close", watchMachine(liveMachine[1], ryoportEnabled, send)); return; }
     const threadId = liveChat![2];
@@ -725,6 +803,7 @@ await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), resul
 server.listen(socketPath, recoverOmpChats);
 
 async function shutdown() {
+  clearSecretFiles();
   closeTerminals();
   stopProwlJobs();
   stopBotLive();
