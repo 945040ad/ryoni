@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,7 +107,7 @@ test("a terminal runs in its project, resizes, replays its output and closes", a
   writeTerminal(id, "echo \"size=$(stty size)\"\r");
   await until(/size=40 120/);
   assert.equal(await terminalsBusy(), false);
-  writeTerminal(id, "echo \"shell=$SHELL\"; sleep 1; echo fin\"ished\"\r");
+  writeTerminal(id, "echo \"pid=$$ shell=$SHELL\"; sleep 1; echo fin\"ished\"\r");
   await until(/shell=\/bin\/sh/);
   assert.equal(await terminalsBusy(), true);
   await until(/finished/);
@@ -116,4 +117,7 @@ test("a terminal runs in its project, resizes, replays its output and closes", a
   assert.match(replay, /size=40 120/);
   closeTerminal(id);
   assert.throws(() => writeTerminal(id, "x"), /has closed/);
+  const shell = text.match(/pid=(\d+)/)![1];
+  for (let i = 0; i < 100 && existsSync(`/proc/${shell}`); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(!existsSync(`/proc/${shell}`), "closing the terminal ends its shell");
 });

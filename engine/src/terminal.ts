@@ -111,7 +111,8 @@ export function closeTerminal(id: string) {
   const terminal = terminals.get(id);
   if (!terminal) return;
   terminals.delete(id);
-  if (!terminal.exited) try { process.kill(-terminal.child.pid!, "SIGHUP"); } catch { /* It had already gone. */ }
+  // Older `script` versions ignore SIGHUP. Killing it hangs up the terminal, which ends the shell and its program.
+  if (!terminal.exited) terminal.child.kill("SIGKILL");
 }
 
 export function closeTerminals() { for (const id of [...terminals.keys()]) closeTerminal(id); }
