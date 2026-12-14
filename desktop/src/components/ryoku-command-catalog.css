@@ -13,10 +13,6 @@
 .ryoku-catalog-filters {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(92px, 165px); gap: 8px; padding: 0 12px 10px;
 }
-.ryoku-catalog-filters select {
-  min-width: 0; padding: 0 8px; height: 34px; font-size: 12px; color: var(--ink);
-  border: 1px solid var(--line); border-radius: var(--native-panel-radius, var(--radius-sm)); background: var(--paper);
-}
 .ryoku-catalog-results {
   max-height: min(44vh, 430px); overflow: auto; scrollbar-gutter: stable;
   border-block: 1px solid var(--line); background: var(--paper);

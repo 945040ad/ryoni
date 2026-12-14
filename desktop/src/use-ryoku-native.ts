@@ -35,7 +35,7 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
     if (look.reduceMotion) root.dataset.ryokuReducedMotion = "true";
     const applied: string[] = [];
     for (const [key, value] of Object.entries(look.variables)) {
-      if (!/^--[a-z-]+$/.test(key) || !/^(#[0-9a-f]{8}|[0-9.]+px)$/.test(value)) continue;
+      if (!/^--[a-z-]+$/.test(key) || !/^(#[0-9a-f]{8}|[0-9.]+(px|%))$/.test(value)) continue;
       root.style.setProperty(key, value);
       applied.push(key);
     }

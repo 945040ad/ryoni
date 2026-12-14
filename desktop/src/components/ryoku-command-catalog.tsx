@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { EngineCall } from "../engine-api";
 import type { RyokuAgentManifest, RyokuAgentOperation, RyokuCommandReference } from "../ryoku-agent-api";
 import { Button } from "../ui/button";
+import { ChoiceSelect } from "../ui/choice-select";
 import "./ryoku-command-catalog.css";
 
 const desktopGroup = "ryoku-desktop";
@@ -91,10 +92,10 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
         <input type="search" aria-label="Search Ryoku commands" placeholder="Search commands…" value={query}
           onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} />
       </label>
-      <select aria-label="Command category" value={group} onChange={event => { setGroup(event.target.value); setLimit(pageSize); }}>
+      <ChoiceSelect aria-label="Command category" value={group} onValueChange={next => { setGroup(next); setLimit(pageSize); }}>
         <option value="">All categories</option>
         {groups.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
-      </select>
+      </ChoiceSelect>
     </div>
     <div className="ryoku-catalog-results" aria-label={local ? "Agent command list" : "Super+K command list"}>
       {matching.length ? groups.map(section => {

@@ -101,6 +101,7 @@ function Button({ className, variant, size, render, title, tooltipSide, tooltipS
   const defaultProps = {
     className: cn(buttonVariants({ className, size, variant })),
     "data-slot": "button",
+    "data-variant": variant ?? "default",
     type: typeValue,
   };
 
