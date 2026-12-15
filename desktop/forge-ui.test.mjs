@@ -114,7 +114,9 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
         const visible = () => opacity() === 1 && !child().inert && toggle.ariaExpanded === "true";
         const fading = () => opacity() > 0 && opacity() < 1;
         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-        await until(visible);
+        // Clearing search moves the layout longer than the cards take to fade in.
+        const layer = document.querySelector(".forge-map-scene");
+        await until(() => visible() && !layer.getAnimations({ subtree: true }).length);
         const pin = toggle.getBoundingClientRect();
         toggle.click();
         await until(() => toggle.ariaExpanded === "false" && child()?.inert && fading());
@@ -134,7 +136,6 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
         if (child()) throw Error("Reduced motion left a closing node");
         // Open a folder just above the zoom bar, with room above for the whole branch.
         const pane = document.querySelector(".forge-map-scroll");
-        const layer = document.querySelector(".forge-map-scene");
         const bar = document.querySelector(".forge-map-camera").getBoundingClientRect();
         const width = layer.getBoundingClientRect().width;
         const parent = toggle.closest(".forge-map-node");
