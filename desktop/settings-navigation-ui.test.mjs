@@ -1,0 +1,71 @@
+// Run with node --test settings-navigation-ui.test.mjs in an isolated virtual display.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import electron from "electron";
+import { build } from "vite";
+
+const fixture = `
+  import { createRoot } from "react-dom/client";
+  import { AppSettings } from "./src/components/app-settings";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import "./src/styles.css";
+  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
+    <AppSettings workspace={{preferences: {}, bots: [], theme: "dark"}} close={() => {}} />
+  </TooltipProvider>);
+`;
+
+test("Settings keeps the backdrop cheap and only creates hover tips for icon navigation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "settings-nav-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const entry = join(import.meta.dirname, "settings-nav-test-entry.tsx");
+  await build({
+    root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "settings-nav-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? fixture : null }],
+    build: { outDir: home, lib: { entry, name: "SettingsTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
+  });
+  await writeFile(join(home, "index.html"), '<!doctype html><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script>');
+  await writeFile(join(home, "test.cjs"), `
+    const { app, BrowserWindow } = require("electron");
+    const { setTimeout: wait } = require("node:timers/promises");
+    app.whenReady().then(async () => {
+      const win = new BrowserWindow({ width: 1200, height: 820, webPreferences: { backgroundThrottling: false } });
+      const web = win.webContents;
+      const read = fn => web.executeJavaScript("(" + fn.toString() + ")()");
+      await win.loadFile(__dirname + "/index.html");
+      const samples = [];
+      for (const width of [1200, 640, 1200]) {
+        web.sendInputEvent({ type: "mouseMove", x: 1, y: 1 });
+        win.setContentSize(width, 820);
+        await wait(300);
+        const point = await read(() => {
+          const tab = document.querySelector('[role="tab"][aria-label="Voice"]');
+          const rect = tab.getBoundingClientRect();
+          return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+        });
+        web.sendInputEvent({ type: "mouseMove", ...point });
+        await wait(250);
+        samples.push(await read(() => {
+          const tab = document.querySelector('[role="tab"][aria-label="Voice"]');
+          return {
+            hovered: tab.matches(":hover"),
+            label: tab.querySelector("span").getClientRects().length > 0,
+            tooltip: document.querySelector('[role="tooltip"]')?.textContent ?? null,
+            backdrop: getComputedStyle(document.querySelector(".settings-modal-backdrop")).backdropFilter
+          };
+        }));
+      }
+      console.log(JSON.stringify(samples));
+      app.exit();
+    }).catch(error => { console.error(error); app.exit(1); });
+  `);
+  const output = execFileSync("xvfb-run", ["-a", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+    timeout: 20_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+  });
+  // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
+  const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
+  assert.deepEqual(JSON.parse(output.trim()), [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
+});

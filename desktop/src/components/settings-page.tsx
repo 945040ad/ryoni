@@ -1,10 +1,12 @@
 import { MagnifyingGlassIcon as Search, XIcon as X, type Icon } from "@phosphor-icons/react";
-import { Fragment, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { WorkspaceModal, WorkspaceModalClose } from "../ui/workspace-modal";
 import { WorkspacePageContainer } from "../ui/workspace-page-container";
+
+const compactNavigation = "(max-width: 767px)";
 
 export interface SettingsDestination {
   id: string;
@@ -33,6 +35,14 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [compact, setCompact] = useState(() => matchMedia(compactNavigation).matches);
+  useEffect(() => {
+    const media = matchMedia(compactNavigation);
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
   const active = sections.find(section => section.id === selected) ?? sections[0];
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const matches = terms.length ? sections.filter(section => {
@@ -84,15 +94,15 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
               onClick={() => { setExpanded(false); setQuery(""); }}><X /></Button>
           </div>
           <TabsList className="settings-navigation-list" aria-label={title}>
-            {matches.map(({ id, label, icon: Icon, group }, index) => (
-              <Fragment key={id}>
+            {matches.map(({ id, label, icon: Icon, group }, index) => {
+              const tab = <TabsTrigger value={id} aria-label={label} onClick={() => {
+                if (id === active.id && (query || expanded)) changeSection(id);
+              }}><Icon /><span>{label}</span></TabsTrigger>;
+              return <Fragment key={id}>
                 {group && group !== matches[index - 1]?.group && <div className="settings-navigation-group" aria-hidden="true">{group}</div>}
-                <Tooltip label={label} side="right" className="settings-nav-tooltip" disabled={expanded}
-                  target={<TabsTrigger value={id} aria-label={label} onClick={() => {
-                    if (id === active.id && (query || expanded)) changeSection(id);
-                  }}><Icon /><span>{label}</span></TabsTrigger>} />
-              </Fragment>
-            ))}
+                {compact ? <Tooltip label={label} side="right" disabled={expanded} target={tab} /> : tab}
+              </Fragment>;
+            })}
             {!matches.length && <p className="settings-search-empty">No matching settings.</p>}
           </TabsList>
         </nav>

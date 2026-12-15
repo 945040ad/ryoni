@@ -1,5 +1,5 @@
 .settings-modal-backdrop {
-  position: fixed; inset: 0; z-index: 50; background: var(--scrim); backdrop-filter: blur(5px);
+  position: fixed; inset: 0; z-index: 50; background: var(--scrim);
   transition: opacity 200ms;
 }
 .settings-modal-viewport {
@@ -42,7 +42,7 @@
 }
 .settings-navigation-list [data-slot=tabs-trigger] {
   min-height: 32px; gap: 8px; padding-inline: 10px; border: 0;
-  font-size: 13px; color: var(--muted); box-shadow: none; transition: background-color 100ms, color 100ms;
+  font-size: 13px; color: var(--muted); box-shadow: none; transition: color 80ms ease-out;
 }
 .settings-navigation-list [data-slot=tabs-trigger]:hover { background: var(--nav-hover); color: var(--ink); }
 .settings-navigation-list [data-slot=tabs-trigger][data-state=active] { background: var(--selection); color: var(--ink); }
@@ -82,7 +82,6 @@
 .credential-search:focus-within { border-color: var(--focus); }
 .model-refresh { display: flex; justify-content: flex-end; padding: 4px 10px; }
 
-@media (min-width: 768px) { .settings-nav-tooltip { display: none; } }
 @media (min-width: 1024px) { .settings-modal-viewport { padding: 40px; } }
 @media (max-width: 767px) {
   .settings-navigation { flex-basis: 56px; }
