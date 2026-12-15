@@ -1,3 +1,4 @@
+import { computerTask } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -608,6 +609,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
         return { workspace: updateThread(workspace, thread, false), result: thread };
       });
       return createTurn({ op: "send", botId: thread.botId, threadId: thread.id, text: request.text.slice(0, 2000) }, false, undefined, voiceContext);
+    }
+    // a spoken or typed task done on the desktop by the in-process agent
+    case "computer-task": {
+      if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
+      return result({ computerTask: await computerTask(request.text.slice(0, 2000)) });
     }
     case "voice-reply":
       return result({ voiceReply: voiceReply(store.read().workspace, active.has(request.threadId), request.threadId, request.messageId) });

@@ -53,6 +53,7 @@ export type EngineRequest =
   | { op: "doctor-start"; about?: "checks" | "update" }
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
+  | { op: "computer-task"; text: string }
   | { op: "voice-reply"; threadId: string; messageId: string }
   | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
   | { op: "paste-file"; text: string }
@@ -86,6 +87,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, SharedMemoryRepl
   taskId?: string;
   messageId?: string;
   voiceReply?: { done: boolean; text?: string; failed?: boolean };
+  computerTask?: ComputerResult;
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;
   providers?: AgentProvider[];
@@ -95,3 +97,13 @@ export interface EngineResponse extends Snapshot, HarnessReply, SharedMemoryRepl
 }
 
 export type EngineCall = (request: EngineRequest) => Promise<EngineResponse | undefined>;
+
+/** A desktop task the engine's computer-use agent ran, and what it cost. */
+export interface ComputerResult {
+  reply: string;
+  model: string;
+  ms: number;
+  steps: number;
+  usage: { turns: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+  jev: { calls: number; inputTokens: number };
+}
