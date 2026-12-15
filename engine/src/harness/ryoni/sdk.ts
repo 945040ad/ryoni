@@ -32,7 +32,7 @@ async function sdkRoot() {
 }
 
 let root: ReturnType<typeof sdkRoot> | undefined;
-export async function sdkModule(name: "pi-coding-agent" | "pi-ai") {
+export async function sdkModule(name: "pi-coding-agent" | "pi-ai" | "pi-agent-core" | "pi-mcp") {
   const dir = await (root ??= sdkRoot().catch(error => { root = undefined; throw error; }));
   const specifier = "@earendil-works/" + name;
   return import(dir ? pathToFileURL(join(dir, specifier, "dist/index.js")).href : specifier);
