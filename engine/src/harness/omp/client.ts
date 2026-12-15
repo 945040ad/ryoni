@@ -26,7 +26,13 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
   const restricted = [...base.filter(flag => !web || flag !== "--offline"), "--no-skills", "--no-rules", "--no-context-files"];
   const runtime = mode === "interactive" ? ["--mode", "rpc-ui", "--no-title"] :
     mode === "bot-tools" ? ["--mode", "rpc-ui", ...restricted.slice(2).filter(flag => flag !== "--no-ui")] : restricted;
-  const child = spawn("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "pipe", "ignore"], signal, killSignal: "SIGKILL" });
+  const child = spawn("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), signal, killSignal: "SIGKILL" });
+  // Empty profiles can exit before the ready frame. Never send raw stderr to the desktop.
+  let missingModel = false;
+  const startup = createInterface({ input: child.stderr });
+  startup.on("line", line => {
+    if (line.includes("No default model selected.") || line.includes("No models available.")) missingModel = true;
+  });
   const readers = new Set<Listener>();
   const errors = new AbortController();
   let chunks: { id: string; buffers: Buffer[]; count: number; bytes: number; size: number } | undefined;
@@ -160,7 +166,21 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
       await request("negotiate_protocol", { protocolVersion: 2 });
     }
     return { pid: child.pid, request, prompt, turn, send, close, closed, subscribe(listener: Listener) { readers.add(listener); return () => readers.delete(listener); } };
-  } catch (error) { await close(); throw error; }
+  } catch (error) {
+    await close();
+    if (missingModel) throw new OmpModelUnavailable("Connect a provider in Settings › OMP accounts.");
+    throw error;
+  } finally { startup.close(); child.stderr.resume(); }
+}
+
+// OMP needs a model to start RPC, even for /login. An explicit catalog entry can
+// start an unsaved lookup without credentials. Never use this client for a turn.
+export async function openOmpCatalog(cwd: string) {
+  try { return await openOmp(cwd, ["--no-session"]); }
+  catch (error) {
+    if (!(error instanceof OmpModelUnavailable)) throw error;
+    return openOmp(cwd, ["--no-session", "--model", "ollama-cloud/gpt-oss:120b"]);
+  }
 }
 
 export type OmpClient = Awaited<ReturnType<typeof openOmp>>;

@@ -6,14 +6,14 @@ import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 import { parseMasked } from "../secret-mask";
 import { OmpError } from "./omp/client";
-import { ompEnvironment } from "./omp/environment";
+import { providerEnvironment } from "./omp/environment";
 
 // Where each program keeps its own settings. Anything else from Ryoni's own environment stays out.
 const own = ["CODEX_HOME", "CODEX_API_KEY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
   "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "LITTLE_CODER_MODELS_FILE", "LLAMACPP_BASE_URL", "LLAMACPP_API_KEY", "OLLAMA_BASE_URL", "LMSTUDIO_BASE_URL"];
 
 export function harnessEnvironment(cwd: string, extra: NodeJS.ProcessEnv = {}) {
-  const env = ompEnvironment(cwd);
+  const env = providerEnvironment(cwd);
   for (const key of own) if (process.env[key] !== undefined) env[key] = process.env[key];
   // Where Ryoni installs them, which a desktop session does not always search.
   env.PATH = [env.PATH, join(homedir(), ".local/bin")].filter(Boolean).join(":");

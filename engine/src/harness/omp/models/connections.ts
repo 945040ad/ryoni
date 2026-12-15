@@ -1,7 +1,7 @@
 import type { AgentProvider } from "../../../../../desktop/src/engine-api";
 import { providerName, type ModelSelection } from "../../../../../desktop/src/model";
 import type { OmpModelRow } from "../../../../../desktop/src/chat/chat-api";
-import { modelKey, openOmp, ompModels, OmpError, type OmpClient, type OmpModel } from "../client";
+import { modelKey, openOmp, openOmpCatalog, ompModels, OmpError, type OmpClient, type OmpModel } from "../client";
 import { engineHome } from "../../../paths";
 import { isHarness } from "../../../../../desktop/src/harness/harness-api";
 import { readyModels } from "../../registry";
@@ -9,7 +9,7 @@ import { readyModels } from "../../registry";
 type LoginChoice = { id: string; name: string; available?: boolean; authenticated?: boolean };
 
 export async function providerCatalog() {
-  const client = await openOmp(engineHome, ["--no-session"]);
+  const client = await openOmpCatalog(engineHome);
   try {
     const models = await ompModels(client);
     const { providers: choices = [] } = await client.request<{ providers: LoginChoice[] }>("get_login_providers");
@@ -28,7 +28,7 @@ export async function providerCatalog() {
 }
 
 export async function providerModels(provider: string) {
-  const client = await openOmp(engineHome, ["--no-session"]);
+  const client = await openOmpCatalog(engineHome);
   try { return (await ompModels(client)).filter(model => model.provider === provider).map(model => ({ id: model.id, name: model.name || model.id })); }
   finally { await client.close(); }
 }
