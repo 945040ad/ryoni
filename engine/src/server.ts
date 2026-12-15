@@ -715,7 +715,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "terminal-input": writeTerminal(request.terminalId, request.data); return result();
     case "terminal-resize": await resizeTerminal(request.terminalId, request.cols, request.rows); return result();
     case "terminal-close": closeTerminal(request.terminalId); return result();
-    case "forge-list": case "forge-detail": case "forge-content": case "forge-options": case "forge-change": case "forge-image": case "forge-worktree": return result(await sourceControl(request));
+    case "forge-discover": case "forge-list": case "forge-detail": case "forge-content": case "forge-options": case "forge-change": case "forge-image": case "forge-worktree": return result(await sourceControl(request));
     case "omp-project-create": return result({ ompCreatedProject: await initializeProject(request.folder, request.name) });
     case "omp-project-clone": return result({ ompClone: await beginClone(request.repository, request.folder, request.name) });
     case "omp-project-clone-status": case "omp-project-clone-cancel":

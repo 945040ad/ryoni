@@ -16,5 +16,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "project-artwork.test.ts", "ryoni.test.ts", "ryoport-targets.test.ts", "team-workflow.test.ts", "omp-threads.test.ts", "worker-management.test.ts", "agent-vault.test.ts"]
+  "include": ["src", "project-artwork.test.ts", "forge-discovery.test.ts", "forge-list.test.ts", "ryoni.test.ts", "ryoport-targets.test.ts", "team-workflow.test.ts", "omp-threads.test.ts", "worker-management.test.ts", "agent-vault.test.ts"]
 }

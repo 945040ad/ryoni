@@ -3,6 +3,7 @@
   padding: 4px 2px 1px; border-top: 1px solid var(--line);
 }
 .forge-sidebar-utilities > button { min-width: 0; flex: 1; justify-content: start; gap: 6px; }
+.forge-sidebar-utilities > button:last-child { flex: none; justify-content: center; }
 .forge-sidebar-utilities > button[aria-current=page] { background: var(--selection); color: var(--ink); }
 .forge-workspace-content { display: flex; }
 .omp-conversation-layout[hidden] { display: none; }
@@ -209,7 +210,7 @@
 .forge-provider svg { display: block; }
 .forge-toolbar .forge-query-row { min-height: 37px; border-top: 1px solid var(--line); gap: 7px; }
 .forge-mode { align-self: stretch; margin-inline-end: auto; gap: 15px; }
-.forge-mode > button { display: flex; align-items: center; color: var(--muted); border-bottom: 2px solid transparent; padding: 1px 3px 0; white-space: nowrap; font-size: 12px; cursor: pointer; }
+.forge-mode > button { display: flex; align-items: center; gap: 5px; color: var(--muted); border-bottom: 2px solid transparent; padding: 1px 3px 0; white-space: nowrap; font-size: 12px; cursor: pointer; }
 .forge-mode > button:hover { color: var(--ink); }
 .forge-mode > button[aria-current=page] { background: transparent; border-color: var(--ink); color: var(--ink); font-weight: 620; }
 .forge-search { max-width: 240px; min-height: 26px; background: var(--surface); }
@@ -276,10 +277,6 @@
   .forge-table .forge-status-column { width: 73px; }
   .forge-issue-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.forge-project-list { display: grid; align-content: start; padding: 6px 12px; min-height: 0; overflow-y: auto; }
-.forge-project-list > button { justify-content: start; }
-.forge-project-list > button > small { min-width: 0; flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-
 .forge-status-button { display: inline-flex; align-items: center; min-height: 23px; }
 .forge-status-button > .forge-state-label { gap: 3px; padding-inline: 6px; white-space: nowrap; }
 .forge-status-button:hover > .forge-state-label { background: var(--hover); }
@@ -299,3 +296,14 @@
 }
 .forge-image-preview:is(:hover, :focus-visible) .forge-image-link { opacity: 1; }
 .forge-image-link > svg { width: 14px; height: 14px; }
+
+.forge-working-folder { overflow-wrap: anywhere; font-size: 12px; }
+.forge-total { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.forge-toolbar-row > .choice-select { max-width: min(380px, 48cqi); }
+@container (max-width: 610px) {
+  .forge-toolbar .forge-query-row { flex-wrap: wrap; padding-block: 4px; }
+  .forge-query-row .forge-mode { width: 100%; min-height: 30px; }
+  .forge-toolbar .forge-provider, .forge-total { display: none; }
+  .forge-toolbar .forge-tasks-title { display: none; }
+  .forge-toolbar-row > .choice-select { min-width: 0; }
+}

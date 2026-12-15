@@ -126,9 +126,9 @@ const tabs: readonly { id: ForgeTab; label: string }[] = [
   { id: "conversation", label: "Conversation" }, { id: "checks", label: "Checks" }, { id: "files", label: "Files" }, { id: "commits", label: "Commits" },
 ];
 
-export function SourceControlDetail({ cwd, kind, id, call, report, close, discuss, initial }: {
-  cwd: string; kind: ForgeKind; id: number; call: EngineCall; report: () => void; close: () => void;
-  discuss: (item: Pick<ForgeDetail, "number" | "title" | "url">) => void;
+export function SourceControlDetail({ cwd, expectedRepository, kind, id, call, report, close, discuss, initial }: {
+  cwd: string; expectedRepository: string; kind: ForgeKind; id: number; call: EngineCall; report: () => void; close: () => void;
+  discuss: (item: Pick<ForgeDetail, "number" | "title" | "url" | "repository">) => void;
   initial?: ForgeTab | "merge" | "reviewers" | "assignees";
 }) {
   const [detail, setDetail] = useState<ForgeDetail>();
@@ -172,19 +172,19 @@ export function SourceControlDetail({ cwd, kind, id, call, report, close, discus
 
   useEffect(() => {
     let open = true;
-    void call({ op: "forge-detail", cwd, kind, number: id }).then(reply => {
+    void call({ op: "forge-detail", cwd, expectedRepository, kind, number: id }).then(reply => {
       if (!open) return;
       if (reply?.forgeDetail) setDetail(reply.forgeDetail);
       else setFailure(reply?.forgeError ?? "Could not load the item.");
     });
     return () => { open = false; };
-  }, [call, cwd, kind, id, revision]);
+  }, [call, cwd, expectedRepository, kind, id, revision]);
 
   const activeTab = tab;
   useEffect(() => {
     let open = true;
     setLoadingContent(true);
-    void call({ op: "forge-content", cwd, kind, number: id, tab: activeTab, page }).then(reply => {
+    void call({ op: "forge-content", cwd, expectedRepository, kind, number: id, tab: activeTab, page }).then(reply => {
       if (!open) return;
       const next = reply?.forgeContent;
       if (next) setContent(previous => page > 1 ? {
@@ -197,22 +197,22 @@ export function SourceControlDetail({ cwd, kind, id, call, report, close, discus
       setLoadingContent(false);
     });
     return () => { open = false; };
-  }, [call, cwd, kind, id, activeTab, page, revision]);
+  }, [call, cwd, expectedRepository, kind, id, activeTab, page, revision]);
 
   useEffect(() => {
     if (!pull || activeTab !== "conversation") return;
     let current = true;
-    void call({ op: "forge-content", cwd, kind, number: id, tab: "checks" }).then(reply => {
+    void call({ op: "forge-content", cwd, expectedRepository, kind, number: id, tab: "checks" }).then(reply => {
       if (current) setChecks(reply?.forgeContent?.checks);
     });
     return () => { current = false; };
-  }, [call, cwd, kind, id, activeTab, pull, revision]);
+  }, [call, cwd, expectedRepository, kind, id, activeTab, pull, revision]);
 
   useEffect(() => {
     if (initial !== "merge" && initial !== "reviewers" && initial !== "assignees") return;
     setEditor({ kind: initial });
-    if (initial !== "merge") void call({ op: "forge-options", cwd }).then(reply => setOptions(reply?.forgeOptions));
-  }, [call, cwd, initial]);
+    if (initial !== "merge") void call({ op: "forge-options", cwd, expectedRepository }).then(reply => setOptions(reply?.forgeOptions));
+  }, [call, cwd, expectedRepository, initial]);
 
   function showTab(next: typeof tab) {
     if (next === tab) return;
@@ -226,7 +226,7 @@ export function SourceControlDetail({ cwd, kind, id, call, report, close, discus
     setFailure("");
     setBusy(true);
     try {
-      const reply = await call({ op: "forge-change", cwd, kind, number: id, change });
+      const reply = await call({ op: "forge-change", cwd, expectedRepository, kind, number: id, change });
       if (!reply?.forgeChanged) { setFailure(reply?.forgeError ?? "GitHub could not save this change."); return false; }
       setPage(1);
       refresh(value => value + 1);
@@ -249,7 +249,7 @@ export function SourceControlDetail({ cwd, kind, id, call, report, close, discus
   function edit(next: DetailEditor) {
     setEditor(next);
     if (next.kind === "labels" || next.kind === "assignees" || next.kind === "reviewers") {
-      void call({ op: "forge-options", cwd }).then(reply => setOptions(reply?.forgeOptions));
+      void call({ op: "forge-options", cwd, expectedRepository }).then(reply => setOptions(reply?.forgeOptions));
     }
   }
 
