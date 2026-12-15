@@ -11,11 +11,16 @@ work=$2
   [[ ! -e ../node_modules/.bin/pi ]]
   env -i HOME="$HOME" PATH=/usr/bin:/bin "$app/runtime/node" --input-type=module <<'JS'
 import assert from "node:assert/strict";
-import { ModelRuntime, createAgentSession } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, createAgentSession, loadSkills } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 const catalog = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
 assert.equal(typeof createAgentSession, "function");
 assert.ok(catalog.getModels("openai").length > 0);
+const native = loadSkills({ cwd: process.cwd(), includeDefaults: false, skillPaths: ["../skills-native"] });
+assert.deepEqual(native.diagnostics, []);
+assert.deepEqual(native.skills.map(skill => skill.name).sort(), [
+  "ponytail", "superpowers", "systematic-debugging", "test-driven-development", "verification-before-completion", "wayfinder",
+]);
 JS
 )
 cd "$work/example"

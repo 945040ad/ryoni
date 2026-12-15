@@ -47,6 +47,7 @@ cmp skills/ponytail/SKILL.md "$HOME/.omp/profiles/ryoni/agent/skills/ponytail/SK
 "$engine" stop
 app="$XDG_DATA_HOME/ryoni/app"
 bash release/toolkit.sh "$app" "$work"
+"$app/runtime/node" release/ryoni-smoke.mjs "$app"
 skill="$HOME/.omp/profiles/ryoni/agent/skills/ryoni-file-care/SKILL.md"
 echo "Owner edit" >> "$skill"
 rm "$HOME/.omp/profiles/ryoni/agent/skills/ryoni-debug/SKILL.md"

@@ -10,6 +10,7 @@ export function RyoniConnections({ row, busy, change }: {
   const [notice, setNotice] = useState("");
   const saved = row.connections?.includes(provider);
   const local = provider === "local";
+  const localModel = row.models.find(item => item.provider === "local");
   const [host] = useState(() => window.ryoni?.currentEnvironment() ? "the SSH host" : "this computer");
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -20,7 +21,7 @@ export function RyoniConnections({ row, busy, change }: {
     if (!local) event.currentTarget.reset();
     setNotice("");
     const ok = await change({ op: "harness-connect", id: "ryoni", provider,
-      ...(local ? { baseUrl: value("baseUrl"), model: value("model") } : { apiKey: value("apiKey") }) });
+      ...(local ? { baseUrl: value("baseUrl"), model: value("model"), contextWindow: Number(value("contextWindow")) } : { apiKey: value("apiKey") }) });
     if (ok) setNotice(`${ryoniProviders[provider]} saved.`);
   }
 
@@ -42,8 +43,11 @@ export function RyoniConnections({ row, busy, change }: {
         <input type="url" name="baseUrl" defaultValue={saved ? "" : "http://127.0.0.1:11434/v1"} placeholder="http://localhost:1234/v1"
           required maxLength={2048} disabled={busy} spellCheck={false} /></label>
       <label className="field"><span>Model ID</span>
-        <input name="model" defaultValue={row.models.find(item => item.provider === "local")?.id} maxLength={240}
+        <input name="model" defaultValue={localModel?.id} maxLength={240}
           required pattern="\S+" disabled={busy} spellCheck={false} /></label>
+      <label className="field"><span>Context window (tokens)</span>
+        <input type="number" name="contextWindow" defaultValue={localModel?.context ?? 32768}
+          required min={4096} max={1048576} disabled={busy} /></label>
     </> : <label className="field" key={provider + !!saved}><span>{ryoniProviders[provider]} API key</span>
       <input name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={6} maxLength={8192}
         placeholder={saved ? "Enter a replacement key" : "Enter API key"} disabled={busy} /></label>}
@@ -51,7 +55,7 @@ export function RyoniConnections({ row, busy, change }: {
       <Button type="submit" size="sm" disabled={busy}>{saved ? "Replace" : "Save"}</Button>
       {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Remove</Button>}
     </div>
-    <p>{local ? `Use an OpenAI-compatible server running on ${host} at localhost, 127.0.0.1 or [::1].`
+    <p>{local ? `Use an OpenAI-compatible server running on ${host} at localhost, 127.0.0.1 or [::1]. Match the context window configured on that server.`
       : `Ryoni saves the key in a private, unencrypted file under your account on ${host}.`}</p>
     {notice && <p role="status">{notice}</p>}
   </form>;

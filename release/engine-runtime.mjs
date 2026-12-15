@@ -12,7 +12,16 @@ function include(path, source) {
 }
 
 for (const name of ["server.mjs", "cli.mjs"]) include("dist/" + name, join(engine, "dist", name));
-include("pi-MIT.txt", join(root, "desktop/licenses/pi-MIT.txt"));
+for (const name of ["pi-MIT.txt", "ponytail.txt", "superpowers-MIT.txt", "wayfinder-MIT.txt"]) {
+  include(name, join(root, "desktop/licenses", name));
+}
+// Include only the reviewed Markdown files, independent of OMP profiles, extensions and hooks.
+include("skills-native/preset", join(engine, "skills-native/preset"));
+for (const name of readFileSync(join(engine, "skills-native/preset"), "utf8").trim().split("\n")) {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error("Invalid built-in skill name.");
+  const path = `skills-native/${name}/SKILL.md`;
+  include(path, join(engine, path));
+}
 for (const [base, folder] of [[engine, "dist/varlock"], [process.argv[2], "node_modules"]]) {
   for (const entry of readdirSync(join(base, folder), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;

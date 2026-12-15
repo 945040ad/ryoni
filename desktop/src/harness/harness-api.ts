@@ -41,7 +41,7 @@ export interface HarnessStatus {
 
 export type HarnessRequest =
   | { op: "harnesses"; refresh?: boolean }
-  | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string }
+  | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; contextWindow?: number }
   | { op: "harness-disconnect"; id: "ryoni"; provider: RyoniProvider }
   | { op: "harness-enable"; id: HarnessId; enabled: boolean }
   | { op: "harness-default"; id: HarnessId }

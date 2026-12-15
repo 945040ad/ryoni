@@ -226,6 +226,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       }
       context = { tokens: usage.context ?? context.tokens, contextWindow: usage.window ?? context.contextWindow ?? info()?.context };
     },
+    subagent(type, payload) { emit({ type, payload }); },
     commands(next) { commands = next; emit({ type: "available_commands_update", commands }); },
     todos(phases) { todos = phases; emit({ type: "tool_execution_end", toolName: "todo", result: { details: { phases } } }); },
     status(message) { emit({ type: "notice", message }); },
@@ -268,12 +269,13 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
           .reduce((sum, message) => sum + (count(record(record(message.usage).cost).total) ?? 0), 0);
         const opened = await launch(resume.id, cost);
         const since = branchTo(entries, leaf).slice(seen + 1).filter(entry => entry.type === "message" || entry.type === "compaction");
-        pendingNote = handover(since, chat.id, true);
+        pendingNote = handover(since, chat.id, true, opened.historyBytes);
         return opened;
       } catch (error) { if (closedHere || error instanceof OmpError && /not installed|not signed in/i.test(error.message)) throw error; }
       native = undefined;
-      pendingNote = handover(earlier, chat.id, false);
-      return launch();
+      const opened = await launch();
+      pendingNote = handover(earlier, chat.id, false, opened.historyBytes);
+      return opened;
     })().finally(() => { starting = undefined; }));
   }
 
@@ -358,7 +360,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       if (asked.status !== "running") { await opened.close(); return; }
       sides.set(entry.id, opened);
       const before = previous ? [{ question: entry.question, answer: entry.answer }, ...entry.followUps.slice(0, -1)].map(turn => `Earlier question: ${turn.question}\nYour answer: ${turn.answer}`).join("\n\n") : "";
-      await opened.send([handover(branch, chat.id, false), before, `Question: ${question}`].filter(Boolean).join("\n\n"), []);
+      await opened.send([handover(branch, chat.id, false, opened.historyBytes), before, `Question: ${question}`].filter(Boolean).join("\n\n"), []);
     })().catch(error => { asked.answer = error instanceof OmpError ? error.message : readableFailure(name); done("error"); side.stop(); });
   }
 
@@ -396,12 +398,20 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     return { tree: roots, leafId: at ?? undefined };
   }
 
+  function activeSubagents() {
+    if (!run?.subagents) throw new OmpError("This subagent has already stopped.");
+    return run.subagents;
+  }
+
   const requests: Record<string, (data: Record<string, unknown>) => unknown> = {
     get_state: () => ({ sessionId: chat.id, sessionFile: chat.path, sessionName: chat.title, model: model && { ...model, provider: model.provider }, todoPhases: todos,
       configuredThinkingLevel: effort ?? info()?.effort, thinkingLevels: info()?.efforts ?? [], isStreaming: streaming, isSettled: !streaming, queuedMessages: { steering: [...heard, ...steering], followUp } }),
     get_available_commands: () => ({ commands }),
     get_session_stats: () => ({ tokens: { ...totals, cost: undefined }, cost: totals.cost, contextUsage: context }),
-    get_subagents: () => ({ subagents: [] }),
+    get_subagents: () => ({ subagents: run?.subagents?.list() ?? [] }),
+    get_subagent_messages: data => ({ messages: run?.subagents?.messages(String(data.subagentId)) ?? [] }),
+    steer_subagent: data => activeSubagents().steer(String(data.subagentId), String(data.message)),
+    cancel_subagent: data => activeSubagents().cancel(String(data.subagentId)),
     get_last_assistant_text: async () => {
       const { branch } = await readChat(chat.path);
       const from = branch.findLastIndex(entry => record(entry.message).role === "user");
@@ -409,7 +419,12 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
         .map(message => list(message.content).map(record).filter(item => item.type === "text").map(item => item.text).join("\n").trim()).findLast(Boolean);
       return { text: last ?? "" };
     },
-    set_host_tools: data => { offered = list(data.tools) as OfferedTool[]; return {}; },
+    set_host_tools: data => {
+      // The embedded SDK snapshots desktop tools when opening the session.
+      if (run && adapter.id === "ryoni") stale = true;
+      offered = list(data.tools) as OfferedTool[];
+      return {};
+    },
     set_model: data => {
       const next = { provider: String(data.provider), id: String(data.modelId) };
       const known = options.models().find(row => row.id === next.id && row.provider === next.provider);

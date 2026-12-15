@@ -41,7 +41,7 @@ const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
-let conversationHost: { preamble: (cwd: string) => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
+let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
 const publicEntry = (entry: Entry): OmpChat => { const { path: _path, ...chat } = withHarness(entry); return chat; };
@@ -68,7 +68,7 @@ function closeSession(session: Session) {
 
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
 
-export function exposeOmpConversationTools(preamble: (cwd: string) => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
+export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
@@ -407,7 +407,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   if (!exists && recovery) throw new OmpError("The interrupted conversation is no longer available.");
   // A startup resume pauses any journaled goal. Merely inspecting an imported chat must never run it.
   let resumed = !!exists;
-  const client = fresh ?? (harness !== "omp" ? await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd) ?? "") : undefined) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
+  const client = fresh ?? (harness !== "omp" ? await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd, harness) ?? "") : undefined) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
     if (!exists || recovery) throw error;
     resumed = false;
     return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble(cwd)] : []),

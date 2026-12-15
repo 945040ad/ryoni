@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, open, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { harnessIds, isHarness, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
 import { engineHome } from "../paths";
@@ -25,7 +25,22 @@ function load(): Saved {
   } catch { return { chats: {} }; }
 }
 
-function save() {
+/** Clear/rewind invalidates one native resume copy. Never sweep the directory or remove the shared chat. */
+async function discardResume({ file: path, id }: NativeSession) {
+  const root = join(engineHome, "harness", "ryoni", "sessions");
+  if (!path || dirname(path) !== root || !/^[a-f0-9-]{36}$/.test(id) || !path.endsWith("_" + id + ".jsonl")) return;
+  if (await realpath(path) !== path || !(await lstat(path)).isFile()) return;
+  const handle = await open(path, "r");
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(8192), 0, 8192, 0);
+    const header = JSON.parse(buffer.toString("utf8", 0, bytesRead).split("\n", 1)[0]);
+    if (header.type !== "session" || header.id !== id) return;
+    if (Object.values(saved.chats).some(row => row.native?.ryoni?.id === id || row.native?.ryoni?.file === path)) return;
+    await unlink(path);
+  } finally { await handle.close(); }
+}
+
+function save(discard?: NativeSession) {
   const rows = Object.entries(saved.chats);
   if (rows.length > most) saved.chats = Object.fromEntries(rows.sort(([, a], [, b]) => b.used - a.used).slice(0, most));
   const data = JSON.stringify(saved);
@@ -33,6 +48,7 @@ function save() {
     const temporary = `${file}.${randomUUID()}.new`;
     await writeFile(temporary, data, { mode: 0o600, flag: "wx" });
     await rename(temporary, file);
+    if (discard) await discardResume(discard).catch(() => undefined);
   }).catch(() => console.warn("Ryoni could not save which harness each chat uses."));
 }
 
@@ -53,7 +69,8 @@ export function setHarnessOff(id: HarnessId, off: boolean) {
 export function updateChatHarness(chatId: string, change: Partial<Omit<ChatHarness, "used">>) {
   const previous = saved.chats[chatId];
   saved.chats[chatId] = { ...previous, ...change, harness: change.harness ?? previous?.harness ?? "omp", native: { ...previous?.native, ...change.native }, used: Date.now() };
-  return save();
+  const cleared = change.native && Object.hasOwn(change.native, "ryoni") && !change.native.ryoni;
+  return save(cleared ? previous?.native?.ryoni : undefined);
 }
 
 /** Keeps a harness's session for a chat. A fork starts with the model its chat uses now, not the one it was opened with. */

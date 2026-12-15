@@ -6,7 +6,7 @@ The desktop and its local engine ship together from this repository. The first p
 
 - Bundle the Electron app, Node runtime, engine with the built-in Ryoni harness, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Claude Code, Codex, OpenCode, the standalone Pi CLI and little-coder stay out of the package: **Settings → Harnesses** installs them with npm into `~/.local` when the user asks. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
 - A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
-- Include only the reviewed [skill preset](../skills/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
+- Include only the reviewed [starter preset](../skills/preset) and the separate [built-in Ryoni preset](../engine/skills-native/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
 - Ryoku Hub consumes a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
 - Other Linux users run the installer for the current user. Verify the archive before activation, register the launcher, and leave conversations and settings intact on removal. Updates replace application files independently of personal data.
 
@@ -85,11 +85,15 @@ Type `/skill:` in a project chat to choose a skill. **Settings → Skills → Pr
 
 The launcher adds each batch once to the Ryoni-managed OMP profile. Upgrading an earlier profile adds only the batches it does not have. Skills already installed keep their text. Edits, deletions and existing same-name folders survive. Explicit custom profiles and workspaces using the original shared profile keep their own setup. The build checks the file list and the digest of the unchanged [Ponytail snapshot](https://github.com/DietrichGebert/ponytail/tree/542ac6b59d2a178360218b27d3a4cd438fcea19e/skills/ponytail). The optional sample dashboard exists only in memory.
 
+The built-in Ryoni harness has an independent set of Markdown guides. It uses Ponytail and compact adaptations of Superpowers and Wayfinder, including systematic debugging, test-driven development and verification. Matching user skills take precedence. The local and SSH engines carry the same guides and [license notices](../desktop/licenses/README.md). No additional plugin scripts or shell hooks are installed.
+
+After staging, run `out/runtime/node release/ryoni-smoke.mjs out/ryoni` to exercise the packaged engine with a disposable profile, a 4,096-token loopback model fixture and two read-only reviewers. The installer smoke test runs it against the installed copy too.
+
 ### Shorter command output
 
 Ryoni bundles [RTK OSS v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0) from the upstream Linux musl archive and checks its SHA-256 digest and license. It updates with Ryoni. There is no global shell hook. OMP keeps its native shell minimizer and approval settings.
 
-**Settings → About → Prefer RTK** suggests `rtk git status` and `rtk test` to new project chat sessions and workers with shell access. The model chooses when to use them. Ask for raw output when exact text matters. Turning off this preference removes the suggestion from new sessions. RTK stays on the app's command path for explicit use.
+**Settings → About → Prefer RTK** is on by default. The built-in Ryoni harness wraps simple Git summaries and common test commands before the approval prompt. It leaves exact formats, pipelines and compound commands alone. Prefix a command with `command` for raw output, for example `command git status`. Other harnesses receive a suggestion in new sessions. Turning off the preference stops automatic wrapping and removes the suggestion from new sessions. RTK stays available for explicit use.
 
 Ryoni disables RTK telemetry and output recovery. Command history and estimates live in `$XDG_DATA_HOME/ryoni/rtk/history.db` (by default `~/.local/share/ryoni/rtk/history.db`). About shows RTK's estimate once a command has run. It measures filtered output. It cannot predict a provider's bill or the extra savings over OMP's own minimizer.
 

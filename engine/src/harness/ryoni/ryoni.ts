@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart } from "../adapter";
@@ -7,11 +7,11 @@ import { harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
 import { shellEnvironment } from "../omp/environment";
 import { sessionEvents } from "../pi/events";
+import { rewriteShell, rtkEnabled } from "./tooling";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
-
-const instructions = `You are Ryoni, a coding agent in a desktop workspace. Inspect the project and follow its instructions.
-For substantial work, show a short plan with todo and keep it current. Use ask_user for decisions you cannot make from the project.
-Use the available tools to complete the work, preserve unrelated changes and verify the result. Summarize changes, tests and any remaining limitations.`;
+import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
+import { instructions, loadTool, skillTool } from "./prompt";
+import { createSubagents } from "./subagents";
 
 function interactiveTools(events: HarnessEvents): ToolDefinition[] {
   return [{
@@ -50,18 +50,27 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort);
   const sdk = await loadSdk();
   const full = options.builtins === "all";
-  const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full ? options.skills : [] });
+  const small = model.contextWindow <= 32768;
+  const builtInSkills = join(dirname(process.argv[1]), "..", "skills-native");
+  const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full ? [...options.skills, builtInSkills] : [] });
+  const catalog = small ? { ...skills, skills: skills.skills.map(skill => ({ ...skill, disableModelInvocation: true })) } : skills;
+  const host = owner?.tools() ?? [];
+  const deferred = small && full && !options.persona && host.length > 4
+    ? host.map(tool => tool.name).filter(name => !["ryoni_prowl", "ryoni_secret"].includes(name)) : [];
+  const prompt = options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small, !!deferred.length);
+  const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
+  const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.
   const resources: ResourceLoader = {
     getExtensions: () => ({ extensions: [], errors: [], runtime: sdk.createExtensionRuntime() }),
-    getSkills: () => skills, getPrompts: () => ({ prompts: [], diagnostics: [] }), getThemes: () => ({ themes: [], diagnostics: [] }),
-    getAgentsFiles: () => ({ agentsFiles: full ? sdk.loadProjectContextFiles({ cwd, agentDir }) : [] }),
-    getSystemPrompt: () => options.persona ? options.instructions : instructions,
-    getAppendSystemPrompt: () => options.persona ? [] : [options.instructions],
+    getSkills: () => catalog, getPrompts: () => ({ prompts: [], diagnostics: [] }), getThemes: () => ({ themes: [], diagnostics: [] }),
+    getAgentsFiles: () => ({ agentsFiles }),
+    getSystemPrompt: () => prompt,
+    getAppendSystemPrompt: () => options.persona ? [] : [small ? projectNotes(options.instructions, model.contextWindow) : options.instructions],
     getSystemPromptSource: () => undefined, getAppendSystemPromptSources: () => [],
     extendResources() {}, async reload() {},
   };
-  const customTools: ToolDefinition[] = owner?.tools().map(tool => ({
+  const customTools: ToolDefinition[] = !owner ? [] : host.map(tool => ({
     name: tool.name, label: tool.label, description: tool.description, parameters: tool.parameters,
     async execute(_id, input, signal) {
       signal?.throwIfAborted();
@@ -69,8 +78,13 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       if (result.isError) throw new Error(result.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n"));
       return { content: result.content, details: {} };
     },
-  })) ?? [];
+  }));
+  const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
+    prowl: customTools.find(tool => tool.name === "ryoni_prowl") }) : undefined;
   if (full) {
+    if (small) customTools.push(skillTool(skills.skills));
+    if (subagents) customTools.push(subagents.tool);
+    if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name])));
     customTools.push(sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
       spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) }) as ToolDefinition);
     if (!options.persona) customTools.push(...interactiveTools(events));
@@ -82,17 +96,21 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   if (options.resume && !path) throw new OmpError("Ryoni could not resume this session.");
   const sessionManager = options.ephemeral ? sdk.SessionManager.inMemory(cwd)
     : path ? sdk.SessionManager.open(path, sessions) : sdk.SessionManager.create(cwd, sessions);
+  const tools = [...(full ? ["read", "edit", "write", "ls"] : []), ...customTools.map(tool => tool.name)];
+  const initial = tools.filter(name => !deferred.includes(name));
   const { session } = await sdk.createAgentSession({
     cwd, agentDir, modelRuntime, model, sessionManager, resourceLoader: resources,
-    settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: "off" }),
-    thinkingLevel,
-    tools: [...(full ? ["read", "edit", "write", "ls"] : []), ...customTools.map(tool => tool.name)], customTools,
+    settingsManager: sdk.SettingsManager.inMemory(sessionSettings(model.contextWindow)),
+    thinkingLevel, tools, customTools,
   });
 
+  if (deferred.length) session.setActiveToolsByName(initial);
+  setupContext(session, model.contextWindow);
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {
     const { toolCall: { name }, args } = context;
-    if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo"].includes(name)) {
+    if (name === "bash") rewriteShell(args);
+    if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
@@ -104,7 +122,10 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   session.agent.afterToolCall = async (context, signal) => {
     const changes = await after?.(context, signal);
     const content = changes?.content ?? context.result.content;
-    return { ...changes, content: content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) };
+    const details = changes?.details ?? context.result.details;
+    // SDK edit metadata can contain surrounding lines that the text response never shows.
+    return { ...changes, details: details === undefined ? undefined : parseMasked(JSON.stringify(details)),
+      content: content.map(part => part.type === "text" ? { ...part, text: limitToolText(maskSecrets(part.text), model.contextWindow) } : part) };
   };
 
   if (!options.ephemeral) events.native(sessionManager.getSessionId(), sessionManager.getSessionFile());
@@ -117,7 +138,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   });
   const stale = () => revision !== providerRevision() || harnessOff("ryoni");
   return {
-    stale,
+    stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
     async send(message, images) {
       if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
       if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
@@ -128,8 +149,13 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       await session.steer(message);
     },
     pendingSteering: clear => clear ? session.clearQueue().steering : session.getSteeringMessages(),
-    interrupt: () => session.abort(),
-    async close() { unsubscribe(); session.dispose(); events.closed(); },
+    interrupt: async () => { await Promise.all([session.abort(), subagents?.stop()]); },
+    async close() {
+      unsubscribe();
+      await Promise.all([session.isStreaming && session.abort(), subagents?.stop()]);
+      session.dispose();
+      events.closed();
+    },
   };
 }
 

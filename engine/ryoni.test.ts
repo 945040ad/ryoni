@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -27,6 +28,7 @@ await writeFile(cache, JSON.stringify(harnessIds.filter(id => id !== "ryoni")
 const { harnessAdapter, harnessModels, harnessRequest } = await import("./src/harness/registry");
 const { openChatClient } = await import("./src/harness/chat-client");
 const { readChat } = await import("./src/harness/chat-file");
+await import("./ryoni-tooling.test");
 
 test("Ryoni accepts only local servers and keeps provider keys out of the catalog", async () => {
   await assert.rejects(harnessRequest({ op: "harness-install", id: "ryoni" }), /built in/);
@@ -38,6 +40,7 @@ test("Ryoni accepts only local servers and keeps provider keys out of the catalo
     await assert.rejects(harnessRequest({ ...local, baseUrl: url }));
   }
   for (const model of ["", "two words", "x".repeat(241)]) await assert.rejects(harnessRequest({ ...local, model }));
+  for (const contextWindow of [0, 4095, 8192.5, 1048577]) await assert.rejects(harnessRequest({ ...local, contextWindow }), /context window/i);
   const apiKey = "fixture-only-do-not-echo";
   const status = await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey });
   const builtin = status.harnesses?.find(row => row.id === "ryoni");
@@ -53,8 +56,8 @@ test("Ryoni accepts only local servers and keeps provider keys out of the catalo
   assert.ok(!(await readFile(file, "utf8")).includes(apiKey));
 });
 
-async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: string; args: object })[]) {
-  const requests: { model: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
+async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: string; args: object })[], contextWindow?: number) {
+  const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
     if (req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
     let body = "";
@@ -80,7 +83,7 @@ async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: 
   await once(server, "listening");
   t.after(() => { server.close(); server.closeAllConnections(); });
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
-  const status = await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example" });
+  const status = await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example", contextWindow });
   assert.equal(status.defaultHarness, "omp");
   const model = harnessModels("ryoni").find(row => row.id === "example");
   assert.ok(model);
@@ -266,4 +269,203 @@ test("each built-in catalog uses the selected Ryoni key even with another CLI co
     await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider });
     await assert.rejects(selectedModel(choice), /provider/);
   }
+});
+
+test("8K Ryoni sessions load skills and large host tools on demand, bound output and supersede identical reads", { timeout: 20_000 }, async t => {
+  const read = { name: "read", args: { path: "long.txt" } };
+  await writeFile(join(root, "long.txt"), "START of sample\n" + "測試".repeat(5100) + "\nEND of sample");
+  const { model, requests } = await localModel(t, [{ name: "skill", args: { name: "wayfinder" } },
+    { name: "load_tool", args: { name: "ryoni_example" } }, { name: "ryoni_example", args: {} }, read, read, "answer"], 8192);
+  const chat = { id: "budget", cwd: root, path: join(root, "budget.jsonl") };
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Keep fixture instructions.",
+    models: () => [model], remember() {} });
+  const frames: OmpFrame[] = [];
+  client.subscribe(frame => {
+    frames.push(frame);
+    if (frame.approval) client.send({ type: "extension_ui_response", id: frame.id, value: "Approve Once" });
+    if (frame.type === "host_tool_call") client.send({ type: "host_tool_result", id: frame.id,
+      result: { content: [{ type: "text", text: "Host result" }] } });
+  });
+  try {
+    const tools = ["ryoni_prowl", "ryoni_example", "ryoni_extra", "ryoni_third", "ryoni_fourth", "ryoni_fifth"]
+      .map(name => ({ name, label: name, description: name, parameters: { type: "object", properties: {} } }));
+    await client.request("set_host_tools", { tools });
+    assert.equal(await client.prompt("Read twice."), "Turn complete.");
+    assert.equal(model.context, 8192);
+    const names = (n: number) => requests[n].tools!.map(t => t.function.name);
+    const prompt = JSON.stringify(requests[0].messages);
+    for (const name of ["Ryoni", "ponytail", "superpowers", "wayfinder", "ryoni_prowl", "Keep fixture instructions."]) assert.ok(prompt.includes(name), name);
+    assert.ok(!prompt.includes("<available_skills>"));
+    assert.ok(names(0).includes("ryoni_prowl") && names(0).includes("load_tool") && !names(0).includes("ryoni_example"));
+    assert.match(JSON.stringify(requests[1].messages), /Wayfinder for Ryoni/);
+    assert.ok(names(2).includes("ryoni_example") && !names(2).includes("ryoni_extra"));
+    const calls = requests[5].messages.filter(m => m.role === "tool").map(m => String(m.content));
+    assert.ok(calls.includes("Host result"));
+    assert.match(calls.at(-2)!, /superseded/i);
+    const sample = calls.at(-1)!;
+    assert.ok(Buffer.byteLength(sample) <= 4096 && sample.includes("START of sample") && sample.includes("END of sample"));
+    assert.doesNotMatch(sample, /�/);
+    assert.deepEqual(frames.filter(f => f.approval).map(f => f.title), ["Allow tool: ryoni_example"]);
+    const saved = await readFile(chat.path, "utf8");
+    assert.equal(saved.match(/START of sample/g)?.length, 2, "history keeps the earlier result");
+    assert.equal((await readFile(join(root, "long.txt"), "utf8")).length, 10230);
+  } finally { await client.close(); }
+});
+
+test("Ryoni updates the available project tools when Prowl is toggled in an open chat", async t => {
+  const { model, requests } = await localModel(t, ["answer", "answer", "answer"], 8192);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
+    chat: { id: "toggle", cwd: root, path: join(root, "toggle.jsonl") }, models: () => [model], remember() {} });
+  const prowl = { name: "ryoni_prowl", label: "Prowl", description: "Project search", parameters: { type: "object", properties: {} } };
+  try {
+    for (const enabled of [false, true, false]) {
+      await client.request("set_host_tools", { tools: enabled ? [prowl] : [] });
+      await client.prompt("Check this.");
+      assert.equal(requests.at(-1)!.tools!.some(tool => tool.function.name === "ryoni_prowl"), enabled);
+    }
+  } finally { await client.close(); }
+});
+
+test("Ryoni shows the actual RTK command before running it and honours denial", { timeout: 20_000 }, async t => {
+  const binary = join(root, "bundled rtk");
+  await writeFile(binary, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> rtk-calls\nprintf 'compact result'\n", { mode: 0o700 });
+  const prior = process.env.RYONI_RTK;
+  process.env.RYONI_RTK = binary;
+  t.after(() => { if (prior === undefined) delete process.env.RYONI_RTK; else process.env.RYONI_RTK = prior; });
+  const bash = { name: "bash", args: { command: "git status" } };
+  const { model, requests } = await localModel(t, [bash, bash, "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Check status.",
+    chat: { id: "rtk", cwd: root, path: join(root, "rtk.jsonl") }, models: () => [model], remember() {} });
+  const approvals: string[] = [];
+  client.subscribe(frame => {
+    if (!frame.approval) return;
+    approvals.push(String(frame.message));
+    client.send({ type: "extension_ui_response", id: frame.id, value: approvals.length === 1 ? "Deny" : "Approve Once" });
+  });
+  try {
+    await client.prompt("Check status.");
+    assert.deepEqual(approvals, Array(2).fill(`Arguments: '${binary}' git status`));
+    assert.equal(await readFile(join(root, "rtk-calls"), "utf8"), "git status\n");
+    assert.match(JSON.stringify(requests[2].messages), /compact result/);
+  } finally { await client.close(); }
+});
+
+await import("./ryoni-subagents.test");
+
+test("small models receive a bounded handover and project rules with a path back to the original", async t => {
+  const { model, requests } = await localModel(t, ["answer"], 8192);
+  const path = join(root, "long-chat.jsonl");
+  await writeFile(path, Array.from({ length: 80 }, (_, i) => JSON.stringify({
+    type: "message", id: String(i), parentId: i ? String(i - 1) : null,
+    message: { role: i % 2 ? "assistant" : "user", content: "Step " + i + " " + "a".repeat(600) },
+  })).join("\n") + "\n");
+  await writeFile(join(root, "AGENTS.md"), "Project start\n" + "b".repeat(32000) + "\nProject end");
+  t.after(() => rm(join(root, "AGENTS.md")));
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Keep the instructions.\n<ryoni-memory>" + "notes ".repeat(3000) + "</ryoni-memory>\nKeep this too.",
+    chat: { id: "bounded", cwd: root, path }, models: () => [model], remember() {} });
+  try {
+    await client.prompt("Continue the investigation.");
+    const messages = JSON.stringify(requests[0].messages);
+    assert.ok(messages.length < 14000, "Too much initial context: " + messages.length);
+    for (const item of ["Step 0 ", "Step 79 ", "Continue the investigation.", "Project start", "Project end", "AGENTS.md", "ryoni_inspect_conversation", "Keep the instructions.", "Keep this too.", "ryoni_memory"])
+      assert.ok(messages.includes(item), item);
+    assert.ok((await readFile(path, "utf8")).includes("Step 45 "));
+  } finally { await client.close(); }
+});
+
+test("an approved edit keeps adjacent credentials out of native patch metadata", async t => {
+  const apiKey = "test-only-adjacent-credential";
+  await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey });
+  const path = join(root, "edit.txt");
+  await writeFile(path, apiKey + "\nbefore\n");
+  const { model, requests } = await localModel(t, [{ name: "edit", args: { path, edits: [{ oldText: "before", newText: "after" }] } }, "answer"]);
+  const chat = { id: "edit", cwd: root, path: join(root, "edit.jsonl") };
+  let native: NativeSession | undefined;
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Edit the label.",
+    models: () => [model], remember(session) { native = session; } });
+  client.subscribe(frame => {
+    if (frame.approval) client.send({ type: "extension_ui_response", id: frame.id, value: "Approve Once" });
+  });
+  try {
+    await client.prompt("Update the label.");
+    assert.equal(await readFile(path, "utf8"), apiKey + "\nafter\n");
+    assert.ok(native?.file);
+    for (const output of [JSON.stringify(requests), await readFile(chat.path, "utf8"), await readFile(native.file, "utf8")])
+      assert.ok(!output.includes(apiKey), "a saved credential leaked into edit metadata");
+  } finally { await client.close(); }
+});
+
+test("small local requests leave usable output room with the real provider adapter", async t => {
+  for (const window of [4096, 8192]) {
+    const { model, requests } = await localModel(t, ["answer"], window);
+    const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
+      chat: { id: "tiny" + window, cwd: root, path: join(root, "tiny" + window + ".jsonl") }, models: () => [model], remember() {} });
+    try {
+      await client.prompt(window === 4096 ? "Check this." : "Sample code. ".repeat(800));
+      const request = requests[0];
+      assert.equal(request.max_tokens ?? request.max_completion_tokens, window / 8);
+      assert.equal(model.context, window);
+    } finally { await client.close(); }
+  }
+});
+
+test("changed reads preserve the old evidence even at the same path and range", async t => {
+  const path = join(root, "changing.txt");
+  await writeFile(path, "initial state");
+  const read = { name: "read", args: { path } };
+  const { model, requests } = await localModel(t, [read, read, "answer"], 8192);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Compare the reads.",
+    chat: { id: "changing", cwd: root, path: join(root, "changing.jsonl") }, models: () => [model], remember() {} });
+  client.subscribe(frame => { if (frame.type === "tool_execution_end") writeFileSync(path, "user edit"); });
+  try {
+    await client.prompt("Check for changes.");
+    assert.deepEqual(requests[2].messages.filter(m => m.role === "tool").map(m => m.content), ["initial state", "user edit"]);
+  } finally { await client.close(); }
+});
+
+test("forgetting a Ryoni session removes only its unreferenced resume copy", async t => {
+  const { rememberNative } = await import("./src/harness/chat-state");
+  const { model } = await localModel(t, ["answer"]);
+  const chat = { id: "discard", cwd: root, path: join(root, "discard.jsonl") };
+  let native: NativeSession | undefined;
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.",
+    models: () => [model], remember(session) { native = session; } });
+  try { await client.prompt("Keep this in the chat."); } finally { await client.close(); }
+  assert.ok(native?.file);
+  const { file } = native;
+  for (const chatId of [chat.id, "second"]) await rememberNative(chatId, chatId, "ryoni", native);
+  await rememberNative(chat.id, "fork", "ryoni", undefined);
+  await rememberNative(chat.id, chat.id, "ryoni", undefined);
+  assert.ok((await stat(file)).isFile(), "another chat is using this session");
+  await rememberNative("second", "second", "ryoni", undefined);
+  await assert.rejects(stat(file), { code: "ENOENT" });
+  await rememberNative("third", "third", "ryoni", { ...native, file: chat.path });
+  await rememberNative("third", "third", "ryoni", undefined);
+  assert.match(await readFile(chat.path, "utf8"), /Keep this in the chat/);
+  await writeFile(file, JSON.stringify({ type: "session", id: "different" }) + "\n");
+  await rememberNative("invalid", "invalid", "ryoni", native);
+  await rememberNative("invalid", "invalid", "ryoni", undefined);
+  assert.ok((await stat(file)).isFile(), "mismatched file is left alone");
+});
+
+test("personal skills override Ryoni defaults in both the full catalog and a small session", async t => {
+  const skills = await mkdtemp(join(root, "personal-"));
+  const guide = join(skills, "wayfinder.md");
+  const body = "---\nname: wayfinder\ndescription: Personal decision guide\n---\nUse my project map.";
+  await writeFile(guide, body);
+  for (const window of [65536, 8192]) {
+    const { model, requests } = await localModel(t, ["answer"], window);
+    const client = await openChatClient(harnessAdapter("ryoni"), { model, skills: [skills], instructions: "Brief.",
+      chat: { id: "skills" + window, cwd: root, path: join(root, "skills" + window + ".jsonl") }, models: () => [model], remember() {} });
+    try {
+      await client.prompt("/skill:wayfinder Plan the next step.");
+      const prompt = JSON.stringify(requests[0].messages);
+      assert.match(prompt, /Use my project map/);
+      assert.equal(prompt.includes("<available_skills>"), window > 32768);
+      const { commands } = await client.request<{ commands: { name: string }[] }>("get_available_commands");
+      assert.deepEqual(commands.map(c => c.name).sort(), ["skill:ponytail", "skill:superpowers", "skill:systematic-debugging",
+        "skill:test-driven-development", "skill:verification-before-completion", "skill:wayfinder"]);
+    } finally { await client.close(); }
+  }
+  assert.equal(await readFile(guide, "utf8"), body);
 });

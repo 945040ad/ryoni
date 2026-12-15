@@ -7,6 +7,7 @@ import { prowlOperations, type Operation } from "./prowl-catalog";
 import { findProwlIndex, prowlIdentity, readProwlCounters, readProwlIndexDetails, type ProwlIdentity } from "./prowl-index";
 import { engineHome } from "./paths";
 import { OmpError } from "./harness/omp/client";
+import { shellEnvironment } from "./harness/omp/environment";
 import type { HostTool } from "./chat/host-tools";
 import type { ProwlProject, ProwlReply, ProwlRequest, ProwlSnapshot } from "../../desktop/src/prowl-api";
 
@@ -23,9 +24,9 @@ async function standaloneFolder() {
   return tmpdir();
 }
 
-function cli(args: string[], cwd: string, timeout: number, signal?: AbortSignal, stdin?: string) {
+function cli(args: string[], cwd: string, timeout: number, signal?: AbortSignal, stdin?: string, env = process.env) {
   return new Promise<string>((resolve, reject) => {
-    const child = execFile("prowl", args, { cwd, timeout, signal, env: { ...process.env, NO_COLOR: "1" }, maxBuffer: 2 * 1024 * 1024 },
+    const child = execFile("prowl", args, { cwd, timeout, signal, env: { ...env, NO_COLOR: "1" }, maxBuffer: 2 * 1024 * 1024 },
       (error, out, stderr) => {
         if (!error) { resolve(out.replace(ansi, "").trim()); return; }
         if ((error as NodeJS.ErrnoException).code === "ENOENT") { reject(new OmpError("Prowl is unavailable on this device.")); return; }
@@ -173,7 +174,8 @@ async function run(operation: Operation, project: unknown, values: unknown, sign
     command.args.push("--html", join(outputFolder, "graph.html"));
   }
   if (!command.text) command.args.unshift(agent ? "--format=toon" : "--json");
-  const output = await cli(command.args, cwd, agent ? 25_000 : operation.long ? 240_000 : 14000, signal, command.stdin);
+  const env = agent ? { ...shellEnvironment(cwd), PROWL_BRAIN_HOME: process.env.PROWL_BRAIN_HOME } : process.env;
+  const output = await cli(command.args, cwd, agent ? 25_000 : operation.long ? 240_000 : 14000, signal, command.stdin, env);
   if (!agent) overviewCache = undefined;
   const limit = agent ? 8192 : 110_000;
   return { output: output.slice(0, limit), directory: outputFolder, truncated: output.length > limit || undefined };

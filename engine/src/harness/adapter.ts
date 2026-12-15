@@ -41,6 +41,7 @@ export interface HarnessEvents {
   toolUpdate(id: string, text: string): void;
   toolEnd(id: string, result: { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }): void;
   usage(usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; context?: number; window?: number }): void;
+  subagent(type: "subagent_lifecycle" | "subagent_progress" | "subagent_event", payload: Record<string, unknown>): void;
   commands(commands: OmpCommand[]): void;
   todos(phases: OmpTodoPhase[]): void;
   status(text?: string): void;
@@ -52,6 +53,13 @@ export interface HarnessEvents {
 
 export interface HarnessRun {
   pid?: number;
+  historyBytes?: number;
+  subagents?: {
+    list(): unknown[];
+    messages(id: string): unknown[];
+    steer(id: string, message: string): Promise<void>;
+    cancel(id: string): Promise<void>;
+  };
   stale?(): boolean;
   send(text: string, images: ChatImageBlock[]): Promise<void>;
   /** Adds to the turn that is already running. Without it, Ryoni waits for the turn to end. */

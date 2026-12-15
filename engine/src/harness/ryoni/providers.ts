@@ -15,7 +15,7 @@ const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => import
 export const agentDir = join(engineHome, "harness", "ryoni");
 const file = join(agentDir, "providers.json");
 type Change = Extract<HarnessRequest, { op: "harness-connect" | "harness-disconnect" }>;
-type Providers = Partial<Record<Exclude<RyoniProvider, "local">, string>> & { local?: { baseUrl: string; model: string } };
+type Providers = Partial<Record<Exclude<RyoniProvider, "local">, string>> & { local?: { baseUrl: string; model: string; contextWindow: number } };
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
 export const providerRevision = () => revision;
@@ -23,12 +23,14 @@ export const providerRevision = () => revision;
 function validate(provider: string, value: unknown) {
   if (!Object.hasOwn(ryoniProviders, provider)) throw new OmpError("Choose a Ryoni provider.");
   if (provider === "local") {
-    const { baseUrl, model } = record(value);
+    const { baseUrl, model, contextWindow = 32768 } = record(value);
+    if (typeof contextWindow !== "number" || !Number.isSafeInteger(contextWindow) || contextWindow < 4096 || contextWindow > 1048576)
+      throw new OmpError("Enter a context window between 4,096 and 1,048,576 tokens.");
     const url = typeof baseUrl === "string" && baseUrl.length <= 2048 && URL.parse(baseUrl);
     if (!url || !["http:", "https:"].includes(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
         || url.username || url.password || url.search || url.hash) throw new OmpError("Enter a local server URL such as http://localhost:11434/v1.");
     if (typeof model !== "string" || !/^[^\s\x00-\x1f\x7f]{1,240}$/.test(model)) throw new OmpError("Enter the model ID from your local server.");
-    return { baseUrl: url.href.replace(/\/+$/, ""), model };
+    return { baseUrl: url.href.replace(/\/+$/, ""), model, contextWindow };
   }
   if (typeof value !== "string" || !/^[!-~]{6,8192}$/.test(value)) throw new OmpError("Enter a valid API key.");
   rememberSecret(value);
@@ -66,10 +68,10 @@ async function runtime(config: Providers) {
   const [{ ModelRuntime }, { InMemoryCredentialStore }] = await Promise.all([loadSdk(), loadModels()]);
   const models = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
   if (config.local) {
-    const { baseUrl, model } = config.local;
+    const { baseUrl, model, contextWindow } = config.local;
     // OpenAI-compatible clients require a nonempty key even on unauthenticated loopback servers.
     models.registerProvider("local", { baseUrl, api: "openai-completions", apiKey: "ryoni-local",
-      models: [{ id: model, name: model, input: ["text"], reasoning: false, contextWindow: 32768, maxTokens: 4096,
+      models: [{ id: model, name: model, input: ["text"], reasoning: false, contextWindow, maxTokens: Math.min(4096, Math.floor(contextWindow / 8)),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   }
   return models;
@@ -105,6 +107,13 @@ export async function selectedModel(choice?: Choice, effort?: string) {
   const model = modelRuntime.getModel(provider, choice.id);
   if (!model) throw new OmpError("Choose an available model for Ryoni.");
   if (provider !== "local") await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
+  else if (model.contextWindow < 32768) {
+    // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
+    // headroom on loopback. Only the transport sees the adjustment, never compaction.
+    const stream = modelRuntime.streamSimple.bind(modelRuntime);
+    modelRuntime.streamSimple = (target, context, options) => stream(target.provider === "local"
+      ? { ...target, contextWindow: target.contextWindow + 4096 - Math.floor(target.contextWindow / 8) } : target, context, options);
+  }
   const { getSupportedThinkingLevels, clampThinkingLevel } = await loadModels();
   const thinkingLevel = model.reasoning ? getSupportedThinkingLevels(model).find(level => level === effort) ?? clampThinkingLevel(model, "medium") : "off";
   return { model, modelRuntime, thinkingLevel };

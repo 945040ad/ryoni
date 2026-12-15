@@ -19,6 +19,7 @@ const fixture = `
   const call = async action => {
     const { op, provider, id, model } = action;
     if (op === "harness-connect") {
+      if (provider === "local" && action.contextWindow !== 8192) throw Error("Missing context window");
       profiles.set(provider, { provider, id: model ?? "demo" });
       window.actions.push([op, id, provider, action.apiKey === "test-only", action.baseUrl ?? null]);
     }
@@ -82,6 +83,9 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         (await find('[aria-label="Ryoni provider"]:enabled')).click();
         (await until(() => [...document.querySelectorAll(".choice-select-option")].find(el => el.textContent === "Local server"))).click();
         (await find('[name="model"]')).value = "example:8b";
+        const context = await find('[name="contextWindow"]');
+        if (context.value !== "32768") throw Error("Unexpected default context window");
+        context.value = "8192";
         submit();
         await until(() => draft.harnesses.find(row => row.id === "ryoni").models.length === 2);
         if (draft.model.provider !== "openai") throw Error("A new provider took over the draft");
