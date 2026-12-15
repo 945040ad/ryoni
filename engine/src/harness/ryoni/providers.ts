@@ -3,6 +3,9 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
 import { sdkModule } from "./sdk";
+import { fileCredentials } from "./signin-store";
+import { importPiSignIns } from "./signin";
+import { homedir } from "node:os";
 import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
 import { record, string, type Choice, type HarnessProbe } from "../adapter";
@@ -13,6 +16,10 @@ const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkMod
 
 export const agentDir = join(engineHome, "harness", "ryoni");
 const file = join(agentDir, "providers.json");
+// Claude and ChatGPT sign-ins live apart from the API keys, and from pi's
+const credentialsFile = join(agentDir, "credentials.json");
+export const signIns = fileCredentials(credentialsFile);
+const signedIn = (): string[] => { try { return Object.keys(JSON.parse(readFileSync(credentialsFile, "utf8"))); } catch { return []; } };
 type Change = Extract<HarnessRequest, { op: "harness-connect" | "harness-disconnect" }>;
 type Providers = Partial<Record<Exclude<RyoniProvider, "local">, string>> & { local?: { baseUrl: string; model: string; contextWindow: number } };
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
@@ -51,7 +58,10 @@ export function changeProvider(request: Change) {
   const { provider } = request;
   if (request.id !== "ryoni" || typeof provider !== "string" || !Object.hasOwn(ryoniProviders, provider)) throw new OmpError("Choose a Ryoni provider.");
   const config = readProviders();
-  if (request.op === "harness-disconnect") delete config[provider];
+  if (request.op === "harness-disconnect") {
+    delete config[provider];
+    void signIns.delete(provider);
+  }
   else Object.assign(config, { [provider]: validate(provider, provider === "local" ? request : string(request.apiKey)?.trim()) });
   const tmp = file + "." + randomUUID();
   try {
@@ -63,9 +73,9 @@ export function changeProvider(request: Change) {
   finally { rmSync(tmp, { force: true }); }
 }
 
-async function runtime(config: Providers) {
-  const [{ ModelRuntime }, { InMemoryCredentialStore }] = await Promise.all([loadSdk(), loadModels()]);
-  const models = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
+export async function runtime(config: Providers = readProviders()) {
+  const { ModelRuntime } = await loadSdk();
+  const models = await ModelRuntime.create({ credentials: signIns, modelsPath: null, refreshOnCreate: false });
   // Charm Hyper speaks OpenAI's chat API; its Prism models as Charm lists them
   if (config.charm) models.registerProvider("charm", { baseUrl: "https://hyper.charm.land/v1", api: "openai-completions", apiKey: config.charm,
     models: ([["prism-flash", "Prism Flash", 0.33, 1.31, 0.03], ["prism-core", "Prism Core", 1.7, 5, 0.16], ["prism", "Prism", 2.2, 11, 0.22]] as const).map(([id, name, input, output, cacheRead]) =>
@@ -81,11 +91,18 @@ async function runtime(config: Providers) {
 }
 
 const preferred = { openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
-  openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash", charm: "prism-flash" };
+  openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash", charm: "prism-flash",
+  "openai-codex": "gpt-6-luna" };
+
+// the pi TUI's keys and sign-ins, brought over the first time Ryoni looks
+const importPi = () => importPiSignIns({ from: join(homedir(), ".pi", "agent", "auth.json"), marker: join(agentDir, ".pi-imported"), store: signIns,
+  saveKey: (provider, apiKey) => { if (Object.hasOwn(ryoniProviders, provider)) changeProvider({ op: "harness-connect", id: "ryoni", provider: provider as RyoniProvider, apiKey }); } })
+  .catch(() => []);
 
 export async function probe(): Promise<HarnessProbe> {
   try {
-    const config = readProviders(), connections = providerIds(config);
+    await importPi();
+    const config = readProviders(), connections = [...new Set([...providerIds(config), ...signedIn()])] as RyoniProvider[];
     if (!connections.length) return { installed: true, connections, models: [] };
     const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
     const models = connections.flatMap(provider => {
@@ -103,16 +120,17 @@ export async function probe(): Promise<HarnessProbe> {
 }
 
 // the providers saved in Ryoni's settings, by id
-export const connectedProviders = (): string[] => providerIds(readProviders());
+export const connectedProviders = (): string[] => [...new Set([...providerIds(readProviders()), ...signedIn()])];
 
 export async function selectedModel(choice?: Choice, effort?: string) {
   const config = readProviders();
-  const provider = providerIds(config).find(id => id === choice?.provider);
+  const provider = connectedProviders().find(id => id === choice?.provider) as RyoniProvider | undefined;
   if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Harnesses › Ryoni and choose a model.");
   const modelRuntime = await runtime(config);
   const model = modelRuntime.getModel(provider, choice.id);
   if (!model) throw new OmpError("Choose an available model for Ryoni.");
-  if (provider !== "local") await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
+  // a subscription signed in from Settings wins over a saved key
+  if (provider !== "local" && config[provider] && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
   else if (model.contextWindow < 32768) {
     // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
     // headroom on loopback. Only the transport sees the adjustment, never compaction.

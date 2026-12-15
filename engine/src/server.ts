@@ -732,7 +732,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
-    case "harnesses": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install": return result(await harnessRequest(request));
+    case "harnesses": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":
+    case "harness-signin": case "harness-signin-status": case "harness-signin-code": return result(await harnessRequest(request));
     case "shared-memory": return result({ sharedMemory: sharedNotes() });
     case "shared-memory-save": return result({ sharedMemory: await saveNotes(request.cwd, request.text) });
     case "omp-settings": case "omp-setting-set": case "omp-setting-reset":

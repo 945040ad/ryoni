@@ -14,7 +14,8 @@ import { engineHome } from "./paths";
 
 // Measured on form, list and picture tasks: Haiku 5.5 took 5-10 s for
 // $0.001-0.002 a task, GPT-6 Luna 12-25 s, Prism Flash 26-51 s.
-const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { provider: "charm", id: "prism-flash" }, { provider: "openai", id: "gpt-6-luna" }];
+const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { provider: "charm", id: "prism-flash" },
+  { provider: "openai", id: "gpt-6-luna" }, { provider: "openai-codex", id: "gpt-6-luna" }];
 
 // The model of the first of Ryoni's own providers that is connected (in
 // Ryoni's settings, never the pi TUI's sign-ins), or RYONI_COMPUTER_MODEL.
@@ -83,7 +84,7 @@ export async function computerTask(text: string, options: { models?: Models; mod
   let { models, model } = options;
   if (!models || !model) {
     const choice = computerChoice(connectedProviders());
-    if (!choice) throw new Error("Connect Anthropic, Charm Hyper or OpenAI in Ryoni's settings under Harnesses, Ryoni, so it can work the desktop.");
+    if (!choice) throw new Error("Sign in with Claude or ChatGPT, or connect Charm Hyper, in Ryoni's settings under Harnesses, Ryoni, so it can work the desktop.");
     ({ modelRuntime: models, model } = await selectedModel(choice));
   }
   const Agent = options.Agent ?? (await sdkModule("pi-agent-core")).Agent;

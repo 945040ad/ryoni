@@ -96,7 +96,8 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
             : <Switch aria-label={`Use ${harnessNames[row.id]}`} checked={row.enabled} pending={busy === row.id ? "saving" : undefined} aria-disabled={!!busy}
               onCheckedChange={enabled => { if (!busy) void run(row.id, { op: "harness-enable", id: row.id, enabled }, `Could not change ${harnessNames[row.id]}.`); }} />}
         </span>
-        {row.id === "ryoni" && providersOpen && <RyoniConnections row={row} busy={!!busy}
+        {row.id === "ryoni" && providersOpen && <RyoniConnections row={row} busy={!!busy} call={call}
+          refresh={() => void request({ op: "harnesses" })}
           change={action => run("providers", action, `Could not ${action.op === "harness-connect" ? "save" : "remove"} this Ryoni provider.`)} />}
       </div>)}
     </SettingsGroup>

@@ -13,7 +13,8 @@ import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
 import { ryoni } from "./ryoni/ryoni";
-import { changeProvider } from "./ryoni/providers";
+import { agentDir, changeProvider, runtime } from "./ryoni/providers";
+import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 
 const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { ryoni, claude, codex, opencode, pi, "little-coder": littleCoder };
@@ -88,6 +89,16 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
 
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
+  if (request.op === "harness-signin") return { signin: await startSignIn(request.provider, () => runtime(), undefined,
+    { agentName: "Ryoni", getDeviceId: () => deviceId(join(agentDir, "device-id")) }) };
+  if (request.op === "harness-signin-code") signInCode(request.provider, request.code);
+  if (request.op === "harness-signin-status" || request.op === "harness-signin-code") {
+    const signin = signInStatus(request.provider);
+    if (signin.state !== "done") return { signin };
+    await checking.get("ryoni");
+    await check("ryoni");
+    return { signin, harnesses: await harnesses(false), defaultHarness: defaultHarness() };
+  }
   if (request.op === "harness-connect" || request.op === "harness-disconnect") {
     changeProvider(request);
     await checking.get("ryoni");

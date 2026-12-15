@@ -7,8 +7,11 @@ export const harnessNames: Record<HarnessId, string> = {
 
 export const ryoniProviders = {
   openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
-  mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", local: "Local server",
+  mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", "openai-codex": "ChatGPT (Codex)", local: "Local server",
 } as const;
+// subscriptions signed in from Settings instead of an API key
+export const signInProviders: Partial<Record<string, string>> = { anthropic: "Sign in with Claude", openai: "Sign in with ChatGPT" };
+export interface SignIn { provider: string; state: "waiting" | "done" | "failed"; url?: string; needsCode?: boolean; message?: string }
 export type RyoniProvider = keyof typeof ryoniProviders;
 
 export const isHarness = (value: unknown): value is HarnessId => harnessIds.includes(value as HarnessId);
@@ -43,6 +46,9 @@ export type HarnessRequest =
   | { op: "harnesses"; refresh?: boolean }
   | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; contextWindow?: number }
   | { op: "harness-disconnect"; id: "ryoni"; provider: RyoniProvider }
+  | { op: "harness-signin"; id: "ryoni"; provider: RyoniProvider }
+  | { op: "harness-signin-status"; id: "ryoni"; provider: RyoniProvider }
+  | { op: "harness-signin-code"; id: "ryoni"; provider: RyoniProvider; code: string }
   | { op: "harness-enable"; id: HarnessId; enabled: boolean }
   | { op: "harness-default"; id: HarnessId }
   | { op: "harness-install"; id: HarnessId };
@@ -50,4 +56,5 @@ export type HarnessRequest =
 export interface HarnessReply {
   harnesses?: HarnessStatus[];
   defaultHarness?: HarnessId;
+  signin?: SignIn;
 }

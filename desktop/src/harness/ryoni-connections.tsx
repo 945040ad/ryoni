@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import type { EngineCall } from "../engine-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
-import { ryoniProviders, type HarnessRequest, type HarnessStatus, type RyoniProvider } from "./harness-api";
+import { ryoniProviders, signInProviders, type HarnessRequest, type HarnessStatus, type RyoniProvider, type SignIn } from "./harness-api";
 
-export function RyoniConnections({ row, busy, change }: {
+export function RyoniConnections({ row, busy, change, call, refresh }: {
   row: HarnessStatus; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;
+  call: EngineCall; refresh: () => void;
 }) {
   const [provider, setProvider] = useState<RyoniProvider>(row.connections?.[0] ?? "openai");
   const [notice, setNotice] = useState("");
@@ -12,6 +14,36 @@ export function RyoniConnections({ row, busy, change }: {
   const local = provider === "local";
   const localModel = row.models.find(item => item.provider === "local");
   const [host] = useState(() => window.ryoni?.currentEnvironment() ? "the SSH host" : "this computer");
+  // a subscription signs in through the browser; ChatGPT (Codex) only comes from pi
+  const signInLabel = signInProviders[provider];
+  const keyless = provider === "openai-codex";
+  const [signin, setSignin] = useState<SignIn>();
+  const waiting = signin?.provider === provider && signin.state === "waiting";
+
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void call({ op: "harness-signin-status", id: "ryoni", provider }).then(reply => {
+      if (!reply?.signin) return;
+      setSignin(reply.signin);
+      if (reply.signin.state === "done") { setNotice(`Signed in to ${ryoniProviders[provider]}.`); refresh(); }
+      if (reply.signin.state === "failed") setNotice(reply.signin.message ?? "Sign-in did not finish.");
+    }).catch(() => undefined), 1500);
+    return () => clearInterval(timer);
+  }, [waiting, provider, call, refresh]);
+
+  async function beginSignIn() {
+    setNotice("");
+    const reply = await call({ op: "harness-signin", id: "ryoni", provider }).catch(() => undefined);
+    if (reply?.signin) setSignin(reply.signin);
+    else setNotice("Sign-in did not start. Try again.");
+  }
+
+  const [code, setCode] = useState("");
+  async function sendCode() {
+    const reply = await call({ op: "harness-signin-code", id: "ryoni", provider, code: code.trim() }).catch(() => undefined);
+    if (reply?.signin) setSignin(reply.signin);
+    setCode("");
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,13 +80,22 @@ export function RyoniConnections({ row, busy, change }: {
       <label className="field"><span>Context window (tokens)</span>
         <input type="number" name="contextWindow" defaultValue={localModel?.context ?? 32768}
           required min={4096} max={1048576} disabled={busy} /></label>
-    </> : <label className="field" key={provider + !!saved}><span>{ryoniProviders[provider]} API key</span>
-      <input name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={6} maxLength={8192}
+    </> : keyless ? <p>{saved ? "Signed in with the account the pi TUI used." : "This sign-in comes over from the pi TUI. Use Sign in with ChatGPT under OpenAI instead."}</p>
+    : <label className="field" key={provider + !!saved}><span>{ryoniProviders[provider]} API key</span>
+      <input name="apiKey" type="password" autoComplete="off" spellCheck={false} required={!signInLabel} minLength={6} maxLength={8192}
         placeholder={saved ? "Enter a replacement key" : "Enter API key"} disabled={busy} /></label>}
     <div className="harness-actions">
-      <Button type="submit" size="sm" disabled={busy}>{saved ? "Replace" : "Save"}</Button>
+      {signInLabel && <Button size="sm" disabled={busy || waiting} onClick={beginSignIn}>{signInLabel}</Button>}
+      {!keyless && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{saved ? "Replace key" : "Save key"}</Button>}
       {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Remove</Button>}
     </div>
+    {waiting && <div className="ryoni-signin" role="status">
+      <p>Finish signing in in your browser. If it did not open, copy this link: <code>{signin.url}</code></p>
+      {signin.needsCode && <label className="field"><span>Or paste the code the browser shows</span>
+        <input value={code} onChange={event => setCode(event.target.value)} autoComplete="off" spellCheck={false} maxLength={4096}
+          onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void sendCode(); } }} /></label>}
+      {signin.needsCode && <Button size="sm" disabled={code.trim().length < 4} onClick={() => void sendCode()}>Finish</Button>}
+    </div>}
     <p>{local ? `Use an OpenAI-compatible server running on ${host} at localhost, 127.0.0.1 or [::1]. Match the context window configured on that server.`
       : `Ryoni saves the key in a private, unencrypted file under your account on ${host}.`}</p>
     {notice && <p role="status">{notice}</p>}
