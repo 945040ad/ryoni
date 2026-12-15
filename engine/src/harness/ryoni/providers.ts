@@ -2,15 +2,14 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
+import { sdkModule } from "./sdk";
 import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
 import { record, string, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
 
-// Resolve from the engine's own node_modules at runtime. Keep SDK startup out of unrelated chats.
-const coding = "@earendil-works/pi-coding-agent", ai = "@earendil-works/pi-ai";
-export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => import(coding);
-const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => import(ai);
+export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => sdkModule("pi-coding-agent");
+const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkModule("pi-ai");
 
 export const agentDir = join(engineHome, "harness", "ryoni");
 const file = join(agentDir, "providers.json");

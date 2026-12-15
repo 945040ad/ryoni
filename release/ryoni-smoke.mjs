@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -87,6 +87,16 @@ try {
     assert.equal(agent.tokens, 13);
     const page = await rpc({ op: "omp-chat-subagents", chatId, agentId: agent.id });
     assert.match(JSON.stringify(page.ompSubagentMessages), /Evidence from the reviewer/);
+  }
+  // The Hub build expands its SDK once, even across parallel reviews. Wait
+  // for engine shutdown before removing the disposable home to check cleanup.
+  const sdkDirs = async () => (await readdir(join(home, ".local/state/ryoku/ryoni-engine"))).filter(f => f.startsWith(".sdk-"));
+  const compact = (await readdir(resolve(process.argv[2], "engine/dist"))).includes("sdk.sha256");
+  assert.equal((await sdkDirs()).length, compact ? 1 : 0);
+  if (compact) {
+    await rpc();
+    for (let i = 0; i < 100 && (await sdkDirs()).length; i++) await wait(50);
+    assert.deepEqual(await sdkDirs(), []);
   }
   console.log("Packaged Ryoni passed the 4K context, approval and parallel review checks.");
 } finally {

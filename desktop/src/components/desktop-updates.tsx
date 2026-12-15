@@ -1,13 +1,14 @@
 import { Popover } from "@base-ui/react/popover";
 import {
   ArrowCircleDownIcon, ArrowClockwiseIcon, ArrowRightIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon,
-  CheckCircleIcon, DownloadSimpleIcon, ShieldCheckIcon, XIcon,
+  CheckCircleIcon, ClockIcon, DownloadSimpleIcon, ShieldCheckIcon, XIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { UpdateAction, UpdateState } from "../../electron/desktop-updates.mjs";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
+import "../ui/transfer-progress.css";
 import "./desktop-updates.css";
 
 function useUpdates() {
@@ -51,7 +52,15 @@ function detail(s: UpdateState) {
   if (s.phase === "checking") return "Looking for a release on GitHub.";
   if (s.phase === "downloading") return size(s.received) + " of " + size(s.size);
   if (s.phase === "ready") return "Verified. Install when chats are idle.";
-  if (s.phase === "installing") return s.kind === "hub" ? "Approve the Ryoku prompt to continue." : "Keep this window open while Ryoni installs.";
+  if (s.phase === "installing") {
+    switch (s.stage) {
+      case "preflight": return "Checking for active chats and tasks…";
+      case "authorization": return "Approve the Ryoku prompt if it appears.";
+      case "package": return "Ryoku Hub is downloading and checking the package.";
+      case "verifying": return "Checking the installed version…";
+      default: return "Applying the update. Ryoni will restart automatically.";
+    }
+  }
   if (s.phase === "restart" || s.phase === "restarting") return "Ryoni v" + s.latest + " installed.";
   if (s.phase === "available") {
     if (s.kind === "hub") return "Ryoku will ask for authorization and restart Ryoni.";
@@ -64,9 +73,20 @@ function detail(s: UpdateState) {
     : "Check for releases on GitHub.";
 }
 
+function Elapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
+  useEffect(() => {
+    // Align both views to the same second, even if the popover was hidden.
+    const timer = setTimeout(() => setNow(Date.now()), 1000 - (now - startedAt) % 1000);
+    return () => clearTimeout(timer);
+  }, [now, startedAt]);
+  return <span className="ry-update-elapsed" role="timer"><ClockIcon aria-hidden="true" />
+    {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")} elapsed</span>;
+}
+
 function Actions({ state: s, request }: { state: UpdateState; request: Request }) {
-  if (working(s)) return <Button variant="outline" size="sm" disabled><ArrowsClockwiseIcon className="animate-spin" />{
-    s.phase === "checking" ? "Checking" : s.phase === "restarting" ? "Restarting" : "Installing"}</Button>;
+  if (working(s)) return s.startedAt ? <Elapsed key={s.startedAt} startedAt={s.startedAt} /> : null;
   if (!hasUpdate(s)) return <Button variant="outline" size="sm" onClick={() => request("check")}><ArrowClockwiseIcon /> Check for updates</Button>;
   if (s.phase === "downloading") return <Button variant="outline" size="sm" onClick={() => request("cancel")}>Cancel download</Button>;
   if (s.kind === "package" || s.kind === "manual") return <Button variant="outline" size="sm" onClick={() => request("notes")}>View release <ArrowSquareOutIcon /></Button>;
@@ -82,8 +102,9 @@ function ReleaseInfo({ state: s, request }: { state: UpdateState; request: Reque
     {hasUpdate(s) && <button type="button" className="ry-update-versions" onClick={() => request("notes")} aria-label={"View Ryoni v" + s.latest + " on GitHub"}>
       v{s.current}<ArrowRightIcon /><strong>v{s.latest}</strong><ArrowSquareOutIcon />
     </button>}
-    {s.phase === "downloading" && <progress aria-label="Ryoni download" max={s.size} value={s.received} />}
-    {s.error ? <small role="alert">{s.error}</small> : <small>{detail(s)}{s.phase === "downloading" && <b>{percentage(s)}%</b>}</small>}
+    {working(s) && <progress className="transfer-progress" aria-label={summary(s)} />}
+    {s.phase === "downloading" && <progress className="transfer-progress" aria-label="Ryoni download" max={s.size} value={s.received} />}
+    {s.error ? <small role="alert">{s.error}</small> : <small role={working(s) ? "status" : undefined}>{detail(s)}{s.phase === "downloading" && <b>{percentage(s)}%</b>}</small>}
   </div>;
 }
 

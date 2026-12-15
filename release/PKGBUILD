@@ -11,6 +11,11 @@ options=('!strip' '!debug' '!purge')
 package() {
     install -d "$pkgdir/opt" "$pkgdir/usr/bin"
     cp -a "${RYONI_BUNDLE:?set RYONI_BUNDLE}" "$pkgdir/opt/ryoni"
+    # Older Hub versions query pacman once per file. The audited runtime already
+    # carries these same SDK files for SSH, so keep just that copy in this package.
+    local engine="$pkgdir/opt/ryoni/engine"
+    sha256sum "$engine/dist/ssh-runtime.gz" | cut -d' ' -f1 > "$engine/dist/sdk.sha256"
+    rm -r -- "$engine/node_modules"
     ln -s /opt/ryoni/bin/ryoku-ryoni "$pkgdir/usr/bin/ryoni"
     for name in ryoku-ryoni ryoku-ryoni-engine; do
         ln -s "/opt/ryoni/bin/$name" "$pkgdir/usr/bin/$name"
