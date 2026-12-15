@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { computerTask, keepNewestImages } from "./src/computer";
+import { computerChoice, computerTask, keepNewestImages } from "./src/computer";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 
@@ -41,3 +41,13 @@ test("only the two newest screenshots stay in what the model reads", () => {
   assert.equal((kept[0] as any).content[1].text, "(older screenshot removed)");
 });
 
+
+// The agent uses Ryoni's own providers, set in Ryoni's settings, never the
+// pi TUI's sign-ins: the fastest model of the first one connected.
+test("the computer model follows Ryoni's connected providers", () => {
+  assert.deepEqual(computerChoice(["openai", "anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+  assert.deepEqual(computerChoice(["charm", "openai"]), { provider: "charm", id: "prism-flash" });
+  assert.deepEqual(computerChoice(["openai"]), { provider: "openai", id: "gpt-6-luna" });
+  assert.deepEqual(computerChoice(["openai", "charm"], "charm/prism-core"), { provider: "charm", id: "prism-core" });
+  assert.equal(computerChoice(["mistral"]), undefined);
+});

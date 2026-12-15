@@ -7,7 +7,7 @@ export const harnessNames: Record<HarnessId, string> = {
 
 export const ryoniProviders = {
   openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
-  mistral: "Mistral", deepseek: "DeepSeek", local: "Local server",
+  mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", local: "Local server",
 } as const;
 export type RyoniProvider = keyof typeof ryoniProviders;
 

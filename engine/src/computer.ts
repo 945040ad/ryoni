@@ -7,13 +7,22 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { McpClient } from "@earendil-works/pi-mcp";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { connectedProviders, selectedModel } from "./harness/ryoni/providers";
 import type { ComputerResult } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 
 // Measured on form, list and picture tasks: Haiku 5.5 took 5-10 s for
-// $0.001-0.002 a task, about twice as fast as GPT-6 Luna.
-export const defaultComputerModel = "anthropic/claude-haiku-5-5";
+// $0.001-0.002 a task, GPT-6 Luna 12-25 s, Prism Flash 26-51 s.
+const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { provider: "charm", id: "prism-flash" }, { provider: "openai", id: "gpt-6-luna" }];
+
+// The model of the first of Ryoni's own providers that is connected (in
+// Ryoni's settings, never the pi TUI's sign-ins), or RYONI_COMPUTER_MODEL.
+export function computerChoice(connected: string[], override = process.env.RYONI_COMPUTER_MODEL) {
+  const [provider, id] = override?.split("/") ?? [];
+  if (provider && id && connected.includes(provider)) return { provider, id };
+  return computerModels.find(choice => connected.includes(choice.provider));
+}
 const stepLimit = 30;
 
 export interface ComputerHands {
@@ -24,13 +33,7 @@ export interface ComputerHands {
 export type { ComputerResult };
 
 type Models = Pick<ModelRuntime, "getModel" | "streamSimple">;
-let shared: Promise<ModelRuntime> | undefined;
 let ryoku: ComputerHands | undefined;
-
-// The pi SDK is loaded at run time, as the native harness loads it: bundled,
-// pi-ai's OAuth refresh imports files the bundle does not have. ModelRuntime
-// reads the pi TUI's sign-ins from pi's auth.json and refreshes them there.
-const piModels = () => (shared ??= sdkModule("pi-coding-agent").then(({ ModelRuntime }) => ModelRuntime.create()));
 
 // one `ryoku agent mcp` for the engine's life, opened again if it ended
 function ryokuHands(): ComputerHands {
@@ -77,12 +80,14 @@ export function keepNewestImages<T>(messages: T[]): T[] {
 const instructions = "You use the owner's Linux desktop for them through these tools. Work in short steps: look (ui_snapshot first, a screenshot when you need to see), act, then check the result before the next step. Scroll when what you need is not on screen. Prefer ui_act on a ref; for apps with no controls listed, use locate, then click its point. A question you can answer without the screen gets a direct answer. When the task is done, reply with one or two short plain sentences that read well aloud, and call no more tools.";
 
 export async function computerTask(text: string, options: { models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; signal?: AbortSignal; usageLog?: boolean } = {}): Promise<ComputerResult> {
-  const models = options.models ?? await piModels();
+  let { models, model } = options;
+  if (!models || !model) {
+    const choice = computerChoice(connectedProviders());
+    if (!choice) throw new Error("Connect Anthropic, Charm Hyper or OpenAI in Ryoni's settings under Harnesses, Ryoni, so it can work the desktop.");
+    ({ modelRuntime: models, model } = await selectedModel(choice));
+  }
   const Agent = options.Agent ?? (await sdkModule("pi-agent-core")).Agent;
   const hands = options.hands ?? ryokuHands();
-  const [provider, id] = (process.env.RYONI_COMPUTER_MODEL || defaultComputerModel).split("/");
-  const model = options.model ?? models.getModel(provider, id);
-  if (!model) throw new Error(`Ryoni has no model ${provider}/${id}.`);
   let steps = 0;
   const agent = new Agent({
     initialState: { systemPrompt: `${instructions}\n\n${await hands.guide()}`, model, thinkingLevel: "low", tools: await hands.tools() },

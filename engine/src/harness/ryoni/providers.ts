@@ -66,6 +66,10 @@ export function changeProvider(request: Change) {
 async function runtime(config: Providers) {
   const [{ ModelRuntime }, { InMemoryCredentialStore }] = await Promise.all([loadSdk(), loadModels()]);
   const models = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
+  // Charm Hyper speaks OpenAI's chat API; its Prism models as Charm lists them
+  if (config.charm) models.registerProvider("charm", { baseUrl: "https://hyper.charm.land/v1", api: "openai-completions", apiKey: config.charm,
+    models: ([["prism-flash", "Prism Flash", 0.33, 1.31, 0.03], ["prism-core", "Prism Core", 1.7, 5, 0.16], ["prism", "Prism", 2.2, 11, 0.22]] as const).map(([id, name, input, output, cacheRead]) =>
+      ({ id, name, input: ["text", "image"], reasoning: false, contextWindow: 1_000_000, maxTokens: 131_072, cost: { input, output, cacheRead, cacheWrite: 0 } })) });
   if (config.local) {
     const { baseUrl, model, contextWindow } = config.local;
     // OpenAI-compatible clients require a nonempty key even on unauthenticated loopback servers.
@@ -77,7 +81,7 @@ async function runtime(config: Providers) {
 }
 
 const preferred = { openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
-  openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash" };
+  openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash", charm: "prism-flash" };
 
 export async function probe(): Promise<HarnessProbe> {
   try {
@@ -97,6 +101,9 @@ export async function probe(): Promise<HarnessProbe> {
     return { installed: true, models: [], problem: error instanceof OmpError ? error.message : "The built-in harness could not load. Update or reinstall Ryoni." };
   }
 }
+
+// the providers saved in Ryoni's settings, by id
+export const connectedProviders = (): string[] => providerIds(readProviders());
 
 export async function selectedModel(choice?: Choice, effort?: string) {
   const config = readProviders();
