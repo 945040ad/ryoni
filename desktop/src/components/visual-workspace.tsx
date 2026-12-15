@@ -304,6 +304,7 @@ export function VisualSurface({ scope, chatId, surface, initialMachine, openBrow
   attach?: AttachCapture; initialMachine?: string; messages?: OmpTranscriptMessage[]; live?: readonly OmpActivity[]; stopAgent?: () => void;
 }) {
   const [selection, setSelection] = useState<{ initial?: string; name: string }>();
+  const { machines } = useRyokuHost();
   const machine = selection?.initial === initialMachine ? selection?.name ?? initialMachine : initialMachine;
   const ongoing = visualRows(live ?? []).filter(row => row.visual === surface).at(-1);
   const captures = new Map<string, ChatImageRef>();
@@ -313,6 +314,7 @@ export function VisualSurface({ scope, chatId, surface, initialMachine, openBrow
   const images = [...captures.values()].slice(-12).reverse();
   return <>
     {surface === "browser" ? <BrowserView scope={scope} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView recent={ongoing} stopAgent={stopAgent} />
+      : !machines ? <p className="visual-desktop-status p-4">Enable Ryoport in Settings → Ryoku to access this panel.</p>
       : <MachineWorkspace selection={machine} select={name => setSelection({ initial: initialMachine, name })} browse={async port => {
         const browser = await window.ryoni?.engine({ op: "visual-browser-state", scope });
         await window.ryoni?.engine({ op: "visual-browser-action", scope, action: browser?.visualBrowser?.active ? "new" : "navigate",

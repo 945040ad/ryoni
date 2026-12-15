@@ -6,7 +6,7 @@ import { Button } from "../ui/button";
 import { ForgeStateIcon, ForgeStateLabel, forgeDate } from "./source-control-detail";
 
 export type WorkItemView = ForgeTab | "merge" | "reviewers" | "assignees";
-export type WorkItemSource = Pick<ForgeItem, "number" | "title" | "url" | "project">;
+export type WorkItemSource = Pick<ForgeItem, "number" | "title" | "url" | "project" | "repository">;
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 function updated(value: string) {
@@ -60,7 +60,7 @@ export function ForgeWorkItemList({ items, kind, open, start, change }: {
         <th scope="col" className="forge-status-column">Status</th>}
       <th scope="col" className="forge-date-column">Updated</th><th scope="col" className="forge-row-actions-column"><span className="sr-only">Actions</span></th></tr></thead>
     <tbody>{items.map(item => {
-      const location = item.project?.split("/").filter(Boolean).at(-1) ?? item.repository?.name;
+      const location = item.repository ? item.repository.owner + "/" + item.repository.name : item.project?.split("/").filter(Boolean).at(-1);
       const pullOpen = item.state === "open";
       const check = item.checks;
       const Check = check?.state === "passing" ? CheckCircleIcon : check?.state === "failing" ? WarningCircleIcon : ListChecksIcon;

@@ -104,7 +104,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   approvedGuestView?: ConversationApproval;
 }) {
   const [chats, setChats] = useState<OmpChat[]>();
-  const [forgeView, setForgeView] = useState<ForgeKind>();
+  const [forgeView, setForgeView] = useState<ForgeKind | "projects">();
   const [linkedPrompt, setLinkedPrompt] = useState<{ chatId: string; id: string }>();
   const [promptHistory, setPromptHistory] = useState<{ chatId: string; rows: NonNullable<Awaited<ReturnType<EngineCall>>>["ompPromptHistory"] }>();
   const [workspaceSnapshot, setWorkspaceSnapshot] = useState<{ path: string; chatId?: string; status?: OmpWorkspaceStatus }>();
@@ -1067,7 +1067,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     </OmpProjectSidebar>
     {projectSetup && <OmpProjectSetup mode={projectSetup} call={call} complete={addFolder} close={() => setProjectSetup(undefined)} />}
     <div className="workspace">
-      {forgeView && <main className="workspace-content forge-workspace-content"><SourceControlView key={`${activeProject}-${forgeView}`}
+      {forgeView && <main className="workspace-content forge-workspace-content"><SourceControlView key={activeProject}
         cwd={activeProject} kind={forgeView} call={call} startChat={openDraft} selectKind={setForgeView} toolbarStart={<>
           <Button className="open-nav" size="icon-sm" variant="ghost-muted" aria-label="Open chat list" title="Open sidebar" aria-keyshortcuts="Control+B" aria-expanded={navOpen} onClick={() => toggleSidebar(open => setNavOpen(!!open), true)}><PanelLeft /></Button>
           <Button size="icon-sm" variant="ghost-muted" aria-label="Back to conversation" onClick={() => setForgeView(undefined)}><ArrowLeft /></Button>

@@ -10,6 +10,7 @@ export interface ConversationApproval {
   origin: { id: string; title: string; kind: "project" | "bot"; fullAccess?: boolean };
   target: string;
   detail?: string;
+  ryoportCommand?: string;
   /** What to ask for. The values themselves only travel in `secret-answer`, and the agent never gets an `unseen` one. */
   secret?: { url?: string; fields: SecretField[]; unseen?: boolean };
 }

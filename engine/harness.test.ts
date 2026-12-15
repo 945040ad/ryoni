@@ -186,3 +186,5 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(reopened?.thinking, "low");
   assert.equal(defaultHarness(), "codex");
 });
+
+await import("./omp-providers.test");

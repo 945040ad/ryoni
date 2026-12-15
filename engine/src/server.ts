@@ -17,6 +17,7 @@ import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/
 import { activeChatPid, recoverOmpChats, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
+import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
 import { OmpError } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
@@ -513,7 +514,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
     case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });
     case "ryoku-native": case "ryoku-style-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
-    case "ryoport-installers": case "ryoport-guest":
+    case "ryoport-installers": case "ryoport-guest": case "ryoport-inventory": case "ryoport-preview": case "ryoport-confirm":
       return result(await ryoportRequest(request, ryoportEnabled(), ryoportSource()));
     case "visual-browser-inspect": case "visual-browser-state": case "visual-browser-action":
       return result(await visualBrowserRequest(request, browserPreferences()));
@@ -704,6 +705,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       });
       return result();
     }
+    case "omp-project-artwork": return result({ ompProjectArtwork: await projectArtwork(request.paths) });
     case "omp-project-info": return result({ ompProjectInfo: await ompProjectInfo(request.cwd) });
     case "omp-workspace-status": return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, await activeChatPid(request.chatId)) });
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
@@ -713,7 +715,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "terminal-input": writeTerminal(request.terminalId, request.data); return result();
     case "terminal-resize": await resizeTerminal(request.terminalId, request.cols, request.rows); return result();
     case "terminal-close": closeTerminal(request.terminalId); return result();
-    case "forge-list": case "forge-detail": case "forge-content": case "forge-options": case "forge-change": case "forge-image": case "forge-worktree": return result(await sourceControl(request));
+    case "forge-discover": case "forge-list": case "forge-detail": case "forge-content": case "forge-options": case "forge-change": case "forge-image": case "forge-worktree": return result(await sourceControl(request));
     case "omp-project-create": return result({ ompCreatedProject: await initializeProject(request.folder, request.name) });
     case "omp-project-clone": return result({ ompClone: await beginClone(request.repository, request.folder, request.name) });
     case "omp-project-clone-status": case "omp-project-clone-cancel":

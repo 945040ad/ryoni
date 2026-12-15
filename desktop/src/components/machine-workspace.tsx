@@ -1,9 +1,12 @@
-import { ArrowSquareOutIcon, CheckCircleIcon, CircleNotchIcon, ComputerTowerIcon, DiscIcon, DownloadSimpleIcon, GlobeIcon, HardDrivesIcon, KeyboardIcon, WarningCircleIcon,
+import { ArrowSquareOutIcon, CheckCircleIcon, CircleNotchIcon, ComputerTowerIcon, CubeIcon, DiscIcon, DownloadSimpleIcon, GlobeIcon, HardDrivesIcon, KeyboardIcon, WarningCircleIcon,
   PlayIcon, PlusIcon, SquareIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { RyoportConsole, RyoportInput, RyoportInstaller, RyoportJob, RyoportOperation, RyoportReply, RyoportRequest } from "../ryoku-native-api";
+import type { RyoportConsole, RyoportInput, RyoportInstaller, RyoportJob, RyoportOperation, RyoportReply } from "../ryoku-native-api";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { MachineTargets } from "./machine-targets";
+import { request, errorText } from "./machine-requests";
 import { InstallerFields, MachineSettings } from "./machine-management";
 import "../ui/transfer-progress.css";
 import "./machine-workspace.css";
@@ -18,15 +21,6 @@ const keyAliases: Record<string, string> = {
   "-": "minus", "=": "equal", ".": "dot", "/": "slash", ",": "comma", ";": "semicolon", "'": "apostrophe",
   "\\": "backslash", "[": "bracket_left", "]": "bracket_right", "`": "grave_accent",
 };
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message.split(": Error: ").at(-1) ?? error.message : "Ryoport did not complete the action.";
-}
-
-async function request(action: RyoportRequest) {
-  if (!window.ryoni) throw new Error("Open Ryoni on your desktop.");
-  return window.ryoni.engine(action);
-}
 
 const jobStages: Record<string, string> = {
   resolve: "Finding image", download: "Downloading image", config: "Preparing disks and first boot",
@@ -142,6 +136,8 @@ function GuestScreen({ name, running }: { name: string; running: boolean }) {
 export function MachineWorkspace({ browse, selection, select }: {
   browse: (port: number) => Promise<void>; selection?: string; select: (name: string) => void;
 }) {
+  const [view, setView] = useState("vms");
+  const showingVMs = view === "vms";
   const [fleet, setFleet] = useState<Fleet>();
   const [form, setForm] = useState<Form>();
   const [name, setName] = useState("");
@@ -157,11 +153,13 @@ export function MachineWorkspace({ browse, selection, select }: {
   const selectionPending = selection && activeJobs.some(job => job.name === selection);
   const fallbackMachine = selectionPending ? undefined : fleet?.machines.find(row => row.running) ?? fleet?.machines[0];
   const machine = fleet?.machines.find(row => row.name === selection) ?? fallbackMachine;
+  useEffect(() => { if (selection) setView("vms"); }, [selection]);
   const refresh = async () => {
     const { ryoportFleet } = await request({ op: "ryoport-fleet" });
     setFleet(ryoportFleet);
   };
   useEffect(() => {
+    if (!showingVMs) return;
     let alive = true, timer: number | undefined;
     async function poll() {
       if (!document.hidden) try {
@@ -172,15 +170,15 @@ export function MachineWorkspace({ browse, selection, select }: {
     }
     void poll();
     return () => { alive = false; window.clearTimeout(timer); };
-  }, []);
+  }, [showingVMs]);
   useEffect(() => {
-    if (!machine?.running) return;
+    if (!showingVMs || !machine?.running) return;
     let alive = true;
     void request({ op: "ryoport-ports", name: machine.name }).then(reply => {
       if (alive) setPorts({ name: machine.name, rows: reply.ryoportPorts ?? [] });
     }).catch(() => undefined);
     return () => { alive = false; };
-  }, [machine?.name, machine?.running]);
+  }, [showingVMs, machine?.name, machine?.running]);
 
   function choose(mode?: Form, iso = "") {
     setForm(mode);
@@ -212,7 +210,14 @@ export function MachineWorkspace({ browse, selection, select }: {
   const building = fleet?.jobs.some(job => job.state === "running" && !job.name);
   const selectedJob = activeJobs.length ? undefined : fleet?.jobs[0];
   const availablePorts = machine?.running && ports?.name === machine.name ? ports.rows : [];
-  return <section className="machine-workspace" aria-label="Ryoport machines">
+  return <Tabs className="machine-workspace" value={view} onValueChange={setView}>
+    <TabsList size="segmented" aria-label="Ryoport">
+      <TabsTrigger value="vms" aria-label="Virtual machines"><ComputerTowerIcon />VMs</TabsTrigger>
+      <TabsTrigger value="servers" aria-label="Servers"><HardDrivesIcon />Servers</TabsTrigger>
+      <TabsTrigger value="containers" aria-label="Containers"><CubeIcon />Containers</TabsTrigger>
+    </TabsList>
+    {!showingVMs && <MachineTargets kind={view === "servers" ? "servers" : "containers"} />}
+    <TabsContent value="vms" aria-label="Ryoport machines">
     <div className="machine-toolbar">
       <Button size="compact" variant={form === "instant" ? "secondary" : "ghost-muted"} onClick={() => choose("instant")} disabled={!fleet?.ready}><PlusIcon /> Instant</Button>
       <Button size="compact" variant={form === "install" ? "secondary" : "ghost-muted"} onClick={() => choose("install")} disabled={!fleet?.ready}><DownloadSimpleIcon /> Install</Button>
@@ -291,5 +296,6 @@ export function MachineWorkspace({ browse, selection, select }: {
         {job.log && <pre>{job.log}</pre>}
       </details>)}
     </section></details>}
-  </section>;
+  </TabsContent>
+  </Tabs>;
 }

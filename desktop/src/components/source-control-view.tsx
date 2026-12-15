@@ -2,7 +2,7 @@ import {
   BookmarkIcon as Bookmark, CaretDownIcon as ChevronDown, CaretLeftIcon, CaretRightIcon,
   CircleHalfTiltIcon as CircleDot, ArrowSquareOutIcon as ExternalLink, FunnelSimpleIcon as Filter,
   GithubLogoIcon as Github, GitPullRequestIcon as GitPullRequest,
-  FolderSimpleIcon, GitBranchIcon, PlusIcon as Plus, ArrowsClockwiseIcon as RefreshCw, MagnifyingGlassIcon as Search, XIcon as X,
+  TreeStructureIcon, FolderSimpleIcon, GitBranchIcon, PlusIcon as Plus, ArrowsClockwiseIcon as RefreshCw, MagnifyingGlassIcon as Search, XIcon as X,
 } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -13,20 +13,24 @@ import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
 import { SourceControlDetail } from "./source-control-detail";
 import { ForgeWorkItemList, type WorkItemSource, type WorkItemView } from "./forge-work-item-list";
+import { contains, ForgeProjectMap, projectTree, scopeName, type ProjectNode } from "./forge-project-map";
 import "./source-control.css";
 
 type Filters = { state: ForgeState; query: string; author: string; label: string; assignee: string; reviewedBy: string };
 type SavedView = { name: string; filters: Filters };
 const defaults: Filters = { state: "open", query: "", author: "", label: "", assignee: "", reviewedBy: "" };
 const saveKey = (cwd: string, kind: ForgeKind) => `ryoni-forge-views:${kind}:${cwd}`;
-type DiscussItem = WorkItemSource;
+type DiscussItem = WorkItemSource & { kind: ForgeKind };
+type View = ForgeKind | "projects";
 
-export function SourceControlNavigation({ selected, open }: { selected?: ForgeKind; open: (kind: ForgeKind) => void }) {
+export function SourceControlNavigation({ selected, open }: { selected?: View; open: (kind: View) => void }) {
   return <nav className="forge-sidebar-utilities" aria-label="Source control">
     <Button size="compact" variant="ghost-muted" aria-current={selected === "issues" ? "page" : undefined}
       onClick={() => open("issues")}><CircleDot /> Issues</Button>
     <Button size="compact" variant="ghost-muted" aria-current={selected === "pulls" ? "page" : undefined}
       onClick={() => open("pulls")}><GitPullRequest /> Pull requests</Button>
+    <Button size="icon-sm" variant="ghost-muted" aria-label="Project map" title="Project map" aria-current={selected === "projects" ? "page" : undefined}
+      onClick={() => open("projects")}><TreeStructureIcon /></Button>
   </nav>;
 }
 
@@ -49,7 +53,7 @@ function FilterMenu({ filters, use, pull, open, load }: { filters: Filters; use:
 }
 
 function CreateForgeItem({ kind, call, cwd, repository, onClose, onCreated }: {
-  kind: ForgeKind; call: EngineCall; cwd: string; repository?: ForgePage["repository"]; onClose: () => void; onCreated: (number: number) => void;
+  kind: ForgeKind; call: EngineCall; cwd: string; repository: ForgePage["repository"]; onClose: () => void; onCreated: (number: number) => void;
 }) {
   const [options, setOptions] = useState<ForgeReply["forgeOptions"]>();
   const [busy, setBusy] = useState(false);
@@ -58,9 +62,9 @@ function CreateForgeItem({ kind, call, cwd, repository, onClose, onCreated }: {
   useEffect(() => {
     if (!pull) return;
     let live = true;
-    void call({ op: "forge-options", cwd }).then(reply => { if (live) setOptions(reply?.forgeOptions); });
+    void call({ op: "forge-options", cwd, expectedRepository: repository.url }).then(reply => { if (live) setOptions(reply?.forgeOptions); });
     return () => { live = false; };
-  }, [call, cwd, pull]);
+  }, [call, cwd, pull, repository.url]);
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -71,13 +75,13 @@ function CreateForgeItem({ kind, call, cwd, repository, onClose, onCreated }: {
     setBusy(true);
     setError("");
     try {
-      const reply = await call({ op: "forge-change", kind, cwd, change });
+      const reply = await call({ op: "forge-change", kind, cwd, expectedRepository: repository.url, change });
       if (reply?.forgeChanged?.number) onCreated(reply.forgeChanged.number);
       else setError(reply?.forgeError ?? "Could not create this item.");
     } finally { setBusy(false); }
   }
   return <Overlay open close={onClose} title={pull ? "New pull request" : "New issue"}
-    description={repository ? `${repository.owner}/${repository.name}` : undefined}>
+    description={`${repository.owner}/${repository.name}`}>
     <form className="forge-form" onSubmit={send}>
       <label className="forge-field"><span>Title</span><input name="title" required maxLength={256} autoFocus /></label>
       {pull && <div className="forge-branch-fields">
@@ -132,21 +136,55 @@ function SavedViews({ cwd, kind, filters, apply }: { cwd: string; kind: ForgeKin
   </Popover.Root>;
 }
 
-export function SourceControlView({ cwd, projects, kind, call, startChat, selectKind, showLocal, toolbarStart }: {
-  cwd?: string; projects?: string[]; kind: ForgeKind; call: EngineCall; startChat: (draft: string, project: string) => Promise<boolean>;
+interface ViewProps {
+  cwd?: string; kind: View; call: EngineCall; startChat: (draft: string, project: string) => Promise<boolean>;
   toolbarStart?: ReactNode;
-  selectKind?: (kind: ForgeKind) => void; showLocal?: () => void;
+  selectKind: (kind: View) => void;
+}
+
+export function SourceControlView(props: ViewProps) {
+  const { cwd, call } = props;
+  const [scan, rescan] = useState(0);
+  const [scanning, setScanning] = useState(!!cwd);
+  const [problem, setProblem] = useState("");
+  const [tree, setTree] = useState<ReturnType<typeof projectTree>>();
+  const [scope, setScope] = useState("");
+  useEffect(() => {
+    if (!cwd) return;
+    let live = true;
+    setScanning(true);
+    void call({ op: "forge-discover", cwd }).then(reply => {
+      if (!live) return;
+      const result = reply?.forgeDiscovery;
+      const next = result && projectTree(result);
+      setTree(next);
+      setScope(old => next?.nodes.some(node => node.id === old) ? old : "");
+      setProblem(!result ? reply?.forgeError || "Could not scan this project."
+        : result.incomplete ? "Some folders could not be scanned. Choose a smaller project folder or refresh."
+        : !result.repositories.length ? "No GitHub repositories found. Check the origin remote or select another folder." : "");
+      setScanning(false);
+    });
+    return () => { live = false; };
+  }, [cwd, call, scan]);
+  const active = tree?.nodes.find(node => node.id === scope) ?? tree?.top;
+  return <ProjectView {...props} key={props.kind} tree={tree} active={active} setScope={setScope}
+    scanning={scanning} scanError={problem} rescan={() => { setScanning(true); rescan(n => n + 1); }} />;
+}
+
+function ProjectView({ cwd, kind: mode, call, startChat, selectKind, toolbarStart, tree, active, setScope, scanning, scanError, rescan }: ViewProps & {
+  tree?: ReturnType<typeof projectTree>; active?: ProjectNode; setScope: (scope: string) => void;
+  scanning: boolean; scanError: string; rescan: () => void;
 }) {
+  const showProjects = mode === "projects";
+  const kind: ForgeKind = mode === "pulls" ? "pulls" : "issues";
   const [filters, setFilters] = useState<Filters>(defaults);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ForgePage>();
-  const [selected, setSelected] = useState<{ number: number; cwd: string; view?: WorkItemView }>();
+  const [selected, setSelected] = useState<{ number: number; cwd: string; expectedRepository: string; kind: ForgeKind; view?: WorkItemView }>();
   const [starting, setStarting] = useState<DiscussItem>();
   const [startBusy, setStartBusy] = useState(false);
   const [startError, setStartError] = useState("");
   const [startFolder, setStartFolder] = useState<string>();
-  const [showProjects, setShowProjects] = useState(false);
-  const [scope, setScope] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [revision, refresh] = useState(0);
@@ -156,44 +194,60 @@ export function SourceControlView({ cwd, projects, kind, call, startChat, select
   const listScroll = useRef<HTMLDivElement>(null);
   const scrollPosition = useRef(0);
   const detailPage = useRef<HTMLDivElement>(null);
+  const fresh = useRef(false);
+  const [reloadMap, setReloadMap] = useState(false);
   const changing = useRef(new Set<string>());
   const pull = kind === "pulls";
-  const projectKey = [...new Set([...(cwd ? [cwd] : []), ...(projects ?? [])])].join("\0");
-  const launchCwd = scope || data?.project || cwd || projects?.[0];
+  const single = active?.repos.length === 1 ? active.repos[0] : undefined;
+  const launchCwd = single?.cwd;
+  const copies = active && starting ? tree?.nodes.flatMap(node => node.checkout && contains(active, node)
+    && node.checkout.repository.url.toLowerCase() === starting.repository.url.toLowerCase() ? [node.checkout] : []) ?? [] : [];
+  function selectScope(id: string) {
+    if (id === active?.id) return;
+    setReloadMap(false);
+    setScope(id);
+    setPage(1);
+    setError("");
+    setData(undefined);
+    if (listScroll.current) listScroll.current.scrollTop = 0;
+  }
 
   useLayoutEffect(() => {
     if (selected !== undefined) detailPage.current?.querySelector<HTMLButtonElement>(".forge-detail-back")?.focus({ preventScroll: true });
-    else if (listScroll.current && opener.current) {
-      listScroll.current.scrollTop = scrollPosition.current;
+    else if (opener.current) {
+      if (listScroll.current) listScroll.current.scrollTop = scrollPosition.current;
       if (opener.current.isConnected) opener.current.focus({ preventScroll: true });
     }
   }, [selected]);
 
   useEffect(() => {
-    const paths = projectKey.split("\0").filter(Boolean);
-    if (!paths.length) return;
+    if (scanning || !active?.repos.length || showProjects) return;
+    const paths = active.repos.map(repo => repo.cwd);
     let live = true;
     setError("");
     setLoading(true);
     const timer = window.setTimeout(() => {
-      void call({ op: "forge-list", cwd: scope || paths[0], projects: !scope ? paths : undefined, kind, ...filters, page }).then(reply => {
+      const force = fresh.current;
+      fresh.current = false;
+      const expectedRepositories = Object.fromEntries(active.repos.map(repo => [repo.cwd, repo.repository.url]));
+      void call({ op: "forge-list", cwd: paths[0], projects: paths, kind, ...filters, page, refresh: force, expectedRepositories }).then(reply => {
         if (!live) return;
         const next = reply?.forgePage;
-        if (next) setData(next);
-        else setError(reply?.forgeError ?? "Could not open this project’s source control.");
+        setData(next);
+        if (!next) setError(reply?.forgeError ?? "Could not open this project’s source control.");
         setLoading(false);
       });
     }, filters.query ? 300 : 0);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [call, projectKey, scope, kind, filters, page, revision]);
+  }, [call, active, scanning, showProjects, kind, filters, page, revision]);
 
   function apply(next: Filters) {
     setPage(1);
     setFilters(next);
   }
 
-  function chooseWorkspace(item: DiscussItem) {
-    setStarting(item);
+  function chooseWorkspace(item: WorkItemSource, source = kind) {
+    setStarting({ ...item, kind: source });
     setStartError("");
     setStartFolder(undefined);
   }
@@ -207,25 +261,25 @@ export function SourceControlView({ cwd, projects, kind, call, startChat, select
     let folder = startFolder ?? selected;
     try {
       if (isolate && !startFolder) {
-        const reply = await call({ op: "forge-worktree", cwd: selected, kind, number: starting.number });
+        const reply = await call({ op: "forge-worktree", cwd: selected, expectedRepository: starting.repository.url, kind: starting.kind, number: starting.number });
         if (!reply?.forgeWorktree) { setStartError(reply?.forgeError ?? "Could not create the worktree."); return; }
         folder = reply.forgeWorktree;
         setStartFolder(folder);
       }
-      const draft = `Let’s discuss this ${pull ? "pull request" : "issue"}.\n\n#${starting.number} ${starting.title}\n${starting.url}`;
+      const draft = `Let’s discuss this ${starting.kind === "pulls" ? "pull request" : "issue"}.\n\n#${starting.number} ${starting.title}\n${starting.url}`;
       if (await startChat(draft, folder)) setStarting(undefined);
       else setStartError("Could not open the conversation. You can retry here.");
     } finally { setStartBusy(false); }
   }
 
   const total = data?.total ?? 0;
-  const maxPage = Math.max(1, Math.ceil(Math.min(1000, total) / (data?.pageSize ?? 30)));
-  function openDetail(item: Pick<ForgeItem, "number" | "project">, view?: WorkItemView) {
+  const maxPage = Math.max(1, Math.ceil((data?.accessibleTotal ?? total) / (data?.pageSize ?? 30)));
+  function openDetail(item: Pick<ForgeItem, "number" | "project" | "repository">, view?: WorkItemView, source = kind) {
     const folder = item.project || launchCwd;
     if (!folder) return;
     opener.current = document.activeElement as HTMLElement | null;
     scrollPosition.current = listScroll.current?.scrollTop ?? 0;
-    setSelected({ number: item.number, cwd: folder, view });
+    setSelected({ number: item.number, cwd: folder, expectedRepository: item.repository.url, view, kind: source });
   }
   function closeDetail() { setSelected(undefined); }
   async function changeItem(item: ForgeItem, change: ForgeChange) {
@@ -234,57 +288,57 @@ export function SourceControlView({ cwd, projects, kind, call, startChat, select
     changing.current.add(item.url);
     setError("");
     try {
-      const response = await call({ op: "forge-change", cwd: folder, kind, number: item.number, change });
+      const response = await call({ op: "forge-change", cwd: folder, expectedRepository: item.repository.url, kind, number: item.number, change });
       if (!response?.forgeChanged) { setError(response?.forgeError ?? "GitHub could not save this change."); return; }
       refresh(value => value + 1);
     } finally { changing.current.delete(item.url); }
   }
 
-  return <section className="forge-view" aria-label={pull ? "Pull requests" : "Issues"}>
+  return <section className="forge-view" aria-label={showProjects ? "Projects" : pull ? "Pull requests" : "Issues"}>
     <div className="forge-list-pane" hidden={selected !== undefined}>
       <header className="forge-toolbar">
         <div className="forge-toolbar-row">
           {toolbarStart}
           <h2 className="forge-tasks-title">Tasks</h2>
           <div className="forge-provider"><Github size={15} /><span className="sr-only">GitHub</span></div>
-          {projectKey && <ChoiceSelect compact aria-label="Project scope" value={scope} onValueChange={selectedValue => { setScope(selectedValue); setPage(1); setData(undefined); }}>
-            <option value="">All projects</option>{projectKey.split("\0").map(path => <option value={path} key={path}>{path.split("/").filter(Boolean).at(-1)}</option>)}
+          {active && tree && active.repos.length > 0 && <ChoiceSelect compact aria-label="Project scope" value={active.id} onValueChange={selectScope}>
+            {tree.nodes.map(node => <option value={node.id} key={node.id} data-detail={node.checkout ? node.path : undefined}>{scopeName(node)}</option>)}
           </ChoiceSelect>}
-          {data?.repository && <Button variant="ghost-muted" size="icon-sm" aria-label="Open repository on GitHub" title="Open repository on GitHub"
-            onClick={() => void window.ryoni?.openGitHubPage(data.repository.url)}><ExternalLink /></Button>}
+          {single && <Button variant="ghost-muted" size="icon-sm" aria-label="Open repository on GitHub" title="Open repository on GitHub"
+            onClick={() => void window.ryoni?.openGitHubPage(single.repository.url)}><ExternalLink /></Button>}
           <div className="forge-toolbar-actions">
-            <Button size="icon-sm" variant="ghost-muted" title="Refresh list" aria-label="Refresh list" disabled={loading}
-              onClick={() => { setPage(1); refresh(value => value + 1); }}><RefreshCw /></Button>
-            {data?.repository && <Button size="sm" aria-label={pull ? "New pull request" : "New issue"} onClick={() => setCreating(true)}><Plus /> New</Button>}
+            {data && <span className="forge-total">{data.total.toLocaleString()} {pull ? (data.total === 1 ? "PR" : "PRs") : (data.total === 1 ? "issue" : "issues")}</span>}
+            <Button size="icon-sm" variant="ghost-muted" title="Refresh list and rescan projects" aria-label="Refresh list" disabled={loading || scanning || !cwd}
+              onClick={() => { if (showProjects) setReloadMap(true); else fresh.current = true; setPage(1); setData(undefined); setError(""); rescan(); }}><RefreshCw /></Button>
+            {!showProjects && single && <Button size="sm" aria-label={pull ? "New pull request" : "New issue"} onClick={() => setCreating(true)}><Plus /> New</Button>}
           </div>
         </div>
         <div className="forge-toolbar-row forge-query-row">
           <nav className="forge-mode" aria-label="Task sources">
-            <button type="button" aria-label="Pull requests" aria-current={pull && !showProjects ? "page" : undefined} onClick={() => { setShowProjects(false); selectKind?.("pulls"); }}>PRs</button>
-            <button type="button" aria-current={!pull && !showProjects ? "page" : undefined} onClick={() => { setShowProjects(false); selectKind?.("issues"); }}>Issues</button>
-            <button type="button" aria-current={showProjects ? "page" : undefined} onClick={() => setShowProjects(true)}>Projects</button>
-            {showLocal && <button type="button" onClick={showLocal}>Bot tasks</button>}
+            <button type="button" aria-label="Pull requests" aria-current={pull && !showProjects ? "page" : undefined} onClick={() => selectKind("pulls")}>PRs</button>
+            <button type="button" aria-current={!pull && !showProjects ? "page" : undefined} onClick={() => selectKind("issues")}>Issues</button>
+            <button type="button" aria-current={showProjects ? "page" : undefined} onClick={() => selectKind("projects")}><TreeStructureIcon size={15} />Project map</button>
           </nav>
-          <FilterMenu filters={filters} use={apply} pull={pull} open={showFilters} load={setShowFilters} />
+          {!showProjects && <><FilterMenu filters={filters} use={apply} pull={pull} open={showFilters} load={setShowFilters} />
           <label className="forge-search"><Search size={15} /><input value={filters.query} type="search" aria-label={pull ? "Search pull requests" : "Search issues"}
             placeholder={pull ? "Search pull requests…" : "Search issues…"} onChange={event => apply({ ...filters, query: event.target.value })} /></label>
           <ChoiceSelect compact aria-label="State filter" value={filters.state} onValueChange={selectedValue => apply({ ...filters, state: selectedValue as ForgeState })}>
             <option value="open">Open</option><option value="closed">Closed</option>{pull && <option value="merged">Merged</option>}<option value="all">All</option>
           </ChoiceSelect>
-          <SavedViews key={launchCwd} cwd={launchCwd ?? ""} kind={kind} filters={filters} apply={apply} />
+          <SavedViews key={active?.id} cwd={launchCwd ?? (cwd + "/" + (active?.path ?? ""))} kind={kind} filters={filters} apply={apply} /></>}
         </div>
       </header>
+      {scanning && <p className="forge-list-notice forge-muted" role="status">Looking for GitHub repositories…</p>}
+      {scanError && <p className="forge-error forge-list-notice" role="alert">{scanError}</p>}
       {error && <p className="forge-error forge-list-notice" role="alert">{error}</p>}
-      {showProjects ? <div className="forge-project-list" aria-label="Task projects">
-        {projectKey ? projectKey.split("\0").map(path => <Button key={path} variant="ghost-muted" size="sm" onClick={() => {
-          setScope(path); setPage(1); setData(undefined); setShowProjects(false);
-        }}><FolderSimpleIcon /><span>{path.split("/").filter(Boolean).at(-1)}</span><small>{path}</small><CaretRightIcon /></Button>) :
-          <p className="forge-muted">Add a project from the OMP sidebar.</p>}
-      </div> : <div className="forge-list-scroll" ref={listScroll} aria-busy={loading || undefined}>
+      {data?.warnings?.map(message => <p key={message} role="status" className="forge-muted forge-list-notice">{message}</p>)}
+      {showProjects && !scanning && !!active?.repos.length && tree ? <ForgeProjectMap top={tree.top} active={active} select={selectScope}
+        call={call} revision={revision} fresh={reloadMap} list={selectKind} open={(item, source) => openDetail(item, undefined, source)} />
+        : <div className="forge-list-scroll" ref={listScroll} aria-busy={loading || undefined}>
         {!!data?.items.length && <ForgeWorkItemList items={data.items} kind={kind} open={openDetail} start={chooseWorkspace} change={(item, value) => void changeItem(item, value)} />}
-        {!projectKey && <div className="forge-no-project"><h2>Choose a project</h2><p>Add a GitHub project to see its issues and pull requests.</p></div>}
+        {!cwd && <div className="forge-no-project"><h2>Choose a project</h2><p>Add a GitHub project to see its issues and pull requests.</p></div>}
         {loading && !data?.items.length && <p className="forge-list-notice forge-muted" role="status">Loading…</p>}
-        {!loading && !error && data && !data.items.length && <div className="forge-empty-list">
+        {!loading && !error && data && !data.items.length && !data.warnings?.length && <div className="forge-empty-list">
           {pull ? <GitPullRequest size={22} /> : <CircleDot size={22} />}<p>No {filters.query ? "matching" : filters.state === "all" ? "" : filters.state} {pull ? "pull requests" : "issues"}.</p>
         </div>}
       </div>}
@@ -297,20 +351,25 @@ export function SourceControlView({ cwd, projects, kind, call, startChat, select
       </footer>}
     </div>
     {selected !== undefined && <div className="forge-detail-page" ref={detailPage}>
-      <SourceControlDetail key={`${selected.cwd}/${selected.number}`} cwd={selected.cwd} kind={kind} id={selected.number} initial={selected.view} call={call}
-        discuss={item => chooseWorkspace({ ...item, project: selected.cwd })} close={closeDetail} report={() => refresh(value => value + 1)} />
+      <SourceControlDetail key={`${selected.cwd}/${selected.number}`} cwd={selected.cwd} expectedRepository={selected.expectedRepository}
+        kind={selected.kind} id={selected.number} initial={selected.view} call={call}
+        discuss={item => chooseWorkspace({ ...item, project: selected.cwd }, selected.kind)} close={closeDetail} report={() => refresh(value => value + 1)} />
     </div>}
     {starting && <Overlay open title="Start workspace" description={`#${starting.number} ${starting.title}`} close={() => { if (!startBusy) setStarting(undefined); }}>
       <div className="forge-form">
-        {startFolder && <p className="forge-muted">{startFolder}</p>}
+        <p className="forge-muted">{starting.repository.owner}/{starting.repository.name}</p>
+        {!startFolder && copies.length > 1 ? <ChoiceSelect aria-label="Working copy" value={starting.project} disabled={startBusy}
+          onValueChange={project => { setStarting({ ...starting, project }); setStartError(""); }}>
+          {copies.map(copy => <option key={copy.cwd} value={copy.cwd}>{copy.cwd}</option>)}
+        </ChoiceSelect> : <code className="forge-working-folder" dir="ltr">{startFolder ?? starting.project ?? launchCwd}</code>}
         <Button variant="outline" type="button" size="sm" disabled={startBusy} onClick={() => void startWorkspace(false)}><FolderSimpleIcon /> {startFolder ? "Open new worktree" : "Current project"}</Button>
         {!startFolder && <Button type="button" size="sm" disabled={startBusy} onClick={() => void startWorkspace(true)}><GitBranchIcon /> New worktree</Button>}
         {startBusy && <p className="forge-muted" role="status">Opening workspace…</p>}
         {startError && <p className="forge-error" role="alert">{startError}</p>}
       </div>
     </Overlay>}
-    {creating && launchCwd && <CreateForgeItem cwd={launchCwd} kind={kind} call={call} repository={data?.repository} onClose={() => setCreating(false)} onCreated={id => {
-      setCreating(false); openDetail({ number: id }); setPage(1); refresh(value => value + 1);
+    {creating && single && <CreateForgeItem cwd={single.cwd} kind={kind} call={call} repository={single.repository} onClose={() => setCreating(false)} onCreated={id => {
+      setCreating(false); openDetail({ number: id, repository: single.repository }); setPage(1); refresh(value => value + 1);
     }} />}
   </section>;
 }

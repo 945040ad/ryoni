@@ -4,41 +4,19 @@ import {
   CaretDownIcon, ArrowLeftIcon as ArrowLeft, ArrowRightIcon as ArrowRight, CheckIcon as Check, FolderIcon as Folder,
   FolderSimpleDashedIcon as FolderGit2, FolderMinusIcon as FolderMinus, FolderPlusIcon as FolderPlus,
   GithubLogoIcon as Github, LinkIcon as Link, ArrowsClockwiseIcon as RefreshCw,
-  MagnifyingGlassIcon as Search, RectangleDashedIcon as SquareDashed,
+  MagnifyingGlassIcon as Search,
 } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "../../ui/button";
+import { ProjectIcon } from "./project-icon";
 import "./projects.css";
+
+export { ProjectIcon };
 
 export type ProjectScope = string | null | undefined;
 
 export function projectName(path: string) {
   return path.split("/").filter(Boolean).at(-1) ?? path;
-}
-
-// Project identity adapted from T3 Code, MIT. See licenses/t3code-MIT.txt.
-const projectColors = [
-  "text-gray-600 dark:text-gray-400", "text-red-600 dark:text-red-400", "text-orange-600 dark:text-orange-400",
-  "text-amber-600 dark:text-amber-400", "text-yellow-600 dark:text-yellow-400", "text-lime-600 dark:text-lime-400",
-  "text-green-600 dark:text-green-400", "text-emerald-600 dark:text-emerald-400", "text-teal-600 dark:text-teal-400",
-  "text-cyan-600 dark:text-cyan-400", "text-sky-600 dark:text-sky-400", "text-blue-600 dark:text-blue-400",
-  "text-indigo-600 dark:text-indigo-400", "text-violet-600 dark:text-violet-400", "text-purple-600 dark:text-purple-400",
-  "text-fuchsia-600 dark:text-fuchsia-400", "text-pink-600 dark:text-pink-400", "text-rose-600 dark:text-rose-400",
-];
-const monogramSegments = new Intl.Segmenter();
-
-export function ProjectIcon({ path }: { path: string | null }) {
-  if (path === null) return <SquareDashed size={15} aria-hidden="true" />;
-  const title = projectName(path).normalize("NFKC").trim();
-  const words = title.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
-  const firstWord = Array.from(monogramSegments.segment(words[0] ?? ""), part => part.segment);
-  const first = firstWord[0] ?? "P";
-  const second = firstWord.slice(1).find(glyph => /\p{N}/u.test(glyph))
-    ?? (words.length > 1 ? monogramSegments.segment(words.at(-1)!).containing(0)?.segment : firstWord.at(-1)) ?? "R";
-  const compact = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u.test(first);
-  let color = 0;
-  for (const glyph of title.toLowerCase()) color = (color * 31 + glyph.codePointAt(0)!) % projectColors.length;
-  return <span aria-hidden="true" className={`omp-project-mark ${projectColors[color]}`}>{(first + (compact ? "" : second)).toUpperCase()}</span>;
 }
 
 type Choice = {
@@ -160,7 +138,7 @@ export function OmpProjectMenu({ projects, scope, choose, folder, clone, create,
     { id: "add", label: "Add project", icon: <FolderPlus size={15} />, select: showSources, next: true },
     ...(draft ? [] : [{ id: "all", label: "All projects", icon: <Folder size={15} />, current: scope === undefined, select: () => pick(undefined) }]),
     ...projects.map((path, index) => ({
-      id: `project-${index}`, label: projectName(path), terms: path, icon: <ProjectIcon path={path} />,
+      id: `project-${index}`, label: projectName(path), terms: path, icon: <ProjectIcon path={path} size={20} />,
       current: scope === path, select: () => pick(path),
     })),
     { id: "local", label: "No project", icon: <ProjectIcon path={null} />, current: scope === null, select: () => pick(null) },

@@ -14,6 +14,7 @@ export interface OmpProjectInfo {
 export type OmpProjectRequest =
   | { op: "omp-project-add" | "omp-project-remove"; cwd: string }
   | { op: "omp-project-info"; cwd: string }
+  | { op: "omp-project-artwork"; paths: string[] }
   | { op: "omp-project-create"; folder: string; name: string }
   | { op: "omp-project-clone"; repository: string; folder: string; name: string }
   | { op: "omp-project-clone-status" | "omp-project-clone-cancel"; id: string };
@@ -21,5 +22,6 @@ export type OmpProjectRequest =
 export interface OmpProjectReply {
   ompClone?: OmpClone;
   ompProjectInfo?: OmpProjectInfo;
+  ompProjectArtwork?: Record<string, string>;
   ompCreatedProject?: string;
 }

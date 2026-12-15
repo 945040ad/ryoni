@@ -21,7 +21,7 @@ const actions: Record<ConversationApproval["action"], string> = {
   show: "Show this file?", secret: "A secret is needed",
 };
 
-export const approvalTitle = (approval: ConversationApproval) => approval.projectTool ? "Run this project tool?"
+export const approvalTitle = (approval: ConversationApproval) => approval.ryoportCommand ? "Review RyoSSH command" : approval.projectTool ? "Run this project tool?"
   : approval.action === "doctor" ? `Repair ${approval.target}?` : actions[approval.action];
 
 /** True for a click made after the question on screen has been there long enough to read. */
@@ -51,12 +51,16 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
   }
 
   const tool = approval.projectTool;
-  return <section className="conversation-approval" data-tool={!!tool || undefined} data-inline={inline || undefined} aria-label="Conversation approval">
+  return <section className="conversation-approval" data-tool={!!tool || !!approval.ryoportCommand || undefined} data-inline={inline || undefined} aria-label="Conversation approval">
     <header><ShieldCheck size={15} /><strong>{approvalTitle(approval)}</strong>{count > 1 && <small>{count} pending</small>}</header>
     <div className="conversation-approval-body">
       {!inline && <><p><strong>{approval.target}</strong></p>
       <small>Requested by {approval.origin.title}</small></>}
-      {tool ? <>
+      {approval.ryoportCommand ? <>
+        {inline && <strong>{approval.target}</strong>}
+        <p>{approval.detail}</p>
+        <div className="approval-tool"><span><TerminalWindowIcon /><code dir="ltr">{approval.ryoportCommand}</code></span></div>
+      </> : tool ? <>
         <div className="approval-tool">
           <span><FolderOpenIcon /><code>{tool.directory}</code></span>
           <span><TerminalWindowIcon /><code>{tool.command}</code></span>

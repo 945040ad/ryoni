@@ -287,15 +287,16 @@ test("8K Ryoni sessions load skills and large host tools on demand, bound output
       result: { content: [{ type: "text", text: "Host result" }] } });
   });
   try {
-    const tools = ["ryoni_prowl", "ryoni_example", "ryoni_extra", "ryoni_third", "ryoni_fourth", "ryoni_fifth"]
+    const tools = ["ryoni_prowl", "ryoni_example", "ryoni_extra", "ryoni_third", "ryoni_fourth", "ryoni_ryoport"]
       .map(name => ({ name, label: name, description: name, parameters: { type: "object", properties: {} } }));
     await client.request("set_host_tools", { tools });
     assert.equal(await client.prompt("Read twice."), "Turn complete.");
     assert.equal(model.context, 8192);
     const names = (n: number) => requests[n].tools!.map(t => t.function.name);
     const prompt = JSON.stringify(requests[0].messages);
-    for (const name of ["Ryoni", "ponytail", "superpowers", "wayfinder", "ryoni_prowl", "Keep fixture instructions."]) assert.ok(prompt.includes(name), name);
+    for (const name of ["Ryoni", "ponytail", "superpowers", "wayfinder", "ryoni_prowl", "ryoni_ryoport inventory", "RyoSSH", "Keep fixture instructions."]) assert.ok(prompt.includes(name), name);
     assert.ok(!prompt.includes("<available_skills>"));
+    assert.ok(!names(0).includes("ryoni_ryoport"));
     assert.ok(names(0).includes("ryoni_prowl") && names(0).includes("load_tool") && !names(0).includes("ryoni_example"));
     assert.match(JSON.stringify(requests[1].messages), /Wayfinder for Ryoni/);
     assert.ok(names(2).includes("ryoni_example") && !names(2).includes("ryoni_extra"));
@@ -321,6 +322,7 @@ test("Ryoni updates the available project tools when Prowl is toggled in an open
     for (const enabled of [false, true, false]) {
       await client.request("set_host_tools", { tools: enabled ? [prowl] : [] });
       await client.prompt("Check this.");
+      assert.doesNotMatch(JSON.stringify(requests.at(-1)!.messages), /ryoni_ryoport inventory/);
       assert.equal(requests.at(-1)!.tools!.some(tool => tool.function.name === "ryoni_prowl"), enabled);
     }
   } finally { await client.close(); }

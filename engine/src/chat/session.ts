@@ -13,7 +13,7 @@ import { chatHarness, defaultHarness, harnessOf, nativeFiles, updateChatHarness 
 import { firstModel, newHarnessEntry, openHarnessChat } from "../harness/open-chat";
 import { harnessModels, readyModels, usableHarness } from "../harness/registry";
 import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands, nativeMessages, nativeModel, nativeQuestions, queuedMessages } from "./events";
-import { modelKey, openOmp, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "../harness/omp/client";
+import { modelKey, openOmp, openOmpCatalog, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "../harness/omp/client";
 import { projectDirectory } from "../projects/projects";
 import { engineHome } from "../paths";
 import { approveOwnTool, installHostTools, type HostTool } from "./host-tools";
@@ -737,7 +737,7 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
     const current = request.chatId ? harnessOf(request.chatId) : "omp", harness = request.harness ?? current;
     if (harness !== "omp") return { ompModelPicker: await harnessPicker(harness, request.query, request.chatId && current === harness ? request.chatId : undefined) };
     const session = request.chatId && current === "omp" ? await connect(request.chatId).catch(() => undefined) : undefined;
-    const client = session?.client ?? await openOmp(engineHome, ["--no-session"]);
+    const client = session?.client ?? await openOmpCatalog(engineHome);
     try {
       const limit = Math.max(1, Math.min(100, Math.floor(request.limit || 75)));
       const picker = await client.request<{ rows?: OmpModelRow[]; total?: number; recent?: number }>("get_model_picker", { query: copy(request.query, 250) ?? "", limit });

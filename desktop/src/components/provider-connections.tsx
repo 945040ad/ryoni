@@ -151,7 +151,7 @@ function KeyForm({ call, setup, onClose, onSaved }: { call: EngineCall; setup: E
         <label>API key<input ref={secretField} type="password" autoComplete="off" spellCheck={false} value={key} onChange={event => setKey(event.target.value)} /></label>
         <Button size="sm" type="submit" disabled={busy || !providerId.trim() || !key.trim()}>{busy ? "Saving…" : "Save key"}</Button>
       </form>
-      {failed && <p role="alert">Could not save the key. Check the provider ID and active OMP profile.</p>}
+      {failed && <p role="alert">Could not confirm the saved key. Refresh providers and check the provider ID and active OMP profile.</p>}
       <p>Saved to the active OMP profile. A new API key replaces its previous key.</p>
     </div>
   );
@@ -240,7 +240,8 @@ function AccountList({ call, providerId, refresh }: { call: EngineCall; provider
 export function ProviderConnections({ call, credentialsChanged }: { call: EngineCall; credentialsChanged?: () => void }) {
   const [providers, setProviders] = useState<AgentProvider[]>();
   const [methods, setMethods] = useState<OmpAuthMethod[]>();
-  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState<"pending" | "ready" | "failed">("pending");
+  const busy = loading === "pending";
   const [browse, setBrowse] = useState(false);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
@@ -248,13 +249,13 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
   const [accountsFor, setAccountsFor] = useState("");
 
   const refresh = useCallback(async () => {
-    setBusy(true);
+    setLoading("pending");
     try {
       const [available, catalog] = await Promise.all([call({ op: "providers" }), call({ op: "omp-auth-catalog" })]);
       if (available?.providers) setProviders(available.providers);
       if (catalog?.ompAuthMethods) setMethods(catalog.ompAuthMethods);
-      if (!available?.providers || !catalog?.ompAuthMethods) setNotice("Could not read all provider connections. Check your OMP installation and refresh.");
-    } finally { setBusy(false); }
+      setLoading(available?.providers && catalog?.ompAuthMethods ? "ready" : "failed");
+    } catch { setLoading("failed"); }
   }, [call]);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -266,6 +267,7 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
     });
   }
 
+  const cloud = methods?.find(item => item.id === "ollama-cloud" && item.kind === "key" && item.available);
   const matches = methods?.filter(item => `${item.name} ${item.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
   const onConnected = useCallback(() => { credentialsChanged?.(); void refresh(); }, [credentialsChanged, refresh]);
   function onChanged(message: string) { setNotice(message); onConnected(); }
@@ -284,6 +286,7 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
       {setup?.kind === "key" && <SettingsGroup divided={false}><KeyForm key={`${setup.id}:${setup.name}`} setup={setup} call={call} onClose={() => setSetup(undefined)} onSaved={message => { setSetup(undefined); onChanged(message); }} /></SettingsGroup>}
       {setup?.kind === "endpoint" && <SettingsGroup divided={false}><EndpointForm call={call} onClose={() => setSetup(undefined)} onSaved={(id, message) => { onChanged(message); setSetup({ kind: "key", id, name: id }); }} /></SettingsGroup>}
       {notice && <p className="credential-notice" role="status">{notice}</p>}
+      {loading === "failed" && <p className="credential-notice" role="alert">Could not load OMP accounts. Check that OMP can start, then refresh providers.</p>}
       {browse && !setup && <>
         <div className="credential-browse-tools">
           <label className="credential-search"><Search size={14} />
@@ -299,10 +302,10 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
               setSetup(method.kind === "key" ? { kind: "key", id: method.credentialProvider, name: method.name } : { kind: "browser", method });
             }}>{!method.available ? "Unavailable" : method.kind === "key" ? "Add key" : "Sign in"}</Button>}
           </div>)}
-          {!matches.length && <p className="credential-empty" role="status">{busy ? "Loading providers…" : "No matching providers."}</p>}
+          {!matches.length && loading !== "failed" && <p className="credential-empty" role="status">{busy ? "Loading providers…" : "No matching providers."}</p>}
         </SettingsGroup>
       </>}
-      <SettingsGroup className="credential-list credential-connected">
+      {(connected.size > 0 || (!setup && !browse && loading !== "failed")) && <SettingsGroup className="credential-list credential-connected">
         {[...connected.values()].map(item => <div key={item.id}>
           <div className="credential-row">
             <span><strong>{item.name}</strong><small>{item.modelCount ? `${item.modelCount} available ${item.modelCount === 1 ? "model" : "models"}` : "Connected"}</small></span>
@@ -310,8 +313,12 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
           </div>
           {accountsFor === item.id && <AccountList call={call} providerId={item.id} refresh={onChanged} />}
         </div>)}
-        {!connected.size && <p className="credential-empty" role="status">{busy ? "Checking connections…" : "No provider connections yet."}</p>}
-      </SettingsGroup>
+        {!connected.size && <p className="credential-empty" role="status">{busy ? "Checking connections…" : "No providers connected. Choose Browse providers to sign in or add an API key."}</p>}
+        {!connected.size && !busy && cloud && <div className="credential-row">
+          <span><strong>{cloud.name}</strong><small>Use an Ollama Cloud API key.</small></span>
+          <Button size="sm" variant="outline" onClick={() => { setNotice(""); setSetup({ kind: "key", id: cloud.credentialProvider, name: cloud.name }); }}>Connect Ollama Cloud</Button>
+        </div>}
+      </SettingsGroup>}
     </>
   );
 }

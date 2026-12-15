@@ -30,10 +30,16 @@ export function shellEnvironment(cwd: string, parent = process.env) {
   return env;
 }
 
-export function ompEnvironment(cwd = process.cwd(), parent = process.env) {
+export function providerEnvironment(cwd: string, parent = process.env) {
   const env = shellEnvironment(cwd, parent);
   for (const key of modelProviders) {
     if (parent[key] !== undefined) env[key] = parent[key];
   }
+  return env;
+}
+
+export function ompEnvironment(cwd = process.cwd(), parent = process.env) {
+  const env = providerEnvironment(cwd, parent);
+  if (parent.OLLAMA_CLOUD_API_KEY !== undefined) env.OLLAMA_CLOUD_API_KEY = parent.OLLAMA_CLOUD_API_KEY;
   return env;
 }

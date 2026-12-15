@@ -1,0 +1,92 @@
+// Imported by harness.test.ts after it has isolated the engine state.
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { ompEnvironment, shellEnvironment } from "./src/harness/omp/environment";
+import { harnessEnvironment } from "./src/harness/process";
+import { openOmp } from "./src/harness/omp/client";
+import { ompAuth } from "./src/harness/omp/models/auth";
+
+test("only OMP receives the separate Ollama Cloud credential", async t => {
+  await profile(t);
+  const env = { OLLAMA_API_KEY: "local", OLLAMA_CLOUD_API_KEY: "cloud" };
+  assert.equal(ompEnvironment(".", env).OLLAMA_CLOUD_API_KEY, "cloud");
+  assert.equal(ompEnvironment(".", { OLLAMA_API_KEY: "local" }).OLLAMA_CLOUD_API_KEY, undefined);
+  assert.equal(shellEnvironment(".", env).OLLAMA_CLOUD_API_KEY, undefined);
+  Object.assign(process.env, env);
+  assert.equal(harnessEnvironment(".").OLLAMA_CLOUD_API_KEY, undefined);
+});
+
+async function profile(t: import("node:test").TestContext, runtime?: string) {
+  const home = await mkdtemp(join(tmpdir(), "ryoni-first-run-"));
+  const saved = { ...process.env };
+  for (const key in process.env) delete process.env[key];
+  Object.assign(process.env, { HOME: home, OMP_PROFILE: "ryoni", PATH: (runtime ?? home) + ":" + dirname(process.execPath), OLLAMA_HOST: "http://127.0.0.1:1" });
+  t.after(async () => {
+    for (const key in process.env) delete process.env[key];
+    Object.assign(process.env, saved);
+    await rm(home, { recursive: true, force: true });
+  });
+  return home;
+}
+
+const runtime = join(import.meta.dirname, "../../../out/runtime");
+test("bundled OMP lists Ollama Cloud on a fresh profile without storing a key", { skip: !existsSync(join(runtime, "omp")) }, async t => {
+  const home = await profile(t, runtime);
+  const { providerCatalog } = await import("./src/harness/omp/models/connections");
+  const [providers, login] = await Promise.all([providerCatalog(), ompAuth(home, { op: "omp-auth-catalog" })]);
+  assert.equal(providers.find(p => p.id === "ollama-cloud")?.connected, false);
+  assert.equal(login.ompAuthMethods?.find(m => m.id === "ollama-cloud")?.kind, "key");
+  const accounts = await ompAuth(home, { op: "omp-auth-accounts", providerId: "ollama-cloud" });
+  assert.deepEqual(accounts.ompAuthAccounts, []);
+});
+
+test("an empty OMP profile can browse and save a first provider without selecting a model for chats", async t => {
+  const home = await profile(t);
+  const { providerCatalog, providerModels } = await import("./src/harness/omp/models/connections");
+  const { ompChatRequest } = await import("./src/chat/session");
+  await writeFile(join(home, "omp"), `#!/usr/bin/env node
+const fs = require("node:fs"), log = __dirname + "/calls", record = __dirname + "/saved";
+if (process.env.OMP_PROFILE !== "ryoni") process.exit(2);
+const args = process.argv.slice(2);
+fs.appendFileSync(log, args.join(" ")+"\\n");
+if (args[0] === "auth") {
+  const data = JSON.parse(fs.readFileSync(0, "utf8"));
+  if (data.credentials[0].credential.key === "fixture-key") fs.writeFileSync(record, "yes");
+  process.exit(0);
+}
+const ready = fs.existsSync(record);
+if (!ready && !args.includes("--model")) {
+  console.error("No default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model.");
+  process.exit(1);
+}
+if (!args.includes("--no-session")) process.exit(2);
+const provider = "ollama-cloud";
+const providers = [{ id: provider, name: "Ollama Cloud", available: true, authenticated: ready }];
+const models = ready ? [{ id: "example", provider }] : [];
+const accounts = ready ? [{ type: "api_key", credentialId: 1, active: true }] : [];
+console.log(JSON.stringify({type:"ready"}));
+require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+  const {id,type} = JSON.parse(line);
+  const data = { get_login_providers: { providers }, get_available_models: { models }, get_model_picker: { rows: models }, get_logout_accounts: { accounts } }[type];
+  console.log(JSON.stringify({ type: "response", id, success: !!data, data }));
+});`, { mode: 0o755 });
+  const [providers, login] = await Promise.all([providerCatalog(), ompAuth(home, { op: "omp-auth-catalog" })]);
+  assert.deepEqual(providers.map(p => [p.id, p.connected]), [["ollama-cloud", false]]);
+  assert.equal(login.ompAuthMethods?.find(m => m.id === "ollama-cloud")?.kind, "key");
+  assert.deepEqual((await ompChatRequest({ op: "omp-model-picker", query: "" })).ompModelPicker?.rows, []);
+  await assert.rejects(openOmp(home, [], "interactive"));
+  const connect = (apiKey: string) => ompAuth(home, { op: "omp-auth-key", providerId: "ollama-cloud", apiKey });
+  await assert.rejects(connect("silently-ignored-key"), /verify|confirm/);
+  assert.ok((await connect("fixture-key")).ompAuthNotice);
+  assert.equal((await providerCatalog())[0].modelCount, 1);
+  assert.deepEqual(await providerModels("ollama-cloud"), [{ id: "example", name: "example" }]);
+  const calls = await readFile(join(home, "calls"), "utf8");
+  assert.doesNotMatch(calls, /fixture-key|silently-ignored-key/);
+  assert.doesNotMatch(calls.trim().split("\n").at(-1)!, /--model/);
+  await writeFile(join(home, "omp"), '#!/bin/sh\necho "unexpected error" >&2\nexit 1\n');
+  await assert.rejects(providerCatalog(), /closed the connection/);
+});

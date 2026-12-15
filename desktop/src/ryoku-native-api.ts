@@ -91,10 +91,54 @@ export interface RyoportConsole {
 
 export type RyoportInput = { key: string } | { x: number; y: number };
 
+export interface RyoportServer {
+  alias: string;
+  group?: string;
+  pinned: boolean;
+  port: number;
+  tags: string[];
+}
+
+export interface RyoportContainer {
+  name: string;
+  image: string;
+  state: string;
+  health?: string;
+  restarts: number;
+  project?: string;
+  ports: string[];
+}
+
+export interface RyoportInventory {
+  servers: RyoportServer[];
+  containers: RyoportContainer[];
+  serverError?: string;
+  containerError?: string;
+}
+
+export type RyoportTargetAction = "ping" | "connect" | "server" | "container" | "servers" | "containers";
+export interface RyoportPreview {
+  id: string;
+  action: RyoportTargetAction;
+  name: string;
+  command: string;
+  description: string;
+}
+
+export interface RyoportResult {
+  message: string;
+  up?: boolean;
+  sshUp?: boolean;
+  rttMs?: number;
+}
+
 export type RyoportRequest =
   | { op: "ryoku-native"; look?: boolean }
   | { op: "ryoku-style-settings" }
   | { op: "ryoport-fleet" }
+  | { op: "ryoport-inventory" }
+  | { op: "ryoport-preview"; action: RyoportTargetAction; name?: string }
+  | { op: "ryoport-confirm"; id: string }
   | { op: "ryoport-open"; name?: string }
   | ({ op: "ryoport-run" } & RyoportOperation)
   | { op: "ryoport-screen"; name: string }
@@ -113,6 +157,9 @@ export interface RyoportReply {
     jobs: RyoportJob[];
     build: RyoportBuild;
   };
+  ryoportInventory?: RyoportInventory;
+  ryoportPreview?: RyoportPreview;
+  ryoportResult?: RyoportResult;
   ryoportJob?: RyoportJob;
   ryoportScreen?: RyoportConsole;
   ryoportInstallers?: RyoportInstaller[];

@@ -57,7 +57,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const host = owner?.tools() ?? [];
   const deferred = small && full && !options.persona && host.length > 4
     ? host.map(tool => tool.name).filter(name => !["ryoni_prowl", "ryoni_secret"].includes(name)) : [];
-  const prompt = options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small, !!deferred.length);
+  const prompt = options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
+    !!deferred.length, host.some(t => t.name === "ryoni_ryoport"));
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.

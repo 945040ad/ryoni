@@ -4,17 +4,24 @@ import { join } from "node:path";
 import { engineHome } from "./paths";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { ForgeChange, ForgeComment, ForgeDetail, ForgeItem, ForgeKind, ForgeReply, ForgeRepository, ForgeRequest } from "../../desktop/src/source-control-api";
+import type { ForgeChange, ForgeCheckout, ForgeComment, ForgeDetail, ForgeItem, ForgeKind, ForgeReply, ForgeRepository, ForgeRequest } from "../../desktop/src/source-control-api";
 import { projectDirectory } from "./projects/projects";
 import { forgeImage } from "./forge-images";
+import { discoverRepositories } from "./forge-discovery";
 
 const exec = promisify(execFile);
 const perPage = 30;
+const searchLimit = 1000;
 const invalidRemote = "This project needs a GitHub origin to show issues and pull requests.";
+const changedRemote = "A project’s GitHub origin changed. Refresh the project list before continuing.";
+const matchesOrigin = (repo: ForgeRepository, expected: string) =>
+  typeof expected === "string" && repo.url.toLowerCase() === expected.toLowerCase();
 const namePattern = /^[a-z0-9_.-]{1,100}$/i;
 const loginPattern = /^(?:[a-z0-9]|[a-z0-9][a-z0-9-]{0,37}[a-z0-9])$/i;
 const shaPattern = /^[0-9a-f]{40}$/i;
 class ForgeError extends Error {}
+class SearchScopeError extends ForgeError {}
+class GitHubUnavailable extends ForgeError {}
 type Row = Record<string, unknown>;
 const record = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
 const list = (value: unknown): Row[] => Array.isArray(value) ? value.map(record) : [];
@@ -29,9 +36,9 @@ async function localGit(cwd: string, args: string[]) {
   return stdout.trim();
 }
 
-async function resolveRepository(input: string): Promise<{ cwd: string; repository: ForgeRepository }> {
+export async function resolveRepository(input: string, exact = false): Promise<ForgeCheckout> {
   const cwd = await projectDirectory(input);
-  const origin = await localGit(cwd, ["config", "--local", "--get", "remote.origin.url"]).catch(() => "");
+  const origin = await localGit(cwd, [...(exact ? ["--git-dir=.git"] : []), "config", "--local", "--get", "remote.origin.url"]).catch(() => "");
   let target: string;
   const ssh = /^(?:git@)?github\.com:([^\s]+)$/i.exec(origin);
   if (ssh) target = ssh[1];
@@ -43,7 +50,7 @@ async function resolveRepository(input: string): Promise<{ cwd: string; reposito
     } catch { throw new ForgeError(invalidRemote); }
   }
   const parts = target.replace(/\/$/, "").replace(/\.git$/i, "").split("/");
-  if (parts.length !== 2 || parts.some(part => !namePattern.test(part) || part === "." || part === "..")) throw new ForgeError(invalidRemote);
+  if (parts.length !== 2 || !loginPattern.test(parts[0]) || parts.some(part => !namePattern.test(part) || part === "." || part === "..")) throw new ForgeError(invalidRemote);
   const [owner, name] = parts;
   return { cwd, repository: { owner, name, url: `https://github.com/${owner}/${name}` } };
 }
@@ -56,19 +63,23 @@ function externalUrl(value: unknown) {
   } catch { return undefined; }
 }
 
-export function githubRequest(endpoint: string, method = "GET", payload?: object) {
+export function githubRequest(endpoint: string, method = "GET", payload?: object, timeout = 14_000) {
   const args = ["api", "--hostname", "github.com", "--method", method, "-H", "Accept: application/vnd.github+json"];
   if (payload) args.push("--input", "-");
   args.push("--", endpoint);
   return new Promise<unknown>((resolve, reject) => {
     const processEnv = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_PAGER: "cat" };
-    const child = execFile("gh", args, { timeout: 14_000, maxBuffer: 10 * 1024 * 1024, env: processEnv }, (error, stdout, stderr) => {
+    const child = execFile("gh", args, { timeout, maxBuffer: 10 * 1024 * 1024, env: processEnv }, (error, stdout, stderr) => {
       if (error) {
         const message = typeof stderr === "string" ? stderr : "";
-        const explanation = (error as NodeJS.ErrnoException).code === "ENOENT" ? "GitHub CLI is unavailable on this installation."
-          : /gh auth login|authentication|HTTP 401/i.test(message) ? "Sign in to GitHub with an account that has access to this repository."
-          : /rate limit|HTTP 429/i.test(message) ? "GitHub’s rate limit was reached. Try again in a moment."
-          : /HTTP 403|HTTP 404/i.test(message) ? "GitHub could not grant access to this repository or item."
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return reject(new GitHubUnavailable("GitHub CLI is unavailable on this installation."));
+        if (/gh auth login|authentication|HTTP 401/i.test(message)) return reject(new GitHubUnavailable("Sign in to GitHub with an account that has access to this repository."));
+        if (/rate limit|HTTP 429/i.test(message)) return reject(new GitHubUnavailable("GitHub’s rate limit was reached. Try again in a moment."));
+        if (endpoint.startsWith("search/issues?") && /HTTP (403|404|422|451)/i.test(message)) {
+          reject(new SearchScopeError("GitHub could not search this repository. Check its permissions and your filters."));
+          return;
+        }
+        const explanation = /HTTP 403|HTTP 404/i.test(message) ? "GitHub could not grant access to this repository or item."
           : /HTTP 409|HTTP 405|HTTP 422/i.test(message) ? "GitHub rejected the change. Check the latest branch, permissions, and item status."
           : /HTTP 451/i.test(message) ? "GitHub restricted access to this repository."
           : "GitHub could not complete the request. Check the connection and try again.";
@@ -86,10 +97,10 @@ export function githubRequest(endpoint: string, method = "GET", payload?: object
   });
 }
 
-function read(endpoint: string, ttl = 7000) {
+function read(endpoint: string, ttl = 7000, timeout?: number) {
   const current = cache.get(endpoint);
   if (current && current.until > Date.now()) return current.value;
-  const value = githubRequest(endpoint).catch(error => {
+  const value = githubRequest(endpoint, "GET", undefined, timeout).catch(error => {
     if (cache.get(endpoint)?.value === value) cache.delete(endpoint);
     throw error;
   });
@@ -134,12 +145,12 @@ function detail(row: Row, repo: ForgeRepository, kind: ForgeKind): ForgeDetail {
     requestedReviewers: list(row.requested_reviewers).map(user).filter(Boolean) };
 }
 
-async function pullMetadata(ids: string[]) {
-  if (!ids.length) return new Map<string, Row>();
+async function pullMetadata(ids: string[], timeout: number) {
+  if (!ids.length || timeout <= 0) return new Map<string, Row>();
   const query = `query($ids:[ID!]!) { nodes(ids:$ids) { ... on PullRequest { id isDraft merged mergeStateStatus reviewDecision
     reviewRequests(first:12) { nodes { requestedReviewer { ... on User { login avatarUrl(size:40) } ... on Team { slug } } } }
     commits(last:1) { nodes { commit { statusCheckRollup { state contexts(first:1){ totalCount } } } } } } } }`;
-  const response = await githubRequest("graphql", "POST", { query, variables: { ids } }).catch(() => undefined);
+  const response = await githubRequest("graphql", "POST", { query, variables: { ids } }, timeout).catch(() => undefined);
   return new Map(list(record(record(response).data).nodes).map(row => [text(row.id, 120), row]));
 }
 
@@ -155,8 +166,29 @@ function mergePullMetadata(row: Row, base: ForgeItem): ForgeItem {
     checks: { total, state: checkState } };
 }
 
-async function fetchList(repos: Awaited<ReturnType<typeof resolveRepository>>[], input: Extract<ForgeRequest, { op: "forge-list" }>): Promise<ForgeReply> {
-  const q = [...repos.map(({ repository }) => `repo:${repository.owner}/${repository.name}`), input.kind === "issues" ? "is:issue" : "is:pr"];
+async function fetchList(input: Extract<ForgeRequest, { op: "forge-list" }>): Promise<ForgeReply> {
+  // Leave room for a final Git lookup within the 26-second engine transport timeout.
+  const until = Date.now() + 23_000;
+  const remaining = () => Math.min(14_000, until - Date.now());
+  const warnings = new Set<string>();
+  const unique = new Map<string, ForgeCheckout>();
+  const paths = Array.isArray(input.projects) && input.projects.length ? [...new Set(input.projects)] : [input.cwd];
+  for (let i = 0; i < paths.length; i += 8) {
+    if (remaining() <= 0) throw new ForgeError("Checking GitHub origins took too long. Choose a smaller folder.");
+    const resolved = await Promise.allSettled(paths.slice(i, i + 8).map(path => resolveRepository(path)));
+    for (const [index, result] of resolved.entries()) {
+      if (result.status === "rejected") { warnings.add("Some folders have no usable GitHub origin."); continue; }
+      if (input.expectedRepositories && !matchesOrigin(result.value.repository, input.expectedRepositories[paths[i + index]])) {
+        warnings.add(changedRemote);
+        continue;
+      }
+      const key = endpoint(result.value.repository).toLowerCase();
+      if (!unique.has(key)) unique.set(key, result.value);
+    }
+  }
+  if (!unique.size) throw new ForgeError(warnings.has(changedRemote) ? changedRemote : invalidRemote);
+  const repos = [...unique.values()];
+  const q = [input.kind === "issues" ? "is:issue" : "is:pr"];
   if (["open", "closed", "merged"].includes(input.state)) q.push(`is:${input.state}`);
   const query = text(input.query, 130).trim();
   if (query) q.push(quote(query));
@@ -164,20 +196,100 @@ async function fetchList(repos: Awaited<ReturnType<typeof resolveRepository>>[],
   if (typeof input.assignee === "string" && loginPattern.test(input.assignee)) q.push(`assignee:${input.assignee}`);
   if (typeof input.reviewedBy === "string" && loginPattern.test(input.reviewedBy) && input.kind === "pulls") q.push(`review-requested:${input.reviewedBy}`);
   if (typeof input.label === "string" && input.label.trim()) q.push(`label:${quote(input.label.slice(0, 80))}`);
-  const found = record(await read(`search/issues?sort=updated&order=desc&${pageQuery(input.page)}&q=${encodeURIComponent(q.join(" "))}`));
-  const count = number(found.total_count);
-  const requested = validNumber(input.page) ? input.page : 1;
-  const rows = list(found.items);
-  const ids = rows.map(row => text(row.node_id, 120));
-  const metadata = input.kind === "pulls" ? await pullMetadata(ids.filter(Boolean)) : undefined;
-  const byName = new Map(repos.map(repo => [endpoint(repo.repository).toLowerCase(), repo]));
-  return { forgePage: { repository: repos[0].repository, project: repos[0].cwd, items: rows.flatMap((row, index) => {
-    const repository = typeof row.repository_url === "string" ? byName.get(row.repository_url.replace(/^https:\/\/api\.github\.com\//i, "").toLowerCase()) : repos[0];
-    if (!repository || !validNumber(row.number)) return [];
-    const base = { ...item(row, repository.repository, input.kind), project: repository.cwd };
+  const requested = validNumber(input.page) ? Math.min(input.page, Math.ceil(searchLimit * repos.length / perPage)) : 1;
+  const offset = (requested - 1) * perPage;
+  const direct = repos.length === 1;
+  const size = direct ? perPage : 100;
+  let failure: ForgeError | undefined;
+  let blocked: GitHubUnavailable | undefined;
+  async function search(group: ForgeCheckout[], page: number) {
+    if (blocked) throw blocked;
+    const timeout = remaining();
+    if (timeout <= 0) throw new ForgeError("GitHub search timed out. Choose a smaller folder or retry.");
+    const qualifiers = group.map(({ repository }) => `repo:${repository.owner}/${repository.name}`);
+    const suffix = "&q=" + encodeURIComponent([...qualifiers, ...q].join(" "));
+    if (input.refresh && (direct || page === 1)) {
+      for (const key of cache.keys()) if (key.startsWith("search/issues?") && key.endsWith(suffix)) cache.delete(key);
+    }
+    const url = `search/issues?sort=updated&order=desc&per_page=${size}&page=${page}${suffix}`;
+    const found = record(await read(url, 30_000, timeout).catch(error => {
+      if (error instanceof GitHubUnavailable) blocked = error;
+      throw error;
+    }));
+    if (found.incomplete_results) warnings.add("GitHub returned incomplete search results. Retry or narrow your filters.");
+    const rows = list(found.items).flatMap(row => {
+      const key = text(row.repository_url).replace(/^https:\/\/api\.github\.com\//i, "").toLowerCase();
+      const checkout = key ? unique.get(key) : group.length === 1 ? group[0] : undefined;
+      if (!checkout || !group.includes(checkout) || !validNumber(row.number)) {
+        warnings.add("Some results did not match the selected repositories.");
+        return [];
+      }
+      return [{ row, checkout }];
+    });
+    return { group, rows, total: number(found.total_count), page, at: 0 };
+  }
+
+  type Stream = Awaited<ReturnType<typeof search>>;
+  async function open(group: ForgeCheckout[]): Promise<Stream[]> {
+    if (blocked) return [];
+    try {
+      const stream = await search(group, direct ? requested : 1);
+      if (stream.total <= searchLimit || group.length === 1) return [stream];
+    } catch (error) {
+      if (!(error instanceof SearchScopeError) || group.length === 1) {
+        failure = error instanceof ForgeError ? error : new ForgeError("GitHub search failed.");
+        const repo = group[0].repository;
+        warnings.add(group.length === 1 ? `${repo.owner}/${repo.name} • ${failure.message}` : failure.message);
+        return [];
+      }
+    }
+    // Split searches that exceed GitHub's limit or contain a rejected repository.
+    const mid = Math.ceil(group.length / 2);
+    return [...await open(group.slice(0, mid)), ...await open(group.slice(mid))];
+  }
+
+  const groups: ForgeCheckout[][] = [];
+  let length = 0;
+  for (const repo of repos) {
+    const chars = endpoint(repo.repository).length;
+    if (!groups.length || groups.at(-1)!.length >= 16 || length + chars > 1500) { groups.push([]); length = 0; }
+    groups.at(-1)!.push(repo);
+    length += chars;
+  }
+  const streams: Stream[] = [];
+  for (let i = 0; i < groups.length; i += 3) {
+    streams.push(...(await Promise.all(groups.slice(i, i + 3).map(open))).flat());
+  }
+  if (!streams.length) throw blocked ?? failure;
+  const total = streams.reduce((sum, stream) => sum + stream.total, 0);
+  const accessible = streams.reduce((sum, stream) => sum + Math.min(stream.total, searchLimit), 0);
+  if (accessible < total) warnings.add("GitHub limits each repository search to 1,000 results. Narrow your filters to see more.");
+  const end = Math.min(offset + perPage, accessible);
+
+  // Each search is newest first. Only fetch another page from a stream after using its last item.
+  const selected: Stream["rows"] = [];
+  for (let index = direct ? offset : 0; index < end; index++) {
+    let next: Stream | undefined;
+    for (const stream of streams) {
+      const candidate = stream.rows[stream.at];
+      if (candidate && (!next || text(candidate.row.updated_at) > text(next.rows[next.at].row.updated_at))) next = stream;
+    }
+    if (!next) break;
+    if (index >= offset) selected.push(next.rows[next.at]);
+    if (++next.at >= next.rows.length && !direct && next.page * size < Math.min(next.total, searchLimit) && index + 1 < end) {
+      try { Object.assign(next, await search(next.group, next.page + 1)); }
+      catch (error) { warnings.add(error instanceof ForgeError ? error.message : "GitHub could not load all results."); }
+    }
+  }
+  const ids = selected.map(({ row }) => text(row.node_id, 120));
+  const metadata = !blocked && input.kind === "pulls" ? await pullMetadata(ids.filter(Boolean), remaining()) : undefined;
+  const first = streams[0].group[0];
+  return { forgePage: { repository: first.repository, project: first.cwd, items: selected.map(({ row, checkout }, index) => {
+    const base = { ...item(row, checkout.repository, input.kind), project: checkout.cwd };
     const pr = metadata?.get(ids[index]);
     return pr ? mergePullMetadata(pr, base) : base;
-  }), total: count, more: Math.min(count, 1000) > requested * perPage, pageSize: perPage } };
+  }), total, accessibleTotal: accessible < total ? accessible : undefined, more: accessible > end,
+    pageSize: perPage, warnings: [...warnings] } };
 }
 
 function comment(row: Row, kind: string): ForgeComment {
@@ -373,14 +485,11 @@ export async function sourceControl(input: ForgeRequest): Promise<ForgeReply> {
   try {
     if (input.op === "forge-image") return { forgeImage: await forgeImage(input.url) };
     if ("kind" in input && input.kind !== "issues" && input.kind !== "pulls") throw new ForgeError("Choose Issues or Pull requests.");
-    if (input.op === "forge-list") {
-      const paths = Array.isArray(input.projects) && input.projects.length ? [...new Set(input.projects)].slice(0, 16) : [input.cwd];
-      const results = await Promise.allSettled(paths.map(resolveRepository));
-      const unique = new Map(results.flatMap(result => result.status === "fulfilled" ? [[endpoint(result.value.repository).toLowerCase(), result.value] as const] : []));
-      if (!unique.size) throw new ForgeError(invalidRemote);
-      return await fetchList([...unique.values()], input);
-    }
+    if (input.op === "forge-discover") return { forgeDiscovery: await discoverRepositories(input.cwd) };
+    if (input.op === "forge-list") return await fetchList(input);
     const { cwd, repository } = await resolveRepository(input.cwd);
+    // A removed nested checkout can silently fall back to the enclosing home repository.
+    if (!matchesOrigin(repository, input.expectedRepository)) throw new ForgeError(changedRemote);
     if (input.op === "forge-options") {
       const path = endpoint(repository);
       const [meta, availableLabels, people, currentBranch] = await Promise.allSettled([

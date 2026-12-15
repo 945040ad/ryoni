@@ -2,7 +2,7 @@ import { ompEnvironment } from "../environment";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpAuthReply, OmpAuthRequest } from "../../../../../desktop/src/harness/omp/auth-api";
-import { ompModels, openOmp, OmpError, type OmpClient, type OmpFrame } from "../client";
+import { ompModels, openOmpCatalog, OmpError, type OmpClient, type OmpFrame } from "../client";
 import { addOmpProvider } from "./provider-definition";
 
 const loginTimeout = 600_000;
@@ -42,7 +42,7 @@ function browserUrl(value: unknown) {
 }
 
 async function withClient<T>(cwd: string, action: (client: OmpClient) => Promise<T>) {
-  const client = await openOmp(cwd, ["--no-session"]);
+  const client = await openOmpCatalog(cwd);
   try { return await action(client); }
   finally { await client.close(); }
 }
@@ -130,7 +130,7 @@ function startFlow(cwd: string, provider: string): OmpAuthFlow {
   flows.set(state.id, flow);
   void (async () => {
     try {
-      const client = await openOmp(cwd, ["--no-session"]);
+      const client = await openOmpCatalog(cwd);
       if (!isPending(state)) { await client.close(); return; }
       flow.client = client;
       client.subscribe(frame => receiveAuth(flow, frame));
@@ -189,7 +189,12 @@ export async function ompAuth(cwd: string, request: OmpAuthRequest): Promise<Omp
       return { ompAuthFlow: flow.state };
     }
     case "omp-auth-key": {
-      await writeKey(cwd, providerId(request.providerId), request.apiKey);
+      const provider = providerId(request.providerId);
+      await writeKey(cwd, provider, request.apiKey);
+      const accounts = await withClient(cwd, client => listAccounts(client, provider));
+      if (!accounts.some(account => account.type === "api_key")) {
+        throw new OmpError("OMP could not confirm the saved key in the active profile. Refresh OMP accounts and try again.");
+      }
       return { ompAuthNotice: "API key saved." };
     }
     case "omp-auth-provider-add": {

@@ -9,6 +9,9 @@ export interface ForgeRepository {
   defaultBranch?: string;
 }
 
+export interface ForgeCheckout { cwd: string; repository: ForgeRepository }
+export interface ForgeDiscovery { root: string; repositories: ForgeCheckout[]; incomplete: boolean }
+
 export interface ForgeLabel { name: string; color?: string }
 export interface ForgeCheckSummary { state: "passing" | "failing" | "pending" | "none"; total: number }
 
@@ -24,7 +27,7 @@ export interface ForgeItem {
   comments: number;
   draft?: boolean;
   project?: string;
-  repository?: ForgeRepository;
+  repository: ForgeRepository;
   reviewers?: string[];
   avatars?: Record<string, string>;
   checks?: ForgeCheckSummary;
@@ -62,6 +65,8 @@ export interface ForgeCheck { name: string; status: string; result?: string; url
 export interface ForgeReference { number: number; title: string; url: string; kind: ForgeKind }
 
 export interface ForgePage {
+  warnings?: string[];
+  accessibleTotal?: number;
   project?: string;
   repository: ForgeRepository;
   items: ForgeItem[];
@@ -94,16 +99,21 @@ export type ForgeChange =
   | { action: "update-branch"; sha: string }
   | { action: "rerun-checks"; run: number };
 
+type ForgeTarget = { cwd: string; expectedRepository: string };
+
 export type ForgeRequest =
-  | { op: "forge-list"; cwd: string; projects?: string[]; kind: ForgeKind; state: ForgeState; query: string; page: number; author?: string; label?: string; assignee?: string; reviewedBy?: string }
+  | { op: "forge-discover"; cwd: string }
+  | { op: "forge-list"; cwd: string; refresh?: boolean; projects?: string[]; expectedRepositories?: Record<string, string>;
+      kind: ForgeKind; state: ForgeState; query: string; page: number; author?: string; label?: string; assignee?: string; reviewedBy?: string }
   | { op: "forge-image"; url: string }
-  | { op: "forge-worktree"; cwd: string; kind: ForgeKind; number: number }
-  | { op: "forge-detail"; cwd: string; kind: ForgeKind; number: number }
-  | { op: "forge-content"; cwd: string; kind: ForgeKind; number: number; tab: ForgeTab; page?: number }
-  | { op: "forge-options"; cwd: string }
-  | { op: "forge-change"; cwd: string; kind: ForgeKind; number?: number; change: ForgeChange };
+  | (ForgeTarget & { op: "forge-worktree"; kind: ForgeKind; number: number })
+  | (ForgeTarget & { op: "forge-detail"; kind: ForgeKind; number: number })
+  | (ForgeTarget & { op: "forge-content"; kind: ForgeKind; number: number; tab: ForgeTab; page?: number })
+  | (ForgeTarget & { op: "forge-options" })
+  | (ForgeTarget & { op: "forge-change"; kind: ForgeKind; number?: number; change: ForgeChange });
 
 export interface ForgeReply {
+  forgeDiscovery?: ForgeDiscovery;
   forgePage?: ForgePage;
   forgeDetail?: ForgeDetail;
   forgeContent?: ForgeContent;
