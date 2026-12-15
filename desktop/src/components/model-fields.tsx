@@ -68,7 +68,9 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
       {credentials && <Button size="xs" variant="ghost-muted" onClick={credentials}><KeyIcon /> OMP accounts</Button>}
     </div>
     {inline && picker}
-    {!resolved.loading && !resolved.model && <p className="bot-model-unavailable" role="status">Choose an available model, or add an account for OMP.</p>}
+    {!resolved.loading && !resolved.model && <p className="bot-model-unavailable" role="status">{harness === "ryoni"
+      ? "Choose an available model, or add a provider in Settings › Harnesses › Ryoni."
+      : "Choose an available model, or add an account for OMP."}</p>}
   </section>;
 }
 

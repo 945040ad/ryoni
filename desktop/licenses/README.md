@@ -10,8 +10,9 @@
 
 ## Runtime and desktop
 
-- [OMP](https://github.com/can1357/oh-my-pi) runs the agents. Ryoni includes its official installer. [MIT license](omp.txt)
-- Ryoni can also run [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi](https://github.com/earendil-works/pi) and [little-coder by Itay Inbar](https://github.com/itayinbarr/little-coder). They are not part of the package. Each is installed from npm on request, under its own license.
+- The built-in Ryoni harness uses the [Pi SDK](https://github.com/earendil-works/pi/tree/v1.10.0). [MIT license](pi-MIT.txt)
+- [OMP](https://github.com/can1357/oh-my-pi) is the default harness. Ryoni includes its official installer. [MIT license](omp.txt)
+- Ryoni can also run [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi CLI](https://github.com/earendil-works/pi) and [little-coder by Itay Inbar](https://github.com/itayinbarr/little-coder). They are not part of the package. Each is installed from npm on request, under its own license.
 - Keeping one chat across several of them follows [T3 Code’s provider layer](https://github.com/pingdotgg/t3code/tree/67cbebd6bbc3713fe48a4263532a1aeb3a53895c/packages/provider-core). [MIT license](t3code-MIT.txt)
 - [Prowl Engine](https://github.com/neur0map/prowl-engine) indexes projects locally for code search and source references. [MIT license](prowl.txt)
 - [RTK OSS v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0) shortens command output. [Apache 2.0 license](rtk.txt)

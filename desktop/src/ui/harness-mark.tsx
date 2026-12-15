@@ -5,6 +5,7 @@ import { ProviderMark } from "./provider-mark";
 
 export function HarnessMark({ harness = "omp", size = 14 }: { harness?: HarnessId; size?: number }) {
   if (harness === "omp") return <OmpMark size={size} />;
+  if (harness === "ryoni") return <span className="ryoni-mark" aria-hidden="true" style={{ width: size, height: size }} />;
   if (harness === "claude" || harness === "codex") return <ProviderMark provider={harness === "claude" ? "anthropic" : "openai"} size={size} />;
   // little-coder has no logo of its own.
   if (harness === "little-coder") return <span className="provider-initial" aria-hidden="true" style={{ width: size, height: size, fontSize: size * .62 }}>lc</span>;

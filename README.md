@@ -1,6 +1,6 @@
 # Ryoni
 
-A Linux desktop for coding agents. It comes with OMP and also runs Claude Code, Codex, OpenCode, Pi and little-coder. Chat in a project, or describe a task and let Controller give it to the right bot. You can watch the work as it happens.
+A Linux desktop for coding agents. It includes the Ryoni harness and OMP, and also runs Claude Code, Codex, OpenCode, Pi and little-coder. Chat in a project, or describe a task and let Controller give it to the right bot. You can watch the work as it happens.
 
 ![Controller and two example teams at work in Ryoni](docs/teams.png)
 
@@ -32,6 +32,10 @@ Open **Ryoni** from the launcher. Connect a provider or explore first. Electron,
 **[New conversation](docs/new-conversation.png)** · Press **Ctrl+N** to open a draft. Choose a project below the message box, then pick a harness, model and reasoning effort where available. Send the first message to create the conversation, or select **Start chat** to open it empty. **Explore project** and **Review changes** fill in a prompt you can edit before sending.
 
 **Harnesses** · A harness is the program that runs the agent. You can change it and its model in the middle of a chat. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → Harnesses** installs the others, shows how to sign in and sets what new chats and bots use. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. OMP is the only one with goals.
+
+**Built-in Ryoni** · Open **Settings → Harnesses → Ryoni → Providers**. Save an OpenAI, Anthropic, Google, OpenRouter, Mistral or DeepSeek API key, or choose **Local server** and enter an OpenAI-compatible base URL and one text model ID. The server must be on the same computer as the engine. For an SSH workspace, that means the SSH host.
+
+Press **Ctrl+N**, choose **Ryoni**, then pick a model. Plans, questions, approvals, streamed replies and usage appear in the chat. OMP remains the default unless you change **New chats use**. The built-in harness keeps its own sessions and credentials. Keys are saved unencrypted in an owner-only file on the engine host. Cloud usage is billed by your provider.
 
 **Oni Helper** · Install the [selection assistant](https://github.com/Ryoku-dev/oni-helper) to ask questions from other apps. Open **Settings → Oni Helper** to turn it on, control automatic browser suggestions and choose its default model. Pi is recommended. OMP is also supported. Your chat and bot defaults stay the same. With the Niri shortcuts installed, press **Super + /** to ask about selected text or type a new question. Only a submitted question or action sends context to the selected provider.
 

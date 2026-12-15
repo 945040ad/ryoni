@@ -17,7 +17,7 @@ const hashes = {
 };
 type NodeArch = keyof typeof hashes;
 
-const runtimeCheck = 'const [major,minor]=process.versions.node.split(".").map(Number);if(major<22||(major===22&&minor<13))process.exit(1);require("node:sqlite");';
+const runtimeCheck = 'const [major,minor]=process.versions.node.split(".").map(Number);if(major<22||(major===22&&minor<19))process.exit(1);require("node:sqlite");';
 const checkNode = `command -v node >/dev/null && ${node(runtimeCheck)} >/dev/null 2>&1`;
 
 export async function checkSshHost(session: SshSession) {
@@ -38,7 +38,7 @@ printf '\\nRYONI_PREREQS %s %s %s %s %s %s %s\\n' "$node_ready" "$lock" "$omp" "
     ? machine === "x86_64" ? "x64" : machine === "aarch64" ? "arm64" : undefined
     : undefined;
   if (available !== "yes" && !arch) {
-    throw new Error("The SSH host needs Node.js 22.13 or newer, or a Linux x64/arm64 host with tar, xz, and sha256sum for automatic setup.");
+    throw new Error("The SSH host needs Node.js 22.19 or newer, or a Linux x64/arm64 host with tar, xz, and sha256sum for automatic setup.");
   }
   return { omp: omp === "yes", git: git === "yes", node: available === "yes", provision: available === "yes" ? undefined : arch };
 }

@@ -5,6 +5,7 @@ import type { HarnessId, HarnessRequest, HarnessStatus } from "./harness-api";
 interface Found { harnesses: HarnessStatus[]; defaultHarness: HarnessId }
 // Settings can install or disable a harness while the draft is still mounted.
 let last: Found | undefined;
+let revision = 0;
 const listeners = new Set<() => void>();
 function subscribe(notify: () => void) {
   listeners.add(notify);
@@ -14,8 +15,12 @@ function subscribe(notify: () => void) {
 export function useHarnesses(call: EngineCall, active = true) {
   const found = useSyncExternalStore(subscribe, () => last);
   const request = useCallback(async (action: HarnessRequest) => {
+    const started = revision;
     const reply = await call(action);
     if (!reply?.harnesses) return false;
+    // A slow probe of another program can finish after a provider was added or removed.
+    if (action.op === "harnesses" && started !== revision) return true;
+    if (action.op !== "harnesses") revision++;
     last = { harnesses: reply.harnesses, defaultHarness: reply.defaultHarness ?? "omp" };
     for (const notify of listeners) notify();
     return true;

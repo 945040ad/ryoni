@@ -64,7 +64,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
   const providers = harness === "omp" ? ompProviders : [...new Set(shown?.models.map(row => row.provider))];
   const configurableModel = !!modelEffort;
   const inSettings = !!settingsMenu;
-  const searchPi = inSettings && harness === "pi";
+  const separateTerms = harness === "ryoni" || (inSettings && harness === "pi");
 
   function choose(id: HarnessId) {
     if (id === harness) return;
@@ -104,8 +104,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
     let live = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
-      // Pi matches whitespace-separated words in the provider, ID and display name.
-      const value = provider ? `${provider}/${searchPi ? " " : ""}${query}` : query;
+      // Search the provider and the model name independently in these catalogs.
+      const value = provider ? `${provider}/${separateTerms ? " " : ""}${query}` : query;
       void call({ op: "omp-model-picker", chatId, harness, query: value, limit: 80 }).then(data => {
         if (!live) return;
         const available = (data?.ompModelPicker?.rows ?? []).filter(row => chatId || !row.role).map(row => ({ ...row, harness }));
@@ -117,7 +117,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       });
     }, query ? 145 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [call, chatId, harness, inUse, open, provider, query, searchPi]);
+  }, [call, chatId, harness, inUse, open, provider, query, separateTerms]);
 
   useEffect(() => {
     if (inSettings && rows.length) {
@@ -200,6 +200,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       </div>}
       <div className="omp-popup-list" id={resultId}>
         {!rows.length && <p role="status">{loading ? "Loading available models…" : failed ? `Could not load models from ${harnessNames[harness]}.`
+          : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Harnesses › Ryoni › Providers."
           : !query && shown?.signIn && !shown.models.length ? shown.problem ?? `Sign in first. Run ${shown.signIn} in a terminal.` : "No matching available models."}</p>}
         {rows.map((row, index) => {
           const current = harness !== inUse ? false : model ? row.provider === model.provider && row.id === model.id && !row.role : !!chatId && row.current;
@@ -253,6 +254,9 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
           onClick={() => { useProviderDefault(provider, harness); close(); }}>Use {providerName(provider)} default</Button>}
         {useDefault && <Button size="sm" type="button" variant="ghost-muted" disabled={modelLocked || changingModel || changingEffort}
           onClick={() => { useDefault(); close(); }}>{defaultAction}</Button>}
+        {manage && forHarness === "ryoni" && !shown?.models.length && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); manage(); }}>
+          <KeyRound /> Manage harnesses
+        </Button>}
         {credentials && harness === "omp" && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); credentials(); }}>
         <KeyRound /> Add or manage providers
         </Button>}</div>

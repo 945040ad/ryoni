@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 stage="$PWD/out/ryoni"
 rm -rf -- "$stage"
-mkdir -p "$stage"/{desktop,engine/dist,bin,release}
+mkdir -p "$stage"/{desktop,bin,release}
 cp -a desktop/{dist,dist-electron,licenses,package.json} "$stage/desktop/"
-cp -a engine/dist/{cli.mjs,server.mjs,lithic-desktop-json} "$stage/engine/dist/"
-cp -a engine/dist/varlock "$stage/engine/dist/"
+node release/stage-engine.mjs "$stage"
+cp -a engine/dist/{lithic-desktop-json,ssh-runtime.gz} "$stage/engine/dist/"
 cp -a bin/{ryoku-ryoni,ryoku-ryoni-engine,runtime.sh} "$stage/bin/"
 cp -a LICENSE units ryoku-ryoni.desktop "$stage/"
 install -Dm644 skills/preset "$stage/skills/preset"

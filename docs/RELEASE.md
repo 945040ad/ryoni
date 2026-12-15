@@ -4,7 +4,7 @@ The desktop and its local engine ship together from this repository. The first p
 
 ## What reaches a machine
 
-- Bundle the Electron app, Node runtime, engine, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Claude Code, Codex, OpenCode, Pi and little-coder stay out of the package: **Settings → Harnesses** installs them with npm into `~/.local` when the user asks. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
+- Bundle the Electron app, Node runtime, engine with the built-in Ryoni harness, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Claude Code, Codex, OpenCode, the standalone Pi CLI and little-coder stay out of the package: **Settings → Harnesses** installs them with npm into `~/.local` when the user asks. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
 - A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
 - Include only the reviewed [skill preset](../skills/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
 - Ryoku Hub consumes a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
@@ -99,6 +99,7 @@ Use Node 24+, npm, Go 1.26.4+, a C/C++ toolchain with static glibc, librsvg, des
 
 ```sh
 npm ci --prefix desktop
+npm ci --prefix engine --ignore-scripts --omit=dev
 bash release/runtime.sh
 PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
 npm run build --prefix desktop
@@ -108,6 +109,8 @@ bash release/upgrade.sh
 # On Arch with base-devel, as an unprivileged user
 bash release/arch.sh
 ```
+
+The engine lockfile pins the Pi SDK. The build installs production dependencies with lifecycle scripts disabled in a temporary directory and packs the runtime files, including provider metadata and notices. Local releases and SSH workspaces use the same checksummed payload. An SSH host needs Node 22.19 or newer, or support for automatic Node setup. The app does not install the standalone Pi command as part of this process.
 
 The unsigned local Arch package and Linux archive in `out/` each have a SHA-256 sidecar. Hub validates the tag, package identity, architecture and hash. Download only from this repository. To test a specific build use `bash install.sh --archive out/ryoni-linux-x86_64.tar.gz`.
 

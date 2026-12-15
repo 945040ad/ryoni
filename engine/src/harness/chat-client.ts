@@ -75,10 +75,10 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     call: (tool, input, signal) => new Promise(resolve => {
       const id = randomUUID();
       calls.set(id, result => { calls.delete(id); resolve(result); });
-      signal.addEventListener("abort", () => { if (calls.delete(id)) emit({ type: "host_tool_cancel", id: randomUUID(), targetId: id }); }, { once: true });
+      signal.addEventListener("abort", () => { if (calls.delete(id)) { emit({ type: "host_tool_cancel", id: randomUUID(), targetId: id }); resolve({ content: [], isError: true }); } }, { once: true });
       emit({ type: "host_tool_call", id, toolName: tool, arguments: input });
     }),
-  });
+  }, adapter.id === "ryoni");
 
   /** Writes the reply so far, with the results of its tools right after it, as OMP does. */
   function flush(stopReason?: "stop" | "aborted" | "error") {
@@ -106,9 +106,10 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   /** What was sent during an answer belongs after it, not in the middle of a sentence. */
   function writeHeard() {
-    if (!heard.length) return;
+    const count = heard.length - (run?.pendingSteering?.().length ?? 0);
+    if (count <= 0) return;
     flush();
-    for (const said of heard.splice(0)) {
+    for (const said of heard.splice(0, count)) {
       const message = { role: "user", content: plain(said), attribution: "user", timestamp: Date.now() };
       save(() => writer.message(message));
       emit({ type: "message_end", message });
@@ -147,10 +148,16 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     });
   }
 
+  function reclaimSteering() {
+    const pending = run?.pendingSteering?.(true);
+    if (pending?.length) steering.unshift(...heard.splice(-pending.length));
+  }
+
   async function finish(result: { error?: string; aborted?: boolean }) {
     if (!streaming) return;
     dismiss();
     flush(result.aborted ? "aborted" : result.error ? "error" : "stop");
+    reclaimSteering();
     writeHeard();
     tools.clear();
     await saving;
@@ -236,6 +243,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     },
     end(result) { finishing = finishing.then(() => finish(stopping ? { aborted: true } : result)).catch(() => undefined); },
     closed(reason) {
+      // stopRun clears the handle before closing it, including during a model change.
+      if (!run && !starting) return;
       run = undefined;
       starting = undefined;
       if (streaming) events.end(stopping ? { aborted: true } : { error: reason ?? `${name} closed unexpectedly.` });
@@ -247,7 +256,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {
-    if (stale) { stale = false; await stopRun(); }
+    if (stale || run?.stale?.()) { stale = false; await stopRun(); }
     if (run) return run;
     return run = await (starting ??= (async () => {
       const { entries, leaf, branch } = await readChat(chat.path);
@@ -338,14 +347,14 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const done = (status: string) => { if (asked.status !== "running") return; asked.status = status; show(); void sides.get(entry.id)?.close(); sides.delete(entry.id);
       save(() => writer.append("custom", { customType: "ryoni-question", data: structuredClone(entry) })); };
     const none = async () => "deny" as const;
-    const side = await offerTools({ tools: () => [], call: async () => ({ content: [], isError: true }) });
+    const side = await offerTools({ tools: () => [], call: async () => ({ content: [], isError: true }) }, adapter.id === "ryoni");
     const quiet: HarnessEvents = { ...Object.fromEntries(Object.keys(events).map(key => [key, () => undefined])) as unknown as HarnessEvents, approve: none, ask: async () => undefined,
       delta(kind, _key, delta) { if (kind !== "text") return; asked.answer = maskSecrets(asked.answer + delta).slice(0, 24_000); emit({ type: "btw_delta", recordId: entry.id, delta }); },
       block(kind, _key, whole) { if (kind === "text" && whole && !asked.answer) { asked.answer = whole.slice(0, 24_000); show(); } },
       end(result) { if (result.error && !asked.answer) asked.answer = readableFailure(name, result.error); done(result.aborted ? "cancelled" : result.error ? "error" : "complete"); },
       closed(reason) { if (asked.status === "running" && !asked.answer) asked.answer = readableFailure(name, reason); done(asked.answer ? "complete" : "error"); side.stop(); } };
     void (async () => {
-      const opened = await adapter.start({ cwd: chat.cwd, model, effort, instructions: answering, builtins: "none", persona: true, tools: side, skills: [] }, quiet);
+      const opened = await adapter.start({ cwd: chat.cwd, model, effort, instructions: answering, builtins: "none", persona: true, ephemeral: true, tools: side, skills: [] }, quiet);
       if (asked.status !== "running") { await opened.close(); return; }
       sides.set(entry.id, opened);
       const before = previous ? [{ question: entry.question, answer: entry.answer }, ...entry.followUps.slice(0, -1)].map(turn => `Earlier question: ${turn.question}\nYour answer: ${turn.answer}`).join("\n\n") : "";
@@ -389,7 +398,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   const requests: Record<string, (data: Record<string, unknown>) => unknown> = {
     get_state: () => ({ sessionId: chat.id, sessionFile: chat.path, sessionName: chat.title, model: model && { ...model, provider: model.provider }, todoPhases: todos,
-      configuredThinkingLevel: effort ?? info()?.effort, thinkingLevels: info()?.efforts ?? [], isStreaming: streaming, isSettled: !streaming, queuedMessages: { steering, followUp } }),
+      configuredThinkingLevel: effort ?? info()?.effort, thinkingLevels: info()?.efforts ?? [], isStreaming: streaming, isSettled: !streaming, queuedMessages: { steering: [...heard, ...steering], followUp } }),
     get_available_commands: () => ({ commands }),
     get_session_stats: () => ({ tokens: { ...totals, cost: undefined }, cost: totals.cost, contextUsage: context }),
     get_subagents: () => ({ subagents: [] }),
@@ -404,9 +413,10 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     set_model: data => {
       const next = { provider: String(data.provider), id: String(data.modelId) };
       const known = options.models().find(row => row.id === next.id && row.provider === next.provider);
-      if (model?.id !== next.id || model.provider !== next.provider) stale = true;
+      const nextEffort = string(data.thinkingLevel) ?? (known?.efforts?.includes(effort ?? "") ? effort : undefined);
+      if (model?.id !== next.id || model.provider !== next.provider || effort !== nextEffort) stale = true;
       model = { ...next, name: known?.name };
-      effort = string(data.thinkingLevel) ?? (known?.efforts?.includes(effort ?? "") ? effort : undefined);
+      effort = nextEffort;
       context = { tokens: context.tokens, contextWindow: known?.context };
       return model;
     },
@@ -425,11 +435,13 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       return {};
     },
     remove_queued_message: data => {
+      if (data.queue === "steering" && run?.pendingSteering?.().includes(String(data.message))) reclaimSteering();
       const from = data.queue === "steering" ? steering : followUp, index = from.indexOf(String(data.message));
       if (index >= 0) { from.splice(index, 1); queue(); }
       return { removed: index >= 0 };
     },
     abort_and_restore_queue: async () => {
+      reclaimSteering();
       const held = { steering: steering.map(text => ({ text })), followUp: followUp.map(text => ({ text })) };
       steering = []; followUp = [];
       await interrupt();
@@ -437,6 +449,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       return held;
     },
     abort_and_deliver_queue: async () => {
+      reclaimSteering();
       const next = [...steering, ...followUp];
       if (!streaming || !next.length) return { aborted: false };
       steering = []; followUp = [];

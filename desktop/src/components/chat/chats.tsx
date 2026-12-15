@@ -1169,7 +1169,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           </div>
           {welcome && <NewChatArt />}
           {composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">
-            <CircleAlert size={14} />{harnessName} is unavailable. Choose another harness or
+            <CircleAlert size={14} />{nextChat.missingModel
+              ? "Choose an available model or add a provider under Ryoni."
+              : `${harnessName} is unavailable. Choose another harness or check Settings.`}
             <Button size="compact" variant="outline" onClick={() => onSettings("harnesses")}>Manage harnesses</Button>
           </div>}
           {(error || detail?.error) && <div className="omp-status" role="alert"><CircleAlert size={14} /><span>{error || detail?.error}</span>

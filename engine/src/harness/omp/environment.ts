@@ -22,9 +22,17 @@ const modelProviders = [
   "AI_GATEWAY_API_KEY", "KIMI_API_KEY",
 ];
 
-export function ompEnvironment(cwd = process.cwd(), parent = process.env) {
+export function shellEnvironment(cwd: string, parent = process.env) {
   const env: NodeJS.ProcessEnv = { PWD: cwd };
-  for (const key of [...runtime, ...modelProviders]) {
+  for (const key of runtime) {
+    if (parent[key] !== undefined) env[key] = parent[key];
+  }
+  return env;
+}
+
+export function ompEnvironment(cwd = process.cwd(), parent = process.env) {
+  const env = shellEnvironment(cwd, parent);
+  for (const key of modelProviders) {
     if (parent[key] !== undefined) env[key] = parent[key];
   }
   return env;

@@ -12,9 +12,11 @@ import { defaultHarness, harnessOff, setDefaultHarness, setHarnessOff } from "./
 import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
+import { ryoni } from "./ryoni/ryoni";
+import { changeProvider } from "./ryoni/providers";
 import { harnessEnvironment, missing, run } from "./process";
 
-const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { claude, codex, opencode, pi, "little-coder": littleCoder };
+const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { ryoni, claude, codex, opencode, pi, "little-coder": littleCoder };
 export const harnessAdapter = (id: Exclude<HarnessId, "omp">) => adapters[id];
 
 const file = join(engineHome, "harness-status.json"), fresh = 10 * 60_000;
@@ -24,7 +26,7 @@ const checking = new Map<HarnessId, Promise<Found>>();
 
 // The last answer is kept, so the model picker opens at once and a check runs behind it.
 function load(): [HarnessId, Found][] {
-  try { return (JSON.parse(readFileSync(file, "utf8")) as Found[]).filter(row => isHarness(row?.id) && Array.isArray(row.models)).map(row => [row.id, row]); } catch { return []; }
+  try { return (JSON.parse(readFileSync(file, "utf8")) as Found[]).filter(row => isHarness(row?.id) && row.id !== "ryoni" && Array.isArray(row.models)).map(row => [row.id, row]); } catch { return []; }
 }
 
 function check(id: HarnessId) {
@@ -35,16 +37,19 @@ function check(id: HarnessId) {
       : await adapters[id].probe();
     const row = { id, checkedAt: Date.now(), ...result };
     // A check that failed once should not empty the picker.
-    if (row.installed && !row.models.length && "problem" in row && row.problem) row.models = found.get(id)?.models ?? [];
+    if (id !== "ryoni" && row.installed && !row.models.length && "problem" in row && row.problem) row.models = found.get(id)?.models ?? [];
     found.set(id, row);
-    await writeFile(`${file}.new`, JSON.stringify([...found.values()]), { mode: 0o600 }).then(() => rename(`${file}.new`, file)).catch(() => undefined);
+    if (id !== "ryoni") {
+      const tmp = `${file}.${id}.new`;
+      await writeFile(tmp, JSON.stringify([...found.values()].filter(item => item.id !== "ryoni")), { mode: 0o600 }).then(() => rename(tmp, file)).catch(() => undefined);
+    }
     return row;
   })().finally(() => { checking.delete(id); });
   checking.set(id, task);
   return task;
 }
 
-const status = (row: Found): HarnessStatus => ({ ...row, enabled: !harnessOff(row.id), ...(row.id === "omp" ? {} : { install: `npm install -g ${adapters[row.id].install.join(" ")}`, signIn: adapters[row.id].signIn }) });
+const status = (row: Found): HarnessStatus => ({ ...row, enabled: !harnessOff(row.id), ...(row.id === "omp" || row.id === "ryoni" ? {} : { install: `npm install -g ${adapters[row.id].install.join(" ")}`, signIn: adapters[row.id].signIn }) });
 
 export async function harnesses(refresh = false) {
   return Promise.all(harnessIds.map(async id => {
@@ -68,7 +73,7 @@ export function usableHarness(value: unknown): HarnessId {
 }
 
 const installing = new Map<HarnessId, Promise<void>>();
-function install(id: Exclude<HarnessId, "omp">) {
+function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
   const running = installing.get(id);
   if (running) return running;
   // In the user's own folder, so it needs no password. Claude Code and OpenCode put their program in place with a script of their own.
@@ -83,14 +88,20 @@ function install(id: Exclude<HarnessId, "omp">) {
 
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
-  if (request.op === "harness-enable") {
+  if (request.op === "harness-connect" || request.op === "harness-disconnect") {
+    changeProvider(request);
+    await checking.get("ryoni");
+    await check("ryoni");
+  } else if (request.op === "harness-enable") {
     if (request.id === "omp") throw new OmpError("OMP stays on. Ryoni needs it for bots and shared settings.");
     await setHarnessOff(request.id, !request.enabled);
   } else if (request.op === "harness-default") {
     usableHarness(request.id);
+    if (request.id === "ryoni" && !(await readyModels("ryoni")).length) throw new OmpError("Connect a Ryoni provider first.");
     await setDefaultHarness(request.id);
   } else if (request.op === "harness-install") {
     if (request.id === "omp") throw new OmpError("Ryoni installs OMP with its own updates.");
+    if (request.id === "ryoni") throw new OmpError("The Ryoni harness is built in.");
     await install(request.id);
     await setHarnessOff(request.id, false);
     await check(request.id);
