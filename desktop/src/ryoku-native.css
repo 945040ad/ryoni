@@ -7,7 +7,7 @@
 :root[data-ryoku-look="lithic"] *:not(.rounded-full:not([data-slot="button"]), .ry-maker img, .orbit-track i, .environment-spinner, [class*="portrait"], [class*="avatar"]) {
   corner-shape: bevel;
 }
-:root[data-ryoku-look] :is(.visual-panel-header, .workspace-bar, .workspace-status-strip) { border-color: var(--native-pane-stroke); }
+:root[data-ryoku-look] :is(.visual-panel-header, .workspace-bar, .workspace-status-strip, .settings-navigation, .settings-page-bar) { border-color: var(--native-pane-stroke); }
 :root[data-ryoku-reduced-motion] *, :root[data-ryoku-reduced-motion] *::before, :root[data-ryoku-reduced-motion] *::after {
   animation-duration: .01ms !important;
   transition-duration: .01ms !important;
@@ -26,12 +26,15 @@
   --state-hover: color-mix(in srgb, currentColor var(--lithic-alpha-hover-ink), transparent);
   --state-press: color-mix(in srgb, currentColor var(--lithic-alpha-press-row), transparent);
 
-  /* a pill is capped, so it can change into its pressed corner without a jump */
+  /* a pill is capped, so it can change into its pressed corner without a jump. The corner
+     moves on the effects curve, as Compose's button does, so text in it never bounces. */
   & [data-slot="button"] {
     --corner: min(var(--lithic-corner-button), 20px);
     border-radius: var(--corner);
     box-shadow: none;
-    transition: border-radius 160ms ease-out, background-color 120ms, color 120ms;
+    transition: border-radius var(--lithic-motion-press) var(--lithic-motion-curve-tint),
+      background-color var(--lithic-motion-hover-out) var(--lithic-motion-curve-tint),
+      color var(--lithic-motion-hover-out) var(--lithic-motion-curve-tint);
     &::before { display: none; }
     &:active:not([aria-haspopup]) { scale: 1; --corner: var(--lithic-corner-button-press); }
     &:hover { background-image: linear-gradient(var(--state-hover) 0 0); }
@@ -60,6 +63,7 @@
     border-radius: var(--lithic-corner-switch-track);
     background: var(--lithic-paint-switch-off);
     box-shadow: inset 0 0 0 var(--lithic-size-toggle-stroke) var(--lithic-paint-switch-off-stroke);
+    transition: background-color var(--lithic-motion-effects) var(--lithic-motion-curve-tint);
     &[data-state="checked"] { background: var(--lithic-paint-switch-on); box-shadow: none; }
     & > [data-slot="switch-thumb"] {
       --knob: var(--lithic-size-toggle-knob);
@@ -71,7 +75,9 @@
       border-radius: var(--lithic-corner-switch-knob);
       background: var(--lithic-paint-switch-off-knob);
       box-shadow: none;
-      transition: transform 200ms cubic-bezier(.2, 0, 0, 1), width 200ms, height 200ms, background-color 120ms;
+      --knob-moves: var(--lithic-motion-switch-move) var(--lithic-motion-curve-mark);
+      transition: transform var(--knob-moves), width var(--knob-moves), height var(--knob-moves),
+        background-color var(--lithic-motion-effects) var(--lithic-motion-curve-tint);
     }
     &[data-state="checked"] > [data-slot="switch-thumb"] {
       --knob: var(--lithic-size-toggle-knob-on);
@@ -127,7 +133,7 @@
 
   & :is([data-slot="sidebar-menu-button"], .nav-item, .settings-navigation-list [data-slot="tabs-trigger"]) {
     border-radius: min(var(--lithic-corner-nav), 23px);
-    &:hover { background: var(--state-hover); }
+    &:hover { background: linear-gradient(var(--state-hover) 0 0); }
     &:is([data-active="true"], [data-state="active"], [aria-current="page"]) {
       background: var(--lithic-paint-nav-on);
       color: var(--lithic-paint-nav-on-ink);
@@ -135,6 +141,7 @@
   }
   & .rail-action {
     border-radius: min(var(--lithic-corner-rail-item), 16px);
+    &:hover:not([aria-expanded="true"]) { background: linear-gradient(var(--state-hover) 0 0); }
     &[aria-current="page"] { background: var(--lithic-paint-rail-on); color: var(--lithic-paint-rail-on-ink); }
     &[aria-current="page"]::after { display: none; }
   }
@@ -161,6 +168,8 @@
   & [data-slot="settings-group"] {
     border-radius: var(--lithic-corner-row);
     box-shadow: none;
+    /* rows are ruled only in a style that rules them; the others part them by tone */
+    & > :not(:first-child) { border-top-color: var(--lithic-paint-row-line); }
   }
   & :is(.settings-modal-popup, .overlay-content:not([data-side])) { border-radius: var(--lithic-corner-dialog); }
   & .overlay-content {
@@ -169,6 +178,14 @@
     &[data-side] { border-start-start-radius: var(--lithic-corner-drawer); border-end-start-radius: var(--lithic-corner-drawer); }
   }
   & kbd { border-radius: var(--lithic-corner-key); }
+}
+/* Material lays 10 % over a focused or pressed part, over its fill if it is chosen. It replaces
+   the hover layer, so only the strongest state is drawn. */
+:root[data-ryoku-look="material"] {
+  & [data-slot="button"]:focus-visible,
+  & :is([data-slot="sidebar-menu-button"], .nav-item, .settings-navigation-list [data-slot="tabs-trigger"], .rail-action):is(:focus-visible, :active) {
+    background-image: linear-gradient(var(--state-press) 0 0);
+  }
 }
 .ryoku-source-row > span { min-width: 0; }
 .ryoku-source-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

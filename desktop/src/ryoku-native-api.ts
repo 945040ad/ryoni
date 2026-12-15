@@ -5,7 +5,9 @@ export interface RyokuPreferences {
   isoSource?: string;
 }
 
-export const defaultRyokuPreferences: RyokuPreferences = { native: false, machines: false, agentDesktop: false };
+export const defaultRyokuPreferences: RyokuPreferences = { native: true, machines: false, agentDesktop: false };
+// Ryoku's style and colours are the base look of every Ryoku app, so only a stored "off" stops it.
+export const followsDesktop = (preferences?: Partial<RyokuPreferences>) => preferences?.native !== false;
 
 export interface RyokuLook {
   design: "lithic" | "material" | "adwaita" | "fluent";

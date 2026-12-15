@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ryoku-dev/ryoku/docs/lithic/library/go/design"
 	"github.com/ryoku-dev/ryoku/docs/lithic/library/go/palette"
@@ -61,6 +62,14 @@ func main() {
 	each("size", style.Size, px)
 	each("alpha", style.Alpha, func(name string, value any) { variables[name] = fmt.Sprintf("%.3g%%", value.(float32)*100) })
 	each("paint", style.Paint, func(name string, value any) { variables[name] = hex(roles.Paint(value.(string))) })
+	each("motion", style.Motion, func(name string, value any) {
+		switch v := value.(type) {
+		case time.Duration:
+			variables[name] = fmt.Sprintf("%dms", v.Milliseconds())
+		case [4]float32:
+			variables[name] = fmt.Sprintf("cubic-bezier(%g, %g, %g, %g)", v[0], v[1], v[2], v[3])
+		}
+	})
 	variables["--control-radius"] = fmt.Sprintf("%gpx", desktop.Design.Corner(tokens.CutSegment, 90, 28))
 	variables["--native-panel-radius"] = fmt.Sprintf("%gpx", desktop.Design.Corner(tokens.CutLarge, 600, 440))
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import type { RyokuNativeStatus, RyokuPreferences } from "./ryoku-native-api";
+import { followsDesktop, type RyokuNativeStatus, type RyokuPreferences } from "./ryoku-native-api";
 import "./ryoku-native.css";
 
 export const RyokuHost = createContext<{ status?: RyokuNativeStatus; machines: boolean }>({ machines: false });
@@ -7,7 +7,8 @@ export const useRyokuHost = () => useContext(RyokuHost);
 
 export function useRyokuNative(preferences: RyokuPreferences | undefined, theme: "light" | "dark") {
   const [status, setStatus] = useState<RyokuNativeStatus>();
-  const follow = preferences?.native === true;
+  const follow = followsDesktop(preferences);
+  const shell = !!status?.shell;
   useEffect(() => {
     let canceled = false;
     let pending = false;
@@ -21,10 +22,11 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
       finally { pending = false; }
     }
     void refresh();
-    const timer = window.setInterval(() => void refresh(), follow || preferences?.machines ? 1500 : 18_000);
+    // following is the default, so only a machine that runs the shell asks often
+    const timer = window.setInterval(() => void refresh(), (follow && shell) || preferences?.machines ? 1500 : 18_000);
     document.addEventListener("visibilitychange", refresh);
     return () => { canceled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [follow, preferences?.machines]);
+  }, [follow, shell, preferences?.machines]);
 
   const look = follow && status?.shell ? status.look : undefined;
   useEffect(() => {
@@ -35,7 +37,7 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
     if (look.reduceMotion) root.dataset.ryokuReducedMotion = "true";
     const applied: string[] = [];
     for (const [key, value] of Object.entries(look.variables)) {
-      if (!/^--[a-z-]+$/.test(key) || !/^(#[0-9a-f]{8}|[0-9.]+(px|%))$/.test(value)) continue;
+      if (!/^--[a-z0-9-]+$/.test(key) || !/^(#[0-9a-f]{8}|[0-9.]+(px|%|ms)|cubic-bezier\((-?[0-9.]+, ){3}-?[0-9.]+\))$/.test(value)) continue;
       root.style.setProperty(key, value);
       applied.push(key);
     }

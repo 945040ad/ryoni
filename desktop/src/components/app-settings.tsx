@@ -82,7 +82,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const [notify, setNotify] = useState(alertMode);
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
-  const ryoku = workspace.preferences.ryoku ?? defaultRyokuPreferences;
+  const ryoku = { ...defaultRyokuPreferences, ...workspace.preferences.ryoku };
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
     ...value, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
   }));

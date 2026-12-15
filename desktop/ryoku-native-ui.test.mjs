@@ -1,0 +1,88 @@
+// Run with node --test ryoku-native-ui.test.mjs in an isolated virtual display. Needs Go.
+// RYONI_CAPTURE=<dir> also saves a picture of each look there.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import electron from "electron";
+import { build } from "vite";
+
+// the desktop's look as the shipped reader resolves it, from empty config and cache folders
+const look = (home, mode) => JSON.parse(execFileSync("go", ["run", "./cmd/lithic-desktop-json"], {
+  cwd: join(import.meta.dirname, "../native"), encoding: "utf8",
+  env: { ...process.env, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, LITHIC_DESIGN: "material", LITHIC_MODE: mode },
+}));
+
+const fixture = looks => `
+  import { createRoot } from "react-dom/client";
+  import { AppSettings } from "./src/components/app-settings";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import { RyokuHost, useRyokuNative } from "./src/use-ryoku-native";
+  import "./src/styles.css";
+  window.addEventListener("error", e => { window.__error = String(e.error?.stack ?? e.message); });
+  const [mode, stored] = location.search.slice(1).split(",");
+  // only the look answers; every other bridge call waits forever and every listener is a no-op
+  const engine = async request => ({ ryokuNative: { shell: true, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } });
+  window.ryoni = new Proxy({ engine }, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
+  const preferences = stored === "off" ? { native: false } : undefined;
+  function Harness() {
+    const host = useRyokuNative(preferences, "dark");
+    return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
+      <AppSettings workspace={{ preferences: { ryoku: preferences }, bots: [], theme: "dark" }} initialSection="ryoku"
+        close={() => {}} change={() => {}} call={async () => ({})} welcome={() => {}} credentialsChanged={() => {}} />
+    </TooltipProvider></RyokuHost.Provider>;
+  }
+  createRoot(document.getElementById("root")).render(<Harness />);
+`;
+
+test("Ryoni wears the desktop's Material look by default and its own when turned off", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ryoku-native-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const entry = join(import.meta.dirname, "ryoku-native-test-entry.tsx");
+  const source = fixture({ dark: look(home, "dark"), light: look(home, "light") });
+  await build({
+    root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "ryoku-native-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? source : null }],
+    build: { outDir: home, lib: { entry, name: "RyokuNativeTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
+  });
+  const capture = process.env.RYONI_CAPTURE ?? "";
+  if (capture) await mkdir(capture, { recursive: true });
+  await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script>');
+  await writeFile(join(home, "test.cjs"), `
+    const { app, BrowserWindow } = require("electron");
+    const { writeFileSync } = require("node:fs");
+    const { setTimeout: wait } = require("node:timers/promises");
+    app.whenReady().then(async () => {
+      const win = new BrowserWindow({ width: 1200, height: 820, webPreferences: { backgroundThrottling: false } });
+      const web = win.webContents;
+      const read = fn => web.executeJavaScript("(" + fn.toString() + ")()");
+      const results = {};
+      for (const name of ["dark", "light", "dark,off"]) {
+        await win.loadFile(__dirname + "/index.html", { search: name });
+        await wait(600);
+        results[name] = await read(() => {
+          const button = document.querySelector('.settings-modal-popup [data-slot="button"]');
+          if (!button) return { error: window.__error ?? "nothing rendered" };
+          return {
+            look: document.documentElement.dataset.ryokuLook ?? null,
+            corner: getComputedStyle(button).borderTopLeftRadius,
+            moves: getComputedStyle(button).transitionDuration,
+          };
+        });
+        if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
+      }
+      console.log(JSON.stringify(results));
+      app.exit();
+    }).catch(error => { console.error(error); app.exit(1); });
+  `);
+  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+    timeout: 30_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+  });
+  const results = JSON.parse(output.trim().split("\n").at(-1));
+  // Material's button is a pill (capped at 20) and its corner moves on the style's press time
+  assert.deepEqual(results.dark, { look: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+  assert.equal(results.light.look, "material");
+  assert.equal(results["dark,off"].look, null);
+});
