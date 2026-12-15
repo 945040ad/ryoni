@@ -5,19 +5,30 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { cachedRelease, downloadRelease, installation, latestRelease, newer, releasePage, type Installation, type Release } from "./desktop-release.mjs";
+import {
+  automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, rateLimitMessage, ReleaseCheckError,
+  releasePage, type Installation, type Release,
+} from "./desktop-release.mjs";
 import { sourceCopy } from "./source-copy.mjs";
 
 const run = promisify(execFile);
-const day = 86_400_000;
 const pkexec = "/usr/bin/pkexec";
 const host = "/usr/bin/ryoku-host";
 export type UpdateAction = "read" | "check" | "enable" | "disable" | "download" | "cancel" | "install" | "notes";
 export type UpdateState = {
-  kind: Installation; current: string; latest?: string; automatic: boolean; lastCheck: number;
+  kind: Installation; current: string; latest?: string; automatic: boolean; lastCheck: number; unstable?: boolean;
   phase: "idle" | "checking" | "available" | "downloading" | "ready" | "installing" | "restart" | "restarting";
   size: number; received: number; error?: string;
 };
+
+function hubUpdateError(error: unknown, until: number) {
+  const { code, stdout = "", stderr = "" } = error as { code?: number; stdout?: string; stderr?: string };
+  if (code === 126) return "Authorization cancelled.";
+  // The privileged helper performs its own lookup. Keep all other command output out of the UI.
+  const limited = (stderr + "\n" + stdout).match(/GitHub is limiting requests from this network\. Try again in (?:a minute|\d+ minutes)\./);
+  if (limited) return until > Date.now() ? rateLimitMessage(until) : limited[0];
+  return "Couldn’t apply the update. Retry or open Installed apps in Ryoku Hub.";
+}
 
 export function registerDesktopUpdates(renderer: string, getWindow: () => BrowserWindow | null,
   lock: () => Promise<void>, setRestarting: (value: boolean) => void) {
@@ -32,6 +43,8 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
   let download: string | undefined;
   let controller: AbortController | undefined;
   let transfer: Promise<void> | undefined;
+  const limit = { until: 0 };
+  let checkFailed = false;
   const installing = () => state.phase === "installing" || state.phase === "restarting";
   const busy = () => installing() || state.phase === "checking" || state.phase === "downloading";
   function change(patch: Partial<UpdateState>) {
@@ -40,13 +53,17 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
     if (target && !target.isDestroyed() && target.getURL() === renderer) target.send("ryoni:desktop-update-state", state);
   }
 
-  const ready = readFile(file, "utf8").then(text => {
+  const preferences = readFile(file, "utf8").then(text => {
     const saved = JSON.parse(text);
     if (saved.kind !== kind) return;
-    if (typeof saved.automatic === "boolean") state.automatic = saved.automatic;
+    if (kind !== "development" && typeof saved.automatic === "boolean") state.automatic = saved.automatic;
     if (saved.current !== state.current || saved.pending) return;
     if (Number.isSafeInteger(saved.lastCheck) && saved.lastCheck > 0 && saved.lastCheck <= Date.now()) state.lastCheck = saved.lastCheck;
   }).catch(() => {});
+  const channel = readFile(join(root, "desktop/package.json"), "utf8").then(text => {
+    state.unstable = JSON.parse(text).releaseBranch === "unstable-dev";
+  }).catch(() => {});
+  const ready = Promise.all([preferences, channel]);
   let saving = Promise.resolve();
   function save(pending = !!release) {
     if (kind === "development") return Promise.resolve();
@@ -62,15 +79,19 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
     if (busy() || download || state.phase === "restart") return;
     change({ phase: "checking", error: undefined });
     try {
-      const manifest = JSON.parse(await readFile(join(root, "desktop/package.json"), "utf8"));
-      const next = await latestRelease(kind, (kind === "development" ? (await sourceCopy(root)).branch !== "main" : manifest.releaseBranch === "unstable-dev"));
+      const unstable = kind === "development" ? (await sourceCopy(root)).branch !== "main" : state.unstable;
+      if (unstable === undefined) throw new ReleaseCheckError("Couldn’t read the installed Ryoni release channel. Reopen Ryoni and try again.");
+      const next = await latestRelease(kind, unstable, limit);
+      checkFailed = false;
       release = kind !== "development" && newer(next.version, state.current) ? next : undefined;
       if (release && kind === "user") download = await cachedRelease(base, release).catch(() => undefined);
       change({ latest: next.version, phase: download ? "ready" : release ? "available" : "idle",
         received: download ? next.size : 0, size: next.size, lastCheck: Date.now() });
       await save();
-    } catch {
-      change({ phase: release ? "available" : "idle", error: "Couldn’t check GitHub for releases. Check your connection and try again." });
+    } catch (error) {
+      checkFailed = true;
+      change({ phase: release ? "available" : "idle", error: error instanceof ReleaseCheckError
+        ? error.message : "Couldn’t read the Ryoni release information. Try again later." });
     }
   }
 
@@ -118,16 +139,21 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
           await run("/bin/bash", [join(root, "release/install.sh"), "--update", download, root, release.version, release.digest], { env });
         }
         const manifest = JSON.parse(await readFile(join(stable, "desktop/package.json"), "utf8"));
-        if (typeof manifest.version !== "string" || !newer(manifest.version, state.current)) throw new Error("Unchanged installation.");
+        if (typeof manifest.version !== "string" || !newer(manifest.version, state.current)) {
+          if (kind === "hub") {
+            change({ phase: retry, error: limit.until > Date.now() ? rateLimitMessage(limit.until)
+              : "Ryoku Hub still has the previous version. Refresh Installed apps in Ryoku Hub and try again." });
+            return;
+          }
+          throw new Error("Unchanged installation.");
+        }
       } catch (error) {
         if (download && !(await cachedRelease(base, release).catch(() => undefined))) {
           download = undefined;
           change({ phase: "available", received: 0, error: "The download changed. Download a fresh copy to continue." });
           return;
         }
-        const cancelled = kind === "hub" && (error as { code?: number }).code === 126;
-        change({ phase: retry, error: cancelled ? "Authorization cancelled." : kind === "hub"
-          ? "Couldn’t apply the update. Retry or open Installed apps in Ryoku Hub."
+        change({ phase: retry, error: kind === "hub" ? hubUpdateError(error, limit.until)
           : "Couldn’t install the release. Check disk space and launcher ownership, then retry." });
         return;
       }
@@ -163,7 +189,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
         if (kind === "development" || busy()) break;
         change({ automatic: action === "enable" });
         await save();
-        if (state.automatic && Date.now() - state.lastCheck >= day) void check();
+        if (state.automatic) void check();
         break;
       default: throw new Error("Unknown desktop update action.");
     }
@@ -171,10 +197,10 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
   });
 
   function checkIfDue() {
-    if (state.automatic && Date.now() - state.lastCheck >= day) void check();
+    if (automaticCheckDue(state, checkFailed)) void check();
   }
   void ready.then(checkIfDue);
-  const timer = setInterval(checkIfDue, 3600000);
+  const timer = setInterval(checkIfDue, 15 * 60_000);
   timer.unref();
   app.on("browser-window-created", (_event, win) => {
     win.on("close", event => { if (win === getWindow() && state.phase === "installing") event.preventDefault(); });

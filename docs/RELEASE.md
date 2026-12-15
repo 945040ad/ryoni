@@ -27,9 +27,11 @@ The script installs under `$XDG_DATA_HOME/ryoni` (normally `~/.local/share/ryoni
 
 Every push to `main` publishes a stable release and every push to `unstable-dev` a GitHub prerelease. A copy updates from the branch it was built from, and Ryoku's unstable channel installs the prereleases.
 
-Per-user and Hub installations check GitHub for a stable desktop release once a day while open. **Settings → About** has a manual check and a switch for automatic checks. The app checks for its own release independently of the OMP update preference. Downloading, installing and restarting require user action. A development checkout can check the published version manually and stays under source control.
+Per-user and Hub installations check GitHub at startup when due and while open. Stable builds check daily and `unstable-dev` builds check hourly. Failed checks retry on the next 15-minute tick. **Settings → About** has a manual check and a switch for automatic checks. Turning checks back on runs one immediately. The app checks for its own release independently of the OMP update preference. Downloading, installing and restarting require user action. A development checkout can check the published version manually and stays under source control.
 
-For per-user installs, **Download** fetches the Linux archive for the exact release tag. Ryoni checks the file size and GitHub's SHA-256 digest before offering **Install and restart**. Choosing **Later** keeps the verified file for the next check. The installer bundled with the running copy checks the digest again, confirms the expected version and launcher ownership, and switches the active release. It keeps one previous release until the next upgrade or removal.
+If the GitHub API is unavailable or rate-limited, Ryoni checks GitHub's latest stable release link or the prerelease badges on the public releases page. It requests the file size and the matching `.sha256` file from the same release tag. A check never downloads the package itself.
+
+For per-user installs, **Download** fetches the Linux archive for the exact release tag. Ryoni checks the file size and SHA-256 digest before offering **Install and restart**. Choosing **Later** keeps the verified file for the next check. The installer bundled with the running copy checks the digest again, confirms the expected version and launcher ownership, and switches the active release. It keeps one previous release until the next upgrade or removal.
 
 For Hub installs under `/opt/ryoni`, **Update and restart** uses the Installed apps helper through the desktop authorization prompt. If the helper is unavailable, use the system package manager. Update requests always apply to the local desktop, including when an SSH environment is open.
 

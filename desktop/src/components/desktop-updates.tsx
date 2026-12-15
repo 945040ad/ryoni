@@ -124,12 +124,14 @@ export function DesktopUpdateSettings() {
     <div className="field settings-row ry-update-row">
       {s.phase === "ready" && <ShieldCheckIcon className="ry-update-verified" weight="duotone" />}
       <ReleaseInfo state={s} request={request} />
+      {s.phase === "available" && <Button variant="outline" size="sm" onClick={() => request("check")}>
+        <ArrowClockwiseIcon /> Check again</Button>}
       <Actions state={s} request={request} />
     </div>
     {failed && <p role="alert">Couldn’t reach the updater. Try again.</p>}
     {s.kind !== "development" && <div className="field settings-row">
       <label htmlFor="ryoni-update-checks">Check for Ryoni updates automatically
-        <small>Check daily and show an icon above Settings. You choose when to install.</small></label>
+        <small>Check {s.unstable ? "hourly" : "daily"} and show an icon above Settings. You choose when to install.</small></label>
       <Switch id="ryoni-update-checks" checked={s.automatic} disabled={working(s) || s.phase === "downloading"}
         onCheckedChange={value => request(value ? "enable" : "disable")} />
     </div>}
