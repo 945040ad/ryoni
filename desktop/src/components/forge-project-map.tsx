@@ -229,6 +229,7 @@ function ProjectCanvas({ top, active, select, memory, preview, togglePreview }: 
   const graph = useMemo(() => arrangement(top, collapsed, needle, size.width), [top, collapsed, needle, size.width]);
   const points = useBranches(graph.points, world);
   const previous = useRef<{ size: typeof size; query: string; active: string }>(undefined);
+  const opening = useRef<ProjectNode>(undefined);
   const beforeSearch = useRef<CameraView>(undefined);
   const selected = graph.points.find(point => point.node === active);
 
@@ -238,12 +239,21 @@ function ProjectCanvas({ top, active, select, memory, preview, togglePreview }: 
     place({ k, x: (size.width - graph.width * k) / 2, y: Math.max(46, (size.height - graph.height * k) / 2) }, duration);
   }
 
-  function reveal(point: Position, center = false, duration = 200) {
+  function reveal(point: Position, { center = false, branch = false, duration = 200 } = {}) {
     const { x, y, k } = view.current;
-    const cx = x + (point.x + width / 2) * k, cy = y + (point.y + height / 2) * k;
-    const dx = Math.max(0, (size.width - width * k) / 2 - 14), dy = Math.max(0, (size.height - height * k) / 2 - 58);
-    const adjust = (delta: number, room: number) => center ? delta : delta - Math.min(room, Math.max(-room, delta));
-    const moveX = adjust(size.width / 2 - cx, dx), moveY = adjust(size.height / 2 - cy, dy);
+    let right = point.x, bottom = point.y;
+    if (branch) for (const child of graph.points) {
+      if (!contains(point.node, child.node)) continue;
+      right = Math.max(right, child.x);
+      bottom = Math.max(bottom, child.y);
+    }
+    // Pan only past an edge. If the branch is too tall, keep its folder above the children.
+    function adjust(start: number, end: number, card: number, space: number, inset: number) {
+      if (center || card + inset * 2 >= space) return (space - card) / 2 - start;
+      return Math.max(inset - start, Math.min(0, space - inset - end));
+    }
+    const moveX = adjust(x + point.x * k, x + (right + width) * k, width * k, size.width, 14);
+    const moveY = adjust(y + point.y * k, y + (bottom + height) * k, height * k, size.height, 58);
     if (moveX || moveY) place({ k, x: x + moveX, y: y + moveY }, duration);
   }
 
@@ -262,10 +272,12 @@ function ProjectCanvas({ top, active, select, memory, preview, togglePreview }: 
     } else if (resized) {
       frame(false);
     }
-    // Opening a branch never refits the canvas or moves its disclosure.
-    if (selected && ((old?.active ?? saved?.active) !== active.id || resized || old && old.query !== needle))
-      reveal(selected, false, old ? 200 : 0);
-  }, [size, needle, active.id, selected, saved]);
+    const expanded = opening.current && graph.points.find(point => point.node === opening.current);
+    opening.current = undefined;
+    if (expanded) reveal(expanded, { branch: true });
+    else if (selected && ((old?.active ?? saved?.active) !== active.id || resized || old && old.query !== needle))
+      reveal(selected, { duration: old ? 200 : 0 });
+  }, [size, needle, active.id, selected, saved, graph]);
 
   useLayoutEffect(() => () => {
     memory.current = { active: active.id, query, collapsed, view: view.current, preview };
@@ -287,6 +299,7 @@ function ProjectCanvas({ top, active, select, memory, preview, togglePreview }: 
   }, [active, top]);
 
   function fold(node: ProjectNode) {
+    opening.current = collapsed.has(node.id) ? node : undefined;
     if (!collapsed.has(node.id) && contains(node, active) && node !== active) select(node.id);
     setCollapsed(old => {
       const next = new Set(old);
@@ -295,7 +308,7 @@ function ProjectCanvas({ top, active, select, memory, preview, togglePreview }: 
     });
   }
   function center() {
-    if (selected) reveal(selected, true);
+    if (selected) reveal(selected, { center: true });
     else setQuery("");
   }
 

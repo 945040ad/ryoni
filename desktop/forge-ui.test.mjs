@@ -132,9 +132,21 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
         toggle.click();
         await frame();
         if (child()) throw Error("Reduced motion left a closing node");
+        // Open a folder just above the zoom bar, with room above for the whole branch.
+        const pane = document.querySelector(".forge-map-scroll");
+        const layer = document.querySelector(".forge-map-scene");
+        const bar = document.querySelector(".forge-map-camera").getBoundingClientRect();
+        const width = layer.getBoundingClientRect().width;
+        const parent = toggle.closest(".forge-map-node");
+        pane.dispatchEvent(new WheelEvent("wheel", { deltaY: parent.getBoundingClientRect().bottom - bar.top + 6 }));
+        await until(() => Math.abs(parent.getBoundingClientRect().bottom - bar.top + 6) < 2);
         toggle.click();
         await frame();
         if (!visible()) throw Error("Reduced motion delayed the branch");
+        await until(() => !layer.getAnimations().length);
+        if (child().getBoundingClientRect().bottom > bar.top || parent.getBoundingClientRect().top < pane.getBoundingClientRect().top + 46)
+          throw Error("Expanded branch is hidden behind map controls");
+        if (Math.abs(layer.getBoundingClientRect().width - width) > 1) throw Error("Expanding changed the user's zoom");
         delete document.documentElement.dataset.ryokuReducedMotion;
         const zoom = await find('[aria-label="Reset zoom"]');
         const oldZoom = zoom.textContent;
