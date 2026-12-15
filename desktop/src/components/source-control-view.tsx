@@ -13,7 +13,7 @@ import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
 import { SourceControlDetail } from "./source-control-detail";
 import { ForgeWorkItemList, type WorkItemSource, type WorkItemView } from "./forge-work-item-list";
-import { contains, ForgeProjectMap, projectTree, scopeName, type ProjectNode } from "./forge-project-map";
+import { contains, ForgeProjectMap, projectTree, scopeName, type MapSnapshot, type ProjectNode } from "./forge-project-map";
 import "./source-control.css";
 
 type Filters = { state: ForgeState; query: string; author: string; label: string; assignee: string; reviewedBy: string };
@@ -148,6 +148,7 @@ export function SourceControlView(props: ViewProps) {
   const [scanning, setScanning] = useState(!!cwd);
   const [problem, setProblem] = useState("");
   const [tree, setTree] = useState<ReturnType<typeof projectTree>>();
+  const map = useRef<MapSnapshot>(undefined);
   const [scope, setScope] = useState("");
   useEffect(() => {
     if (!cwd) return;
@@ -167,12 +168,12 @@ export function SourceControlView(props: ViewProps) {
     return () => { live = false; };
   }, [cwd, call, scan]);
   const active = tree?.nodes.find(node => node.id === scope) ?? tree?.top;
-  return <ProjectView {...props} key={props.kind} tree={tree} active={active} setScope={setScope}
+  return <ProjectView {...props} key={props.kind} map={map} tree={tree} active={active} setScope={setScope}
     scanning={scanning} scanError={problem} rescan={() => { setScanning(true); rescan(n => n + 1); }} />;
 }
 
-function ProjectView({ cwd, kind: mode, call, startChat, selectKind, toolbarStart, tree, active, setScope, scanning, scanError, rescan }: ViewProps & {
-  tree?: ReturnType<typeof projectTree>; active?: ProjectNode; setScope: (scope: string) => void;
+function ProjectView({ cwd, kind: mode, call, startChat, selectKind, toolbarStart, map, tree, active, setScope, scanning, scanError, rescan }: ViewProps & {
+  map: React.RefObject<MapSnapshot | undefined>; tree?: ReturnType<typeof projectTree>; active?: ProjectNode; setScope: (scope: string) => void;
   scanning: boolean; scanError: string; rescan: () => void;
 }) {
   const showProjects = mode === "projects";
@@ -332,7 +333,7 @@ function ProjectView({ cwd, kind: mode, call, startChat, selectKind, toolbarStar
       {scanError && <p className="forge-error forge-list-notice" role="alert">{scanError}</p>}
       {error && <p className="forge-error forge-list-notice" role="alert">{error}</p>}
       {data?.warnings?.map(message => <p key={message} role="status" className="forge-muted forge-list-notice">{message}</p>)}
-      {showProjects && !scanning && !!active?.repos.length && tree ? <ForgeProjectMap top={tree.top} active={active} select={selectScope}
+      {showProjects && !scanning && !!active?.repos.length && tree ? <ForgeProjectMap memory={map} top={tree.top} active={active} select={selectScope}
         call={call} revision={revision} fresh={reloadMap} list={selectKind} open={(item, source) => openDetail(item, undefined, source)} />
         : <div className="forge-list-scroll" ref={listScroll} aria-busy={loading || undefined}>
         {!!data?.items.length && <ForgeWorkItemList items={data.items} kind={kind} open={openDetail} start={chooseWorkspace} change={(item, value) => void changeItem(item, value)} />}

@@ -107,8 +107,35 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
         (await find('[aria-label="Select folder frontend"]')).click();
         await until(() => document.querySelectorAll("aside .forge-preview-item").length === 4);
         if (!document.querySelector("aside").innerText.includes("Fix frontend")) throw Error("Missing parent repository");
-        (await find('[aria-label="Collapse frontend"]')).click();
-        (await find('[aria-label="Expand frontend"]')).click();
+        const toggle = await find('[aria-label="Collapse frontend"]');
+        const web = '[aria-label*="repository example/web"]';
+        const child = () => document.querySelector(web)?.closest(".forge-map-node");
+        const opacity = () => child() ? Number(getComputedStyle(child()).opacity) : 0;
+        const visible = () => opacity() === 1 && !child().inert && toggle.ariaExpanded === "true";
+        const fading = () => opacity() > 0 && opacity() < 1;
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await until(visible);
+        const pin = toggle.getBoundingClientRect();
+        toggle.click();
+        await until(() => toggle.ariaExpanded === "false" && child()?.inert && fading());
+        toggle.click();
+        await until(visible);
+        if (document.querySelectorAll(web).length !== 1) throw Error("Duplicate nodes on reversal");
+        toggle.click();
+        await until(() => !child());
+        const folded = toggle.getBoundingClientRect();
+        if (Math.hypot(pin.x - folded.x, pin.y - folded.y) > 2) throw Error("Folding moved the control away from the pointer");
+        toggle.click();
+        await until(fading);
+        await until(visible);
+        document.documentElement.dataset.ryokuReducedMotion = "true";
+        toggle.click();
+        await frame();
+        if (child()) throw Error("Reduced motion left a closing node");
+        toggle.click();
+        await frame();
+        if (!visible()) throw Error("Reduced motion delayed the branch");
+        delete document.documentElement.dataset.ryokuReducedMotion;
         const zoom = await find('[aria-label="Reset zoom"]');
         const oldZoom = zoom.textContent;
         (await find('[aria-label="Zoom in"]')).click();
@@ -125,6 +152,48 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
         if (project.getBoundingClientRect().bottom > folder.getBoundingClientRect().top ||
           folder.getBoundingClientRect().bottom > api.getBoundingClientRect().top) throw Error("Map should grow down from the workspace");
         if (document.querySelector("aside").clientWidth < 400) throw Error("Sidebar too narrow");
+      });
+      const drag = await run(async () => {
+        const pane = document.querySelector(".forge-map-scroll");
+        const panel = document.querySelector(".forge-preview");
+        const rect = pane.getBoundingClientRect();
+        (await find('[aria-label="Hide work panel"]')).click();
+        await until(() => panel.inert && pane.clientWidth > rect.width && panel.getBoundingClientRect().left >= pane.getBoundingClientRect().right - 1);
+        (await find('[aria-label="Show work panel"]')).click();
+        await until(() => !panel.inert && Math.abs(panel.getBoundingClientRect().left - rect.right) < 1);
+        const x = Math.round(rect.left + rect.width / 3), y = Math.round(rect.top + rect.height / 3);
+        window.scene = () => document.querySelector(".forge-map-scene").getBoundingClientRect();
+        const before = scene();
+        pane.dispatchEvent(new WheelEvent("wheel", { clientX: x, clientY: y, deltaY: -60, ctrlKey: true, cancelable: true }));
+        await until(() => scene().width > before.width + 1);
+        const after = scene(), factor = after.width / before.width;
+        if (Math.hypot(after.left + (x - before.left) * factor - x, after.top + (y - before.top) * factor - y) > 2)
+          throw Error("Zoom moved the point under the cursor");
+        window.from = after;
+        return { x: Math.round(rect.left + 8), y: Math.round(rect.top + rect.height / 2) };
+      });
+      const end = { x: drag.x + 64, y: drag.y + 36 };
+      win.webContents.sendInputEvent({ type: "mouseDown", ...drag, button: "left", clickCount: 1 });
+      win.webContents.sendInputEvent({ type: "mouseMove", ...end, modifiers: ["leftButtonDown"] });
+      win.webContents.sendInputEvent({ type: "mouseUp", ...end, button: "left", clickCount: 1 });
+      await run(async () => {
+        await until(() => Math.hypot(scene().x - from.x - 64, scene().y - from.y - 36) < 2);
+        const saved = scene();
+        (await button("Issues")).click();
+        await until(() => document.querySelectorAll(".forge-list-row").length === 3);
+        (await button("Project map")).click();
+        await find(".forge-map-scene");
+        await until(() => Math.hypot(scene().x - saved.x, scene().y - saved.y, scene().width - saved.width) < 2);
+        (await find('[aria-label="Fit map"]')).click();
+        const bounds = document.querySelector(".forge-map-scroll").getBoundingClientRect();
+        await until(() => [...document.querySelectorAll(".forge-map-node")].every(node => {
+          const box = node.getBoundingClientRect();
+          return box.left >= bounds.left && box.top >= bounds.top && box.right <= bounds.right && box.bottom <= bounds.bottom;
+        }));
+        const layer = document.querySelector(".forge-map-scene");
+        const zoom = await find('[aria-label="Reset zoom"]');
+        await until(() => !layer.getAnimations({ subtree: true }).length && zoom.textContent === Math.round(scene().width / layer.offsetWidth * 100) + "%");
+        await until(() => document.querySelectorAll("aside .forge-preview-item").length === 6);
       });
       if (process.env.RYONI_CAPTURE) writeFileSync(process.env.RYONI_CAPTURE + "/projects.png", (await win.webContents.capturePage()).toPNG());
       if (process.env.RYONI_CAPTURE) {
@@ -145,6 +214,11 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
       win.setSize(470, 690);
       const result = await run(async () => {
         await until(() => window.innerWidth < 500);
+        await until(() => {
+          const pane = document.querySelector(".forge-map-scroll").getBoundingClientRect();
+          const box = document.querySelector(".forge-map-node[data-selected]").getBoundingClientRect();
+          return box.left >= pane.left && box.right <= pane.right && box.top >= pane.top + 42 && box.bottom <= pane.bottom - 42;
+        });
         const panel = document.querySelector(".forge-list-pane");
         const fits = panel.scrollWidth <= panel.clientWidth + 1 && document.querySelector("aside").getBoundingClientRect().right <= innerWidth + 1;
         (await until(() => [...document.querySelectorAll("aside .forge-preview-item")].find(el => el.textContent.includes("Review api")))).click();

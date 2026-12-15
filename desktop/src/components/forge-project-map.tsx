@@ -1,5 +1,6 @@
-import { ArrowsOutSimpleIcon, CaretRightIcon, CaretDownIcon, FolderSimpleIcon, MagnifyingGlassIcon, TreeStructureIcon, MinusIcon, PlusIcon, CrosshairIcon } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowsOutSimpleIcon, CaretRightIcon, FolderOpenIcon, SidebarSimpleIcon, FolderSimpleIcon, MagnifyingGlassIcon, TreeStructureIcon, MinusIcon, PlusIcon, CrosshairIcon } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { reducedMotion, useCamera, type CameraView } from "../lib/use-camera";
 import type { EngineCall } from "../engine-api";
 import type { ForgeCheckout, ForgeDiscovery, ForgeItem, ForgeKind, ForgePage } from "../source-control-api";
 import { ProjectIcon } from "./projects/project-menu";
@@ -10,6 +11,7 @@ import "./forge-project-map.css";
 export interface ProjectNode {
   id: string;
   label: string;
+  order?: number;
   path: string;
   checkout?: ForgeCheckout;
   children: ProjectNode[];
@@ -50,6 +52,7 @@ export function projectTree({ root, repositories }: ForgeDiscovery) {
   }
   const nodes: ProjectNode[] = [];
   function visit(node: ProjectNode) {
+    node.order = nodes.length;
     nodes.push(node);
     if (node.checkout) return;
     node.children.sort((a, b) => Number(!!a.checkout) - Number(!!b.checkout) || a.label.localeCompare(b.label));
@@ -109,24 +112,28 @@ function Preview({ call, node, kind, show, open, fresh }: {
 
 // The workspace sits above its branches. Wrap wide rows as a group so a large
 // project stays readable without forcing the work panel off screen.
-const width = 174, height = 54, indent = 22, gap = 14, pad = 26;
-type Position = { node: ProjectNode; x: number; y: number; path?: string };
+const width = 182, height = 54, indent = 23, gap = 12, pad = 24;
+type Position = { leaving?: boolean; node: ProjectNode; x: number; y: number; path?: string };
 
 function arrangement(top: ProjectNode, collapsed: Set<string>, needle: string, space: number) {
   const visible = new Map<ProjectNode, ProjectNode[]>();
-  let depth = 1;
-  function include(node: ProjectNode, level = 0, reveal = false): boolean {
+  // Column widths must not change when the deepest branch folds.
+  function depthOf(node: ProjectNode): number {
+    return node.children.length ? 1 + Math.max(...node.children.map(depthOf)) : 0;
+  }
+  const depth = Math.max(1, depthOf(top));
+  function include(node: ProjectNode, reveal = false): boolean {
     const match = reveal || !needle || (node.path + " " + (node.checkout ? repoName(node.checkout) : node.label)).toLowerCase().includes(needle);
-    const children = !needle && collapsed.has(node.id) ? [] : node.children.filter(child => include(child, level + 1, match));
+    const children = !needle && collapsed.has(node.id) ? [] : node.children.filter(child => include(child, match));
     if (!match && !children.length) return false;
-    depth = Math.max(level, depth);
     visible.set(node, children);
     return true;
   }
   include(top);
   const groups = visible.get(top) ?? [];
   const lane = width + gap + indent * (depth - 1);
-  const columns = Math.min(groups.length || 1, Math.max(1, Math.floor((space / .87 - pad * 2 + gap) / lane)));
+  const groupCount = (needle ? groups : top.children).length;
+  const columns = Math.min(groupCount || 1, Math.max(1, Math.floor((space / .87 - pad * 2 + gap) / lane)));
   const span = columns * lane - gap + pad * 2;
   const root = { node: top, x: (span - width) / 2, y: pad };
   const points: Position[] = [root];
@@ -145,7 +152,7 @@ function arrangement(top: ProjectNode, collapsed: Set<string>, needle: string, s
   }
   for (let i = 0; i < groups.length; i += columns) {
     const line = groups.slice(i, i + columns);
-    const y = bottom + 54;
+    const y = bottom + 48;
     line.forEach((node, index) => {
       const x = (span - line.length * lane + gap) / 2 + index * lane;
       const center = x + width / 2;
@@ -174,34 +181,103 @@ function initialFolds(top: ProjectNode, active: ProjectNode) {
   return folds;
 }
 
-function ProjectCanvas({ top, active, select }: { top: ProjectNode; active: ProjectNode; select: (id: string) => void }) {
-  const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(() => initialFolds(top, active));
-  const [zoom, setZoom] = useState<number>();
-  const [space, setSpace] = useState({ w: 0, h: 0 });
+export interface MapSnapshot {
+  active: string;
+  query: string;
+  collapsed: Set<string>;
+  view: CameraView;
+  preview: boolean;
+}
+
+type MapProps = {
+  top: ProjectNode;
+  active: ProjectNode;
+  select: (id: string) => void;
+  memory: RefObject<MapSnapshot | undefined>;
+};
+
+// Retain closing branches until their actual transitions settle. The same keyed
+// elements can reverse direction immediately, even halfway through a fold.
+function useBranches(points: Position[], world: RefObject<HTMLDivElement | null>) {
+  const [last, setLast] = useState(points);
+  const live = new Set(points.map(point => point.node.id));
+  const closing = last === points ? [] : last.filter(point => !live.has(point.node.id));
+  useLayoutEffect(() => {
+    if (last === points) return;
+    const motion = reducedMotion() ? [] : Array.from(world.current!.querySelectorAll(".forge-map-node[inert]")).flatMap(el => el.getAnimations());
+    if (!motion.length) { setLast(points); return; }
+    let current = true;
+    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => { if (current) setLast(points); });
+    return () => { current = false; };
+  }, [points, last, world]);
+  // Moving an exiting element to the end of the DOM cancels its CSS transitions.
+  return closing.length ? [...points, ...closing.map(point => ({ ...point, leaving: true }))]
+    .sort((a, b) => a.node.order! - b.node.order!) : points;
+}
+
+function ProjectCanvas({ top, active, select, memory, preview, togglePreview }: MapProps & {
+  preview: boolean; togglePreview: () => void;
+}) {
+  const [saved] = useState(() => memory.current);
+  const [query, setQuery] = useState(saved?.active === active.id ? saved.query : "");
+  const [collapsed, setCollapsed] = useState(() => saved?.collapsed ?? initialFolds(top, active));
   const viewport = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const { size, percent, place, zoom, view } = useCamera(viewport, world, null);
   const needle = query.trim().toLowerCase();
-  const graph = useMemo(() => arrangement(top, collapsed, needle, space.w), [top, collapsed, needle, space.w]);
-  const fit = Math.min(space.w / graph.width, space.h / graph.height);
-  const scale = zoom ?? Math.max(.87, Math.min(1.1, fit));
-  function center() {
-    const pane = viewport.current;
-    const focus = pane?.querySelector<HTMLElement>("[data-selected]");
-    if (focus) focus.scrollIntoView({ block: "center", inline: "center" });
+  const graph = useMemo(() => arrangement(top, collapsed, needle, size.width), [top, collapsed, needle, size.width]);
+  const points = useBranches(graph.points, world);
+  const previous = useRef<{ size: typeof size; query: string; active: string }>(undefined);
+  const beforeSearch = useRef<CameraView>(undefined);
+  const selected = graph.points.find(point => point.node === active);
+
+  function frame(all: boolean, duration = 240) {
+    const fit = Math.min(size.width / graph.width, (size.height - 92) / graph.height);
+    const k = Math.max(all ? .2 : .87, Math.min(1.05, fit));
+    place({ k, x: (size.width - graph.width * k) / 2, y: Math.max(46, (size.height - graph.height * k) / 2) }, duration);
   }
+
+  function reveal(point: Position, center = false, duration = 200) {
+    const { x, y, k } = view.current;
+    const cx = x + (point.x + width / 2) * k, cy = y + (point.y + height / 2) * k;
+    const dx = Math.max(0, (size.width - width * k) / 2 - 14), dy = Math.max(0, (size.height - height * k) / 2 - 58);
+    const adjust = (delta: number, room: number) => center ? delta : delta - Math.min(room, Math.max(-room, delta));
+    const moveX = adjust(size.width / 2 - cx, dx), moveY = adjust(size.height / 2 - cy, dy);
+    if (moveX || moveY) place({ k, x: x + moveX, y: y + moveY }, duration);
+  }
+
   useLayoutEffect(() => {
-    const pane = viewport.current!;
-    const observer = new ResizeObserver(() => setSpace({ w: pane.clientWidth, h: pane.clientHeight }));
-    observer.observe(pane);
-    return () => observer.disconnect();
-  }, []);
+    if (!size.width || !size.height) return;
+    const old = previous.current;
+    const resized = old && (old.size.width !== size.width || old.size.height !== size.height);
+    previous.current = { size, query: needle, active: selected ? active.id : "" };
+    if (!old) {
+      if (saved) place(saved.view);
+      else frame(false, 0);
+    } else if (old.query !== needle) {
+      if (!old.query) beforeSearch.current = view.current;
+      if (!needle && beforeSearch.current) place(beforeSearch.current, 200);
+      else frame(false);
+    } else if (resized) {
+      frame(false);
+    }
+    // Opening a branch never refits the canvas or moves its disclosure.
+    if (selected && ((old?.active ?? saved?.active) !== active.id || resized || old && old.query !== needle))
+      reveal(selected, false, old ? 200 : 0);
+  }, [size, needle, active.id, selected, saved]);
+
+  useLayoutEffect(() => () => {
+    memory.current = { active: active.id, query, collapsed, view: view.current, preview };
+  }, [memory, active.id, query, collapsed, view, preview]);
+
+  // A selection made through the scope picker may be inside a hidden branch.
   useLayoutEffect(() => {
-    // The scope picker can select a repository in a folded branch.
+    if (needle && !selected) setQuery("");
     setCollapsed(old => {
-      if (!old.size) return old;
       const next = new Set(old);
       function expand(node: ProjectNode) {
-        if (!contains(node, active)) return;
+        if (node === active || !contains(node, active)) return;
         next.delete(node.id);
         node.children.forEach(expand);
       }
@@ -209,78 +285,116 @@ function ProjectCanvas({ top, active, select }: { top: ProjectNode; active: Proj
       return next.size === old.size ? old : next;
     });
   }, [active, top]);
-  useLayoutEffect(() => {
-    if (needle) viewport.current?.scrollTo(0, 0);
-    else center();
-  }, [active, needle, scale, graph]);
-  function fold(id: string) {
+
+  function fold(node: ProjectNode) {
+    if (!collapsed.has(node.id) && contains(node, active) && node !== active) select(node.id);
     setCollapsed(old => {
       const next = new Set(old);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
       return next;
     });
   }
-  const resize = (value: number) => setZoom(Math.min(1.75, Math.max(.35, value)));
-  return <div className="forge-map">
+  function center() {
+    if (selected) reveal(selected, true);
+    else setQuery("");
+  }
+
+  const empty = !!needle && graph.points.length === 1;
+  return <div className="forge-map" onKeyDown={event => {
+    if (event.target === search.current || event.altKey || event.metaKey || event.ctrlKey) return;
+    switch (event.key) {
+      case "/": search.current?.focus(); break;
+      case "+": case "=": zoom(1.2); break;
+      case "-": zoom(1 / 1.2); break;
+      case "0": frame(true); break;
+      case "1": zoom(1 / view.current.k); break;
+      case "f": center(); break;
+      default: return;
+    }
+    event.preventDefault();
+  }}>
     <div className="forge-map-tools">
       <label className="forge-search"><MagnifyingGlassIcon size={15} />
-        <input type="search" aria-label="Find a folder or repository" placeholder="Find a folder or repository…" value={query} onChange={e => setQuery(e.target.value)} />
+        <input ref={search} type="search" aria-label="Find a folder or repository" placeholder="Find a folder or repository…" value={query}
+          onChange={e => setQuery(e.target.value)} onKeyDown={e => {
+            if (e.key === "Enter" && !empty) {
+              const result = graph.points.find(({ node }) => node !== top &&
+                (node.label + " " + (node.checkout ? repoName(node.checkout) : "")).toLowerCase().includes(needle));
+              if (result) { select(result.node.id); setQuery(""); viewport.current?.focus(); }
+            }
+          }} />
       </label>
-      <div role="group" aria-label="Map controls">
-        <Button size="icon-sm" variant="ghost-muted" aria-label="Zoom out" title="Zoom out" disabled={scale <= .35} onClick={() => resize(scale - .15)}><MinusIcon /></Button>
-        <button type="button" title="Reset zoom" aria-label="Reset zoom" onClick={() => setZoom(undefined)}>{Math.round(scale * 100)}%</button>
-        <Button size="icon-sm" variant="ghost-muted" aria-label="Zoom in" title="Zoom in" disabled={scale >= 1.75} onClick={() => resize(scale + .15)}><PlusIcon /></Button>
-        <Button size="icon-sm" variant="ghost-muted" aria-label="Fit map" title="Fit map" onClick={() => resize(Math.min(1.1, fit))}><ArrowsOutSimpleIcon /></Button>
-        <Button size="icon-sm" variant="ghost-muted" aria-label="Center selection" title="Center selection" onClick={center}><CrosshairIcon /></Button>
+      <Button size="icon-sm" variant="ghost-muted" aria-label={preview ? "Hide work panel" : "Show work panel"}
+        title={preview ? "Hide work panel" : "Show work panel"} aria-expanded={preview} onClick={togglePreview}>
+        <SidebarSimpleIcon weight={preview ? "fill" : "regular"} />
+      </Button>
+    </div>
+    <div className="forge-map-scroll" ref={viewport} tabIndex={0} role="group" aria-label="Project map canvas">
+      {empty && <p role="status" className="forge-muted">No matching folders or repositories.</p>}
+      <div className="forge-map-scene" ref={world} role="group" aria-label="Repository tree"
+        style={{ width: graph.width, height: graph.height }} hidden={empty || !size.width}>
+        <svg width={graph.width} height={graph.height} fill="none" aria-hidden="true">
+          {points.map(({ node, path, leaving }) => path &&
+            <path key={node.id} d={path} pathLength={1} data-leaving={leaving}
+              data-route={active !== top && (contains(node, active) || contains(active, node)) || undefined} />)}
+        </svg>
+        {points.map(point => {
+          const { node, x, y } = point;
+          const { id, path, checkout, label } = node;
+          const folded = !needle && collapsed.has(id);
+          const Icon = node === top ? TreeStructureIcon : folded ? FolderSimpleIcon : FolderOpenIcon;
+          return <div key={id} className="forge-map-node" data-selected={node === active || undefined}
+            data-root={node === top || undefined} data-repo={!!checkout || undefined} inert={point.leaving}
+            style={{ transform: `translate(${x}px,${y}px)`, width, height }}
+            onFocus={e => { if (e.target.matches(":focus-visible")) reveal(point); }}
+            onKeyDown={e => {
+              if (!checkout && !needle && e.key === (folded ? "ArrowRight" : "ArrowLeft")) {
+                e.preventDefault();
+                fold(node);
+              }
+            }}>
+            <button type="button" aria-pressed={node === active} title={checkout ? repoName(checkout) + " • " + path : path || label}
+              aria-label={"Select " + (checkout ? "repository " + repoName(checkout) + " in " + path : "folder " + (path || label))}
+              onClick={() => {
+                if (!checkout && !needle && (folded || (node === active && preview))) fold(node);
+                select(id);
+              }}>
+              {checkout ? <ProjectIcon repository path={checkout.cwd} size={25} /> : <Icon size={22} weight="duotone" />}
+              <span><strong>{label}</strong><small>{checkout ? repoName(checkout) : count(node)}</small></span>
+            </button>
+            {!checkout && !needle && <Button variant="ghost-muted" size="icon-sm" aria-expanded={!folded}
+              aria-label={(folded ? "Expand " : "Collapse ") + label} onClick={() => fold(node)}>
+              <CaretRightIcon weight="bold" /></Button>}
+          </div>;
+        })}
       </div>
     </div>
-    <div className="forge-map-scroll" ref={viewport} onPointerDown={e => {
-      if (e.button !== 0 || (e.target as Element).closest("button")) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-    }} onPointerMove={e => {
-      const pane = e.currentTarget;
-      if (pane.hasPointerCapture(e.pointerId)) pane.scrollBy(-e.movementX, -e.movementY);
-    }}>
-      {needle && graph.points.length === 1 ? <p role="status" className="forge-muted">No matching folders or repositories.</p> :
-        <div className="forge-map-scene" role="group" aria-label="Repository tree" style={{ width: graph.width, height: graph.height, zoom: scale }}>
-          <svg width={graph.width} height={graph.height} fill="none" aria-hidden="true">
-            {graph.points.map(({ node, path }) => path &&
-              <path key={node.id} d={path} data-route={active !== top && (contains(node, active) || contains(active, node)) || undefined} />)}
-          </svg>
-          {graph.points.map(({ node, x, y }) => {
-            const { id, path, checkout, label } = node;
-            const Icon = node === top ? TreeStructureIcon : FolderSimpleIcon;
-            const folded = collapsed.has(id);
-            return <div key={id} className="forge-map-node" data-selected={node === active || undefined}
-              data-root={node === top || undefined} data-repo={!!checkout || undefined} style={{ left: x, top: y, width, height }}>
-              <button type="button" aria-pressed={node === active} title={checkout ? repoName(checkout) + " • " + path : path || label}
-                aria-label={"Select " + (checkout ? "repository " + repoName(checkout) + " in " + path : "folder " + (path || label))}
-                onClick={() => { if (folded) fold(id); select(id); }}>
-                {checkout ? <ProjectIcon repository path={checkout.cwd} size={26} /> : <Icon size={20} weight="duotone" />}
-                <span><strong>{label}</strong><small>{checkout ? repoName(checkout) : count(node)}</small></span>
-              </button>
-              {!checkout && !needle && <Button variant="ghost-muted" size="icon-sm" aria-expanded={!folded}
-                aria-label={(folded ? "Expand " : "Collapse ") + label} onClick={() => fold(id)}>
-                {folded ? <CaretRightIcon /> : <CaretDownIcon />}</Button>}
-            </div>;
-          })}
-        </div>}
+    <div className="forge-map-camera" role="group" aria-label="Map controls">
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Zoom out" title="Zoom out (−)" disabled={percent <= 20} onClick={() => zoom(1 / 1.2)}><MinusIcon /></Button>
+      <button type="button" title="Actual size (1)" aria-label="Reset zoom" onClick={() => zoom(1 / view.current.k)}>{percent}%</button>
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Zoom in" title="Zoom in (+)" disabled={percent >= 175} onClick={() => zoom(1.2)}><PlusIcon /></Button>
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Fit map" title="Fit map (0)" onClick={() => frame(true)}><ArrowsOutSimpleIcon /></Button>
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Center selection" title="Center selection (F)" onClick={center}><CrosshairIcon /></Button>
     </div>
   </div>;
 }
 
-export function ForgeProjectMap({ top, active, select, call, list, open, revision, fresh }: {
-  top: ProjectNode; active: ProjectNode; select: (id: string) => void; call: EngineCall;
+export function ForgeProjectMap({ top, active, select, call, list, open, revision, fresh, memory }: MapProps & {
+  call: EngineCall;
   list: (kind: ForgeKind) => void; open: (item: ForgeItem, kind: ForgeKind) => void; revision: number; fresh: boolean;
 }) {
   const Icon = active === top ? TreeStructureIcon : FolderSimpleIcon;
-  return <div className="forge-projects">
-    <ProjectCanvas top={top} active={active} select={select} />
-    <aside className="forge-preview" aria-label="Open work in selection" key={active.id + ":" + revision}>
+  const [preview, setPreview] = useState(() => memory.current?.preview ?? true);
+  return <div className="forge-projects" data-preview={preview || undefined}>
+    <ProjectCanvas top={top} active={active} memory={memory} preview={preview} togglePreview={() => setPreview(open => !open)}
+      select={id => { select(id); setPreview(true); }} />
+    <aside className="forge-preview" aria-label="Open work in selection" inert={!preview}>
+      <div className="forge-preview-content" key={active.id + ":" + revision}>
       <header>{active.checkout ? <ProjectIcon repository path={active.checkout.cwd} size={38} /> : <Icon size={32} weight="duotone" />}<div><h3>{active.path && active.path !== "." ? active.path : active.label}</h3>
         <span>{active.checkout ? repoName(active.checkout) : count(active)}</span></div></header>
       {(["issues", "pulls"] as const).map(kind => <Preview key={kind} call={call} node={active} kind={kind} fresh={fresh}
         show={() => list(kind)} open={item => open(item, kind)} />)}
+      </div>
     </aside>
   </div>;
 }
