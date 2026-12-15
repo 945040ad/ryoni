@@ -9,7 +9,18 @@ import { harnessEnvironment, jsonProcess } from "./harness/process";
 class HelperError extends Error {}
 const invalid = new HelperError("Oni Helper could not read this selection. Try a shorter selection or a smaller image.");
 const unavailable = new HelperError("Choose an available model in Ryoni Settings › Oni Helper.");
-const failed = new HelperError("The model could not finish this reply. Check its connection in Ryoni Settings.");
+const failed = new HelperError("The model could not finish this reply. Retry or choose another model in Ryoni Settings › Oni Helper.");
+
+// Provider errors may echo the selection or credentials. Only show fixed messages.
+function providerProblem(error: unknown) {
+  const reason = string(error) ?? string(record(error).message) ?? "";
+  if (/credit balance (?:is )?too low|insufficient (?:credits?|balance)|out of credits/i.test(reason))
+    return new HelperError("The API credit balance is too low. Add credit or choose another provider in Ryoni Settings › Oni Helper.");
+  if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthorized|\b401\b/i.test(reason))
+    return new HelperError("Sign in to the model provider again or choose another provider in Ryoni Settings › Oni Helper.");
+  if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))
+    return new HelperError("The provider’s usage limit was reached. Retry later or choose another model in Ryoni Settings › Oni Helper.");
+}
 
 // The two harnesses accept a single RPC prompt. Keep role boundaries explicit and the entire
 // conversation, including the per-selection safety markers, off the command line.
@@ -64,14 +75,15 @@ function modelProblem(state: Frame, request: Request) {
 
 async function run(request: Request, cwd: string, signal: AbortSignal) {
   const args = ["--no-session", "--model", request.provider + "/" + request.model, "--system-prompt", system];
-  let wrote = false, failedTurn = false;
+  let wrote = false;
+  let failure: HelperError | undefined;
   function receive(frame: Frame) {
     const event = record(frame.assistantMessageEvent), message = record(frame.message);
     let delta = "";
     if (frame.type === "message_update" && event.type === "text_delta") delta = string(event.delta) ?? "";
     if (frame.type === "message_end" && message.role === "assistant") {
-      failedTurn = ["error", "aborted", "toolUse"].includes(String(message.stopReason));
-      if (!wrote && !failedTurn) delta = string(message.content) ?? list(message.content).map(record)
+      failure = ["error", "aborted", "toolUse"].includes(String(message.stopReason)) ? providerProblem(message.errorMessage) ?? failed : undefined;
+      if (!wrote && !failure) delta = string(message.content) ?? list(message.content).map(record)
         .map(part => part.type === "text" ? string(part.text) : "").join("");
     }
     if (delta && !signal.aborted) {
@@ -84,10 +96,14 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     try {
       const problem = modelProblem(await client.request<Frame>("get_state"), request);
       if (problem) throw problem;
-      client.subscribe(receive);
+      client.subscribe(frame => {
+        if (frame.type === "prompt_result" || frame.type === "response") failure = providerProblem(frame.error) ?? failure;
+        else receive(frame);
+      });
       // OMP expands @file before the model sees the prompt, even with --no-tools.
       await client.turn(request.message.replaceAll("@", "\\u0040"), signal, request.images);
-    } finally { await client.close(); }
+    } catch (error) { throw failure ?? error; }
+    finally { await client.close(); }
   } else {
     const flags = ["--mode", "rpc", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-context-files",
       "--no-prompt-templates", "--no-themes", "--no-approve", ...args];
@@ -97,17 +113,18 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
         client = jsonProcess("pi", flags, { cwd, name: "Pi", env: harnessEnvironment(cwd), signal }, frame => {
           if (frame.type === "response" && frame.id === "state") {
             const problem = modelProblem(record(frame.data), request);
-            if (problem || frame.success !== true) return reject(problem ?? unavailable);
+            if (frame.success !== true) return reject(providerProblem(frame.error) ?? unavailable);
+            if (problem) return reject(problem);
             client.send({ type: "prompt", id: "ask", message: request.message, images: request.images });
-          } else if (frame.type === "response" && frame.success === false) reject(failed);
+          } else if (frame.type === "response" && frame.success === false) reject(providerProblem(frame.error) ?? failure ?? failed);
           else if (frame.type === "agent_settled") resolve();
           else receive(frame);
-        }, () => reject(failed));
+        }, reason => reject(failure ?? providerProblem(reason) ?? failed));
         client.send({ id: "state", type: "get_state" });
       });
     } finally { await client?.close(); }
   }
-  if (!wrote || failedTurn || signal.aborted) throw failed;
+  if (!wrote || failure || signal.aborted) throw failure ?? failed;
 }
 
 function emit(frame: Frame) {

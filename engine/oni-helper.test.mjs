@@ -38,7 +38,19 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
     return reply({model:{provider:"local",id:"vendor/chat:v1"}});
   }
   if(req.type!=="prompt") return process.exit(2);
+  if(req.message.includes("missing login")) return send({type:"response",id,success:false,error:"No API key found for sensitive-provider"});
   reply({agentInvoked:true});
+  if(req.message.includes("no credits") || req.message.includes("successful retry")) {
+    const errorMessage='400 invalid_request_error: Your credit balance is too low to access the API. sensitive details';
+    send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage}});
+    if(req.message.includes("no credits")) return send(omp?{type:"prompt_result",id,status:"failed"}:{type:"agent_settled"});
+  }
+  if(req.message.includes("usage limit")) {
+    const error="429 rate limit: sensitive details";
+    if(omp) return send({type:"prompt_result",id,status:"failed",error:{message:error}});
+    send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage:error}});
+    return send({type:"agent_settled"});
+  }
   const update=(type,delta)=>send({type:"message_update",assistantMessageEvent:{type,delta}});
   update("thinking_delta","private");
   update("text_delta","Two ");
@@ -113,6 +125,20 @@ for (const harness of ["pi", "omp"]) {
     assert.equal(code, 1);
     assert.ok(frames.at(-1).error);
     assert.doesNotMatch(JSON.stringify(frames), /sensitive|done/);
+  });
+  test(harness + " distinguishes provider credit, login and usage failures without revealing raw details", async () => {
+    for (const [content, message] of [["no credits", /credit balance.*another provider/i], ["missing login", /sign in/i], ["usage limit", /limit.*later/i]]) {
+      const { code, frames } = await run({ ...request, harness, messages: [{ role: "user", content }] });
+      assert.equal(code, 1);
+      assert.equal(frames.length, 1);
+      assert.match(frames[0].error, message);
+      assert.doesNotMatch(frames[0].error, /sensitive|connection|invalid_request_error/);
+    }
+  });
+  test(harness + " clears a previous error after a successful retry", async () => {
+    const { code, frames } = await run({ ...request, harness, messages: [{ role: "user", content: "successful retry" }] });
+    assert.equal(code, 0);
+    assert.deepEqual(frames, [{delta:"Two "}, {delta:"🌱"}, {done:true}]);
   });
   test(harness + " stops its child on cancellation", async () => {
     const {calls, frames} = await run({...request, harness, messages: [{role:"user", content:"hold open"}]}, true);
