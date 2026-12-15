@@ -32,9 +32,12 @@
 .ry-update-versions strong { color: var(--ink); font-weight: 600; }
 .ry-update-versions:is(:hover,:focus-visible) strong { text-decoration: underline; text-underline-offset: 2px; }
 .ry-update-versions svg { width: 12px; height: 12px; }
-.ry-update-info progress { width: 100%; height: 5px; margin-top: 7px; appearance: none; }
-.ry-update-info progress::-webkit-progress-bar { background: var(--raised); border-radius: var(--control-radius); }
-.ry-update-info progress::-webkit-progress-value { background: var(--signal); border-radius: var(--control-radius); }
+.ry-update-info progress { margin-top: 7px; }
+.ry-update-elapsed {
+  display: inline-flex; align-items: center; gap: 5px; color: var(--muted);
+  font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap;
+}
+.ry-update-elapsed svg { width: 14px; height: 14px; }
 .ry-update-info small { font-variant-numeric: tabular-nums; }
 .ry-update-info small b { float: right; color: var(--muted); font-weight: 600; }
 .settings-row.ry-update-row { gap: 12px; flex-wrap: wrap; }
@@ -45,3 +48,17 @@
   .ry-update-popup:is([data-starting-style],[data-ending-style]) { opacity: 0; transform: translateX(-3px) scale(.98); }
   .ry-update-info progress::-webkit-progress-value { transition: width 160ms linear; }
 }
+.ry-update-info .transfer-progress:indeterminate {
+  background: linear-gradient(var(--signal), var(--signal)) center / 32% 100% no-repeat var(--line);
+}
+.ry-update-info .transfer-progress:indeterminate::-webkit-progress-bar { background: transparent; animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ryoku-reduced-motion]) .ry-update-info .transfer-progress:indeterminate {
+    background-position: 0 0;
+    animation: transfer-progress-pulse 1.35s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-action.rail-update .animate-spin { animation: none; }
+}
+:root[data-ryoku-reduced-motion] .rail-action.rail-update .animate-spin { animation: none; }

@@ -17,7 +17,7 @@ curl -fL https://github.com/Ryoku-dev/ryoni/releases/latest/download/install.sh 
 bash ryoni-install.sh
 ```
 
-**Updates** · When a new release is available on your channel, select **Update** above **Settings**. On a per-user install, select **Download**, then **Install and restart** when your chats are idle. On Ryoku, **Update and restart** uses the same authorization prompt as Ryoku Hub. Check manually or manage automatic checks in **Settings → About**.
+**Updates** · When a new release is available on your channel, select **Update** above **Settings**. On a per-user install, select **Download**, then **Install and restart** when your chats are idle. On Ryoku, **Update and restart** uses the same authorization prompt as Ryoku Hub. The popup shows the current step and elapsed time while Hub works. Select **Hide** to dismiss it and **Updating** to check again. Check manually or manage automatic checks in **Settings → About**.
 
 **Upgrading an older copy** · If About has no Ryoni update controls, quit Ryoni and run both installer commands above again as the same user with the original `XDG_DATA_HOME`. If you used the default, leave it unset. Your workspace and edited skills stay in place. For a Hub installation, use **Installed apps** in Hub.
 

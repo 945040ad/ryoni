@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { installRelease } from "./install-release.mjs";
 import { checkSshHost, provisionSshNode } from "./ssh-node.mjs";
 import { sshAliases } from "./ssh-config.mjs";
 import { captured as capture, SshSession } from "./ssh-session.mjs";
@@ -16,27 +17,6 @@ type Host = { id: string; name: string; target: string; port?: number; identity?
 type Catalog = { active?: string; hosts: Host[] };
 
 const releaseRoot = 'runtime="${XDG_DATA_HOME:-$HOME/.local/share}/ryoni-ssh"; export RYONI_ENGINE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/ryoni-ssh/engine"; ';
-export const installRelease = `
-const fs = require("node:fs"), p = require("node:path"), crypto = require("node:crypto");
-const [root, version] = process.argv.slice(1);
-const dest = p.join(root, version);
-const input = fs.readFileSync(0);
-if (crypto.createHash("sha256").update(input).digest("hex") !== version)
-  throw Error("Runtime integrity check failed.");
-fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-const temp = fs.mkdtempSync(p.join(root, ".install-"));
-try {
-  const runtime = JSON.parse(require("node:zlib").gunzipSync(input, { maxOutputLength: 128 * 1024 * 1024 }));
-  for (const [path, data] of runtime) {
-    if (p.isAbsolute(path) || path.split("/").includes("..")) throw Error("Invalid project runtime path.");
-    const file = p.join(temp, path);
-    fs.mkdirSync(p.dirname(file), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600, flag: "wx" });
-  }
-  try { fs.renameSync(temp, dest); }
-  catch (error) { if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error; }
-} finally { fs.rmSync(temp, { recursive: true, force: true }); }
-`;
 
 function existingKnownHosts(value: string) {
   const existing = (path: string) => existsSync(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);

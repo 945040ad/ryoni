@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { installRelease } from "../desktop/dist-electron/ssh-environments.mjs";
+import { installRelease } from "../desktop/dist-electron/install-release.mjs";
 
 const stage = process.argv[2];
 const input = readFileSync(new URL("../engine/dist/ssh-runtime.gz", import.meta.url));

@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { PassThrough } from "node:stream";
+import { followHubUpdate, hubUpdateError } from "./electron/hub-update.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -204,4 +207,33 @@ test("bad downloads and cancellation never leave an installable file", async t =
   const abort = new AbortController();
   await assert.rejects(downloadRelease(base, release, abort.signal, () => abort.abort()));
   assert.deepEqual(await readdir(base), []);
+});
+
+test("a Hub plan ends the approval prompt even when events arrive in fragments", async () => {
+  const output = new PassThrough();
+  const stages: string[] = [];
+  const lines = followHubUpdate(output, stage => stages.push(stage));
+  const closed = once(lines, "close");
+  output.write('not JSON\nnull\n{"event":"pl');
+  assert.deepEqual(stages, []);
+  output.write('an","action":"upgrade","steps":[{"name":"ryoni"}]}\n{"event":"step","index":0,"phase":"start"}\n');
+  assert.deepEqual(stages, ["package"]);
+  output.write('{"event":"log","index":0,"line":"private package output"}\n'.repeat(3));
+  output.end('{"event":"step","index":0,"phase":"done","exit":0}\n{"event":"done","ok":true}\n');
+  await closed;
+  assert.deepEqual(stages, ["package", "applying", "verifying"]);
+});
+
+test("a failed Hub step never implies installation or exposes privileged output", async () => {
+  const output = new PassThrough();
+  const stages: string[] = [];
+  const lines = followHubUpdate(output, stage => stages.push(stage));
+  const closed = once(lines, "close");
+  output.end('{"event":"step","index":0,"phase":"start"}\n{"event":"step","index":0,"phase":"done","exit":1}\n');
+  await closed;
+  assert.deepEqual(stages, ["package"]);
+  const failure = { stdout: '{"event":"done","ok":false,"error":"ryoni upgrade: root staging dir: context deadline exceeded"}', stderr: "private" };
+  assert.match(hubUpdateError(failure, 0), /timed out checking/);
+  assert.doesNotMatch(hubUpdateError(failure, 0), /private/);
+  assert.equal(hubUpdateError({ code: 126 }, 0), "Authorization cancelled.");
 });

@@ -9,6 +9,7 @@ import {
   automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, rateLimitMessage, ReleaseCheckError,
   releasePage, updateRoot, type Installation, type Release,
 } from "./desktop-release.mjs";
+import { followHubUpdate, hubUpdateError, type HubStage } from "./hub-update.mjs";
 import { sourceCopy } from "./source-copy.mjs";
 
 const run = promisify(execFile);
@@ -18,17 +19,9 @@ export type UpdateAction = "read" | "check" | "enable" | "disable" | "download" 
 export type UpdateState = {
   kind: Installation; current: string; latest?: string; automatic: boolean; lastCheck: number; unstable?: boolean;
   phase: "idle" | "checking" | "available" | "downloading" | "ready" | "installing" | "restart" | "restarting";
+  startedAt?: number; stage?: "preflight" | "authorization" | HubStage;
   size: number; received: number; error?: string;
 };
-
-function hubUpdateError(error: unknown, until: number) {
-  const { code, stdout = "", stderr = "" } = error as { code?: number; stdout?: string; stderr?: string };
-  if (code === 126) return "Authorization cancelled.";
-  // The privileged helper performs its own lookup. Keep all other command output out of the UI.
-  const limited = (stderr + "\n" + stdout).match(/GitHub is limiting requests from this network\. Try again in (?:a minute|\d+ minutes)\./);
-  if (limited) return until > Date.now() ? rateLimitMessage(until) : limited[0];
-  return "Couldn’t apply the update. Retry or open Installed apps in Ryoku Hub.";
-}
 
 export function registerDesktopUpdates(renderer: string, getWindow: () => BrowserWindow | null,
   lock: () => Promise<void>, setRestarting: (value: boolean) => void) {
@@ -49,6 +42,12 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
   const installing = () => state.phase === "installing" || state.phase === "restarting";
   const busy = () => installing() || state.phase === "checking" || state.phase === "downloading";
   function change(patch: Partial<UpdateState>) {
+    if (patch.phase && patch.phase !== state.phase) {
+      state.stage = undefined;
+      if (patch.phase !== "restarting") {
+        state.startedAt = ["checking", "downloading", "installing"].includes(patch.phase) ? Date.now() : undefined;
+      }
+    }
     Object.assign(state, patch);
     const target = getWindow()?.webContents;
     if (target && !target.isDestroyed() && target.getURL() === renderer) target.send("ryoni:desktop-update-state", state);
@@ -122,7 +121,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
     const engine = join(root, "bin/ryoku-ryoni-engine");
     const env = { ...process.env };
     delete env.RYONI_TUNNEL_SOCKET;
-    change({ phase: "installing", error: undefined });
+    change({ phase: "installing", stage: "preflight", error: undefined });
     try {
       await run(engine, ["background", "check-update"], { env, timeout: 18000 });
     } catch (error) {
@@ -135,10 +134,16 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
       try {
         if (kind === "hub") {
           // The same policy and signed-in user prompt as Installed apps in Ryoku Hub.
-          await run(pkexec, [host, "apps", "ryoku", "update", "ryoni"], { maxBuffer: 4 * 1024 * 1024 });
+          change({ stage: "authorization" });
+          const pending = run(pkexec, [host, "apps", "ryoku", "update", "ryoni"], { maxBuffer: 4 * 1024 * 1024 });
+          const output = pending.child.stdout;
+          const lines = output && followHubUpdate(output, stage => change({ stage }));
+          try { await pending; } finally { lines?.close(); }
         } else if (download) {
+          change({ stage: "applying" });
           await run("/bin/bash", [join(root, "release/install.sh"), "--update", download, root, release.version, release.digest], { env });
         }
+        change({ stage: "verifying" });
         const manifest = JSON.parse(await readFile(join(stable, "desktop/package.json"), "utf8"));
         if (typeof manifest.version !== "string" || !newer(manifest.version, state.current)) {
           if (kind === "hub") {
