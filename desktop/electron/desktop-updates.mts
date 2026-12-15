@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
   automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, rateLimitMessage, ReleaseCheckError,
-  releasePage, type Installation, type Release,
+  releasePage, updateRoot, type Installation, type Release,
 } from "./desktop-release.mjs";
 import { sourceCopy } from "./source-copy.mjs";
 
@@ -33,7 +33,8 @@ function hubUpdateError(error: unknown, until: number) {
 export function registerDesktopUpdates(renderer: string, getWindow: () => BrowserWindow | null,
   lock: () => Promise<void>, setRestarting: (value: boolean) => void) {
   const base = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "ryoni");
-  const root = realpathSync(dirname(app.getAppPath()));
+  const frontend = realpathSync(dirname(app.getAppPath()));
+  const root = updateRoot(frontend);
   const kind = installation(root, base, existsSync(pkexec) && existsSync(host));
   const stable = kind === "user" ? join(base, "app") : root;
   const file = join(app.getPath("userData"), "desktop-updates.json");
@@ -166,7 +167,8 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
       if (download) await rm(download, { force: true }).catch(() => {});
       download = undefined;
       await save(false);
-      app.relaunch({ execPath: join(stable, "bin/ryoku-ryoni"), args: [] });
+      // The frontend launcher selects a matching build or falls back to the newly installed package.
+      app.relaunch({ execPath: join(kind === "hub" ? frontend : stable, "bin/ryoku-ryoni"), args: [] });
       app.quit();
     } catch {
       setRestarting(false);

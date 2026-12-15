@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, parseRelease, releasePage } from "./electron/desktop-release.mjs";
+import { automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, parseRelease, releasePage, updateRoot } from "./electron/desktop-release.mjs";
 
 const content = Buffer.from("Ryoni release");
 const digest = createHash("sha256").update(content).digest("hex");
@@ -129,6 +129,34 @@ test("invalid API metadata fails closed and offline errors differ from a rate li
   await assert.rejects(latestRelease("hub", true), /connection/);
   fetch.mock.mockImplementation(async () => new Response(null, { status: 429, headers: { "retry-after": "300" } }));
   await assert.rejects(latestRelease("hub", true), /GitHub is limiting requests.*after/);
+});
+
+test("a local renderer only updates the Hub package it explicitly tracks", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ryoni-overlay-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const overlay = join(home, "local");
+  const hub = join(home, "package");
+  const manifest = "desktop/package.json";
+  for (const app of [hub, overlay]) {
+    await mkdir(join(app, "desktop"), { recursive: true });
+    await writeFile(join(app, manifest), '{"version":"0.1.12"}');
+  }
+  await mkdir(join(hub, "electron"));
+  await symlink(join(hub, "electron"), join(overlay, "electron"));
+  assert.equal(updateRoot(overlay, hub), overlay);
+  await symlink(hub, join(overlay, "update-owner"));
+  assert.equal(updateRoot(overlay, hub), hub);
+  assert.equal(updateRoot(overlay, join(home, "other")), overlay);
+  await writeFile(join(hub, manifest), '{"version":"0.1.15"}');
+  assert.equal(updateRoot(overlay, hub), overlay);
+  await writeFile(join(overlay, manifest), '{"version":"0.1.15"}');
+  await rm(join(overlay, "electron"));
+  await mkdir(join(overlay, "electron"));
+  assert.equal(updateRoot(overlay, hub), overlay);
+  await rm(join(overlay, "electron"), { recursive: true });
+  await symlink(join(hub, "electron"), join(overlay, "electron"));
+  await mkdir(join(overlay, "desktop/src"));
+  assert.equal(updateRoot(overlay, hub), overlay);
 });
 
 test("in-app updates require the active installer-owned release or the Hub path", async t => {

@@ -35,6 +35,8 @@ For per-user installs, **Download** fetches the Linux archive for the exact rele
 
 For Hub installs under `/opt/ryoni`, **Update and restart** uses the Installed apps helper through the desktop authorization prompt. If the helper is unavailable, use the system package manager. Update requests always apply to the local desktop, including when an SSH environment is open.
 
+A local frontend for a Hub installation can link `update-owner` in its root to `/opt/ryoni`. It must use the package’s Electron directory and an identical `desktop/package.json`. Ryoni checks the engine and installed version in the Hub package, then restarts through the local launcher. That launcher must select a matching frontend or hand off to the packaged app when the version changes. Unmanaged bundles keep **View release**.
+
 Finish active chats, bot runs, approvals and machine operations before restarting. Ryoni checks for work again after installation. If something started in the meantime, wait for it to finish and choose **Restart Ryoni**. An active user service restarts with the updated engine.
 
 ### Launcher conflicts

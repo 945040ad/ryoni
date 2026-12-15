@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync, createWriteStream, createReadStream } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, createWriteStream, createReadStream } from "node:fs";
 import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -17,8 +17,21 @@ export function automaticCheckDue(state: { automatic: boolean; lastCheck: number
   return state.automatic && (failed || !state.lastCheck || now - state.lastCheck >= interval);
 }
 
+const hubRoot = "/opt/ryoni";
+
+// A local frontend can opt into updates for its exact Hub build. Never follow an arbitrary owner as an install target.
+export function updateRoot(root: string, hub = hubRoot) {
+  if (root === hub || !lstatSync(join(root, "update-owner"), { throwIfNoEntry: false })?.isSymbolicLink()
+    || lstatSync(join(root, "desktop/src"), { throwIfNoEntry: false })) return root;
+  try {
+    if (realpathSync(join(root, "update-owner")) === hub && realpathSync(join(root, "electron")) === join(hub, "electron")
+      && readFileSync(join(root, "desktop/package.json")).equals(readFileSync(join(hub, "desktop/package.json")))) return hub;
+  } catch { /* A detached frontend has no package to update. */ }
+  return root;
+}
+
 export function installation(root: string, base: string, hub: boolean): Installation {
-  if (root === "/opt/ryoni") return hub ? "hub" : "package";
+  if (root === hubRoot) return hub ? "hub" : "package";
   if (lstatSync(join(root, "desktop/src"), { throwIfNoEntry: false })?.isDirectory()) return "development";
   try {
     if (lstatSync(join(base, ".installed")).isFile() && lstatSync(join(base, "app")).isSymbolicLink()
