@@ -2,7 +2,7 @@ import { registerUpdates } from "./runtime-updates.mjs";
 import { registerDesktopUpdates } from "./desktop-updates.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
@@ -118,6 +118,18 @@ function unwatchEngine(channel: string, key: unknown) {
 app.setName("Ryoni");
 app.setDesktopName("ryoku-ryoni.desktop");
 app.commandLine.appendSwitch("class", "ryoku-ryoni");
+// Electron does not notice AT-SPI on Linux, so an agent using Ryoku's
+// computer use would find this window empty. Build the tree, which costs
+// some speed, only while the owner allows computer use.
+function ryokuComputerUse(): boolean {
+  try {
+    const conf = readFileSync(join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ryoku", "agent.conf"), "utf8");
+    return /^\s*computer_use\s*=\s*true\s*$/m.test(conf);
+  } catch {
+    return false;
+  }
+}
+
 app.setPath("userData", join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "ryoku", "ryoni-desktop"));
 const ssh = new SshEnvironments(app.getPath("userData"), launcher);
 const sshPrompts = interactivePrompts(prompt => window?.webContents.send("ryoni:ssh-prompt", prompt));
@@ -580,6 +592,7 @@ if (!app.requestSingleInstanceLock()) {
     event.returnValue = event.senderFrame?.url === rendererUrl && fresh && !selected;
   });
   void app.whenReady().then(() => {
+    if (ryokuComputerUse()) app.setAccessibilitySupportEnabled(true);
     registerUpdates(rendererUrl);
     registerDesktopUpdates(rendererUrl, () => window, lockWorkspace, pauseForRestart);
     registerVoiceIpc(rendererUrl, new SshVoice(ssh));
