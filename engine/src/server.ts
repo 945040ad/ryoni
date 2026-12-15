@@ -17,6 +17,7 @@ import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/
 import { activeChatPid, recoverOmpChats, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
+import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
 import { OmpError } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
@@ -704,6 +705,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       });
       return result();
     }
+    case "omp-project-artwork": return result({ ompProjectArtwork: await projectArtwork(request.paths) });
     case "omp-project-info": return result({ ompProjectInfo: await ompProjectInfo(request.cwd) });
     case "omp-workspace-status": return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, await activeChatPid(request.chatId)) });
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
