@@ -7,6 +7,7 @@ import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
 import { harnessNames, type HarnessId } from "../../harness/harness-api";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { Button } from "../../ui/button";
+import { ChoiceSelect } from "../../ui/choice-select";
 import { HarnessMark } from "../../ui/harness-mark";
 import { Tooltip } from "../../ui/tooltip";
 import "./chats.css";
@@ -21,7 +22,7 @@ type Effort = { value?: string; change: (level: string) => Promise<boolean> };
 
 /** The harnesses on the left, the models of the chosen one on the right. `model.harness` says which one is in use. */
 export function ModelPicker({ call, chatId, model, onPick, credentials, manage, open, setOpen, useDefault, effort, modelEffort,
-  defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, useProviderDefault, forHarness, closeOnPick }: {
+  defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, useProviderDefault, forHarness, settingsMenu }: {
   call: EngineCall; chatId?: string; model?: OmpChatModel; onPick: (model: OmpModelRow) => Promise<boolean>;
   credentials?: () => void; manage?: () => void; useDefault?: () => void; open: boolean; setOpen: (open: boolean) => void;
   useProviderDefault?: (provider: string, harness: HarnessId) => void;
@@ -34,8 +35,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
   modelLocked?: boolean;
   /** A separate harness menu already selected the catalog for a new conversation. */
   forHarness?: HarnessId;
-  /** Some settings only store a model, even when it supports reasoning effort. */
-  closeOnPick?: boolean;
+  /** Start on the clicked row and save a model immediately, without an effort step. */
+  settingsMenu?: { initial: HarnessId; choices: HarnessId[] };
 }) {
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState("");
@@ -53,13 +54,17 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
   const resultId = useId();
   const [selectedRow, setSelectedRow] = useState<OmpModelRow>();
   const modelProvider = model?.provider, modelId = model?.id, inUse = forHarness ?? model?.harness ?? "omp";
-  const [browsing, setHarness] = useState<HarnessId>(inUse);
+  const triggerHarness = settingsMenu?.initial ?? forHarness;
+  const initialHarness = triggerHarness ?? inUse;
+  const [browsing, setHarness] = useState<HarnessId>(initialHarness);
   const harness = forHarness ?? browsing;
   const { harnesses } = useHarnesses(call, open);
-  const rail = harnesses.filter(row => row.installed && row.enabled || row.id === inUse);
+  const rail = settingsMenu?.choices ?? harnesses.filter(row => row.installed && row.enabled || row.id === inUse).map(row => row.id);
   const shown = harnesses.find(row => row.id === harness);
   const providers = harness === "omp" ? ompProviders : [...new Set(shown?.models.map(row => row.provider))];
   const configurableModel = !!modelEffort;
+  const inSettings = !!settingsMenu;
+  const searchPi = inSettings && harness === "pi";
 
   function choose(id: HarnessId) {
     if (id === harness) return;
@@ -84,19 +89,23 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
     setProvider("");
     setRows([]);
     setTotal(0);
-    setHarness(inUse);
+    setHarness(initialHarness);
     return () => { live = false; };
-  }, [open, call, inUse, forHarness]);
+  }, [open, call, initialHarness, forHarness]);
 
-  const initialCursor = useEffectEvent((available: OmpModelRow[]) => Math.max(0, available.findIndex(row =>
-    !row.role && (forHarness && modelId ? row.id === modelId && row.provider === modelProvider : row.current))));
+  const initialCursor = useEffectEvent((available: OmpModelRow[]) => {
+    const matchModel = inSettings || (forHarness && modelId);
+    return Math.max(0, available.findIndex(row => !row.role && (matchModel
+      ? harness === inUse && row.id === modelId && row.provider === modelProvider : row.current)));
+  });
 
   useEffect(() => {
     if (!open) return;
     let live = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
-      const value = provider ? `${provider}/${query}` : query;
+      // Pi matches whitespace-separated words in the provider, ID and display name.
+      const value = provider ? `${provider}/${searchPi ? " " : ""}${query}` : query;
       void call({ op: "omp-model-picker", chatId, harness, query: value, limit: 80 }).then(data => {
         if (!live) return;
         const available = (data?.ompModelPicker?.rows ?? []).filter(row => chatId || !row.role).map(row => ({ ...row, harness }));
@@ -108,7 +117,13 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       });
     }, query ? 145 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [call, chatId, harness, inUse, open, provider, query]);
+  }, [call, chatId, harness, inUse, open, provider, query, searchPi]);
+
+  useEffect(() => {
+    if (inSettings && rows.length) {
+      document.getElementById(resultId)?.querySelector("[data-highlight]")?.scrollIntoView({ block: "nearest" });
+    }
+  }, [inSettings, resultId, rows]);
 
   useEffect(() => {
     if (!open || !configurableModel || !modelProvider || !modelId) return;
@@ -141,7 +156,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       if (!await onPick(row)) return;
       if (configurableModel) setSelectedRow(row);
       if (inline) return;
-      if (closeOnPick) { close(); return; }
+      if (inSettings) { close(); return; }
       if (chatId || ((configurableModel || forHarness) && row.thinking?.some(level => level !== "off"))) requestAnimationFrame(() => (selectedEffort.current ?? input.current)?.focus());
       else close();
     } finally { setChangingModel(false); }
@@ -155,18 +170,18 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
   const hasEffort = !!selectedThinking?.levels.some(level => level !== "off");
   const effortAvailable = harness === inUse && hasEffort;
   const label = (level: string) => effortLabels[level] ?? level;
-  const settingsPortal = open && placement === "bottom" ? trigger.current?.closest<HTMLElement>("[data-app-modal]") : undefined;
+  const settingsPortal = inSettings || placement === "bottom" ? trigger.current?.closest<HTMLElement>("[data-app-modal]") : undefined;
   const content = <>
       <div className="omp-model-layout" data-effort={effortAvailable || undefined}>
       {!forHarness && (rail.length > 1 || manage) && <div className="harness-rail" role="group" aria-label="Harness">
-        {rail.map(row => <Tooltip key={row.id} side="left" label={harnessNames[row.id]} target={<button type="button" aria-label={harnessNames[row.id]}
-          aria-pressed={row.id === harness} onClick={() => choose(row.id)}><HarnessMark harness={row.id} size={18} /></button>} />)}
+        {rail.map(id => <Tooltip key={id} side="left" label={harnessNames[id]} target={<button type="button" aria-label={harnessNames[id]}
+          aria-pressed={id === harness} onClick={() => choose(id)}><HarnessMark harness={id} size={18} /></button>} />)}
         {manage && <Tooltip side="left" label="Manage harnesses" target={<button type="button" className="harness-rail-manage" aria-label="Manage harnesses"
           onClick={() => { setOpen(false); manage(); }}><GearSixIcon size={16} /></button>} />}
       </div>}
       <div className="omp-model-options">
       <label className="omp-popup-search"><Search size={15} />
-        <input ref={input} type="search" placeholder={rail.length > 1 ? `Find a model in ${harnessNames[harness]}` : "Find a provider or model"} aria-label="Search models" value={query}
+        <input ref={input} type="search" placeholder={inSettings || rail.length > 1 ? `Find a model in ${harnessNames[harness]}` : "Find a provider or model"} aria-label="Search models" value={query}
           aria-controls={resultId} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
@@ -179,7 +194,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
             }
           }} />
       </label>
-      {(providers.length > 1 || (!!useProviderDefault && providers.length > 0)) && <div className="omp-popup-filters" aria-label="Filter providers">
+      {!inSettings && (providers.length > 1 || (!!useProviderDefault && providers.length > 0)) && <div className="omp-popup-filters" aria-label="Filter providers">
         <button type="button" aria-pressed={!provider} onClick={() => setProvider("")}>All providers</button>
         {providers.map(id => <button type="button" key={id} aria-pressed={provider === id} onClick={() => setProvider(id)}>{providerName(id)}</button>)}
       </div>}
@@ -226,6 +241,10 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       </div>}
       </div>
       <div className="omp-popup-footer">
+        {inSettings && providers.length > 1 && <ChoiceSelect aria-label="Filter providers" compact value={provider} onValueChange={setProvider}>
+          <option value="">All providers</option>
+          {providers.map(id => <option key={id} value={id}>{providerName(id)}</option>)}
+        </ChoiceSelect>}
         {changingModel && <span role="status">Switching model…</span>}
         {!changingModel && !modelLocked && started && harness !== inUse && <span>{harnessNames[harness]} reads this chat and goes on from here.</span>}
         {!changingModel && modelLocked && <span>Model switching is available after this reply.</span>}
@@ -241,17 +260,20 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
 
   if (inline) return <section className="omp-popup omp-model-inline" aria-label="Available models">{content}</section>;
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger render={<Button ref={trigger} className="omp-composer-chip omp-model-trigger" variant={placement === "bottom" ? "outline" : "ghost-muted"}
-      size="sm" aria-label={forHarness ? `Choose model for ${harnessNames[inUse]}` : "Choose harness and model"}
-      disabled={!!forHarness && modelLocked} title={model ? `${harnessNames[inUse]} · ${providerName(model.provider)}` : undefined} />}>
+    <Popover.Trigger render={<Button ref={trigger} size="sm" disabled={!!triggerHarness && modelLocked}
+      className={inSettings ? "omp-model-trigger" : "omp-composer-chip omp-model-trigger"}
+      variant={inSettings || placement === "bottom" ? "outline" : "ghost-muted"}
+      aria-label={triggerHarness ? `Choose model for ${harnessNames[triggerHarness]}` : "Choose harness and model"}
+      title={model && initialHarness === inUse ? `${harnessNames[inUse]} · ${providerName(model.provider)}` : undefined} />}>
       {triggerText ?? (model ? <>{!forHarness && <HarnessMark harness={inUse} size={14} />}<span className="omp-model-name">{options?.name || model.name || model.id}</span></> : useDefault || forHarness ? <span className="omp-model-name">{defaultLabel}</span> : "Choose model")}
       {!triggerText && currentEffort && (hasEffort || configurableModel) && <span className="omp-effort-label">{label(currentEffort)}</span>}
       <ChevronDown />
     </Popover.Trigger>
     <Popover.Portal container={settingsPortal}>
-    <Popover.Positioner className="omp-model-positioner" align="start" side={placement} sideOffset={7} collisionPadding={8}
-      collisionAvoidance={{ side: "shift", align: "shift" }}>
-    <Popover.Popup className="omp-popup omp-model-popup" aria-label="Harness and model"
+    <Popover.Positioner className="omp-model-positioner" align={inSettings ? "end" : "start"} side={placement} sideOffset={7}
+      positionMethod={settingsPortal ? "fixed" : "absolute"} collisionBoundary={settingsPortal ?? undefined} collisionPadding={8}
+      collisionAvoidance={inSettings ? { side: "flip", align: "shift", fallbackAxisSide: "none" } : { side: "shift", align: "shift" }}>
+    <Popover.Popup className="omp-popup omp-model-popup" data-settings-menu={inSettings || undefined} aria-label="Harness and model"
       initialFocus={() => focusEffort && selectedEffort.current ? selectedEffort.current : input.current}>
       {content}
     </Popover.Popup>

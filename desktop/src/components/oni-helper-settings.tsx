@@ -12,6 +12,8 @@ import { ModelPicker } from "./chat/model-picker";
 import { oniChoice, type OniCatalog } from "./oni-helper-catalog";
 import "./oni-helper-settings.css";
 
+const oniHarnesses = ["pi", "omp"] as const;
+
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
   const [prefs, setPrefs] = useState<OniPreferences>();
@@ -75,6 +77,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     {error && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
   </div></SettingsGroup>;
 
+  const choices = oniHarnesses.filter(id => oniChoice(catalog, id).accepts);
+  const current = prefs.configured ? { harness: prefs.harness, provider: prefs.provider, id: prefs.model } : undefined;
   return <>
     <SettingsGroup>
       <div className="field settings-row">
@@ -110,10 +114,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         <Button size="sm" variant="outline" onClick={() => navigate("environments")}>Environments</Button>
       </div></SettingsGroup> :
       <SettingsGroup className="harness-list">
-        {(["pi", "omp"] as const).map(id => {
+        {oniHarnesses.map(id => {
           const { problem, destination, accepts } = oniChoice(catalog, id);
-          const selected = prefs.configured && prefs.harness === id;
-          const model = selected ? { harness: id, provider: prefs.provider, id: prefs.model } : undefined;
+          const model = current?.harness === id ? current : undefined;
+          const selected = !!model;
           const missing = model && accepts && !accepts(model.provider, model.id);
           return <div key={id} className="harness-row oni-choice" data-off={!!problem || undefined} data-selected={selected || undefined}>
             <span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
@@ -127,9 +131,13 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
             <div className="harness-actions">
               {problem ? destination && <Button size="sm" variant="outline" onClick={() => navigate(destination)}>
                 {destination === "credentials" ? "OMP accounts" : "Harnesses"}</Button> :
-                <ModelPicker call={call} forHarness={id} closeOnPick placement="bottom" model={model} modelLocked={!!pending}
+                <ModelPicker call={call} settingsMenu={{ initial: id, choices }} model={current} modelLocked={!!pending}
                   open={open === id} setOpen={show => setOpen(show ? id : undefined)} triggerText={selected ? "Change model" : "Choose model"}
-                  onPick={choice => update({ harness: id, provider: choice.provider, model: choice.id })} />}
+                  manage={() => navigate("harnesses")} credentials={() => navigate("credentials")}
+                  onPick={async ({ harness, provider, id }) => {
+                    if (harness !== "pi" && harness !== "omp") return false;
+                    return update({ harness, provider, model: id });
+                  }} />}
             </div>
           </div>;
         })}

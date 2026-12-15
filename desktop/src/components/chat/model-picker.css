@@ -9,3 +9,13 @@
 .omp-model-popup:has(.harness-rail) { width: min(500px, var(--available-width)); }
 .omp-model-popup .omp-popup-footer { min-height: 36px; display: flex; align-items: center; font-size: 12px; }
 .omp-model-popup .omp-popup-footer > span { padding-inline: 8px; }
+
+/* Keep the search field still while switching catalogs or filtering a short list. */
+.omp-model-popup[data-settings-menu] {
+  height: min(388px, var(--available-height));
+  & .omp-model-layout { flex: 1; }
+  & .omp-popup-list { max-height: none; }
+  & .omp-popup-option:hover:not([data-highlight], :focus-visible) { background: transparent; }
+  & .omp-popup-footer { gap: 8px; padding-inline: 9px; }
+  & .omp-popup-footer:empty { display: none; }
+}
