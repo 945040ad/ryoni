@@ -54,6 +54,7 @@ import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportToo
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
 import { doctorAvailable, doctorRequest, doctorTool, withDoctor } from "./doctor";
+import { voiceContext, voiceReply, voiceThread } from "./voice";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
 import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
@@ -351,7 +352,7 @@ async function sendQueued(threadId: string) {
   if (thread && next) await createTurn({ op: "send", botId: thread.botId, threadId, text: next.text }, true, next.id);
 }
 
-async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true, queued?: string) {
+async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true, queued?: string, extraContext?: string) {
   if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
   const text = request.text.slice(0, 24_000);
   const files = attachments(request.files);
@@ -359,7 +360,8 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
   const images = request.op === "send" ? await saveChatImages(request.images) : [];
   const shared = request.op === "send" && request.mentions?.length
     ? await shareMentions(request.mentions, { botId: request.botId }, currentThread(store.read().workspace, request.botId, request.threadId).id) : undefined;
-  const context = request.op === "send" ? await attachmentContext(shared?.context, request.images, files) : undefined;
+  const found = request.op === "send" ? await attachmentContext(shared?.context, request.images, files) : undefined;
+  const context = [found, extraContext].filter(Boolean).join("\n\n") || undefined;
   let reserved: string | undefined;
   try {
     const setup = await store.write<{ bot: Bot; thread: Thread; busy?: never } | { threadId: string; busy: true }>(({ workspace }) => {
@@ -594,6 +596,16 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       });
       return active.has(thread.id) ? result({ threadId: thread.id }) : createTurn({ op: "send", botId: doctorBotId, threadId: thread.id, text });
     }
+    case "voice-ask": {
+      if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
+      const thread = await store.write(({ workspace }) => {
+        const thread = voiceThread(workspace);
+        return { workspace: updateThread(workspace, thread, false), result: thread };
+      });
+      return createTurn({ op: "send", botId: thread.botId, threadId: thread.id, text: request.text.slice(0, 2000) }, false, undefined, voiceContext);
+    }
+    case "voice-reply":
+      return result({ voiceReply: voiceReply(store.read().workspace, active.has(request.threadId), request.threadId, request.messageId) });
     case "conversation-approval": {
       const pending = pendingConversationApprovals().find(row => row.id === request.approvalId);
       if (pending?.action === "vault" || pending?.vault) botApps.requireOwner(request.vaultOwner);

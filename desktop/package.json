@@ -14,6 +14,7 @@
     "test:attachments": "NODE_PATH=$PWD/node_modules esbuild video-attachments.test.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/ryoni-video.test.cjs && node node_modules/.cache/ryoni-video.test.cjs",
     "test:threads": "NODE_PATH=$PWD/node_modules esbuild ../engine/threads.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-threads.test.cjs && node node_modules/.cache/ryoni-threads.test.cjs",
     "test:tools": "NODE_PATH=$PWD/node_modules esbuild ../engine/workspace-tools.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-workspace-tools.test.cjs && node node_modules/.cache/ryoni-workspace-tools.test.cjs",
+    "test:voice": "NODE_PATH=$PWD/node_modules esbuild ../engine/voice.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-voice.test.cjs && node node_modules/.cache/ryoni-voice.test.cjs",
     "test:doctor": "NODE_PATH=$PWD/node_modules esbuild ../engine/doctor.test.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --loader:.svg=text --outfile=node_modules/.cache/ryoni-doctor.test.mjs && node node_modules/.cache/ryoni-doctor.test.mjs",
     "test:show": "NODE_PATH=$PWD/node_modules esbuild ../engine/show-and-secrets.test.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --loader:.svg=text --outfile=node_modules/.cache/ryoni-show.test.mjs && node node_modules/.cache/ryoni-show.test.mjs",
     "test:runs": "NODE_PATH=$PWD/node_modules esbuild ../engine/task-runs.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-task-runs.test.cjs && node node_modules/.cache/ryoni-task-runs.test.cjs",
@@ -25,7 +26,7 @@
     "test:tree": "NODE_PATH=$PWD/node_modules esbuild bot-tree.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-bot-tree.test.cjs && node node_modules/.cache/ryoni-bot-tree.test.cjs",
     "start": "electron .",
     "test:updates": "esbuild desktop-update.test.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/ryoni-updates.test.cjs && node node_modules/.cache/ryoni-updates.test.cjs",
-    "test": "npm run test:updates && npm run test:teams && npm run test:workers && npm run test:attachments && npm run test:threads && npm run test:harness && npm run test:tools && npm run test:show && npm run test:doctor && npm run test:runs && npm run test:flow && npm run test:shared && npm run test:fold && npm run test:panel && npm run test:tree && npm run test:vault"
+    "test": "npm run test:updates && npm run test:teams && npm run test:workers && npm run test:attachments && npm run test:threads && npm run test:harness && npm run test:tools && npm run test:show && npm run test:doctor && npm run test:voice && npm run test:runs && npm run test:flow && npm run test:shared && npm run test:fold && npm run test:panel && npm run test:tree && npm run test:vault"
   },
   "dependencies": {
     "@base-ui/react": "^1.1.0",

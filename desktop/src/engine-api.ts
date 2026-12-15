@@ -51,6 +51,9 @@ export type EngineRequest =
   | { op: "send"; botId: string; threadId?: string; text: string; files?: Attachment[]; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
   // Ryoku starts this when the owner presses Ask Doctor.
   | { op: "doctor-start"; about?: "checks" | "update" }
+  // Ryoku sends what the owner said when its own voice commands do not cover it.
+  | { op: "voice-ask"; text: string }
+  | { op: "voice-reply"; threadId: string; messageId: string }
   | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
   | { op: "paste-file"; text: string }
   | { op: "omp-prompt-history"; chatId: string; prompt: string }
@@ -82,6 +85,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, SharedMemoryRepl
   threadId?: string;
   taskId?: string;
   messageId?: string;
+  voiceReply?: { done: boolean; text?: string; failed?: boolean };
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;
   providers?: AgentProvider[];
