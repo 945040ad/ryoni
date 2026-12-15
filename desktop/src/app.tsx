@@ -56,7 +56,7 @@ type BotEditor = { type: "bot"; bot: Bot; initialTab?: string };
 type Editor = BotEditor
   | { type: "task"; task: Task }
   | { type: "routine"; routine: Routine; back?: BotEditor; chooseBot?: boolean }
-  | { type: "settings"; section?: string }
+  | { type: "settings"; section?: string; visit?: number }
   | { type: "search" | "choose-chat" };
 
 export function App() {
@@ -143,8 +143,11 @@ export function App() {
     return () => query.removeEventListener("change", update);
   }, []);
 
-  const openView = useEffectEvent((view: Extract<RyoniLaunchTarget, { kind: "view" }>["view"]) => {
-    if (view === "new-chat") { selectActivity("omp"); setChatWanted(true); }
+  const openView = useEffectEvent((view: Extract<RyoniLaunchTarget, { kind: "view" }>["view"], visit: number) => {
+    if (view === "oni-helper-settings") {
+      showIntro(null);
+      setEditor({ type: "settings", section: "oni-helper", visit });
+    } else if (view === "new-chat") { selectActivity("omp"); setChatWanted(true); }
     else if (view === "new-task") addTask();
     else selectActivity(view === "chats" ? "omp" : view);
   });
@@ -156,7 +159,7 @@ export function App() {
       const request = ++generation;
       if (link.kind === "view") {
         setEditor(undefined);
-        openView(link.view);
+        openView(link.view, request);
         return;
       }
       if (link.kind === "omp") {
@@ -547,7 +550,7 @@ export function App() {
 
   const openedTask = editor?.type === "task" ? workspace.tasks.find(item => item.id === editor.task.id) : undefined;
   const settingsPage = editor?.type === "settings" ? (
-    <AppSettings welcome={() => showIntro("replay")} key={editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
+    <AppSettings welcome={() => showIntro("replay")} key={editor.visit ?? editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
       credentialsChanged={() => setCredentialsChanged(true)} call={call} change={update => setWorkspace(state => ({ ...state, ...update(state) }))} />
   ) : editor?.type === "bot" && !workspace.bots.some(item => item.id === editor.bot.id) ? (
     <NewBotDialog bot={editor.bot} inherited={workspace.preferences.sharedModel} call={call} close={closeEditor} save={saveBot} />

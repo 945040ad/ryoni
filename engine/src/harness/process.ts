@@ -29,9 +29,9 @@ export async function run(command: string, args: string[], timeout = 12_000, env
 export const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
 
 /** A program that speaks one JSON value per line. */
-export function jsonProcess(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; name: string },
+export function jsonProcess(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; name: string; signal?: AbortSignal },
   receive: (value: Record<string, unknown>) => void, closed: (reason?: string) => void) {
-  const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], signal: options.signal, killSignal: "SIGKILL" });
   let problem = "", over = false;
   const done = new Promise<void>(resolve => {
     const finish = (reason?: string) => { if (over) return; over = true; closed(reason); resolve(); };
@@ -52,7 +52,7 @@ export function jsonProcess(command: string, args: string[], options: { cwd: str
     async close() {
       if (over) return;
       child.stdin.end();
-      if (await Promise.race([done.then(() => true), wait(1200, false)])) return;
+      if (await Promise.race([done.then(() => true), wait(1200, false, { ref: false })])) return;
       child.kill("SIGTERM");
       if (!await Promise.race([done.then(() => true), wait(1500, false)])) child.kill("SIGKILL");
     },

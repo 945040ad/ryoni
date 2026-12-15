@@ -47,6 +47,7 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
       { id: "routines", group: "Go to", label: "Schedule", words: "automations calendar routines", icon: <CalendarDotsIcon />, run: () => go("routines") },
       { id: "dashboard", group: "Go to", label: "Dashboard", words: "usage cost tokens", icon: <GaugeIcon />, run: () => go("dashboard") },
       { id: "settings", group: "Go to", label: "Settings", icon: <GearSixIcon />, run: () => settings() },
+      { id: "oni-helper", group: "Go to", label: "Oni Helper", words: "settings system assistant selection browser shortcut pi omp model", icon: <ChatTeardropTextIcon />, run: () => settings("oni-helper") },
       { id: "harnesses", group: "Go to", label: "Harnesses", words: "settings codex claude code opencode pi little-coder omp models", icon: <GearSixIcon />, run: () => settings("harnesses") },
       { id: "credentials", group: "Go to", label: "OMP accounts", words: "settings credentials keys providers", icon: <GearSixIcon />, run: () => settings("credentials") },
       { id: "connectors", group: "Go to", label: "Connectors", words: "settings apps mcp", icon: <GearSixIcon />, run: () => settings("connectors") },

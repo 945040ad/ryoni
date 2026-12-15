@@ -33,6 +33,7 @@ declare global {
       remoteFolderResult(id: number, path?: string): void;
       onRemoteFolder(receive: (value: RemoteFolderRequest) => void): () => void;
       initialTarget(): Promise<RyoniLaunchTarget | undefined>;
+      oniHelper(action: "preferences" | "configure" | "summon", patch?: import("../electron/oni-helper.mjs").OniChange): Promise<import("../electron/oni-helper.mjs").OniReply>;
       onTarget(receive: (target: RyoniLaunchTarget) => void): () => void;
       desktopRecovery(key: string, value?: string | null): string | null | boolean;
       engine(request: EngineRequest): Promise<EngineResponse>;

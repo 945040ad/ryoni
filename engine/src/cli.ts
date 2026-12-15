@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { handoffPath, lockPath, runHome, socketPath } from "./paths";
 import { engineRequest, streamMachine, streamOmpChat, streamTerminal, streamVisualBrowser, streamWorkspace } from "./transport";
 import { backgroundRuntime, recordSupervisor, supervisorStarting } from "./background-runtime";
+import { oniHelper } from "./oni-helper";
 import type { EngineRequest } from "../../desktop/src/engine-api";
 
 const disconnected = (error: unknown) => ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "");
@@ -31,7 +32,9 @@ async function connect() {
 
 try {
   const command = process.argv[2] ?? "get";
-  if (command === "serve") {
+  if (command === "oni-helper") {
+    await oniHelper();
+  } else if (command === "serve") {
     await mkdir(runHome, { recursive: true, mode: 0o700 });
     await recordSupervisor();
     await new Promise<void>((resolve, reject) => {

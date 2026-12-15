@@ -1,0 +1,139 @@
+import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import type { OniChange, OniPreferences } from "../../electron/oni-helper.mjs";
+import type { EngineCall } from "../engine-api";
+import { harnessNames } from "../harness/harness-api";
+import { providerName } from "../model";
+import { Button } from "../ui/button";
+import { HarnessMark } from "../ui/harness-mark";
+import { SettingsGroup } from "../ui/settings-group";
+import { Switch } from "../ui/switch";
+import { ModelPicker } from "./chat/model-picker";
+import { oniChoice, type OniCatalog } from "./oni-helper-catalog";
+import "./oni-helper-settings.css";
+
+export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
+  const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
+  const [prefs, setPrefs] = useState<OniPreferences>();
+  const [pending, setPending] = useState<"enabled" | "browser" | "model" | "summon">();
+  const [error, setError] = useState("");
+  const [catalog, setCatalog] = useState<OniCatalog>();
+  const [refresh, setRefresh] = useState(0);
+  const [open, setOpen] = useState<string>();
+
+  useEffect(() => {
+    let live = true;
+    async function load() {
+      const result = await window.ryoni?.oniHelper("preferences").catch(() => undefined);
+      if (!live) return;
+      if (!result?.preferences) {
+        setPrefs(undefined);
+        setError(result?.error || "Open the Ryoni desktop app to manage Oni Helper.");
+        return;
+      }
+      setPrefs(result.preferences);
+      if (remote) return;
+      const { harnesses } = await call({ op: "harnesses", refresh: refresh > 0 }) ?? {};
+      if (!live) return;
+      setCatalog({ harnesses });
+      if (!harnesses?.some(row => row.id === "omp" && row.installed && row.enabled && !row.problem)) return;
+      const accounts = await call({ op: "providers" });
+      if (live) setCatalog({ harnesses, providers: accounts?.providers ?? null });
+    }
+    void load();
+    return () => { live = false; };
+  }, [call, refresh, remote]);
+
+  async function update(patch?: OniChange) {
+    if (pending) return false;
+    if (patch && "harness" in patch && !oniChoice(catalog, patch.harness).accepts?.(patch.provider, patch.model)) {
+      setOpen(undefined);
+      setError("This model is unavailable. Refresh the list and choose another.");
+      return false;
+    }
+    setError("");
+    setPending(!patch ? "summon" : "enabled" in patch ? "enabled" : "browser" in patch ? "browser" : "model");
+    const reply = await window.ryoni?.oniHelper(patch ? "configure" : "summon", patch).catch(() => undefined);
+    setPending(undefined);
+    setOpen(undefined);
+    if (!reply || reply.error) {
+      setError(reply?.error || "Oni Helper didn’t respond. Try again.");
+      return false;
+    }
+    if (reply.preferences) setPrefs(reply.preferences);
+    return true;
+  }
+
+  function retry() {
+    setError("");
+    setCatalog(undefined);
+    setRefresh(value => value + 1);
+  }
+
+  if (!prefs) return <SettingsGroup><div className="field settings-row">
+    <span role="status">{error || "Checking Oni Helper…"}</span>
+    {error && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
+  </div></SettingsGroup>;
+
+  return <>
+    <SettingsGroup>
+      <div className="field settings-row">
+        <label htmlFor="oni-enabled">Enable Oni Helper<small>{prefs.enabled
+          ? "Available across apps on this computer." : "Your model and browser preferences are saved while Oni is off."}</small></label>
+        <Switch id="oni-enabled" checked={prefs.enabled} aria-disabled={!!pending} pending={pending === "enabled" ? "saving" : undefined}
+          onCheckedChange={enabled => void update({ enabled })} />
+      </div>
+      <div className="field settings-row">
+        <label htmlFor="oni-browser">Show on browser selections<small>Open the Oni bubble automatically when you highlight text. Requires the browser extension.</small></label>
+        <Switch id="oni-browser" checked={prefs.browser} disabled={!prefs.enabled} aria-disabled={!!pending || !prefs.enabled}
+          pending={pending === "browser" ? "saving" : undefined} onCheckedChange={browser => void update({ browser })} />
+      </div>
+      <div className="field settings-row oni-shortcut">
+        <span>Keyboard shortcut <span aria-label="Super plus slash"><kbd>Super</kbd> + <kbd>/</kbd></span></span>
+        <Button size="sm" variant="outline" disabled={!prefs.enabled || !!pending} onClick={() => void update()}>
+          {pending === "summon" ? "Opening…" : "Open Helper"} <ArrowUpRightIcon />
+        </Button>
+      </div>
+    </SettingsGroup>
+    {error && <p role="alert" className="harness-error">{error}</p>}
+    <section className="settings-subsection" aria-labelledby="oni-default">
+      <div className="settings-section-heading oni-heading">
+        <div><h2 id="oni-default">Default harness and model</h2>
+          <p>Only Oni uses this default. When you send, the provider receives your question and any text or screenshots you include.</p>
+        </div>
+        {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}
+          aria-label="Refresh harnesses and models" title="Refresh harnesses and models" onClick={retry}>
+          <ArrowsClockwiseIcon className={!catalog ? "animate-spin motion-reduce:animate-none" : undefined} />
+        </Button>}
+      </div>
+      {remote ? <SettingsGroup><div className="field settings-row"><span>Oni runs locally.<small>Open This computer to choose a model.</small></span>
+        <Button size="sm" variant="outline" onClick={() => navigate("environments")}>Environments</Button>
+      </div></SettingsGroup> :
+      <SettingsGroup className="harness-list">
+        {(["pi", "omp"] as const).map(id => {
+          const { problem, destination, accepts } = oniChoice(catalog, id);
+          const selected = prefs.configured && prefs.harness === id;
+          const model = selected ? { harness: id, provider: prefs.provider, id: prefs.model } : undefined;
+          const missing = model && accepts && !accepts(model.provider, model.id);
+          return <div key={id} className="harness-row oni-choice" data-off={!!problem || undefined} data-selected={selected || undefined}>
+            <span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
+            <div>
+              <strong>{harnessNames[id]}</strong>
+              {id === "pi" && <small className="harness-facts">Recommended</small>}
+              {selected && <small className="oni-current"><CheckIcon size={13} weight="bold" />Default</small>}
+              {model && <p>{providerName(model.provider)} · {model.id}</p>}
+              {(problem || missing) && <p role="status">{problem || "This model is unavailable. Choose another."}</p>}
+            </div>
+            <div className="harness-actions">
+              {problem ? destination && <Button size="sm" variant="outline" onClick={() => navigate(destination)}>
+                {destination === "credentials" ? "OMP accounts" : "Harnesses"}</Button> :
+                <ModelPicker call={call} forHarness={id} closeOnPick placement="bottom" model={model} modelLocked={!!pending}
+                  open={open === id} setOpen={show => setOpen(show ? id : undefined)} triggerText={selected ? "Change model" : "Choose model"}
+                  onPick={choice => update({ harness: id, provider: choice.provider, model: choice.id })} />}
+            </div>
+          </div>;
+        })}
+      </SettingsGroup>}
+    </section>
+  </>;
+}

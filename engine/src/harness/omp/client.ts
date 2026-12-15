@@ -22,11 +22,11 @@ function messageText(value: unknown, role: string) {
 
 const base = ["--mode", "rpc", "--no-tools", "--no-ui", "--no-extensions", "--no-title", "--no-judge", "--no-spotlight", "--no-prewalk", "--offline"];
 
-export async function openOmp(cwd: string, flags: string[] = [], mode: "restricted" | "interactive" | "bot-tools" = "restricted", web = false) {
+export async function openOmp(cwd: string, flags: string[] = [], mode: "restricted" | "interactive" | "bot-tools" = "restricted", web = false, signal?: AbortSignal) {
   const restricted = [...base.filter(flag => !web || flag !== "--offline"), "--no-skills", "--no-rules", "--no-context-files"];
   const runtime = mode === "interactive" ? ["--mode", "rpc-ui", "--no-title"] :
     mode === "bot-tools" ? ["--mode", "rpc-ui", ...restricted.slice(2).filter(flag => flag !== "--no-ui")] : restricted;
-  const child = spawn("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "pipe", "ignore"], signal, killSignal: "SIGKILL" });
   const readers = new Set<Listener>();
   const errors = new AbortController();
   let chunks: { id: string; buffers: Buffer[]; count: number; bytes: number; size: number } | undefined;
@@ -149,7 +149,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
     if (disposed) return;
     disposed = true;
     child.stdin.end();
-    if (await Promise.race([closed.then(() => true), wait(1000, false)])) return;
+    if (await Promise.race([closed.then(() => true), wait(1000, false, { ref: false })])) return;
     child.kill("SIGTERM");
     await Promise.race([closed, wait(1000)]);
   }

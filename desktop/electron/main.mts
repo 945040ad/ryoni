@@ -12,6 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, shell, type WebContents } from "electron";
 import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
+import { oniHelper } from "./oni-helper.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
 import { githubAssetUrl } from "./github-asset-url.mjs";
@@ -143,6 +144,7 @@ function getId(args: string[], flag: string) {
 }
 
 function getTarget(args: string[]): RyoniLaunchTarget | undefined {
+  if (args.includes("--oni-helper-settings")) return { kind: "view", view: "oni-helper-settings" };
   const link = args.find(arg => /^ryoni:\/\//i.test(arg));
   if (link) return parseLaunchLink(link);
   const botId = getId(args, "--bot=");
@@ -340,6 +342,10 @@ if (!app.requestSingleInstanceLock()) {
     remoteFolder = undefined;
   });
   ipcMain.handle("ryoni:initial-target", event => event.senderFrame?.url === rendererUrl ? selected : undefined);
+  ipcMain.handle("ryoni:oni-helper", (event, action: unknown, patch: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent) throw new Error("Oni Helper request denied.");
+    return oniHelper(action, patch);
+  });
   ipcMain.handle("ryoni:engine", async (event, request: { op?: string }) => {
     if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release", "background-check"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
     const reply = await engine(request);

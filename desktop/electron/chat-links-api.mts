@@ -1,5 +1,5 @@
 export type RyoniChatLink = ({ kind: "omp"; id: string } | { kind: "bot"; botId: string; id: string }) & { prompt?: string };
-export const launchViews = ["chats", "inbox", "bots", "goals", "tasks", "routines", "dashboard", "new-chat", "new-task"] as const;
+export const launchViews = ["chats", "inbox", "bots", "goals", "tasks", "routines", "dashboard", "new-chat", "new-task", "oni-helper-settings"] as const;
 export type RyoniLaunchTarget = RyoniChatLink | { kind: "view"; view: typeof launchViews[number] };
 
 /** Links the desktop may open Ryoni with: a conversation, or `ryoni://view/inbox` and friends. */

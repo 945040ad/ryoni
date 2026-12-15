@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { parseLaunchLink } from "./electron/chat-links-api.mts";
+import { oniHelper } from "./electron/oni-helper.mts";
+import { oniChoice } from "./src/components/oni-helper-catalog.ts";
+
+const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
+const previous = { HOME: process.env.HOME, PATH: process.env.PATH };
+after(async () => {
+  Object.assign(process.env, previous);
+  await rm(home, { recursive: true, force: true });
+});
+process.env.HOME = home;
+process.env.PATH = home;
+const bin = join(home, ".local", "bin");
+await mkdir(bin, { recursive: true });
+const helper = join(bin, "oni-helper");
+
+test("Oni settings links open only the exact destination", () => {
+  assert.deepEqual(parseLaunchLink("ryoni://view/oni-helper-settings"), { kind: "view", view: "oni-helper-settings" });
+  assert.equal(parseLaunchLink("ryoni://view/oni-helper-settings?enabled=true"), undefined);
+});
+
+test("the picker only accepts enabled harnesses, exact Pi models and connected OMP providers", () => {
+  const pi = { id: "pi" as const, enabled: true, installed: true, checkedAt: 0, models: [{ provider: "local", id: "fast" }] };
+  for (const patch of [{ installed: false }, { enabled: false }, { signedIn: false }, { models: [] }, { problem: "Offline" }]) {
+    const choice = oniChoice({ harnesses: [{ ...pi, ...patch }] }, "pi");
+    assert.equal(choice.accepts, undefined);
+    assert.equal(choice.destination, "harnesses");
+  }
+  const choice = oniChoice({ harnesses: [pi] }, "pi");
+  assert.equal(choice.accepts?.("local", "fast"), true);
+  assert.equal(choice.accepts?.("another", "fast"), false);
+  assert.equal(choice.accepts?.("local", "missing"), false);
+  const harnesses = [{ ...pi, id: "omp" as const, models: [] }];
+  const account = { id: "local", name: "Local", connected: true, modelCount: 2 };
+  const disconnected = { ...account, id: "other", connected: false };
+  for (const providers of [[], [disconnected], [{ ...account, modelCount: 0 }]]) {
+    assert.equal(oniChoice({ harnesses, providers }, "omp").destination, "credentials");
+  }
+  const omp = oniChoice({ harnesses, providers: [account, disconnected] }, "omp");
+  assert.equal(omp.accepts?.("local", "fast"), true);
+  assert.equal(omp.accepts?.("other", "fast"), false);
+});
+
+test("missing helper and pre-settings versions have actionable errors", async () => {
+  assert.match((await oniHelper("preferences")).error!, /install/i);
+  await writeFile(helper, "#!/bin/sh\necho 'Usage: oni-helper serve'\n", { mode: 0o700 });
+  assert.match((await oniHelper("preferences")).error!, /update/i);
+});
+
+test("reject non-settings actions, incomplete selections and unintended fields before starting a process", async () => {
+  await assert.rejects(oniHelper("serve"));
+  for (const patch of [{ enabled: "true" }, { browser: null }, { model: "fast" }, { enabled: true, rules: "unexpected" },
+    { harness: "custom", provider: "local", model: "fast" }, { harness: "pi", provider: "local", model: "--help" },
+    { harness: "omp", provider: "local", model: "fast\nother" }]) {
+    await assert.rejects(oniHelper("configure", patch));
+  }
+});
+
+test("toggles leave the selection alone, choices are atomic, and only preferences cross IPC", async () => {
+  await writeFile(helper, `#!${process.execPath}
+const { readFileSync, writeFileSync } = require("node:fs");
+const file = process.env.HOME + "/prefs.json";
+if (process.argv.length !== 3) process.exit(1);
+if (process.argv[2] === "summon") process.exit(0);
+const prefs = JSON.parse(readFileSync(file));
+if (process.argv[2] === "configure") {
+  Object.assign(prefs, JSON.parse(readFileSync(0)));
+  prefs.configured = !!prefs.model;
+  writeFileSync(file, JSON.stringify(prefs));
+}
+console.log(JSON.stringify({ ...prefs, exclusions: ["private"] }));
+`);
+  const initial = { enabled: true, browser: false, configured: false, harness: "pi", provider: "", model: "" };
+  const file = join(home, "prefs.json");
+  await writeFile(file, JSON.stringify(initial));
+  assert.deepEqual(await oniHelper("preferences"), { preferences: initial });
+  for (const harness of ["pi", "omp"]) {
+    const model = { harness, provider: "local", model: "vendor/chat:v1" };
+    const saved = { ...initial, ...model, configured: true };
+    assert.deepEqual((await oniHelper("configure", model)).preferences, saved);
+    assert.deepEqual((await oniHelper("configure", { enabled: false })).preferences, { ...saved, enabled: false });
+    assert.deepEqual((await oniHelper("configure", { enabled: true })).preferences, saved);
+  }
+  assert.equal((await oniHelper("configure", { browser: true })).preferences?.browser, true);
+  assert.deepEqual(await oniHelper("summon"), {});
+  assert.equal(JSON.parse(await readFile(file, "utf8")).model, "vendor/chat:v1");
+});

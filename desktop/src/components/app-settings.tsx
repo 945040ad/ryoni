@@ -1,5 +1,5 @@
 import { About } from "./release-settings";
-import { InfoIcon, VaultIcon } from "@phosphor-icons/react";
+import { ChatTeardropTextIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
 import {
   BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, KeyIcon as KeyRound, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
   PlayIcon, StackIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
@@ -10,6 +10,7 @@ import { HarnessSettings } from "../harness/harness-settings";
 import { SharedNotes } from "./shared-notes";
 import { ProviderConnections } from "./provider-connections";
 import { VoiceSettings } from "./voice-settings";
+import { OniHelperSettings } from "./oni-helper-settings";
 import { EnvironmentSettings } from "./environment-settings";
 import { BackgroundSettings } from "./background-settings";
 import type { Workspace } from "../model";
@@ -40,6 +41,9 @@ const sections: SettingsDestination[] = [
   { id: "general", label: "General", icon: SlidersHorizontal, heading: "Appearance",
     keywords: "theme dark light color mode chat threads settle inactivity daemon background startup autostart notifications sound" },
   { id: "voice", label: "Voice", icon: MicrophoneIcon, keywords: "microphone dictation speech to text transcription translation project dictionary vocabulary" },
+  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon,
+    description: "Ask about selected text without leaving the app you’re using.",
+    keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super Alt Pi OMP harness model" },
   { id: "environments", label: "Environments", icon: HardDrivesIcon, keywords: "remote SSH devices servers workspaces host port identity" },
   { id: "harnesses", label: "Harnesses", icon: StackIcon, group: "Harnesses",
     keywords: "OMP Claude Code Codex OpenCode Pi little-coder install sign in login default model bots local agents programs",
@@ -125,6 +129,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>
         <BackgroundSettings />
       </TabsContent>
+      <TabsContent value="oni-helper" className="settings-fields"><OniHelperSettings call={call} navigate={setSection} /></TabsContent>
       <TabsContent value="environments" className="settings-fields"><EnvironmentSettings /></TabsContent>
       <TabsContent value="voice" className="settings-fields"><VoiceSettings project={project} projects={workspace.ompProjects} /></TabsContent>
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">

@@ -21,7 +21,7 @@ type Effort = { value?: string; change: (level: string) => Promise<boolean> };
 
 /** The harnesses on the left, the models of the chosen one on the right. `model.harness` says which one is in use. */
 export function ModelPicker({ call, chatId, model, onPick, credentials, manage, open, setOpen, useDefault, effort, modelEffort,
-  defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, useProviderDefault, forHarness }: {
+  defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, useProviderDefault, forHarness, closeOnPick }: {
   call: EngineCall; chatId?: string; model?: OmpChatModel; onPick: (model: OmpModelRow) => Promise<boolean>;
   credentials?: () => void; manage?: () => void; useDefault?: () => void; open: boolean; setOpen: (open: boolean) => void;
   useProviderDefault?: (provider: string, harness: HarnessId) => void;
@@ -34,6 +34,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
   modelLocked?: boolean;
   /** A separate harness menu already selected the catalog for a new conversation. */
   forHarness?: HarnessId;
+  /** Some settings only store a model, even when it supports reasoning effort. */
+  closeOnPick?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState("");
@@ -139,6 +141,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       if (!await onPick(row)) return;
       if (configurableModel) setSelectedRow(row);
       if (inline) return;
+      if (closeOnPick) { close(); return; }
       if (chatId || ((configurableModel || forHarness) && row.thinking?.some(level => level !== "off"))) requestAnimationFrame(() => (selectedEffort.current ?? input.current)?.focus());
       else close();
     } finally { setChangingModel(false); }

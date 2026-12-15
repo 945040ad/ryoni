@@ -33,6 +33,8 @@ Open **Ryoni** from the launcher. Connect a provider or explore first. Electron,
 
 **Harnesses** · A harness is the program that runs the agent. You can change it and its model in the middle of a chat. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → Harnesses** installs the others, shows how to sign in and sets what new chats and bots use. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. OMP is the only one with goals.
 
+**Oni Helper** · Install the [selection assistant](https://github.com/Ryoku-dev/oni-helper) to ask questions from other apps. Open **Settings → Oni Helper** to turn it on, control automatic browser suggestions and choose its default model. Pi is recommended. OMP is also supported. Your chat and bot defaults stay the same. With the Niri shortcuts installed, press **Super + /** to ask about selected text or type a new question. Only a submitted question or action sends context to the selected provider.
+
 Open [Settings → Agent Vault](docs/AGENT-VAULT.md) to connect Composio apps, set up a fixed HTTPS service or give a project tool access to one API route. Keep credentials encrypted locally or use an Infisical session for managed services. Project secrets use the bundled Varlock proxy. Each agent action requires your approval.
 
 In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.

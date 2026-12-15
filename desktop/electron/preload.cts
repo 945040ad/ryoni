@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("ryoni", {
     return () => ipcRenderer.removeListener("ryoni:remote-folder", listener);
   },
   initialTarget: () => ipcRenderer.invoke("ryoni:initial-target"),
+  oniHelper: (action: string, patch?: unknown) => ipcRenderer.invoke("ryoni:oni-helper", action, patch),
   onTarget: (receive: (target: unknown) => void) => {
     const listener = (_event: IpcRendererEvent, target: unknown) => receive(target);
     ipcRenderer.on("ryoni:target", listener);
