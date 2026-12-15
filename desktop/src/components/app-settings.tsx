@@ -46,7 +46,7 @@ const sections: SettingsDestination[] = [
     keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super Alt Pi OMP harness model" },
   { id: "environments", label: "Environments", icon: HardDrivesIcon, keywords: "remote SSH devices servers workspaces host port identity" },
   { id: "harnesses", label: "Harnesses", icon: StackIcon, group: "Harnesses",
-    keywords: "OMP Claude Code Codex OpenCode Pi little-coder install sign in login default model bots local agents programs",
+    keywords: "Ryoni built-in providers API key OpenAI Anthropic Google OpenRouter Mistral DeepSeek local server OMP Claude Code Codex OpenCode Pi little-coder install sign in login default model bots agents programs",
     description: "The programs that run your agents. They share your chats, notes, skills and connectors." },
   { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "Harnesses",
     keywords: "agent credentials connections authentication providers model subscription API key Ollama OpenAI ChatGPT Anthropic Claude Google Gemini OpenRouter Copilot",

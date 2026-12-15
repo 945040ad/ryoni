@@ -4,8 +4,9 @@
 }
 .rail-mark { width: 34px; height: 34px; display: grid; place-items: center; color: var(--ink); background: var(--hover); border-radius: 10px; flex: none; transition: background-color 120ms; }
 .rail-mark:is(:hover, :focus-visible) { background: var(--selection); }
-.rail-mark::before {
-  content: ""; width: 22px; height: 22px; background: currentColor;
+.rail-mark::before { content: ""; width: 22px; height: 22px; }
+.rail-mark::before, .ryoni-mark {
+  display: inline-block; flex: none; background: currentColor;
   mask: url("./assets/ryoni.svg") center / contain no-repeat;
 }
 .activity-sections, .rail-end { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; }

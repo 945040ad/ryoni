@@ -1,0 +1,97 @@
+// Exercise the shipped desktop protocol with no provider account, standalone CLI or real workspace.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+
+const home = await mkdtemp(join(tmpdir(), "ryoni-smoke-"));
+const project = join(home, "project");
+const engine = resolve(process.argv[2], "bin/ryoku-ryoni-engine");
+const env = { HOME: home, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", XDG_RUNTIME_DIR: home, DBUS_SESSION_BUS_ADDRESS: "unix:path=" + home + "/no-bus" };
+function rpc(action) {
+  return new Promise((done, fail) => {
+    const child = execFile(engine, [action ? "rpc" : "stop"], { env, cwd: home, timeout: 30000 }, (error, output) => {
+      if (error) return fail(error);
+      try { done(action ? JSON.parse(output) : undefined); } catch (e) { fail(e); }
+    });
+    child.stdin.end(JSON.stringify(action));
+  });
+}
+
+const requests = [];
+const server = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const message = JSON.parse(body);
+  requests.push(message);
+  const answer = message.tools.some(t => t.function.name === "task") ? "Review complete" : "Evidence from the reviewer";
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const reply = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({
+    choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
+  }) + "\n\n");
+  if (requests.length === 1) {
+    const tasks = ["Code", "Tests"].map(description => ({ description, assignment: "Check " + description }));
+    reply({ tool_calls: [{ index: 0, id: "delegation", type: "function", function: { name: "task", arguments: JSON.stringify({ tasks }) } }] });
+    reply({}, "tool_calls");
+  } else {
+    reply({ content: answer });
+    reply({}, "stop");
+  }
+  res.end("data: [DONE]\n\n");
+});
+
+try {
+  await mkdir(project);
+  await writeFile(join(project, "AGENTS.md"), "Follow the fixture rules.\n" + "Example project rule.\n".repeat(300) + "End of rules.");
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const catalog = await rpc({ op: "harness-connect", id: "ryoni", provider: "local",
+    baseUrl: "http://127.0.0.1:" + server.address().port + "/v1", model: "tiny", contextWindow: 4096 });
+  assert.equal(catalog.defaultHarness, "omp");
+  const [model] = catalog.harnesses.find(row => row.id === "ryoni").models;
+  assert.equal(model.context, 4096);
+  const { ompNewChat } = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model });
+  const chatId = ompNewChat.id;
+  let { ompChat: chat } = await rpc({ op: "omp-send", chatId, text: "Check this project." });
+  let approvals = 0;
+  for (let i = 0; i < 100 && (chat.busy || chat.queued || !requests.length); i++) {
+    if (chat.dialogs?.length) {
+      const dialog = chat.dialogs[0];
+      assert.match(dialog.title, /task/);
+      approvals++;
+      await rpc({ op: "omp-dialog-answer", chatId, dialogId: dialog.id, answer: { value: "Approve Once" } });
+    }
+    await wait(80);
+    chat = (await rpc({ op: "omp-chat", chatId })).ompChat;
+    assert.ifError(chat.error);
+  }
+  assert.equal(approvals, 1);
+  assert.match(JSON.stringify(chat.messages), /Review complete/);
+  assert.equal(requests.length, 4);
+  const [first, ...rest] = requests;
+  assert.equal(first.max_tokens ?? first.max_completion_tokens, 512);
+  assert.match(JSON.stringify(first.messages), /fixture rules/);
+  assert.match(JSON.stringify(first.messages), /RTK/);
+  assert.ok(first.tools.some(t => t.function.name === "ryoni_prowl"));
+  for (const request of rest.slice(0, 2))
+    assert.deepEqual(request.tools.map(t => t.function.name).sort(), ["ls", "read", "ryoni_prowl"]);
+  assert.match(JSON.stringify(rest[2].messages), /Evidence from the reviewer/);
+  const { ompSubagents: agents } = await rpc({ op: "omp-chat-subagents", chatId });
+  assert.equal(agents.length, 2);
+  for (const agent of agents) {
+    assert.equal(agent.status, "completed");
+    assert.equal(agent.tokens, 13);
+    const page = await rpc({ op: "omp-chat-subagents", chatId, agentId: agent.id });
+    assert.match(JSON.stringify(page.ompSubagentMessages), /Evidence from the reviewer/);
+  }
+  console.log("Packaged Ryoni passed the 4K context, approval and parallel review checks.");
+} finally {
+  await rpc().catch(() => {});
+  server.closeAllConnections();
+  server.close();
+  await rm(home, { recursive: true, force: true, maxRetries: 3 });
+}

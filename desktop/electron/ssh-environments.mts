@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -17,23 +16,20 @@ type Host = { id: string; name: string; target: string; port?: number; identity?
 type Catalog = { active?: string; hosts: Host[] };
 
 const releaseRoot = 'runtime="${XDG_DATA_HOME:-$HOME/.local/share}/ryoni-ssh"; export RYONI_ENGINE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/ryoni-ssh/engine"; ';
-const installRelease = `
+export const installRelease = `
 const fs = require("node:fs"), p = require("node:path"), crypto = require("node:crypto");
 const [root, version] = process.argv.slice(1);
 const dest = p.join(root, version);
-const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const files = [input.server, input.cli, input.varlock].map(data => Buffer.from(data, "base64"));
-if (crypto.createHash("sha256").update(files[0]).update(files[1]).update(files[2]).digest("hex") !== version)
+const input = fs.readFileSync(0);
+if (crypto.createHash("sha256").update(input).digest("hex") !== version)
   throw Error("Runtime integrity check failed.");
 fs.mkdirSync(root, { recursive: true, mode: 0o700 });
 const temp = fs.mkdtempSync(p.join(root, ".install-"));
 try {
-  fs.writeFileSync(p.join(temp, "server.mjs"), files[0], { mode: 0o600 });
-  fs.writeFileSync(p.join(temp, "cli.mjs"), files[1], { mode: 0o600 });
-  const runtime = JSON.parse(require("node:zlib").gunzipSync(files[2], { maxOutputLength: 16777216 }));
+  const runtime = JSON.parse(require("node:zlib").gunzipSync(input, { maxOutputLength: 128 * 1024 * 1024 }));
   for (const [path, data] of runtime) {
     if (p.isAbsolute(path) || path.split("/").includes("..")) throw Error("Invalid project runtime path.");
-    const file = p.join(temp, "varlock", path);
+    const file = p.join(temp, path);
     fs.mkdirSync(p.dirname(file), { recursive: true, mode: 0o700 });
     fs.writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600, flag: "wx" });
   }
@@ -54,14 +50,8 @@ function runtime(launcher: string) {
   const local = process.env.XDG_DATA_HOME || join(homedir(), ".local/share");
   for (const dir of [join(dirname(realpathSync(launcher)), "../engine/dist"), join(local, "ryoku/ryoni-engine/dist")]) {
     try {
-      const server = readFileSync(join(dir, "server.mjs"));
-      const cli = readFileSync(join(dir, "cli.mjs"));
-      const source = join(dir, "varlock");
-      const paths = readdirSync(source, { recursive: true, withFileTypes: true }).filter(item => item.isFile())
-        .map(item => join(item.parentPath, item.name).slice(source.length + 1)).sort();
-      const varlock = gzipSync(JSON.stringify(paths.map(path => [path, readFileSync(join(source, path)).toString("base64")])));
-      return { version: createHash("sha256").update(server).update(cli).update(varlock).digest("hex"),
-        input: JSON.stringify({ server: server.toString("base64"), cli: cli.toString("base64"), varlock: varlock.toString("base64") }) };
+      const input = readFileSync(join(dir, "ssh-runtime.gz"));
+      return { version: createHash("sha256").update(input).digest("hex"), input };
     } catch { continue; }
   }
   throw new Error("The installed Ryoni engine bundle is missing.");
@@ -168,12 +158,12 @@ export class SshEnvironments {
       const prereqs = await checkSshHost(session);
       if (prereqs.provision) await provisionSshNode(session, prereqs.provision);
       const bundle = runtime(this.launcher);
-      const dir = '$runtime/' + bundle.version;
+      const dir = '$runtime/' + bundle.version + '/dist';
       const launch = releaseRoot + `test -s "${dir}/server.mjs" && test -s "${dir}/cli.mjs" && node "${dir}/cli.mjs" ssh-ensure`;
       let stdout = await session.exec(login(releaseRoot + `test -s "${dir}/cli.mjs" && printf yes || :`));
       if (!stdout.trim().endsWith("yes")) {
         const install = releaseRoot + node(installRelease) + ` "$runtime" ${bundle.version}`;
-        await session.exec(login(install), bundle.input, 55_000);
+        await session.exec(login(install), bundle.input, 120_000);
       }
       stdout = await session.exec(login(launch));
       const remote = remoteValue<{ socket: string }>(stdout).socket;

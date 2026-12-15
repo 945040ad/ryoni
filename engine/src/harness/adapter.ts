@@ -1,6 +1,7 @@
 import type { OmpAnswer, OmpCommand, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
-import type { HarnessId, HarnessModel } from "../../../desktop/src/harness/harness-api";
+import type { HarnessId, HarnessModel, RyoniProvider } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess } from "../../../desktop/src/model";
+import type { ToolOwner } from "./tool-server";
 import type { ChatImageBlock } from "../chat-images";
 
 export type ToolContent = { type: "text"; text: string } | ChatImageBlock;
@@ -21,7 +22,8 @@ export interface HarnessStart {
   builtins: "all" | "web" | "none";
   /** Replaces the program's own system prompt. Bots have one of their own. */
   persona?: boolean;
-  tools: { url: string; token: string };
+  tools: { url: string; token: string; owner?: ToolOwner };
+  ephemeral?: boolean;
   skills: string[];
 }
 
@@ -39,6 +41,7 @@ export interface HarnessEvents {
   toolUpdate(id: string, text: string): void;
   toolEnd(id: string, result: { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }): void;
   usage(usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; context?: number; window?: number }): void;
+  subagent(type: "subagent_lifecycle" | "subagent_progress" | "subagent_event", payload: Record<string, unknown>): void;
   commands(commands: OmpCommand[]): void;
   todos(phases: OmpTodoPhase[]): void;
   status(text?: string): void;
@@ -50,9 +53,19 @@ export interface HarnessEvents {
 
 export interface HarnessRun {
   pid?: number;
+  historyBytes?: number;
+  subagents?: {
+    list(): unknown[];
+    messages(id: string): unknown[];
+    steer(id: string, message: string): Promise<void>;
+    cancel(id: string): Promise<void>;
+  };
+  stale?(): boolean;
   send(text: string, images: ChatImageBlock[]): Promise<void>;
   /** Adds to the turn that is already running. Without it, Ryoni waits for the turn to end. */
   steer?(text: string): Promise<void>;
+  /** Pending steering still owned by the harness, available to restore on Stop. */
+  pendingSteering?(clear?: boolean): readonly string[];
   interrupt(): Promise<void>;
   close(): Promise<void>;
 }
@@ -62,13 +75,14 @@ export interface HarnessProbe {
   version?: string;
   signedIn?: boolean;
   account?: string;
+  connections?: RyoniProvider[];
   models: HarnessModel[];
   problem?: string;
 }
 
 export interface HarnessAdapter {
   id: Exclude<HarnessId, "omp">;
-  command: string;
+  command?: string;
   install: string[];
   signIn?: string;
   probe(): Promise<HarnessProbe>;

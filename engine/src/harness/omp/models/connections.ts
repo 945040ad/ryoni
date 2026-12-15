@@ -67,7 +67,7 @@ export async function openBotSession(client: OmpClient, choice: ModelSelection, 
 export async function previewBotModel(selection: ModelSelection, cwd = engineHome) {
   if (!selection || typeof selection.provider !== "string" || typeof selection.model !== "string") return;
   if (isHarness(selection.harness) && selection.harness !== "omp") {
-    const rows = await readyModels(selection.harness), row = rows.find(row => row.provider === selection.provider && row.id === selection.model);
+    const rows = await readyModels(selection.harness), row = rows.find(row => row.provider === selection.provider && (row.id === selection.model || (selection.harness === "ryoni" && !selection.model)));
     return row && { harness: selection.harness, id: row.id, provider: row.provider, name: row.name };
   }
   try {

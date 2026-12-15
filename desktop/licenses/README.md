@@ -10,14 +10,17 @@
 
 ## Runtime and desktop
 
-- [OMP](https://github.com/can1357/oh-my-pi) runs the agents. Ryoni includes its official installer. [MIT license](omp.txt)
-- Ryoni can also run [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi](https://github.com/earendil-works/pi) and [little-coder by Itay Inbar](https://github.com/itayinbarr/little-coder). They are not part of the package. Each is installed from npm on request, under its own license.
+- The built-in Ryoni harness uses the [Pi SDK](https://github.com/earendil-works/pi/tree/v1.10.0). [MIT license](pi-MIT.txt)
+- [OMP](https://github.com/can1357/oh-my-pi) is the default harness. Ryoni includes its official installer. [MIT license](omp.txt)
+- Ryoni can also run [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi CLI](https://github.com/earendil-works/pi) and [little-coder by Itay Inbar](https://github.com/itayinbarr/little-coder). They are not part of the package. Each is installed from npm on request, under its own license.
 - Keeping one chat across several of them follows [T3 Code’s provider layer](https://github.com/pingdotgg/t3code/tree/67cbebd6bbc3713fe48a4263532a1aeb3a53895c/packages/provider-core). [MIT license](t3code-MIT.txt)
 - [Prowl Engine](https://github.com/neur0map/prowl-engine) indexes projects locally for code search and source references. [MIT license](prowl.txt)
 - [RTK OSS v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0) shortens command output. [Apache 2.0 license](rtk.txt)
 - Ten starter skills come from **Orca**’s [bot skills](https://github.com/stablyai/orca/tree/6c014e4c3c5bee6a13a12608a4604533eb19880d/src/main/bots/bot-template-skills), with small wording changes: CI failure, dependencies, issue triage, release notes, release readiness, security, spec, status brief, feedback themes and incident timeline. Debug and Review include steps from two more. [MIT license](orca-MIT.txt)
 - The Lead work, Conversations, Browser, Show results and Ask for a secret skills adapt ideas from [T3 Code’s agent instructions](https://github.com/pingdotgg/t3code/blob/67cbebd6bbc3713fe48a4263532a1aeb3a53895c/packages/provider-core/src/server/orchestrationInstructions.ts) and [Orca’s orchestration guide](https://github.com/stablyai/orca/blob/6c014e4c3c5bee6a13a12608a4604533eb19880d/src/cli/skills/guides/orchestration.md). MIT licenses: [T3 Code](t3code-MIT.txt) and [Orca](orca-MIT.txt)
 - [Ponytail by DietrichGebert](https://github.com/DietrichGebert/ponytail/tree/542ac6b59d2a178360218b27d3a4cd438fcea19e/skills/ponytail) guides coding tasks toward simple, complete changes. [MIT license](ponytail.txt)
+- The built-in Ryoni harness adapts the workflow, debugging, test-driven development and verification skills from [Superpowers v7.1.0](https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195/skills) into shorter, self-contained guides. [MIT license](superpowers-MIT.txt)
+- Ryoni adapts [Matt Pocock’s Wayfinder](https://github.com/mattpocock/skills/tree/665a2d04a818b88e57e5f535f958794134857c25/skills/engineering/wayfinder) for decision maps in chat. [MIT license](wayfinder-MIT.txt)
 - [Ryoku](https://github.com/Ryoku-dev/ryoku) supplies the desktop appearance bridge and color palettes. [GPL license](../../LICENSE)
 - [cron-parser](https://github.com/harrisiirak/cron-parser) and [rrule](https://github.com/jkbrzt/rrule) calculate when automations run. [MIT license](cron-parser-MIT.txt) and [BSD license](rrule-BSD.txt)
 

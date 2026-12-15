@@ -42,6 +42,7 @@ import { conversationToolContext, conversationTools, sharedChatTool } from "./co
 import { composerMentions, describeComposerMentions, shareChats } from "./composer-mentions";
 import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
+import { setRtkPreference } from "./harness/ryoni/tooling";
 import { handleProwl, prowlAvailable, prowlTool, stopProwlJobs } from "./prowl";
 import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
 import { readBotTimer, setBotTimer } from "./bot-timer";
@@ -73,6 +74,7 @@ await flows.recover();
 const botApps = await openBotApps(botId => store.read().workspace.bots.some(bot => bot.id === botId));
 const id = /^[a-z0-9:-]{1,90}$/i;
 const prowlEnabled = () => store.read().workspace.preferences.prowlEnabled !== false;
+setRtkPreference(() => store.read().workspace.preferences.preferRtk !== false);
 const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "1" && store.read().workspace.preferences.preferRtk !== false
   ? "\nRyoni includes RTK. Prefer `rtk git status` for an overview and `rtk test <command>` for noisy test suites when shell access is allowed. Use the original command for exact output, patches, pipelines or scripts. Never rerun a side effect for more output."
   : "";
@@ -401,7 +403,9 @@ const conversationEnvironment = {
   nativeRequest: (request: OmpChatRequest) => request.op === "omp-chat-organize" ? organizeThread(request) : nativeChat(request),
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
-exposeOmpConversationTools(cwd => `${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
+  ? `${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use ryoni_tasks to assign work to existing bots and task for temporary reviewers.`
+  : `${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
@@ -720,7 +724,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
-    case "harnesses": case "harness-enable": case "harness-default": case "harness-install": return result(await harnessRequest(request));
+    case "harnesses": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install": return result(await harnessRequest(request));
     case "shared-memory": return result({ sharedMemory: sharedNotes() });
     case "shared-memory-save": return result({ sharedMemory: await saveNotes(request.cwd, request.text) });
     case "omp-settings": case "omp-setting-set": case "omp-setting-reset":

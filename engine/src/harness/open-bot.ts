@@ -12,7 +12,8 @@ import { harnessAdapter, harnessModels, readyModels, usableHarness } from "./reg
 /** Opens the newest chat in a bot's folder, the one OMP would open, so a bot keeps its memory when its harness changes. */
 export async function openBotChat(choice: ModelSelection, directory: string, cwd: string, options: Pick<ChatClientOptions, "instructions" | "builtins" | "access">) {
   const harness = usableHarness(choice.harness) as Exclude<HarnessId, "omp">;
-  const known = (await readyModels(harness)).find(row => row.provider === choice.provider && row.id === choice.model);
+  const known = (await readyModels(harness)).find(row => row.provider === choice.provider && (row.id === choice.model || (harness === "ryoni" && !choice.model)));
+  if (harness === "ryoni" && !known) throw new OmpError("Choose an available model in Bot settings.");
   const model = known ?? (choice.model ? { provider: choice.provider, id: choice.model } : await firstModel(harness));
   if (!model) throw new OmpError("Choose an available model in Bot settings.");
   const files = await Promise.all((await readdir(directory)).filter(name => name.endsWith(".jsonl")).map(async name => {

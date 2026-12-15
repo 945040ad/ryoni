@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
-# Probe the installed OMP runtime over the same RPC interface as project chats.
+# Probe the packaged SDK and the installed OMP runtime offline.
 # The isolated shells expand their own profile variables.
 # shellcheck disable=SC2016
 set -euo pipefail
 app=$(realpath -- "$1")
 work=$2
+# Import from the installed tree, including the SDK's hidden provider manifest.
+(
+  cd "$app/engine/dist"
+  [[ ! -e ../node_modules/.bin/pi ]]
+  env -i HOME="$HOME" PATH=/usr/bin:/bin "$app/runtime/node" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { ModelRuntime, createAgentSession, loadSkills } from "@earendil-works/pi-coding-agent";
+import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+const catalog = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
+assert.equal(typeof createAgentSession, "function");
+assert.ok(catalog.getModels("openai").length > 0);
+const native = loadSkills({ cwd: process.cwd(), includeDefaults: false, skillPaths: ["../skills-native"] });
+assert.deepEqual(native.diagnostics, []);
+assert.deepEqual(native.skills.map(skill => skill.name).sort(), [
+  "ponytail", "superpowers", "systematic-debugging", "test-driven-development", "verification-before-completion", "wayfinder",
+]);
+JS
+)
 cd "$work/example"
 git init -q
 touch "sample file.txt"

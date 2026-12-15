@@ -37,11 +37,11 @@ function items(entries: ChatEntry[]): Item[] {
 
 /** What a harness that just joined needs to know: the first request, the latest exchange, then as much as fits, newest first.
  *  What was said goes in before what the tools printed. */
-export function handover(entries: ChatEntry[], chatId: string, returning: boolean) {
+export function handover(entries: ChatEntry[], chatId: string, returning: boolean, maxBytes = budget) {
   const all = items(entries);
   if (!all.length) return "";
   const keep = new Set<number>();
-  let left = budget;
+  let left = Math.min(budget, maxBytes);
   const add = (index: number) => {
     const item = all[index];
     if (!item || keep.has(index)) return;

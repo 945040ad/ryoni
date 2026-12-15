@@ -39,7 +39,7 @@ const fixture = looks => `
 
 test("Ryoni wears the desktop's Material look by default and its own when turned off", async t => {
   const home = await mkdtemp(join(tmpdir(), "ryoku-native-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
   const entry = join(import.meta.dirname, "ryoku-native-test-entry.tsx");
   const source = fixture({ dark: look(home, "dark"), light: look(home, "light") });
   await build({

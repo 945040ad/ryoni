@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
+import { engineHome } from "../../paths";
+import { rememberSecret } from "../../secret-mask";
+import { record, string, type Choice, type HarnessProbe } from "../adapter";
+import { OmpError } from "../omp/client";
+
+// Resolve from the engine's own node_modules at runtime. Keep SDK startup out of unrelated chats.
+const coding = "@earendil-works/pi-coding-agent", ai = "@earendil-works/pi-ai";
+export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => import(coding);
+const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => import(ai);
+
+export const agentDir = join(engineHome, "harness", "ryoni");
+const file = join(agentDir, "providers.json");
+type Change = Extract<HarnessRequest, { op: "harness-connect" | "harness-disconnect" }>;
+type Providers = Partial<Record<Exclude<RyoniProvider, "local">, string>> & { local?: { baseUrl: string; model: string; contextWindow: number } };
+const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
+let revision = 0;
+export const providerRevision = () => revision;
+
+function validate(provider: string, value: unknown) {
+  if (!Object.hasOwn(ryoniProviders, provider)) throw new OmpError("Choose a Ryoni provider.");
+  if (provider === "local") {
+    const { baseUrl, model, contextWindow = 32768 } = record(value);
+    if (typeof contextWindow !== "number" || !Number.isSafeInteger(contextWindow) || contextWindow < 4096 || contextWindow > 1048576)
+      throw new OmpError("Enter a context window between 4,096 and 1,048,576 tokens.");
+    const url = typeof baseUrl === "string" && baseUrl.length <= 2048 && URL.parse(baseUrl);
+    if (!url || !["http:", "https:"].includes(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+        || url.username || url.password || url.search || url.hash) throw new OmpError("Enter a local server URL such as http://localhost:11434/v1.");
+    if (typeof model !== "string" || !/^[^\s\x00-\x1f\x7f]{1,240}$/.test(model)) throw new OmpError("Enter the model ID from your local server.");
+    return { baseUrl: url.href.replace(/\/+$/, ""), model, contextWindow };
+  }
+  if (typeof value !== "string" || !/^[!-~]{6,8192}$/.test(value)) throw new OmpError("Enter a valid API key.");
+  rememberSecret(value);
+  return value;
+}
+
+function readProviders(): Providers {
+  try {
+    const data = JSON.parse(readFileSync(file, "utf8"));
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+    return Object.fromEntries(Object.entries(data).map(([id, value]) => [id, validate(id, value)]));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new OmpError("Ryoni could not read its saved providers. Check the provider file and its permissions.");
+  }
+}
+
+export function changeProvider(request: Change) {
+  const { provider } = request;
+  if (request.id !== "ryoni" || typeof provider !== "string" || !Object.hasOwn(ryoniProviders, provider)) throw new OmpError("Choose a Ryoni provider.");
+  const config = readProviders();
+  if (request.op === "harness-disconnect") delete config[provider];
+  else Object.assign(config, { [provider]: validate(provider, provider === "local" ? request : string(request.apiKey)?.trim()) });
+  const tmp = file + "." + randomUUID();
+  try {
+    mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+    writeFileSync(tmp, JSON.stringify(config), { mode: 0o600, flag: "wx", flush: true });
+    renameSync(tmp, file);
+    revision++;
+  } catch { throw new OmpError("Could not save Ryoni’s providers. Check file permissions and disk space."); }
+  finally { rmSync(tmp, { force: true }); }
+}
+
+async function runtime(config: Providers) {
+  const [{ ModelRuntime }, { InMemoryCredentialStore }] = await Promise.all([loadSdk(), loadModels()]);
+  const models = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
+  if (config.local) {
+    const { baseUrl, model, contextWindow } = config.local;
+    // OpenAI-compatible clients require a nonempty key even on unauthenticated loopback servers.
+    models.registerProvider("local", { baseUrl, api: "openai-completions", apiKey: "ryoni-local",
+      models: [{ id: model, name: model, input: ["text"], reasoning: false, contextWindow, maxTokens: Math.min(4096, Math.floor(contextWindow / 8)),
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+  }
+  return models;
+}
+
+const preferred = { openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
+  openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash" };
+
+export async function probe(): Promise<HarnessProbe> {
+  try {
+    const config = readProviders(), connections = providerIds(config);
+    if (!connections.length) return { installed: true, connections, models: [] };
+    const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
+    const models = connections.flatMap(provider => {
+      const first = provider === "local" ? config.local?.model : preferred[provider];
+      return catalog.getModels(provider).map(model => ({
+        provider, id: model.id, name: model.name, context: model.contextWindow,
+        efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
+        effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
+      })).sort((a, b) => Number(b.id === first) - Number(a.id === first));
+    });
+    return { installed: true, connections, models };
+  } catch (error) {
+    return { installed: true, models: [], problem: error instanceof OmpError ? error.message : "The built-in harness could not load. Update or reinstall Ryoni." };
+  }
+}
+
+export async function selectedModel(choice?: Choice, effort?: string) {
+  const config = readProviders();
+  const provider = providerIds(config).find(id => id === choice?.provider);
+  if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Harnesses › Ryoni and choose a model.");
+  const modelRuntime = await runtime(config);
+  const model = modelRuntime.getModel(provider, choice.id);
+  if (!model) throw new OmpError("Choose an available model for Ryoni.");
+  if (provider !== "local") await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
+  else if (model.contextWindow < 32768) {
+    // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
+    // headroom on loopback. Only the transport sees the adjustment, never compaction.
+    const stream = modelRuntime.streamSimple.bind(modelRuntime);
+    modelRuntime.streamSimple = (target, context, options) => stream(target.provider === "local"
+      ? { ...target, contextWindow: target.contextWindow + 4096 - Math.floor(target.contextWindow / 8) } : target, context, options);
+  }
+  const { getSupportedThinkingLevels, clampThinkingLevel } = await loadModels();
+  const thinkingLevel = model.reasoning ? getSupportedThinkingLevels(model).find(level => level === effort) ?? clampThinkingLevel(model, "medium") : "off";
+  return { model, modelRuntime, thinkingLevel };
+}

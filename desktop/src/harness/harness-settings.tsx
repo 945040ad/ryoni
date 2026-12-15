@@ -8,12 +8,14 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { HarnessMark } from "../ui/harness-mark";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
-import { harnessIds, harnessNames, type HarnessId, type HarnessStatus } from "./harness-api";
+import { harnessIds, harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
+import { RyoniConnections } from "./ryoni-connections";
 import { useHarnesses } from "./use-harnesses";
 import "./harness-settings.css";
 
 const about: Record<HarnessId, string> = {
   omp: "Comes with Ryoni. Works with any provider and is the only one with goals.",
+  ryoni: "Built in. Bring your own API key or use a local model.",
   claude: "Anthropic’s coding agent, with your Claude account.",
   codex: "OpenAI’s coding agent, with your ChatGPT account.",
   opencode: "Open source, works with any provider.",
@@ -32,22 +34,27 @@ function Command({ children }: { children: string }) {
 function facts(row: HarnessStatus) {
   if (!row.installed) return "Not installed";
   const models = row.models.length;
-  return [row.version, row.account ?? (row.signedIn && (row.id === "claude" || row.id === "codex") ? "Signed in" : undefined), models ? `${models} ${models === 1 ? "model" : "models"}` : undefined].filter(Boolean).join(" · ");
+  const account = row.id === "ryoni" ? row.connections?.map(id => ryoniProviders[id]).join(", ")
+    : row.account ?? (row.signedIn && (row.id === "claude" || row.id === "codex") ? "Signed in" : undefined);
+  return [row.version, account, models ? `${models} ${models === 1 ? "model" : "models"}` : undefined].filter(Boolean).join(" · ");
 }
 
 export function HarnessSettings({ call, shared, changeShared, openAccounts, openOmp }: {
   call: EngineCall; shared: ModelSelection; changeShared: (patch: Partial<ModelSelection>) => void; openAccounts: () => void; openOmp: () => void;
 }) {
   const { harnesses, defaultHarness, request } = useHarnesses(call);
-  const [busy, setBusy] = useState<HarnessId | "refresh" | "default">();
+  const [busy, setBusy] = useState<HarnessId | "refresh" | "default" | "providers">();
+  const [providersOpen, setProvidersOpen] = useState(false);
   const [error, setError] = useState("");
   // Someone who just installed or signed in to one elsewhere comes here to see it.
   useEffect(() => { void request({ op: "harnesses", refresh: true }); }, [request]);
-  async function run(what: HarnessId | "refresh" | "default", action: Parameters<typeof request>[0], failed: string) {
+  async function run(what: NonNullable<typeof busy>, action: Parameters<typeof request>[0], failed: string) {
     setBusy(what);
     setError("");
-    if (!await request(action)) setError(failed);
+    const ok = await request(action).catch(() => false);
+    if (!ok) setError(failed);
     setBusy(undefined);
+    return ok;
   }
   const usable = harnesses.filter(row => row.installed && row.enabled);
 
@@ -56,7 +63,11 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
       <div className="field settings-row"><span>New chats use<small>You can switch in the middle of a chat. The new one reads what was said so far.</small></span>
         <ChoiceSelect aria-label="New chats use" value={defaultHarness} disabled={!harnesses.length || !!busy}
           onValueChange={id => void run("default", { op: "harness-default", id: id as HarnessId }, "Could not change what new chats use.")}>
-          {usable.map(row => <option key={row.id} value={row.id}>{harnessNames[row.id]}</option>)}
+          {usable.map(row => {
+            const needsSetup = row.id === "ryoni" && !row.models.length;
+            return <option key={row.id} value={row.id} disabled={needsSetup}
+              data-detail={needsSetup ? "Add a provider first" : undefined}>{harnessNames[row.id]}</option>;
+          })}
         </ChoiceSelect></div>
     </SettingsGroup>
     <div className="harness-list-head"><h2>On this computer</h2>
@@ -76,13 +87,17 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
           {row.id === "little-coder" && row.installed && row.enabled && <p className="harness-next">Add your models in <code>~/.config/little-coder/models.json</code></p>}
         </div>
         <span className="harness-actions">
+          {row.id === "ryoni" && <Button size="sm" variant="outline" aria-expanded={providersOpen}
+            disabled={!!busy} onClick={() => setProvidersOpen(!providersOpen)}>Providers</Button>}
           {row.id === "omp" ? <><Button size="sm" variant="ghost-muted" onClick={openAccounts}>Accounts</Button><Button size="sm" variant="ghost-muted" onClick={openOmp}>Settings</Button></>
-            : !row.installed ? <Button size="sm" variant="outline" disabled={!!busy} title={row.install}
+            : !row.installed && row.id !== "ryoni" ? <Button size="sm" variant="outline" disabled={!!busy} title={row.install}
               onClick={() => void run(row.id, { op: "harness-install", id: row.id }, `${harnessNames[row.id]} did not install.`)}>
               <DownloadSimpleIcon /> {busy === row.id ? "Installing…" : "Install"}</Button>
             : <Switch aria-label={`Use ${harnessNames[row.id]}`} checked={row.enabled} pending={busy === row.id ? "saving" : undefined} aria-disabled={!!busy}
               onCheckedChange={enabled => { if (!busy) void run(row.id, { op: "harness-enable", id: row.id, enabled }, `Could not change ${harnessNames[row.id]}.`); }} />}
         </span>
+        {row.id === "ryoni" && providersOpen && <RyoniConnections row={row} busy={!!busy}
+          change={action => run("providers", action, `Could not ${action.op === "harness-connect" ? "save" : "remove"} this Ryoni provider.`)} />}
       </div>)}
     </SettingsGroup>
     <section className="settings-subsection" aria-labelledby="shared-model-heading">

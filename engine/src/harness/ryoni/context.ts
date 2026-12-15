@@ -1,0 +1,94 @@
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { Message } from "@earendil-works/pi-ai";
+
+// The SDK defaults reserve 16K and keep 20K, more than many local models can hold.
+export function sessionSettings(window: number) {
+  const quarter = Math.floor(window / 4);
+  return {
+    cacheWarming: "off" as const,
+    compaction: { enabled: true, reserveTokens: Math.min(16384, quarter), keepRecentTokens: Math.min(20000, quarter) },
+  };
+}
+
+function excerpt(text: string, bytes: number) {
+  if (Buffer.byteLength(text) <= bytes) return text;
+  const note = "\n[… shortened by Ryoni. Request a narrower range for more. …]\n";
+  const data = Buffer.from(text);
+  const half = Math.floor((bytes - Buffer.byteLength(note)) / 2);
+  let start = half, end = data.length - half;
+  while ((data[start] & 0xc0) === 0x80) start--;
+  while ((data[end] & 0xc0) === 0x80) end++;
+  return data.toString("utf8", 0, start) + note + data.toString("utf8", end);
+}
+
+export function limitToolText(text: string, window: number) {
+  return excerpt(text, Math.min(48000, Math.floor(window / 2)));
+}
+
+// Keep the SDK's argument schemas and validation. Omit redundant descriptions on the smallest models.
+const brief = new Map([
+  ["read", "Read a file by line range."], ["ls", "List a directory."],
+  ["edit", "Apply exact, unique, non-overlapping replacements to the original file."],
+  ["write", "Create or overwrite the entire file."], ["bash", "Run a shell command in the workspace."],
+  ["ryoni_prowl", "Search project code. Start with context, then find or references."],
+  ["task", "Run up to three read-only reviews in parallel on this model."],
+]);
+
+// Project only the request. Keep the complete call/result pairs and leave saved history untouched.
+function compactTools(messages: Message[], window: number): Message[] {
+  const reads = new Map<string, string>();
+  for (const message of messages) if (message.role === "assistant") {
+    for (const call of message.content) if (call.type === "toolCall" && call.name === "read") {
+      const { path, offset, limit } = call.arguments;
+      if (typeof path === "string") reads.set(call.id, JSON.stringify([path, offset, limit]));
+    }
+  }
+  let remaining = window;
+  const seen = new Map<string, string>();
+  const result = messages.slice();
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (window < 8192 && message.role === "system" && message.toolsAdded) {
+      result[i] = { ...message, toolsAdded: message.toolsAdded.map(tool =>
+        brief.has(tool.name) ? { ...tool, description: brief.get(tool.name)! } : tool) };
+    }
+    if (message.role !== "toolResult") continue;
+    const key = message.toolName === "read" && !message.isError && reads.get(message.toolCallId);
+    const body = key && message.content.length === 1 && message.content[0].type === "text" ? message.content[0].text : undefined;
+    if (key && body && seen.get(key) === body) {
+      result[i] = { ...message, content: [{ type: "text", text: "[Superseded by a later read of the same range.]" }] };
+      continue;
+    }
+    if (key && body) seen.set(key, body);
+    result[i] = { ...message, content: message.content.map(part => {
+      if (part.type !== "text") return part;
+      const text = excerpt(part.text, Math.max(256, remaining));
+      remaining -= Buffer.byteLength(text);
+      return { ...part, text };
+    }) };
+  }
+  return result;
+}
+
+export function projectNotes(instructions: string, window: number) {
+  const limit = Math.floor(window / 4);
+  return instructions.replace(/<ryoni-memory>([\s\S]*)<\/ryoni-memory>/, (block, notes: string) =>
+    Buffer.byteLength(notes) <= limit ? block
+      : "<ryoni-memory>Partial notes. Use ryoni_memory to read a scope.\n" + excerpt(notes, limit) + "</ryoni-memory>");
+}
+
+// Keep the original path and explicitly ask for the missing rules before editing.
+export function projectFiles(files: { path: string; content: string }[], window: number) {
+  if (!files.length) return files;
+  const limit = Math.max(512, Math.floor(window / (window < 8192 ? 4 : 2) / files.length));
+  return files.map(({ path, content }) => ({
+    path, content: Buffer.byteLength(content) > limit
+      ? "Partial project instructions. Read the rest from this file in ranges before editing.\n" + excerpt(content, limit) : content,
+  }));
+}
+
+export function setupContext(session: AgentSession, window: number) {
+  if (window > 32768) return;
+  const convert = session.agent.convertToLlm;
+  session.agent.convertToLlm = async messages => compactTools(await convert(messages), window);
+}

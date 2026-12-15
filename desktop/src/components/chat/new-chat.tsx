@@ -47,17 +47,28 @@ export function useNewChat(call: EngineCall, active: boolean) {
   }, [call, showOmpDefault]);
 
   const fallback = status?.models.find(row => row.default) ?? status?.models[0];
-  const model = choice?.model ?? (harness === "omp" ? ompDefault : fallback && {
-    provider: fallback.provider, id: fallback.id, name: fallback.name, thinking: fallback.efforts, thinkingLevel: fallback.effort,
+  // Keep the first provider shown for this draft, even if a refresh reorders the catalog.
+  const [pinned, setPinned] = useState<typeof fallback>();
+  const pin = active && harness === "ryoni" && !choice?.model;
+  useEffect(() => {
+    setPinned(previous => pin ? previous ?? fallback : undefined);
+  }, [pin, fallback]);
+  const shown = pin && pinned ? pinned : fallback;
+  const model = choice?.model ?? (harness === "omp" ? ompDefault : shown && {
+    provider: shown.provider, id: shown.id, name: shown.name, thinking: shown.efforts, thinkingLevel: shown.effort,
   });
+  // Removing a provider must not silently send a saved draft to another one.
+  const missingModel = harness === "ryoni" && status?.enabled && !status.models.some(row => row.provider === model?.provider && row.id === model.id);
+  const target = harness === "ryoni" ? model : choice?.model;
   const start = (cwd?: string) => call({
     op: "omp-chat-new", cwd, harness,
-    model: choice?.model && { provider: choice.model.provider, id: choice.model.id, name: choice.model.name },
+    model: target && { provider: target.provider, id: target.id, name: target.name },
     thinkingLevel: choice?.effort,
   });
   return {
     harnesses, harness, model, start,
-    ready: !!status?.installed && status.enabled,
+    ready: !!status?.installed && status.enabled && !missingModel,
+    missingModel,
     custom: !!choice?.model,
     choose: (id: HarnessId) => setChoice({ harness: id }),
     pick: (row: OmpModelRow) => setChoice({ harness, model: row }),

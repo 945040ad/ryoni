@@ -41,7 +41,7 @@ const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
-let conversationHost: { preamble: (cwd: string) => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
+let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
 const publicEntry = (entry: Entry): OmpChat => { const { path: _path, ...chat } = withHarness(entry); return chat; };
@@ -68,7 +68,7 @@ function closeSession(session: Session) {
 
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
 
-export function exposeOmpConversationTools(preamble: (cwd: string) => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
+export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
@@ -407,7 +407,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   if (!exists && recovery) throw new OmpError("The interrupted conversation is no longer available.");
   // A startup resume pauses any journaled goal. Merely inspecting an imported chat must never run it.
   let resumed = !!exists;
-  const client = fresh ?? (harness !== "omp" ? await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd) ?? "") : undefined) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
+  const client = fresh ?? (harness !== "omp" ? await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd, harness) ?? "") : undefined) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
     if (!exists || recovery) throw error;
     resumed = false;
     return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble(cwd)] : []),
@@ -545,11 +545,19 @@ async function changeHarness(chatId: string, harness: HarnessId, model?: OmpChat
 
 type ModelChange = Extract<OmpChatRequest, { op: "omp-chat-model" | "omp-chat-thinking" }>;
 
+async function checkRyoniModel(model?: OmpChatModel) {
+  const models = await readyModels("ryoni");
+  if (!models.length || (model && !models.some(row => row.provider === model.provider && row.id === model.id))) {
+    throw new OmpError("Choose an available model or connect a provider in Settings › Harnesses › Ryoni.");
+  }
+}
+
 async function changeModel(request: ModelChange) {
   const { chatId } = request;
   const model = request.op === "omp-chat-model" ? nativeModel(request.model) : undefined;
   if (request.op === "omp-chat-model" && !model) throw new OmpError("Choose a provider and model.");
   const harness = request.op === "omp-chat-model" ? request.model.harness ?? harnessOf(chatId) : harnessOf(chatId);
+  if (harness === "ryoni" && model) await checkRyoniModel(model);
   if (harness !== harnessOf(chatId)) await changeHarness(chatId, harness, model);
   async function apply(refresh = false) {
     const session = await connect(chatId, refresh);
@@ -560,9 +568,8 @@ async function changeModel(request: ModelChange) {
         throw new OmpError("Wait for the current reply before switching models.");
       }
       const chosen = await session.client.request<unknown>("set_model", { ...modelKey(model), role: copy(request.role, 100),
-        thinkingLevel: request.role ? copy(request.thinkingLevel, 40) : undefined });
+        thinkingLevel: request.role || session.harness === "ryoni" ? copy(request.thinkingLevel, 40) : undefined });
       session.detail.model = nativeModel(chosen) ?? session.detail.model ?? model;
-      if (session.harness !== "omp") await updateChatHarness(session.entry.id, { model: session.detail.model, effort: request.thinkingLevel ?? session.detail.thinking });
     } else if (request.op === "omp-chat-thinking") {
       if (!session.detail.levels?.includes(request.level)) {
         await syncState(session);
@@ -570,11 +577,10 @@ async function changeModel(request: ModelChange) {
       }
       await session.client.request("set_thinking_level", { level: request.level });
       session.detail.thinking = request.level;
-      if (session.harness !== "omp") await updateChatHarness(session.entry.id, { effort: request.level });
     }
     session.detail.error = undefined;
     await syncState(session).catch(error => { if (error instanceof OmpDisconnected) throw error; });
-    if (session.harness === "omp" && !session.detail.messages.length) {
+    if (session.harness !== "omp" || !session.detail.messages.length) {
       await updateChatHarness(chatId, { model: session.detail.model, effort: session.detail.thinking });
     }
     return { ompChat: await getDetail(session.entry.id) };
@@ -665,6 +671,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
 export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness(), model?: OmpChatModel, effort?: string) {
   const path = await projectDirectory(cwd);
   if (harness !== "omp") {
+    if (harness === "ryoni") await checkRyoniModel(model);
     const entry = await newHarnessEntry(path, title, usableHarness(harness) as Exclude<HarnessId, "omp">, model, effort);
     rememberOmpChat(entry);
     return publicEntry(entry);
@@ -707,7 +714,8 @@ async function harnessPicker(harness: HarnessId, query: unknown, chatId?: string
   const words = (copy(query, 250) ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const own = chatId ? chatHarness(chatId) : undefined;
   const all = harnessModels(harness).length ? harnessModels(harness) : await readyModels(harness);
-  const rows = all.filter(row => words.every(word => `${row.provider}/${row.id} ${row.name ?? ""}`.toLowerCase().includes(word)))
+  const provider = harness === "ryoni" && words[0]?.endsWith("/") ? words.shift()!.slice(0, -1) : undefined;
+  const rows = all.filter(row => (!provider || row.provider === provider) && words.every(word => `${row.provider}/${row.id} ${row.name ?? ""}`.toLowerCase().includes(word)))
     .map(({ provider, id, name, efforts, effort }): OmpModelRow => {
       const current = own?.model?.id === id && own.model.provider === provider;
       return { provider, id, name, harness, thinking: efforts, thinkingLevel: current ? own?.effort ?? effort : effort, current };

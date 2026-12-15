@@ -10,6 +10,11 @@
 .harness-row code { font-size: 11px; color: var(--ink); overflow-wrap: anywhere; }
 .harness-command { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; vertical-align: bottom; }
 .harness-actions { display: flex; align-items: center; gap: 4px; }
+.ryoni-connections { grid-column: 1 / -1; min-width: 0; display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.ryoni-connections > .field { flex: 1 1 160px; }
+.ryoni-connections .choice-select { min-height: 34px; }
+.ryoni-connections > .harness-actions { min-height: 34px; }
+.ryoni-connections > p { flex-basis: 100%; overflow-wrap: anywhere; }
 .shared-notes { display: grid; gap: 10px; }
 .shared-notes-scope { display: flex; flex-wrap: wrap; gap: 3px; }
 .shared-notes textarea { display: block; width: 100%; min-height: 132px; padding: 12px 15px; resize: vertical; background: transparent; color: var(--ink); font-size: 13px; line-height: 1.55; outline: 0; }
@@ -18,6 +23,6 @@
 .shared-notes-foot > span:last-child { display: flex; gap: 4px; }
 @media (max-width: 560px) {
   .harness-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .harness-actions { grid-column: 2; }
+  .harness-row > .harness-actions { grid-column: 2; }
   .harness-facts { display: block; margin-inline-start: 0; }
 }

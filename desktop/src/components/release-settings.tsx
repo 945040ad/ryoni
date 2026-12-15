@@ -55,7 +55,7 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean) => void
       <div className="welcome-copy">
         <h1 id="welcome-title">Meet Controller</h1>
         <p>Tell Controller what you want to get done. It can build your team, assign tasks and schedule work.</p>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />OMP with Prowl search and RTK summaries</div>
+        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Ryoni and OMP with Prowl search and RTK summaries</div>
         <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Starter skills, including Ponytail</div>
         <UpdateSwitch value={auto} set={set} busy={busy} />
         {error && <p role="alert">Couldn’t save preferences on this device. Check storage and try again.</p>}
@@ -102,7 +102,7 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
       <div className="field settings-row"><span>Prowl {info?.prowl && "v" + info.prowl}<small>Code search and indexing · Updates with Ryoni</small></span></div>
       {info?.rtk && <div className="field settings-row">
         <label htmlFor="prefer-rtk">Prefer RTK v{info.rtk}
-          <small>{info.rtkDisabled ? "Disabled by RTK_DISABLED on this device." : "Suggest shorter Git and test output in new agent sessions."}</small>
+          <small>{info.rtkDisabled ? "Disabled by RTK_DISABLED on this device." : "Ryoni shortens supported Git and test output automatically. Other agents get a suggestion."}</small>
           {info.usage && <small>{info.usage.commands.toLocaleString()} {info.usage.commands === 1 ? "command" : "commands"} · Estimated {info.usage.saved.toLocaleString()} tokens saved locally</small>}
         </label>
         <Switch id="prefer-rtk" checked={preferRtk && !info.rtkDisabled} disabled={info.rtkDisabled} onCheckedChange={setRtk} />

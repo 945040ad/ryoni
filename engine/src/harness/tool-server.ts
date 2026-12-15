@@ -22,7 +22,8 @@ function port() {
   });
 }
 
-export async function offerTools(owner: ToolOwner) {
+export async function offerTools(owner: ToolOwner, direct = false) {
+  if (direct) return { owner, url: "", token: "", stop() {} };
   const id = randomUUID(), token = randomBytes(32).toString("base64url");
   owners.set(id, { key: Buffer.from(token), owner });
   return { url: `http://127.0.0.1:${await port()}/${id}`, token, stop: () => { owners.delete(id); } };
