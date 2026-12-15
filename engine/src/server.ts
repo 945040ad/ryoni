@@ -513,7 +513,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
     case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });
     case "ryoku-native": case "ryoku-style-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
-    case "ryoport-installers": case "ryoport-guest":
+    case "ryoport-installers": case "ryoport-guest": case "ryoport-inventory": case "ryoport-preview": case "ryoport-confirm":
       return result(await ryoportRequest(request, ryoportEnabled(), ryoportSource()));
     case "visual-browser-inspect": case "visual-browser-state": case "visual-browser-action":
       return result(await visualBrowserRequest(request, browserPreferences()));

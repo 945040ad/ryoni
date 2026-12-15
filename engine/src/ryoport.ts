@@ -11,6 +11,7 @@ import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
 import { approveConversationAction } from "./conversation-approvals";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
+import { confirmTarget, previewTarget, runTarget, ryoportInventory, targetPlan } from "./ryoport-targets";
 import { guardMachineStorage, guestCommand, guestLogin, machineIdentity, nativeMachine, runGuestCommand, type GuestCommand, type NativeMachine } from "./ryoport-guest";
 
 const isoDirectory = join(engineHome, "iso-builds");
@@ -25,7 +26,7 @@ type Origin = ConversationApproval["origin"] & { cwd: string };
 const catalogKey = /^[a-z0-9][a-z0-9_.-]{0,62}$/i;
 const capacity = /^[1-9][0-9]{0,4}[MG]$/;
 
-export const ryoportGuide = `Use ryoni_ryoport for local virtual machines whenever the tool is available. Start headless by default. For isolated CLI work, package installs, TUI checks, and tests, use an instant cloud VM and guest-exec over the machine's Ryoport SSH connection. Instant machines keep changes across restarts by default. Use disposable:true to discard writes from the first boot on shutdown. Ryoport keeps the machine entry for later use. Use tty:true with scripted stdin for short TUI runs. Request screen or console when the user wants to see or build a graphical interface, or when an installer needs visual interaction. Tell the user why you need a visual view and wait for their approval in Ryoni. Inspect a machine to learn its provisioning defaults and SSH readiness. Use Ryoport's managed SSH identity through guest-exec. Never ask the user to copy a private key. Use installers then install for an OS installation image, or import a local ISO. These prepare the VM. Boot it and complete any image-specific installer separately. Configuration, rename, resize, and removal require a stopped machine. Jobs return an ID. Check jobs and verify completion before continuing. Before actions that need an owner decision, tell the user what you are requesting and that Approve once or Deny appears in Ryoni. Respect denial, and explain if you need the user to act in a guest installer or sign-in screen.`;
+export const ryoportGuide = `Use ryoni_ryoport for local virtual machines, RyoSSH servers and containers. Use inventory to list configured server aliases and local containers without contacting servers. RyoSSH is Ryoport’s SSH interface. Use ping to check an alias’s SSH port or connect to open a terminal for the user. Both show the exact command for owner approval. Use saved aliases only. A terminal launch does not confirm a login. For VMs, use list. Start headless by default. For isolated CLI work, package installs, TUI checks, and tests, use an instant cloud VM and guest-exec over the machine's Ryoport SSH connection. Instant machines keep changes across restarts by default. Use disposable:true to discard writes from the first boot on shutdown. Ryoport keeps the machine entry for later use. Use tty:true with scripted stdin for short TUI runs. Request screen or console when the user wants to see or build a graphical interface, or when an installer needs visual interaction. Tell the user why you need a visual view and wait for their approval in Ryoni. Inspect a machine to learn its provisioning defaults and SSH readiness. Use Ryoport's managed SSH identity through guest-exec. Never ask the user to copy a private key. Use installers then install for an OS installation image, or import a local ISO. These prepare the VM. Boot it and complete any image-specific installer separately. Configuration, rename, resize, and removal require a stopped machine. Jobs return an ID. Check jobs and verify completion before continuing. Before actions that need an owner decision, tell the user what you are requesting and that Approve once or Deny appears in Ryoni. Respect denial, and explain if you need the user to act in a guest installer or sign-in screen.`;
 
 function name(value: unknown) {
   if (typeof value !== "string" || !machineName.test(value)) throw new OmpError("Use a machine name with letters, numbers, dots, hyphens, or underscores.");
@@ -324,6 +325,9 @@ export async function ryoportRequest(request: RyoportRequest, enabled: boolean, 
   await loadJobs();
   switch (request.op) {
     case "ryoport-fleet": return fleet(source);
+    case "ryoport-inventory": return { ryoportInventory: await ryoportInventory() };
+    case "ryoport-preview": return { ryoportPreview: await previewTarget(request.action, request.name) };
+    case "ryoport-confirm": return { ryoportResult: await confirmTarget(request.id) };
     case "ryoport-installers": return { ryoportInstallers: await installers() };
     case "ryoport-guest": return { ryoportGuest: await guestLogin(await nativeMachine(name(request.name))) };
     case "ryoport-open": await openRyoport(request.name === undefined ? undefined : name(request.name)); return {};
@@ -340,11 +344,11 @@ export async function ryoportRequest(request: RyoportRequest, enabled: boolean, 
 
 export function ryoportTool(origin: () => Origin, enabled: () => boolean, source: () => string | undefined): HostTool {
   return {
-    name: "ryoni_ryoport", label: "Ryoport machines", loadMode: "essential",
-    description: "Manage local Ryoport Quickemu VMs. Use help for workflows, inspect for the selected VM's login defaults, catalog for instant cloud images, and installers for OS installation media. Start is headless. Use guest-exec for isolated CLI and TUI work, screen for a visual frame, and jobs to check background operations. Owner approval applies to mutations and guest interaction.",
+    name: "ryoni_ryoport", label: "Ryoport", loadMode: "essential",
+    description: "Use inventory for RyoSSH aliases and local containers. Use ping to check an SSH port or connect to launch a terminal with owner approval. Manage local Ryoport Quickemu VMs. Use help for workflows, inspect for the selected VM's login defaults, catalog for instant cloud images, and installers for OS installation media. Start is headless. Use guest-exec for isolated CLI and TUI work, screen for a visual frame, and jobs to check background operations. Owner approval applies to mutations and guest interaction.",
     parameters: { type: "object", required: ["action"], additionalProperties: false, properties: {
-      action: { type: "string", enum: ["help", "list", "inspect", "catalog", "installers", "jobs", "screen", "console", "key", "click", "guest-exec", "instant", "install", "import", "start", "stop", "edit", "rename", "resize", "remove", "build"] },
-      name: { type: "string", description: "Existing machine name or a new name for instant/import" },
+      action: { type: "string", enum: ["help", "inventory", "ping", "connect", "list", "inspect", "catalog", "installers", "jobs", "screen", "console", "key", "click", "guest-exec", "instant", "install", "import", "start", "stop", "edit", "rename", "resize", "remove", "build"] },
+      name: { type: "string", description: "RyoSSH alias for ping/connect, existing VM name or a new name for instant/import" },
       os: { type: "string", description: "Catalog OS ID. For installers, omit to list OS families." },
       disposable: { type: "boolean", description: "For instant only. Discard disk writes from the first boot on shutdown. Default false." },
       release: { type: "string" }, edition: { type: "string" }, path: { type: "string" }, variant: { type: "string", enum: ["plain", "cachyos"] },
@@ -364,6 +368,18 @@ export function ryoportTool(origin: () => Origin, enabled: () => boolean, source
       await loadJobs();
       const { action } = input;
       if (action === "help") return ryoportGuide;
+      if (action === "inventory") {
+        const inventory = await ryoportInventory();
+        return JSON.stringify({ ...inventory, servers: inventory.servers.map(({ alias, port }) => ({ alias, port })),
+          containers: inventory.containers.map(({ name, state, health, ports }) => ({ name, state, health, ports })) });
+      }
+      if (action === "ping" || action === "connect") {
+        const plan = await targetPlan(action, input.name);
+        await approveConversationAction({ action: "ryoport", origin: origin(), target: plan.name,
+          detail: plan.description, ryoportCommand: plan.command.join(" ") }, signal);
+        if (!enabled()) throw new OmpError("Ryoport integration has been turned off.");
+        return JSON.stringify(await runTarget(plan, signal));
+      }
       if (action === "list") return JSON.stringify(await machines());
       if (action === "catalog") return JSON.stringify(await catalog());
       if (action === "installers") {

@@ -64,7 +64,7 @@ const sections: SettingsDestination[] = [
   { id: "about", label: "About", icon: InfoIcon, group: "Ryoni", keywords: "version update OMP RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
 ];
 const ryokuSection: SettingsDestination = { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon,
-  keywords: "appearance native shell ryoport instant virtual machine iso installer testing agent desktop control CLI prompt harness" };
+  keywords: "appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness" };
 
 type AppPreferences = Pick<Workspace, "theme" | "preferences">;
 
@@ -143,7 +143,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               void window.ryoni?.engine({ op: "ryoku-style-settings" }).then(() => setLaunchError(false), () => setLaunchError(true));
             }}>Open Style settings</Button></div>}
           <div className="field settings-row"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
-            ? `Ryoport ${host.status.ryoport} · Show Machines in Browser and Desktop and enable agent access.`
+            ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel and enable agent access.`
             : "Ryoport is unavailable on this machine."}</small></label>
             <Switch id="ryoport-integration" checked={ryoku.machines} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
           {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku.isoSource}>{ryoku.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
@@ -153,7 +153,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
                 void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) setRyoku({ isoSource: path }); }, () => setLaunchError(true));
               }}>Choose folder</Button>
             </div></div>}
-          {host.machines && <div className="field settings-row"><span>Machine fleet<small>Use Ryoport to manage the full local fleet.</small></span>
+          {host.machines && <div className="field settings-row"><span>Ryoport<small>Manage machines, server connections and containers.</small></span>
             <Button type="button" size="sm" variant="outline" onClick={() => {
               void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(false), () => setLaunchError(true));
             }}>Open Ryoport</Button></div>}

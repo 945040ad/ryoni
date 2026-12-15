@@ -26,7 +26,7 @@ export const panelKinds: Record<PanelKind, { label: string; icon: Icon; key?: st
   agent: { label: "Subagent", icon: UsersIcon },
   side: { label: "Side chat", icon: ChatsCircleIcon, key: "S" },
   computer: { label: "Desktop", icon: MonitorIcon, key: "M" },
-  machine: { label: "Machines", icon: HardDrivesIcon, key: "V" },
+  machine: { label: "Ryoport", icon: HardDrivesIcon, key: "V" },
 };
 
 export interface RightPanelControls {
