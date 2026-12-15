@@ -51,35 +51,35 @@ export function useComposerMentions({ value, change, identity, scope, input, cal
   const [active, setActive] = useState(0);
   const [full, setFull] = useState("");
   const [lookup, setLookup] = useState<{ key: string; rows: ComposerMentionOption[] }>();
-  const scopeKind = "botId" in scope ? "botId" : "chatId";
-  const scopeId = "botId" in scope ? scope.botId : scope.chatId;
+  const scopeId = "botId" in scope ? scope.botId : "chatId" in scope ? scope.chatId : scope.cwd;
+  const search = useEffectEvent((query: string) => call({ op: "mention-search", scope, query }));
   const candidate = enabled && focused && identity && !/^\s*\//.test(value) ? /(^|[\s([{])@([^\n@]{0,100})$/u.exec(value.slice(0, caret)) : undefined;
   const query = candidate?.[2] ?? "";
-  const key = candidate ? `${identity}:${caret}:${query}` : "";
+  const key = candidate ? `${identity}:${scopeId}:${caret}:${query}` : "";
   const open = !!key && dismissed !== key;
   const options = lookup?.key === key ? lookup.rows : [];
   const selected = drafts[identity] ?? [];
 
   useEffect(() => {
-    if (!open || !scopeId) return;
+    if (!open) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const scope = scopeKind === "botId" ? { botId: scopeId } : { chatId: scopeId };
-      const reply = await call({ op: "mention-search", scope, query });
+      const reply = await search(query);
       if (!cancelled) {
         setLookup({ key, rows: reply?.mentionOptions ?? [] });
         setActive(0);
       }
     }, 110);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [call, key, open, query, scopeId, scopeKind]);
+  }, [key, open, query]);
 
   useEffect(() => {
     if (open) document.getElementById(`${menuId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, menuId, open, lookup]);
 
-  function store(refs: ComposerMentionOption[]) {
+  function store(refs: ComposerMentionOption[], moveTo?: string) {
     const next = { ...draftsRef.current };
+    if (moveTo) next[moveTo] = selected;
     if (refs.length) next[identity] = refs;
     else delete next[identity];
     draftsRef.current = next;
@@ -140,7 +140,7 @@ export function useComposerMentions({ value, change, identity, scope, input, cal
   }
 
   function paste(event: ClipboardEvent, { start, end }: ComposerSelection) {
-    if (!enabled || !scopeId || selected.length >= limit) return false;
+    if (!enabled || !identity || selected.length >= limit) return false;
     const raw = event.clipboardData?.getData("text/plain") ?? "";
     const link = parseRyoniChatLink(raw.trim());
     if (!link || link.prompt) return false;
@@ -155,7 +155,7 @@ export function useComposerMentions({ value, change, identity, scope, input, cal
 
   return {
     selected,
-    clear: () => { if (selected.length) store([]); },
+    clear: (moveTo?: string) => { if (selected.length) store([], moveTo); },
     updateCaret: setCaret,
     openFocus: (offset: number) => { setFocused(true); setCaret(offset); },
     closeFocus: () => setFocused(false),

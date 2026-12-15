@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import * as Dialog from "radix-ui/dialog";
 import {
-  ArrowLeftIcon as ArrowLeft, ArrowRightIcon as ArrowRight, CheckIcon as Check, FolderIcon as Folder,
+  CaretDownIcon, ArrowLeftIcon as ArrowLeft, ArrowRightIcon as ArrowRight, CheckIcon as Check, FolderIcon as Folder,
   FolderSimpleDashedIcon as FolderGit2, FolderMinusIcon as FolderMinus, FolderPlusIcon as FolderPlus,
   GithubLogoIcon as Github, LinkIcon as Link, ArrowsClockwiseIcon as RefreshCw,
   MagnifyingGlassIcon as Search, RectangleDashedIcon as SquareDashed,
@@ -115,14 +115,16 @@ function ProjectChoices({ entries, input, source, back }: {
   </>;
 }
 
-export function OmpProjectMenu({ projects, scope, choose, folder, clone, create, onMenuOpen, refresh, hide }: {
+export function OmpProjectMenu({ projects, scope, choose, folder, clone, create, onMenuOpen, refresh, hide, draft = false, disabled }: {
   projects: string[];
   scope: ProjectScope;
   choose: (scope: ProjectScope) => void;
   folder: () => void;
   clone: (source?: "github") => void;
   create: () => void;
-  onMenuOpen: (open: boolean) => void;
+  onMenuOpen?: (open: boolean) => void;
+  draft?: boolean;
+  disabled?: boolean;
   refresh: () => void;
   hide?: () => void;
 }) {
@@ -133,7 +135,7 @@ export function OmpProjectMenu({ projects, scope, choose, folder, clone, create,
   const sourceInput = useRef<HTMLInputElement>(null);
   const afterSources = useRef<(() => void) | null>(null);
   const menuOpen = picker || sources;
-  useEffect(() => onMenuOpen(menuOpen), [menuOpen, onMenuOpen]);
+  useEffect(() => onMenuOpen?.(menuOpen), [menuOpen, onMenuOpen]);
 
   function pick(next: ProjectScope) {
     choose(next);
@@ -156,7 +158,7 @@ export function OmpProjectMenu({ projects, scope, choose, folder, clone, create,
 
   const projectChoices: Choice[] = [
     { id: "add", label: "Add project", icon: <FolderPlus size={15} />, select: showSources, next: true },
-    { id: "all", label: "All projects", icon: <Folder size={15} />, current: scope === undefined, select: () => pick(undefined) },
+    ...(draft ? [] : [{ id: "all", label: "All projects", icon: <Folder size={15} />, current: scope === undefined, select: () => pick(undefined) }]),
     ...projects.map((path, index) => ({
       id: `project-${index}`, label: projectName(path), terms: path, icon: <ProjectIcon path={path} />,
       current: scope === path, select: () => pick(path),
@@ -173,9 +175,10 @@ export function OmpProjectMenu({ projects, scope, choose, folder, clone, create,
 
   return <>
     <Popover.Root open={picker} onOpenChange={setPicker}>
-      <Popover.Trigger render={<Button ref={trigger} className="omp-project-scope-button" size="icon-sm" variant="ghost-muted"
-        aria-label="Projects" />}>
+      <Popover.Trigger render={<Button ref={trigger} className="omp-project-scope-button" size={draft ? "sm" : "icon-sm"} variant="ghost-muted"
+        disabled={disabled} aria-label={draft ? "Choose project" : "Projects"} />}>
         {scope === undefined ? <Folder /> : <ProjectIcon path={scope} />}
+        {draft && <><span className="new-chat-project">{scope ? projectName(scope) : "No project"}</span><CaretDownIcon /></>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="omp-project-positioner" align="start" sideOffset={6} collisionPadding={8}>

@@ -1,0 +1,100 @@
+import { CaretDownIcon, CheckIcon, GearSixIcon } from "@phosphor-icons/react";
+import { DropdownMenu as Menu } from "radix-ui";
+import { useEffect, useState } from "react";
+import type { OmpModelRow } from "../../chat/chat-api";
+import type { EngineCall } from "../../engine-api";
+import { harnessNames, isHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
+import { useHarnesses } from "../../harness/use-harnesses";
+import { environmentStorageKey } from "../../ssh-environment-api";
+import { Button } from "../../ui/button";
+import { HarnessMark } from "../../ui/harness-mark";
+import garden from "../../assets/team/ryoni-garden.webp";
+import "./new-chat.css";
+
+type Choice = { harness: HarnessId; model?: OmpModelRow; effort?: string };
+const choiceKey = () => environmentStorageKey("ryoni.new-chat-choice");
+function savedChoice(): Choice | undefined {
+  try {
+    const choice = JSON.parse(sessionStorage.getItem(choiceKey()) ?? "null");
+    if (isHarness(choice?.harness) && (!choice.model || (typeof choice.model.id === "string" &&
+      typeof choice.model.provider === "string" && (!choice.model.thinking || Array.isArray(choice.model.thinking))))) return choice;
+  } catch { /* Start with the configured default. */ }
+}
+
+// A draft belongs to this window. Choosing a model here never changes the defaults
+// used by bots or by other chats.
+export function useNewChat(call: EngineCall, active: boolean) {
+  const { harnesses, defaultHarness } = useHarnesses(call, active);
+  const [choice, updateChoice] = useState(savedChoice);
+  function setChoice(next?: Choice) {
+    updateChoice(next);
+    try {
+      if (next) sessionStorage.setItem(choiceKey(), JSON.stringify(next));
+      else sessionStorage.removeItem(choiceKey());
+    } catch { /* The choice is still in memory. */ }
+  }
+  const harness = choice?.harness ?? defaultHarness;
+  const status = harnesses.find(row => row.id === harness);
+  const [ompDefault, setOmpDefault] = useState<OmpModelRow>();
+  const showOmpDefault = active && harness === "omp" && !choice?.model && status?.installed;
+  useEffect(() => {
+    if (!showOmpDefault) return;
+    let live = true;
+    void call({ op: "omp-model-picker", harness: "omp", query: "", limit: 80 }).then(reply => {
+      if (live) setOmpDefault(reply?.ompModelPicker?.rows.find(row => row.current && !row.role));
+    });
+    return () => { live = false; };
+  }, [call, showOmpDefault]);
+
+  const fallback = status?.models.find(row => row.default) ?? status?.models[0];
+  const model = choice?.model ?? (harness === "omp" ? ompDefault : fallback && {
+    provider: fallback.provider, id: fallback.id, name: fallback.name, thinking: fallback.efforts, thinkingLevel: fallback.effort,
+  });
+  const start = (cwd?: string) => call({
+    op: "omp-chat-new", cwd, harness,
+    model: choice?.model && { provider: choice.model.provider, id: choice.model.id, name: choice.model.name },
+    thinkingLevel: choice?.effort,
+  });
+  return {
+    harnesses, harness, model, start,
+    ready: !!status?.installed && status.enabled,
+    custom: !!choice?.model,
+    choose: (id: HarnessId) => setChoice({ harness: id }),
+    pick: (row: OmpModelRow) => setChoice({ harness, model: row }),
+    effort: model?.thinking?.length ? {
+      levels: model.thinking, value: choice?.effort ?? model.thinkingLevel,
+      change: async (effort: string) => { setChoice({ harness, model, effort }); return true; },
+    } : undefined,
+    reset: () => setChoice(undefined),
+  };
+}
+
+export function NewChatArt() {
+  return <div className="new-chat-intro">
+    <img src={garden} alt="" width={1152} height={576} draggable={false} />
+    <h2>What are we working on?</h2>
+  </div>;
+}
+
+export function HarnessMenu({ harness, harnesses, choose, manage, disabled, open, setOpen }: {
+  open: boolean; setOpen: (open: boolean) => void;
+  harness: HarnessId; harnesses: HarnessStatus[]; choose: (id: HarnessId) => void; manage: () => void; disabled: boolean;
+}) {
+  return <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
+    <Menu.Trigger asChild><Button type="button" variant="ghost" size="sm" className="new-chat-harness"
+      aria-label={`Choose harness, ${harnessNames[harness]}`} disabled={disabled}>
+      <HarnessMark harness={harness} size={16} /><span>{harnessNames[harness]}</span><CaretDownIcon />
+    </Button></Menu.Trigger>
+    <Menu.Portal><Menu.Content className="omp-thread-menu new-chat-harness-menu" side="top" align="start" sideOffset={8} collisionPadding={8} aria-label="Harness">
+      <Menu.Label>Harness</Menu.Label>
+      {!harnesses.length && <span role="status">Checking harnesses…</span>}
+      {harnesses.filter(row => row.installed && row.enabled).map(row =>
+        <Menu.Item key={row.id} onSelect={() => { if (row.id !== harness) choose(row.id); }}>
+          <HarnessMark harness={row.id} size={16} />{harnessNames[row.id]}
+          {row.id === harness && <CheckIcon className="omp-thread-menu-arrow" aria-label="Selected" />}
+        </Menu.Item>)}
+      <Menu.Separator />
+      <Menu.Item onSelect={manage}><GearSixIcon />Manage harnesses</Menu.Item>
+    </Menu.Content></Menu.Portal>
+  </Menu.Root>;
+}

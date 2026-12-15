@@ -57,7 +57,7 @@ export function saveSideDraft(chat: string, draft?: GoalDraft) {
 
 function draftKey(identity: string) { return `draft.${identity}`; }
 
-export function useRecoverableDraft(identity: string, saved: string, persist: (value: string) => Promise<boolean>) {
+export function useRecoverableDraft(identity: string, saved: string, persist?: (value: string) => Promise<boolean>) {
   const [pending, setPending] = useState<Record<string, string>>({});
   const key = draftKey(identity);
   const local = identity ? pending[key] ?? readRecovery(key) : null;
@@ -69,7 +69,7 @@ export function useRecoverableDraft(identity: string, saved: string, persist: (v
   }, [identity, key]);
 
   useEffect(() => {
-    if (!identity || local === null) return;
+    if (!identity || local === null || !persist) return;
     function acknowledge() {
       if (readRecovery(key) === local) writeRecovery(key, null);
       setPending(current => {
@@ -82,7 +82,7 @@ export function useRecoverableDraft(identity: string, saved: string, persist: (v
     let current = true;
     let timer = window.setTimeout(save, 350);
     async function save() {
-      if (local === null) return;
+      if (local === null || !persist) return;
       const saved = await persist(local);
       if (!current) return;
       if (saved) acknowledge();

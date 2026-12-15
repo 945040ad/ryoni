@@ -122,6 +122,11 @@ function ThreadShelf({ name, total, forceOpen, defaultOpen = false, children }: 
   </section>;
 }
 
+export function visibleProjects(chats?: OmpChat[], registered?: string[], hidden?: string[]) {
+  const paths = [...(registered ?? []), ...(chats ?? []).flatMap(chat => chat.local ? [] : [chat.cwd])];
+  return [...new Set(paths)].filter(path => !hidden?.includes(path));
+}
+
 export function OmpProjectSidebar({ chats, registered, hidden, states, activity, autoSettleDays, query, setQuery, search, selected, scope, activeModel, copyThread,
   chooseScope, chooseChat, organize, refresh, loading, creating, create, addFolder, clone, createProject, hide, open, close, projectInfo, children, footer }: {
   chats?: OmpChat[]; registered?: string[]; hidden?: string[]; states?: Record<string, OmpThreadState>;
@@ -150,8 +155,7 @@ export function OmpProjectSidebar({ chats, registered, hidden, states, activity,
   const reference = parseRyoniChatLink(query);
   const ignored = new Set(hidden);
   const available = (chats ?? []).filter(chat => !ignored.has(chat.cwd));
-  const projects = [...new Set([...(registered ?? []), ...available.flatMap(chat => chat.local ? [] : [chat.cwd])])]
-    .filter(path => !ignored.has(path));
+  const projects = visibleProjects(chats, registered, hidden);
   const projectChats = available.filter(chat => chatMatchesProject(chat, scope));
   const sorted = projectChats.filter(chat => !term || displayOmpTitle(chat.title).toLocaleLowerCase().includes(term) ||
     chat.id.toLocaleLowerCase() === (reference?.kind === "omp" ? reference.id.toLocaleLowerCase() : term))

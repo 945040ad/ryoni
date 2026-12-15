@@ -33,6 +33,7 @@
 ## Artwork and type
 
 - [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) supplies the renderer, starter characters (v0.5.2) and [gallery](https://github.com/DominikScholz/open-bot-avatar/tree/e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d/gallery). Ryoni adds its own crown and colors. [MIT license](open-bot-avatar-MIT.txt)
+- The new conversation illustration was generated with OpenAI Imagegen, using Ryoni’s Controller avatar as a reference. The little red demon is a nod to the Japanese word *oni* in Ryoni’s name.
 - [Phosphor Icons](https://github.com/phosphor-icons/react) supplies the interface icons. [MIT license](phosphor-MIT.txt)
 - [IBM Plex Sans](https://github.com/IBM/plex) is Ryoni’s interface typeface. [Open Font License](ibm-plex-sans-OFL.txt)
 - [Orca’s OMP icon](https://github.com/stablyai/orca/blob/8fc87289a96d8103ec8fb0a9161a90b952abf11f/src/renderer/src/components/agent/icons/agent-icon-glyphs.tsx#L29-L62) has a tighter crop in Ryoni’s sidebar. [Orca](https://github.com/stablyai/orca/tree/8fc87289a96d8103ec8fb0a9161a90b952abf11f) also provided the OpenAI, Claude, OpenCode, Pi, Google and connector marks. [MIT license](orca-MIT.txt)

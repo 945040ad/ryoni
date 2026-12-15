@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
+import { delimiter, join } from "node:path";
+import { after, test } from "node:test";
 import type { HarnessAdapter, HarnessEvents, HarnessStart } from "./src/harness/adapter";
 import type { NativeSession } from "./src/harness/chat-state";
 import type { OmpFrame } from "./src/harness/omp/client";
+
+// Harness settings are loaded once when the engine modules are first imported.
+const root = await mkdtemp(join(tmpdir(), "ryoni-harness-"));
+process.env.RYONI_ENGINE_HOME = root;
+process.env.PATH = root + delimiter + process.env.PATH;
+after(() => rm(root, { recursive: true, force: true }));
 
 /** A harness that is only a script: it records what it is told and answers when the test says so. */
 function scripted(id: "claude" | "codex") {
@@ -24,10 +30,7 @@ function scripted(id: "claude" | "codex") {
   return { adapter, told, starts, say, go, get events() { return events; } };
 }
 
-test("one chat file goes from harness to harness and each reads only what it missed", async t => {
-  const root = await mkdtemp(join(tmpdir(), "ryoni-harness-"));
-  process.env.RYONI_ENGINE_HOME = join(root, "engine");
-  t.after(() => rm(root, { recursive: true, force: true }));
+test("one chat file goes from harness to harness and each reads only what it missed", async () => {
   const { openChatClient } = await import("./src/harness/chat-client");
   const { readChat, renameChat } = await import("./src/harness/chat-file");
   const path = join(root, "chat.jsonl"), native: Record<string, NativeSession | undefined> = {};
@@ -128,4 +131,58 @@ test("a model picked in the middle of a chat is the one it opens with next time"
   await rememberNative("chat", "chat", "pi", { id: "native", upTo: "line" });
   await rememberNative("chat", "fork", "pi", { id: "other", upTo: "line" });
   for (const id of ["chat", "fork"]) assert.deepEqual([chatHarness(id)?.model, chatHarness(id)?.effort], [picked, "high"]);
+});
+
+test("a draft can pick a harness, model and effort before a chat exists, without changing defaults", async t => {
+  const preferred = { provider: "example", id: "preferred", name: "Preferred" };
+  const fallback = { provider: "example", id: "fallback", default: true };
+  await writeFile(join(root, "harness-status.json"), JSON.stringify([{ id: "codex", installed: true,
+    models: [fallback, { ...preferred, efforts: ["low", "high"], effort: "low" }] }]));
+  // This OMP stand-in only lists models without a session. A new session starts with a different model.
+  await writeFile(join(root, "omp"), `#!/usr/bin/env node
+if (process.argv[2] === "config") { console.log(__dirname); process.exit(); }
+const state = { sessionId: "test-omp", sessionFile: __dirname + "/test-omp.jsonl",
+  model: ${JSON.stringify(fallback)}, thinkingLevel: "low", thinkingLevels: ["low", "high"] };
+console.log(JSON.stringify({ type: "ready" }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const req = JSON.parse(line);
+  let data = {};
+  if (req.type === "get_model_picker" && process.argv.includes("--no-session")) data.rows = [${JSON.stringify(preferred)}];
+  if (req.type === "set_model") { state.model = { provider: req.provider, id: req.modelId }; state.thinkingLevel = req.thinkingLevel; }
+  if (req.type === "set_thinking_level") state.thinkingLevel = req.level;
+  if (req.type === "get_state") data = state;
+  console.log(JSON.stringify({ type: "response", id: req.id, success: true, data }));
+});
+`, { mode: 0o755 });
+  const { ompChatRequest, stopOmpChats } = await import("./src/chat/session");
+  t.after(stopOmpChats);
+  const { defaultHarness, setDefaultHarness } = await import("./src/harness/chat-state");
+  await assert.rejects(ompChatRequest({ op: "omp-chat-new", cwd: root, model: { provider: "example", id: "" } }), /provider and model/);
+  const { ompModelPicker } = await ompChatRequest({ op: "omp-model-picker", harness: "codex", query: "preferred" });
+  const row = ompModelPicker!.rows[0];
+  assert.equal(row.harness, "codex");
+  const { ompNewChat: codex } = await ompChatRequest({ op: "omp-chat-new", cwd: root, model: row, thinkingLevel: "high" });
+  assert.equal(codex?.harness, "codex");
+  assert.deepEqual(codex?.model, preferred);
+  const { ompChat: opened } = await ompChatRequest({ op: "omp-connect", chatId: codex!.id });
+  assert.equal(opened?.thinking, "high");
+  assert.equal(defaultHarness(), "omp");
+
+  await setDefaultHarness("codex");
+  t.after(() => setDefaultHarness("omp"));
+  const { ompNewChat: plain } = await ompChatRequest({ op: "omp-chat-new", cwd: root });
+  assert.equal(plain?.harness, "codex");
+  assert.equal(plain?.model?.id, "fallback");
+  const { ompModelPicker: picker } = await ompChatRequest({ op: "omp-model-picker", harness: "omp", query: "" });
+  const { ompNewChat: omp } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "omp",
+    model: { ...picker!.rows[0], harness: "codex" }, thinkingLevel: "high" });
+  assert.equal(omp?.model?.id, "preferred");
+  const { ompChat } = await ompChatRequest({ op: "omp-connect", chatId: omp!.id });
+  assert.equal(ompChat?.harness, "omp");
+  assert.equal(ompChat?.thinking, "high");
+  await ompChatRequest({ op: "omp-disconnect", chatId: omp!.id });
+  const { ompChat: reopened } = await ompChatRequest({ op: "omp-chat-thinking", chatId: omp!.id, level: "low" });
+  assert.equal(reopened?.model?.id, "preferred", "an empty chat keeps its selection when reconnected before the first turn");
+  assert.equal(reopened?.thinking, "low");
+  assert.equal(defaultHarness(), "codex");
 });

@@ -367,6 +367,11 @@ async function deliverQueueNow(session: Session, text?: string) {
   }
 }
 
+async function applyStartingModel(client: OmpClient, model?: OmpChatModel, thinkingLevel?: string) {
+  if (model) await client.request("set_model", { ...modelKey(model), thinkingLevel });
+  else if (thinkingLevel) await client.request("set_thinking_level", { level: thinkingLevel });
+}
+
 async function useSavedSession(session: Session, model?: { provider: string; id: string }) {
   const file = await lstat(session.entry.path).catch(() => undefined);
   if (file && !file.isFile()) throw new OmpError("This chat file is unavailable.");
@@ -385,6 +390,9 @@ async function useSavedSession(session: Session, model?: { provider: string; id:
   } else {
     const created = await session.client.request<{ cancelled?: boolean }>("new_session", { sessionId: session.entry.id });
     if (created.cancelled) throw new OmpError("OMP canceled opening this conversation.");
+    // Until the first turn OMP has no file to restore when an empty chat reconnects.
+    const saved = chatHarness(session.entry.id);
+    if (!model && saved?.harness === "omp") await applyStartingModel(session.client, saved.model, saved.effort);
     if (session.entry.title !== "New conversation") await session.client.request("set_session_name", { name: session.entry.title });
   }
   session.bound = true;
@@ -566,6 +574,9 @@ async function changeModel(request: ModelChange) {
     }
     session.detail.error = undefined;
     await syncState(session).catch(error => { if (error instanceof OmpDisconnected) throw error; });
+    if (session.harness === "omp" && !session.detail.messages.length) {
+      await updateChatHarness(chatId, { model: session.detail.model, effort: session.detail.thinking });
+    }
     return { ompChat: await getDetail(session.entry.id) };
   }
   try { return await apply(); }
@@ -651,20 +662,22 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   return getDetail(chatId);
 }
 
-export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness()) {
+export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness(), model?: OmpChatModel, effort?: string) {
   const path = await projectDirectory(cwd);
   if (harness !== "omp") {
-    const entry = await newHarnessEntry(path, title, usableHarness(harness) as Exclude<HarnessId, "omp">);
+    const entry = await newHarnessEntry(path, title, usableHarness(harness) as Exclude<HarnessId, "omp">, model, effort);
     rememberOmpChat(entry);
     return publicEntry(entry);
   }
   const client = await openNativeChat(path);
   try {
+    await applyStartingModel(client, model, effort);
     if (title) await client.request("set_session_name", { name: title });
     const state = await client.request<State>("get_state");
     if (!state.sessionId || !state.sessionFile || !isAbsolute(state.sessionFile)) throw new OmpError("OMP did not return a session for this folder.");
     const entry = { id: state.sessionId, path: state.sessionFile, title: state.sessionName || "New conversation", cwd: path, local: path === homedir(),
       updated: Date.now(), model: nativeModel(state.model) };
+    if (model || effort) await updateChatHarness(entry.id, { harness, model: entry.model, effort });
     rememberOmpChat(entry);
     sessions.set(entry.id, makeSession(entry, client));
     return publicEntry(entry);
@@ -706,7 +719,12 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
   if (request.op === "omp-chats") return { ompChats: await ompChats(!!request.refresh), ompLocalHost: hostname() };
   if (request.op === "omp-chat-activity") return { ompChatActivity: await ompChatActivity() };
   if (request.op === "omp-chat-model" || request.op === "omp-chat-thinking") return changeModel(request);
-  if (request.op === "omp-chat-new") return { ompNewChat: await newOmpChat(request.cwd, undefined, request.harness) };
+  if (request.op === "omp-chat-new") {
+    const model = nativeModel(request.model);
+    if (request.model && !model) throw new OmpError("Choose a provider and model.");
+    const harness = request.harness ?? request.model?.harness;
+    return { ompNewChat: await newOmpChat(request.cwd, undefined, harness, model, copy(request.thinkingLevel, 40)) };
+  }
   if (request.op === "omp-model-picker") {
     const current = request.chatId ? harnessOf(request.chatId) : "omp", harness = request.harness ?? current;
     if (harness !== "omp") return { ompModelPicker: await harnessPicker(harness, request.query, request.chatId && current === harness ? request.chatId : undefined) };

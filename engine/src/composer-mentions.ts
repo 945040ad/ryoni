@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { open, readdir, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { ComposerMentionKind, ComposerMentionOption, ComposerMentionRef, ComposerMentionReply, ComposerMentionRequest, ComposerMentionScope, SharedChat } from "../../desktop/src/composer-mentions-api";
@@ -18,6 +19,7 @@ const indexes = new Map<string, { expires: number; entries: Promise<ComposerMent
 async function root(scope: ComposerMentionScope, workspace: Workspace) {
   if (!scope || typeof scope !== "object") return;
   if ("botId" in scope && workspace.bots.some(bot => bot.id === scope.botId)) return openBotHome(scope.botId);
+  if ("cwd" in scope) return projectDirectory(scope.cwd ?? homedir()).catch(() => undefined);
   if ("chatId" in scope) return findOmpChat(scope.chatId).then(chat => projectDirectory(chat.cwd)).catch(() => undefined);
 }
 

@@ -38,11 +38,11 @@ export async function openHarnessChat(entry: Entry, access: ProjectChatAccess | 
 }
 
 /** Where a new chat is saved: beside OMP's own for the same folder, so the OMP in a terminal finds it too. */
-export async function newHarnessEntry(cwd: string, title: string | undefined, harness: Other, model?: OmpChatModel): Promise<Entry> {
+export async function newHarnessEntry(cwd: string, title: string | undefined, harness: Other, model?: OmpChatModel, effort?: string): Promise<Entry> {
   const id = randomUUID(), [root] = await ompSessionRoots().catch(() => [join(homedir(), ".omp/agent/sessions")]);
   const inside = relative(homedir(), cwd);
   const bucket = inside.startsWith("..") ? `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--` : `-${inside.replace(/[/\\:]/g, "-")}`;
   const chosen = model ?? await firstModel(harness);
-  await updateChatHarness(id, { harness, model: chosen });
+  await updateChatHarness(id, { harness, model: chosen, effort });
   return { id, cwd, title: title || untitled, path: join(root, bucket, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`), local: cwd === homedir(), updated: Date.now(), harness, model: chosen };
 }

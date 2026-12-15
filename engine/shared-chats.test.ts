@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { initialWorkspace } from "../desktop/src/fixtures";
 import { newThread, type Workspace } from "../desktop/src/model";
-import { describeComposerMentions, messageTail, shareChats } from "./src/composer-mentions";
+import { composerMentions, describeComposerMentions, messageTail, shareChats } from "./src/composer-mentions";
 import { answerConversationApproval, pendingConversationApprovals } from "./src/conversation-approvals";
 import { conversationTools, sharedChatTool } from "./src/conversation-tools";
 import { displayUserText, transcriptEntry } from "./src/chat/transcript";
@@ -38,6 +38,15 @@ test("an attached chat becomes a bounded record that cannot close its own frame"
   assert.equal(displayUserText(prompt), "Use it");
   const entry = transcriptEntry({ type: "message", id: "a", message: { role: "user", content: prompt, timestamp: 1 } }, "test", 0);
   assert.deepEqual(entry?.type === "message" && entry.value.references?.map(item => [item.kind, item.id, item.botId, item.label]), [["chat", "plan", "writer", "plan chat"]]);
+});
+
+test("a new draft searches its chosen project for mentions without creating a chat", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "ryoni-new-chat-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "README.md"), "Project notes");
+  const find = (cwd: string) => composerMentions({ op: "mention-search", scope: { cwd }, query: "file:readme" }, workspaceWithChats());
+  assert.deepEqual((await find(cwd)).mentionOptions.map(row => row.id), [join(cwd, "README.md")]);
+  assert.deepEqual((await find(join(cwd, "missing"))).mentionOptions, []);
 });
 
 test("files and folders outside the workspace are kept when the user picked them", async t => {

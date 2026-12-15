@@ -23,7 +23,8 @@ export const desktopCommands = [
   { name: "clear", description: "Clear the model’s context in this session" },
   { name: "tree", description: "Browse and switch conversation branches" },
   { name: "rename", description: "Change the conversation name" },
-  { name: "model", aliases: ["models", "harness"], description: "Choose the harness and model" },
+  { name: "harness", description: "Choose a harness" },
+  { name: "model", aliases: ["models"], description: "Choose a model" },
   { name: "export", description: "Save this conversation as HTML" },
   { name: "effort", description: "Choose reasoning effort" },
   { name: "login", aliases: ["setup", "providers"], description: "Connect a provider" },
@@ -33,11 +34,15 @@ export const desktopCommands = [
   { name: "hotkeys", description: "Show Ryoni’s chat shortcuts" },
 ] as OmpCommand[];
 
+// These commands work before there is a session for the conversation.
+export const draftCommands = new Set(["help", "new", "resume", "harness", "model", "effort", "login", "logout", "settings", "skills", "hotkeys"]);
+
 /** Only OMP has goals. */
-export function matchCommands(commands: OmpCommand[], text: string, goals = true) {
+export function matchCommands(commands: OmpCommand[], text: string, goals = true, draft = false) {
   const query = text.trimStart().slice(1).toLowerCase();
   const all = new Map(commands.map(command => [command.name, command]));
   for (const command of desktopCommands) {
+    if (draft && !draftCommands.has(command.name)) continue;
     if (command.name === "goal" && !goals) continue;
     const native = all.get(command.name);
     all.set(command.name, { ...command, ...native, aliases: [...new Set([...(command.aliases ?? []), ...(native?.aliases ?? [])])] });
