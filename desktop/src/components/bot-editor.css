@@ -1,4 +1,4 @@
-.overlay-content:has(.create-bot-form) { width: min(675px, calc(100vw - 20px)); max-width: none; }
+.overlay-content:has(.create-bot-form) { width: min(740px, calc(100vw - 20px)); max-width: none; }
 .create-bot-form { display: grid; gap: 12px; }
 .create-bot-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 .create-bot-details, .create-bot-look { display: grid; min-width: 0; align-content: start; gap: 9px; }
@@ -8,7 +8,7 @@
   min-height: 69px; display: flex; align-items: center; gap: 7px; padding: 3px 8px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--raised); color: var(--ink);
 }
-.create-bot-preview > .bot-portrait { --portrait-size: 62px; }
+.create-bot-preview > .bot-portrait { --portrait-size: 74px; }
 .create-bot-preview > span:last-child { font-weight: 650; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .create-bot-instructions { color: var(--muted); font-size: 12px; }
 .create-bot-instructions summary { cursor: pointer; padding-block-end: 4px; }
@@ -23,6 +23,7 @@
   background: var(--raised);
 }
 .bot-profile-overview .bot-portrait { --portrait-size: 49px; }
+.bot-profile-appearance .bot-profile-overview .bot-portrait { --portrait-size: 76px; }
 .bot-profile-overview > span:nth-child(2) { flex: 1; min-width: 0; }
 .bot-profile-overview strong, .bot-profile-overview small { display: block; overflow-wrap: anywhere; }
 .bot-profile-overview strong { font-size: 16px; font-weight: 655; }

@@ -4,6 +4,8 @@ A Linux desktop for coding agents. It comes with OMP and also runs Claude Code, 
 
 ![Controller and two example teams at work in Ryoni](docs/teams.png)
 
+**Pets** · Pick one of [24 Japanese spirits and companions](docs/pets.webp) when creating a worker or in **Bot settings → Appearance**. Controller starts as Aka Oni, the red demon from the chat screen. You can also ask Controller to give a worker a pet by name.
+
 ## Install
 
 **Ryoku** · On builds with Ryoni support, open **Ryoku Hub → Installed apps → Ryoku apps**. Switch Ryoni on. The same row handles updates and removal.

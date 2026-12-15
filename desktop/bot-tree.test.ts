@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { characterIds, characterOf, nextCharacters, readCharacter } from "./src/bot-characters";
+import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter } from "./src/bot-characters";
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -59,10 +59,22 @@ test("Both worker creation paths can draw from a complete set of distinct portra
   const full = characterIds.map(character => ({ id: character, character }));
   assert.notEqual(nextCharacters(full)[0], "crown");
   assert.notEqual(nextCharacters([...full, { id: "extra", character: "cloud" }])[0], "cloud");
+});
+
+test("Each pet has unique art and a name that maps back to its saved Kit character", () => {
+  assert.equal(characterIds.length, 24);
+  assert.equal(botCharacters[characterOf({ id: controllerBotId })].name, "Aka Oni");
+  assert.equal(readCharacter("Nekomata"), "cat");
+  assert.equal(readCharacter("Yūrei"), "ghost");
+  const portraits = new Set<string>();
   for (const id of characterIds) {
+    assert.equal(readCharacter(id), id);
+    assert.equal(readCharacter(botCharacters[id].name), id);
     const file = readFileSync(`src/assets/team/portraits/${id}.webp`);
     assert.equal(file.toString("ascii", 8, 12), "WEBP");
+    portraits.add(file.toString("base64"));
   }
+  assert.equal(portraits.size, characterIds.length);
 });
 
 test("Every bot has one place: its teams, or the group for the rest", () => {

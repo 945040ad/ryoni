@@ -92,11 +92,13 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.deepEqual(sent, []);
   });
   origin.fullAccess = true;
-  const created = await execute({ action: "create", workload: "routine", name: "Movie", jobTitle: "Video editor", permission: "ask" });
+  const created = await execute({ action: "create", workload: "routine", name: "Movie", jobTitle: "Video editor", permission: "ask", character: "Kitsune" });
   const botId = created.id;
   const current = () => store.read().workspace.bots.find(bot => bot.id === botId)!;
   await t.test("a trusted Controller can select and reconfigure a worker, preserving its chat and portrait", async () => {
     assert.equal(created.model, "swift");
+    assert.equal(created.character, "Kitsune");
+    assert.equal(current().character, "rocket");
     assert.equal(created.permission, "ask");
     const prior = current();
     const chat = store.read().workspace.selectedThreads[botId];

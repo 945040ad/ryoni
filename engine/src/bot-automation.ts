@@ -1,4 +1,4 @@
-import { characterIds, nextCharacters } from "../../desktop/src/bot-characters";
+import { botCharacters, characterIds, characterOf, nextCharacters } from "../../desktop/src/bot-characters";
 import type { BotAutomationRequest } from "../../desktop/src/bot-automation-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
@@ -82,7 +82,7 @@ function botHome(workspace: Workspace, bot: Bot, catalog?: WorkerModels) {
   const effective = catalog?.resolve(bot);
   const thread = workspace.threads.find(row => row.botId === bot.id && row.title === "Home Chat")
     ?? workspace.threads.find(row => row.botId === bot.id);
-  return { id: bot.id, name: bot.name, jobTitle: bot.jobTitle, purpose: bot.purpose, permission: bot.permission,
+  return { id: bot.id, name: bot.name, character: botCharacters[characterOf(bot)].name, jobTitle: bot.jobTitle, purpose: bot.purpose, permission: bot.permission,
     harness: bot.harness ?? "omp", provider: bot.provider, model: bot.model, thinkingLevel: bot.thinkingLevel,
     effectiveModel: effective ? { harness: effective.harness ?? "omp", provider: effective.provider, id: effective.id, name: effective.name, thinkingLevel: effective.thinkingLevel } : null,
     role: bot.id === controllerBotId ? "manager" : "worker", reportsTo: bot.id === controllerBotId ? "CEO" : controllerBotId,
@@ -131,7 +131,8 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       thinkingLevel: param("A supported thinking level from models, or default to reset", 24),
       start: { type: "boolean", description: "With assign, start the task as soon as it is approved. Otherwise it waits in Planned." },
       title: param("Assignment title", 100), prompt: param("Task instructions", 9000), name: param("Requested bot name", 80), jobTitle: param("Worker’s job title", 60), purpose: param("What the bot is for", 600),
-      instructions: param("Initial worker instructions, create only", 6000), icon: oneOf(...icons), character: { ...oneOf(...characterIds), description: "Optional portrait. Omit to choose an unused character." },
+      instructions: param("Initial worker instructions, create only", 6000), icon: oneOf(...icons),
+      character: { ...oneOf(...characterIds.map(id => botCharacters[id].name)), description: "Pet name. Omit to choose an unused pet for a new worker." },
       systemPrompt: param("Initial system prompt, create only", 12000),
       harness: { ...oneOf(...harnessIds), description: "The agent program that runs the worker. A model without a harness in models belongs to omp." },
       provider: param("Exact provider ID from models, or auto for the default model for bots", 64), model: param("Exact model ID from models", 240),

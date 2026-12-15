@@ -1,14 +1,32 @@
 import { controllerBotId, type Bot } from "./model";
 
+// These keys and their order are shared with saved workspaces and Ryoku Kit.
+// The picker and Controller use the pet names, never the original object names.
 export const botCharacters = {
-  crown: ["Crown", "#ffb021"], cloud: ["Cloud", "#48c9fa"], brain: ["Brain", "#ff82ac"],
-  rocket: ["Rocket", "#ff7258"], sprout: ["Sprout", "#90d54c"], chat: ["Chat", "#ff7393"],
-  barbell: ["Barbell", "#78bbf8"], star: ["Star", "#ffad3c"], bunny: ["Bunny", "#f79cdf"],
-  magnifier: ["Magnifier", "#68a3ff"], mug: ["Mug", "#ff8764"], "witch-hat": ["Witch hat", "#a268ff"],
-  book: ["Book", "#52b3f7"], shield: ["Shield", "#40c2b1"], ghost: ["Ghost", "#ac98ff"],
-  lightbulb: ["Light bulb", "#ffcf42"], camera: ["Camera", "#a69cfa"], bull: ["Bull", "#fa6062"],
-  "paint-brush": ["Paintbrush", "#7bd694"], controller: ["Gamepad", "#ff935d"], palette: ["Palette", "#d18eee"],
-  cat: ["Cat", "#37cfaa"], egg: ["Egg", "#ffdfa5"], "watering-can": ["Watering can", "#58d1ca"],
+  crown: { name: "Aka Oni", kind: "Red demon" },
+  cloud: { name: "Yuki-onna", kind: "Snow spirit" },
+  brain: { name: "Baku", kind: "Dream eater" },
+  rocket: { name: "Kitsune", kind: "Fox spirit" },
+  sprout: { name: "Kodama", kind: "Tree spirit" },
+  chat: { name: "Sakura Obake", kind: "Cherry blossom ghost" },
+  barbell: { name: "Ao Oni", kind: "Blue demon" },
+  star: { name: "Hitodama", kind: "Spirit flame" },
+  bunny: { name: "Moon Rabbit", kind: "Mochi maker" },
+  magnifier: { name: "Tanuki", kind: "Leaf trickster" },
+  mug: { name: "Bunbuku", kind: "Tea kettle spirit" },
+  "witch-hat": { name: "Kasa-obake", kind: "Umbrella ghost" },
+  book: { name: "Tengu", kind: "Crow spirit" },
+  shield: { name: "Komainu", kind: "Guardian lion-dog" },
+  ghost: { name: "Yūrei", kind: "Wandering ghost" },
+  lightbulb: { name: "Chōchin-obake", kind: "Lantern ghost" },
+  camera: { name: "Hitotsume-kozō", kind: "One-eyed monk" },
+  bull: { name: "Ushi-oni", kind: "Ox demon" },
+  "paint-brush": { name: "Kamaitachi", kind: "Wind weasel" },
+  controller: { name: "Kappa", kind: "Water imp" },
+  palette: { name: "Amabie", kind: "Sea spirit" },
+  cat: { name: "Nekomata", kind: "Two-tailed cat" },
+  egg: { name: "Daruma", kind: "Wishing doll" },
+  "watering-can": { name: "Ryū", kind: "Water dragon" },
 } as const;
 
 export type BotCharacter = keyof typeof botCharacters;
@@ -27,6 +45,7 @@ export function readCharacter(value: unknown): BotCharacter | undefined {
   if (typeof value !== "string") return;
   if (Object.hasOwn(botCharacters, value)) return value as BotCharacter;
   if (Object.hasOwn(legacy, value)) return legacy[value];
+  return characterIds.find(id => botCharacters[id].name === value);
 }
 
 const defaults: Record<string, BotCharacter> = {

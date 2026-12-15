@@ -2,34 +2,31 @@
   --portrait-size: 42px; width: var(--portrait-size); height: var(--portrait-size);
   position: relative; display: inline-grid; flex: none; place-items: center; user-select: none;
 }
-.bot-portrait-live, .bot-portrait > img {
+.bot-portrait > img {
   display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  object-fit: contain; transform-origin: 50% 85%;
 }
-.bot-portrait > img { object-fit: contain; }
-.bot-portrait:has(canvas) { isolation: isolate; }
-.bot-portrait-live { opacity: 0; mix-blend-mode: plus-lighter; }
-.bot-portrait-live canvas { max-width: none; }
-.bot-portrait:is([data-animate], [data-working]):has(canvas) > img { opacity: 0; }
-.bot-portrait:is([data-animate], [data-working]) > .bot-portrait-live:has(canvas) { opacity: 1; }
 .bot-portrait > .avatar {
   position: absolute; inset-inline-end: 0; inset-block-end: 0; width: 16px; height: 16px;
   background: var(--raised); border: 1px solid var(--edge); color: var(--ink); border-radius: 50%;
 }
 .bot-portrait > .avatar > svg { width: 10px; height: 10px; }
-@keyframes portrait-work { 50% { transform: translateY(-6%) rotate(-6deg); } }
+@keyframes portrait-idle {
+  50% { transform: translateY(-3.5%) rotate(2deg); }
+}
+@keyframes portrait-work {
+  25% { transform: translateY(-7%) rotate(-5deg); }
+  50% { transform: none; }
+  75% { transform: translateY(-7%) rotate(5deg); }
+}
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-ryoku-reduced-motion]) .bot-portrait > img { transition: transform 360ms cubic-bezier(.22,.8,.26,1); }
-  :root:not([data-ryoku-reduced-motion]) .bot-portrait[data-animate]:not(:has(canvas)) > img {
-    transform: translateY(-4%) rotate(4deg); transition: transform 420ms cubic-bezier(.22,1.65,.35,1) 60ms;
+  :root:not([data-ryoku-reduced-motion]) {
+    .bot-portrait[data-animate] > img { animation: portrait-idle 3.8s ease-in-out infinite; }
+    .bot-portrait[data-working] > img { animation: portrait-work 1.7s ease-in-out infinite; }
+    .character-option { transition: background-color 160ms ease, border-color 160ms ease; }
+    .character-option img { transition: transform 240ms cubic-bezier(.22,1.45,.35,1); }
+    .character-option:is(:hover, :has(input:focus-visible)) img { transform: translateY(-4%) rotate(5deg); }
   }
-  :root:not([data-ryoku-reduced-motion]) .bot-portrait:has(canvas) > :is(img, .bot-portrait-live) {
-    transition: opacity 110ms ease-out, transform 160ms ease-out;
-  }
-  :root:not([data-ryoku-reduced-motion]) .bot-portrait:has(canvas):not([data-animate], [data-working]) > :is(img, .bot-portrait-live) {
-    transition: opacity 200ms ease-in-out 520ms;
-  }
-  :root:not([data-ryoku-reduced-motion]) .bot-portrait[data-working]:not(:has(canvas)) > img { animation: portrait-work 1.45s ease-in-out infinite; }
-  .character-option { transition: background-color 160ms ease, border-color 160ms ease; }
 }
 .character-picker { min-width: 0; padding: 0; margin: 0; border: 0; container-type: inline-size; }
 .character-picker legend { margin-bottom: 6px; color: var(--ink); font-size: 12px; font-weight: 620; }
@@ -43,6 +40,6 @@
 .character-option:has(input:checked) { border-color: var(--focus); background: var(--selection); box-shadow: inset 0 0 0 1px var(--focus); }
 .character-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .character-option > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.character-option .bot-portrait { --portrait-size: 88%; }
-@container (min-width: 425px) { .character-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.character-option .bot-portrait { --portrait-size: 94%; }
+@container (min-width: 500px) { .character-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 @container (max-width: 230px) { .character-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

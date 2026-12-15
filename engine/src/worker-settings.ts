@@ -1,4 +1,4 @@
-import { characterIds, readCharacter } from "../../desktop/src/bot-characters";
+import { botCharacters, characterOf, readCharacter } from "../../desktop/src/bot-characters";
 import { capabilityLabels, icons, permissionLabels, type Bot, type Capability, type Permission } from "../../desktop/src/model";
 import { harnessNames } from "../../desktop/src/harness/harness-api";
 import { OmpError } from "./harness/omp/client";
@@ -31,7 +31,7 @@ export async function configureWorker(bot: Bot, input: Record<string, unknown>, 
   }
   if (input.character !== undefined) {
     const character = readCharacter(input.character);
-    if (!character || !characterIds.includes(character)) throw new OmpError("Choose an available portrait.");
+    if (!character) throw new OmpError("Choose an available portrait.");
     next.character = character;
   }
   if (input.capabilities !== undefined) {
@@ -65,7 +65,7 @@ export function workerChanges(next: Bot, prior?: Bot, catalog?: WorkerModels) {
     rows.push("Access · " + (prior ? permissionLabels[prior.permission] + " → " : "") + permissionLabels[next.permission]);
     if (next.permission === "full") rows.push("This worker can change files and run shell commands without asking.");
   }
-  if (prior && prior.character !== next.character) rows.push("Portrait · " + next.character);
+  if (prior && characterOf(prior) !== characterOf(next)) rows.push("Pet · " + botCharacters[characterOf(next)].name);
   if (prior && prior.icon !== next.icon) rows.push("Icon · " + next.icon);
   if (prior?.capabilities.join() !== next.capabilities.join()) {
     rows.push("Capabilities · " + (next.capabilities.map(key => capabilityLabels[key]).join(", ") || "None"));
