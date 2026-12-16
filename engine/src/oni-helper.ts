@@ -5,6 +5,7 @@ import { chatImageBlock, type ChatImageBlock } from "./chat-images";
 import { list, record, string } from "./harness/adapter";
 import { openOmp } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
+import { changeProvider, connectedProviders, emberKey, selectedModel } from "./harness/ryoni/providers";
 
 class HelperError extends Error {}
 const invalid = new HelperError("Oni Helper could not read this selection. Try a shorter selection or a smaller image.");
@@ -18,6 +19,10 @@ function providerProblem(error: unknown) {
     return new HelperError("The API credit balance is too low. Add credit or choose another provider in Ryoni Settings › Oni Helper.");
   if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthorized|\b401\b/i.test(reason))
     return new HelperError("Sign in to the model provider again or choose another provider in Ryoni Settings › Oni Helper.");
+  if (/accept the current account terms|consent_required/i.test(reason))
+    return new HelperError("Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
+  if (/comes with ryoku ember|not_entitled/i.test(reason))
+    return new HelperError("Ember comes with Ryoku Ember. Subscribe at ai.ryoku.dev/account or choose another model in Ryoni Settings › Oni Helper.");
   if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))
     return new HelperError("The provider’s usage limit was reached. Retry later or choose another model in Ryoni Settings › Oni Helper.");
 }
@@ -38,7 +43,7 @@ async function readRequest() {
   try { data = record(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
   catch { throw invalid; }
   const { harness, model, provider } = data;
-  if ((harness !== "pi" && harness !== "omp") || typeof model !== "string" || typeof provider !== "string" ||
+  if ((harness !== "ryoni" && harness !== "pi" && harness !== "omp") || typeof model !== "string" || typeof provider !== "string" ||
     !/^[\w][\w.-]{0,127}$/.test(provider) || !/^[\w][\w.\-:@/+\[\]]{0,255}$/.test(model)) throw unavailable;
   const images: ChatImageBlock[] = [];
   const messages = list(data.messages);
@@ -91,7 +96,21 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       emit({ delta });
     }
   }
-  if (request.harness === "omp") {
+  if (request.harness === "ryoni") {
+    // Ember is the default: connect it from the Ryoku Account sign-in the first time
+    if (request.provider === "ember" && !connectedProviders().includes("ember")) {
+      try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); }
+      catch { throw new HelperError("Sign in to your Ryoku Account in Ryoku Settings, or choose another model in Ryoni Settings › Oni Helper."); }
+    }
+    const { model, modelRuntime } = await selectedModel({ provider: request.provider, id: request.model }).catch(() => { throw unavailable; });
+    if (request.images.length && !model.input.includes("image"))
+      throw new HelperError("Choose a model that accepts images in Ryoni Settings › Oni Helper.");
+    const content = [{ type: "text" as const, text: request.message }, ...request.images];
+    for await (const event of modelRuntime.streamSimple(model, { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal })) {
+      if (event.type === "text_delta" && event.delta && !signal.aborted) { wrote = true; emit({ delta: event.delta }); }
+      else if (event.type === "error") failure = providerProblem(event.error.errorMessage) ?? failed;
+    }
+  } else if (request.harness === "omp") {
     const client = await openOmp(cwd, args, "restricted", false, signal);
     try {
       const problem = modelProblem(await client.request<Frame>("get_state"), request);

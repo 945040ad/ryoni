@@ -12,7 +12,7 @@ import { ModelPicker } from "./chat/model-picker";
 import { oniChoice, type OniCatalog } from "./oni-helper-catalog";
 import "./oni-helper-settings.css";
 
-const oniHarnesses = ["pi", "omp"] as const;
+const oniHarnesses = ["ryoni", "pi", "omp"] as const;
 
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
@@ -123,9 +123,9 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
             <span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
             <div>
               <strong>{harnessNames[id]}</strong>
-              {id === "pi" && <small className="harness-facts">Recommended</small>}
+              {id === "ryoni" && <small className="harness-facts">Recommended</small>}
               {selected && <small className="oni-current"><CheckIcon size={13} weight="bold" />Default</small>}
-              {model && <p>{providerName(model.provider)} · {model.id}</p>}
+              {model && <p>{model.provider === "ember" ? "Ryoku Ember, included with your plan" : `${providerName(model.provider)} · ${model.id}`}</p>}
               {(problem || missing) && <p role="status">{problem || "This model is unavailable. Choose another."}</p>}
             </div>
             <div className="harness-actions">
@@ -135,7 +135,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
                   open={open === id} setOpen={show => setOpen(show ? id : undefined)} triggerText={selected ? "Change model" : "Choose model"}
                   manage={() => navigate("harnesses")} credentials={() => navigate("credentials")}
                   onPick={async ({ harness, provider, id }) => {
-                    if (harness !== "pi" && harness !== "omp") return false;
+                    if (harness !== "ryoni" && harness !== "pi" && harness !== "omp") return false;
                     return update({ harness, provider, model: id });
                   }} />}
             </div>

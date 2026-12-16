@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,4 +157,51 @@ test("invalid, oversized, tool-enabled or external content never reaches a harne
     assert.deepEqual(calls, []);
     assert.ok(frames[0].error);
   }
+});
+
+// The built-in Ryoni harness: Ember by default, any provider saved in Ryoni otherwise.
+// Its SDK is a dynamic import, so this CLI sits beside the engine's node_modules.
+const sdkCli = process.env.RYONI_TEST_CLI || join(import.meta.dirname, "node_modules/.cache/ryoni-oni-cli.mjs");
+if (!process.env.RYONI_TEST_CLI) await import("node:fs/promises").then(fs => fs.cp(cli, sdkCli));
+async function ryoni(input, providers) {
+  const home = await mkdtemp(join(root, "ryoni-"));
+  await mkdir(join(home, "harness", "ryoni"), { recursive: true });
+  if (providers) await writeFile(join(home, "harness", "ryoni", "providers.json"), JSON.stringify(providers));
+  const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_ENGINE_HOME: home };
+  const proc = spawn(process.execPath, [sdkCli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
+  let stdout = "";
+  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+  proc.stdin.end(JSON.stringify(input));
+  const [code] = await once(proc, "close");
+  return { code, frames: stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) };
+}
+
+test("ryoni without a Ryoku Account asks to sign in instead of failing silently", async () => {
+  const { code, frames } = await ryoni({ ...request, harness: "ryoni", provider: "ember", model: "ember" });
+  assert.equal(code, 1);
+  assert.match(frames.at(-1).error, /Sign in to your Ryoku Account/);
+});
+
+test("ryoni streams a reply from a provider saved in Ryoni", async () => {
+  const seen = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", chunk => { body += chunk; }).on("end", () => {
+      seen.push(JSON.parse(body));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      for (const content of ["Two ", "words"]) res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content } }] })}\n\n`);
+      res.end(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const local = { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "fixture", contextWindow: 32768 };
+    const text = { ...request, messages: [{ role: "user", content: "sensitive selection" }] };
+    const { code, frames } = await ryoni({ ...text, harness: "ryoni", provider: "local", model: "fixture" }, { local });
+    assert.equal(code, 0, JSON.stringify(frames) + JSON.stringify(seen));
+    assert.deepEqual(frames, [{ delta: "Two " }, { delta: "words" }, { done: true }]);
+    assert.match(JSON.stringify(seen[0].messages), /Oni Helper/);
+    assert.match(JSON.stringify(seen[0].messages), /sensitive selection/);
+  } finally { server.close(); }
 });

@@ -3,7 +3,7 @@ import type { HarnessStatus } from "../harness/harness-api";
 
 export type OniCatalog = { harnesses?: HarnessStatus[]; providers?: AgentProvider[] | null };
 
-export function oniChoice(catalog: OniCatalog | undefined, id: "pi" | "omp") {
+export function oniChoice(catalog: OniCatalog | undefined, id: "ryoni" | "pi" | "omp") {
   const row = catalog?.harnesses?.find(item => item.id === id);
   const providers = catalog?.providers;
   if (!catalog) return { problem: "Checking…" };
@@ -18,6 +18,11 @@ export function oniChoice(catalog: OniCatalog | undefined, id: "pi" | "omp") {
     const connected = providers.filter(item => item.connected && item.modelCount > 0);
     if (!connected.length) return { problem: "No models available for your OMP accounts.", destination: "credentials" };
     return { accepts: (provider: string) => connected.some(item => item.id === provider) };
+  }
+  if (id === "ryoni") {
+    // Ember needs no setup: Ryoni connects it from the Ryoku Account on the first ask
+    const ember = (provider: string, model: string) => provider === "ember" && model === "ember";
+    return { accepts: (provider: string, model: string) => ember(provider, model) || row.models.some(item => item.provider === provider && item.id === model) };
   }
   if (row.signedIn === false) return { problem: "Sign in to Pi to see your models.", destination: "harnesses" };
   if (!row.models.length) return { problem: "Pi has no available models.", destination: "harnesses" };

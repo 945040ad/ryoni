@@ -13,7 +13,7 @@ import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
 import { ryoni } from "./ryoni/ryoni";
-import { agentDir, changeProvider, runtime } from "./ryoni/providers";
+import { agentDir, changeProvider, emberKey, runtime } from "./ryoni/providers";
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 
@@ -85,16 +85,6 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
     .finally(() => { installing.delete(id); });
   installing.set(id, task);
   return task;
-}
-
-// The desktop's Ryoku Account makes this computer's Ember key; nobody types or sees one.
-function emberKey(): Promise<string> {
-  return new Promise((resolve, reject) => execFile("ryoku-hub", ["account", "ember"], { timeout: 60_000 }, (error, stdout) => {
-    let key: unknown;
-    try { key = JSON.parse(stdout).key; } catch { /* refused below */ }
-    if (!error && typeof key === "string" && key.startsWith("emb_")) resolve(key);
-    else reject(new OmpError("Sign in to your Ryoku Account in Ryoku Settings first. Ember comes with Ryoku Ember."));
-  }));
 }
 
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {

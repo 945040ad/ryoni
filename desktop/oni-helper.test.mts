@@ -46,6 +46,15 @@ test("the picker only accepts enabled harnesses, exact Pi models and connected O
   assert.equal(omp.accepts?.("other", "fast"), false);
 });
 
+test("Ryoni offers Ember before any provider is connected, and keeps the user's own models", () => {
+  const ryoni = { id: "ryoni" as const, enabled: true, installed: true, checkedAt: 0, models: [{ provider: "anthropic", id: "claude-sonnet-4-6" }] };
+  for (const models of [[], ryoni.models]) assert.equal(oniChoice({ harnesses: [{ ...ryoni, models }] }, "ryoni").accepts?.("ember", "ember"), true);
+  const choice = oniChoice({ harnesses: [ryoni] }, "ryoni");
+  assert.equal(choice.accepts?.("anthropic", "claude-sonnet-4-6"), true);
+  assert.equal(choice.accepts?.("anthropic", "missing"), false);
+  assert.equal(oniChoice({ harnesses: [{ ...ryoni, enabled: false }] }, "ryoni").accepts, undefined);
+});
+
 test("missing helper and pre-settings versions have actionable errors", async () => {
   assert.match((await oniHelper("preferences")).error!, /install/i);
   await writeFile(helper, "#!/bin/sh\necho 'Usage: oni-helper serve'\n", { mode: 0o700 });
@@ -79,7 +88,7 @@ console.log(JSON.stringify({ ...prefs, exclusions: ["private"] }));
   const file = join(home, "prefs.json");
   await writeFile(file, JSON.stringify(initial));
   assert.deepEqual(await oniHelper("preferences"), { preferences: initial });
-  for (const harness of ["pi", "omp"]) {
+  for (const harness of ["ryoni", "pi", "omp"]) {
     const model = { harness, provider: "local", model: "vendor/chat:v1" };
     const saved = { ...initial, ...model, configured: true };
     assert.deepEqual((await oniHelper("configure", model)).preferences, saved);

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -76,6 +77,16 @@ export function changeProvider(request: Change) {
 // Ember on the Ryoku Ember plan: one model, routed and paid for by the account server. The key is
 // this computer's, made by `ryoku-hub account ember` after the desktop signs in.
 const emberUrl = `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
+
+// The desktop's Ryoku Account makes this computer's Ember key; nobody types or sees one.
+export function emberKey(): Promise<string> {
+  return new Promise((resolve, reject) => execFile("ryoku-hub", ["account", "ember"], { timeout: 60_000 }, (error, stdout) => {
+    let key: unknown;
+    try { key = JSON.parse(stdout).key; } catch { /* refused below */ }
+    if (!error && typeof key === "string" && key.startsWith("emb_")) resolve(key);
+    else reject(new OmpError("Sign in to your Ryoku Account in Ryoku Settings first. Ember comes with Ryoku Ember."));
+  }));
+}
 
 export async function runtime(config: Providers = readProviders()) {
   const { ModelRuntime } = await loadSdk();
