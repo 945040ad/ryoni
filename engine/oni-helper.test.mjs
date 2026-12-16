@@ -229,3 +229,15 @@ test("ryoni connects Ember from the Ryoku Account on the first ask and never sav
     assert.deepEqual(JSON.parse(saved), { ember: "account" });
   } finally { server.close(); }
 });
+
+test("ryoni skips a provider it does not know instead of refusing every saved provider", async () => {
+  const seen = [];
+  const server = await fakeModel(seen);
+  try {
+    const local = { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "fixture", contextWindow: 32768 };
+    const text = { ...request, messages: [{ role: "user", content: "hello" }] };
+    const { code, frames } = await ryoni({ ...text, harness: "ryoni", provider: "local", model: "fixture" }, { local, "from-a-newer-ryoni": "x".repeat(12) });
+    assert.equal(code, 0, JSON.stringify(frames));
+    assert.deepEqual(frames.at(-1), { done: true });
+  } finally { server.close(); }
+});

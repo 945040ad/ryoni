@@ -48,7 +48,8 @@ function readProviders(): Providers {
   try {
     const data = JSON.parse(readFileSync(file, "utf8"));
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
-    return Object.fromEntries(Object.entries(data).map(([id, value]) => [id, validate(id, value)]));
+    // a provider a newer Ryoni saved is skipped, so it never hides the others
+    return Object.fromEntries(Object.entries(data).filter(([id]) => Object.hasOwn(ryoniProviders, id)).map(([id, value]) => [id, validate(id, value)]));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
     throw new OmpError("Ryoni could not read its saved providers. Check the provider file and its permissions.");
