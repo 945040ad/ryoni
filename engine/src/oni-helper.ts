@@ -22,7 +22,7 @@ function providerProblem(error: unknown) {
   if (/accept the current account terms|consent_required/i.test(reason))
     return new HelperError("Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
   if (/comes with ryoku ember|not_entitled/i.test(reason))
-    return new HelperError("Ember comes with Ryoku Ember. Subscribe at ai.ryoku.dev/account or choose another model in Ryoni Settings › Oni Helper.");
+    return new HelperError("Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model in Ryoni Settings › Oni Helper.");
   if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))
     return new HelperError("The provider’s usage limit was reached. Retry later or choose another model in Ryoni Settings › Oni Helper.");
 }

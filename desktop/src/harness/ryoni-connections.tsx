@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
-import { ryoniProviders, signInProviders, type HarnessRequest, type HarnessStatus, type RyoniProvider, type SignIn } from "./harness-api";
+import { emberPlanPage, ryoniProviders, signInProviders, type HarnessRequest, type HarnessStatus, type RyoniProvider, type SignIn } from "./harness-api";
 
 export function RyoniConnections({ row, busy, change, call, refresh, openPool }: {
   row: HarnessStatus; openPool?: () => void; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;
@@ -85,7 +85,7 @@ export function RyoniConnections({ row, busy, change, call, refresh, openPool }:
         <input type="number" name="contextWindow" defaultValue={localModel?.context ?? 32768}
           required min={4096} max={1048576} disabled={busy} /></label>
     </> : pool ? <p>{saved ? "The model pool is on. Pick Ryoni Free in a chat." : "Free providers like Groq, Cerebras and Google AI Studio behind one model, Ryoni Free. When one is busy or out of quota, the next one answers."}</p>
-    : ember ? <p>{saved ? "Ember is connected through your Ryoku Account." : "Ember comes with Ryoku Ember: chat and the computer agent, no API keys, nothing to run on this computer. Sign in to your Ryoku Account in Ryoku Settings first."}</p>
+    : ember ? <p>{saved ? "Ember is connected through your Ryoku Account." : "Ember comes with Ryoku Ember: chat, voice commands and the computer agent, no API keys, nothing to run on this computer. Sign in to your Ryoku Account in Ryoku Settings first."}</p>
     : keyless ? <p>{saved ? "Signed in with the account the pi TUI used." : "This sign-in comes over from the pi TUI. Use Sign in with ChatGPT under OpenAI instead."}</p>
     : <label className="field" key={provider + !!saved}><span>{ryoniProviders[provider]} API key</span>
       <input name="apiKey" type="password" autoComplete="off" spellCheck={false} required={!signInLabel} minLength={6} maxLength={8192}
@@ -94,6 +94,7 @@ export function RyoniConnections({ row, busy, change, call, refresh, openPool }:
       {pool && <Button size="sm" onClick={openPool}>{saved ? "Open Model pool" : "Set up free models"}</Button>}
       {signInLabel && <Button size="sm" disabled={busy || waiting} onClick={beginSignIn}>{signInLabel}</Button>}
       {ember && !saved && <Button type="submit" size="sm" disabled={busy}>Use my Ryoku Account</Button>}
+      {ember && !saved && <Button size="sm" variant="ghost" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ryoku Ember gives you</Button>}
       {!keyless && !ember && !pool && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{saved ? "Replace key" : "Save key"}</Button>}
       {saved && !pool && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Remove</Button>}
     </div>

@@ -5,6 +5,8 @@ export const harnessNames: Record<HarnessId, string> = {
   omp: "OMP", ryoni: "Ryoni", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", pi: "Pi", "little-coder": "little-coder",
 };
 
+// what the plan behind the Ember provider gives, for people who have no plan yet
+export const emberPlanPage = "https://ai.ryoku.dev/pricing";
 export const ryoniProviders = {
   pool: "Model pool", ember: "Ryoku Ember", openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
   mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", "openai-codex": "ChatGPT (Codex)", local: "Local server",

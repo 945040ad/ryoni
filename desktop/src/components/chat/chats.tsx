@@ -19,7 +19,7 @@ import { displayOmpTitle, type OmpChat, type OmpChatDetail, type OmpCommand, typ
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
 import { Overlay } from "../../ui/overlay";
-import { harnessNames, isHarness } from "../../harness/harness-api";
+import { emberPlanPage, harnessNames, isHarness } from "../../harness/harness-api";
 import { HarnessMark } from "../../ui/harness-mark";
 import type { BotSidebarActions } from "../bot-sidebar-group";
 import { ActiveBotSidebar } from "../active-bot-sidebar";
@@ -1176,6 +1176,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             <Button size="compact" variant="outline" onClick={() => onSettings("harnesses")}>Manage harnesses</Button>
           </div>}
           {(error || detail?.error) && <div className="omp-status" role="alert"><CircleAlert size={14} /><span>{error || detail?.error}</span>
+            {/comes with Ryoku Ember/.test(error || detail?.error || "") && <Button variant="outline" size="compact"
+              onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>Get Ryoku Ember</Button>}
             {current && !detail?.connected && <Button variant="outline" size="compact" disabled={busy} onClick={async () => {
               setError("");
               const response = await call({ op: "omp-connect", chatId: selected, refresh: true });
