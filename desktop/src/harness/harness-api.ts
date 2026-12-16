@@ -6,7 +6,7 @@ export const harnessNames: Record<HarnessId, string> = {
 };
 
 export const ryoniProviders = {
-  ember: "Ryoku Ember", openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
+  pool: "Model pool", ember: "Ryoku Ember", openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
   mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", "openai-codex": "ChatGPT (Codex)", local: "Local server",
 } as const;
 // subscriptions signed in from Settings instead of an API key

@@ -11,6 +11,7 @@ import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
 import { record, string, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
+import { poolConfigured, poolModelsFor, readPool, setupPool, startPool } from "./pool";
 
 export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => sdkModule("pi-coding-agent");
 const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkModule("pi-ai");
@@ -22,7 +23,7 @@ const credentialsFile = join(agentDir, "credentials.json");
 export const signIns = fileCredentials(credentialsFile);
 const signedIn = (): string[] => { try { return Object.keys(JSON.parse(readFileSync(credentialsFile, "utf8"))); } catch { return []; } };
 type Change = Extract<HarnessRequest, { op: "harness-connect" | "harness-disconnect" }>;
-type Providers = Partial<Record<Exclude<RyoniProvider, "local">, string>> & { local?: { baseUrl: string; model: string; contextWindow: number } };
+type Providers = Partial<Record<Exclude<RyoniProvider, "local" | "pool">, string>> & { local?: { baseUrl: string; model: string; contextWindow: number } };
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
 export const providerRevision = () => revision;
@@ -49,7 +50,7 @@ function readProviders(): Providers {
     const data = JSON.parse(readFileSync(file, "utf8"));
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
     // a provider a newer Ryoni saved is skipped, so it never hides the others
-    return Object.fromEntries(Object.entries(data).filter(([id]) => Object.hasOwn(ryoniProviders, id)).map(([id, value]) => [id, validate(id, value)]));
+    return Object.fromEntries(Object.entries(data).filter(([id]) => Object.hasOwn(ryoniProviders, id) && id !== "pool").map(([id, value]) => [id, validate(id, value)]));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
     throw new OmpError("Ryoni could not read its saved providers. Check the provider file and its permissions.");
@@ -59,6 +60,7 @@ function readProviders(): Providers {
 export function changeProvider(request: Change) {
   const { provider } = request;
   if (request.id !== "ryoni" || typeof provider !== "string" || !Object.hasOwn(ryoniProviders, provider)) throw new OmpError("Choose a Ryoni provider.");
+  if (provider === "pool") throw new OmpError("Set up the model pool in Settings › Model pool.");
   const config = readProviders();
   if (request.op === "harness-disconnect") {
     delete config[provider];
@@ -97,8 +99,12 @@ const accountKey = async () => {
   return cached.key;
 };
 
+// the pool's paid lane reaches the keys saved here; Ember's comes from the account each time
+setupPool(agentDir, async id => id === "ember" ? (readProviders().ember ? await accountKey() : undefined) : readProviders()[id as keyof Providers] as string | undefined);
+
 export async function runtime(config: Providers = readProviders()) {
   const { ModelRuntime } = await loadSdk();
+  const pool = await poolModelsFor();
   // Ryoni keeps no copy of the Ember key: signing out in Ryoku Hub turns Ember off here too
   const ember = config.ember && await accountKey();
   const models = await ModelRuntime.create({ credentials: signIns, modelsPath: null, refreshOnCreate: false });
@@ -109,6 +115,11 @@ export async function runtime(config: Providers = readProviders()) {
   if (config.charm) models.registerProvider("charm", { baseUrl: "https://hyper.charm.land/v1", api: "openai-completions", apiKey: config.charm,
     models: ([["prism-flash", "Prism Flash", 0.33, 1.31, 0.03], ["prism-core", "Prism Core", 1.7, 5, 0.16], ["prism", "Prism", 2.2, 11, 0.22]] as const).map(([id, name, input, output, cacheRead]) =>
       ({ id, name, input: ["text", "image"], reasoning: false, contextWindow: 1_000_000, maxTokens: 131_072, cost: { input, output, cacheRead, cacheWrite: 0 } })) });
+  // one model in the picker; the gateway on loopback picks the provider behind it
+  if (pool.length) models.registerProvider("pool", { baseUrl: await startPool(), api: "openai-completions", apiKey: readPool().token,
+    models: pool.map(({ id, name, context }) => ({ id, name, input: ["text"], reasoning: false, contextWindow: context, maxTokens: 16_384,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens" } })) });
   if (config.local) {
     const { baseUrl, model, contextWindow } = config.local;
     // OpenAI-compatible clients require a nonempty key even on unauthenticated loopback servers.
@@ -119,7 +130,7 @@ export async function runtime(config: Providers = readProviders()) {
   return models;
 }
 
-const preferred = { ember: "ember", openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
+const preferred = { pool: "free", ember: "ember", openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
   openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash", charm: "prism-flash",
   "openai-codex": "gpt-6-luna" };
 
@@ -131,7 +142,7 @@ const importPi = () => importPiSignIns({ from: join(homedir(), ".pi", "agent", "
 export async function probe(): Promise<HarnessProbe> {
   try {
     await importPi();
-    const config = readProviders(), connections = [...new Set([...providerIds(config), ...signedIn()])] as RyoniProvider[];
+    const config = readProviders(), connections = [...new Set([...(await poolModelsFor()).length ? ["pool"] : [], ...providerIds(config), ...signedIn()])] as RyoniProvider[];
     if (!connections.length) return { installed: true, connections, models: [] };
     const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
     const models = connections.flatMap(provider => {
@@ -150,7 +161,7 @@ export async function probe(): Promise<HarnessProbe> {
 }
 
 // the providers saved in Ryoni's settings, by id
-export const connectedProviders = (): string[] => [...new Set([...providerIds(readProviders()), ...signedIn()])];
+export const connectedProviders = (): string[] => [...new Set([...poolConfigured() ? ["pool"] : [], ...providerIds(readProviders()), ...signedIn()])];
 
 export async function selectedModel(choice?: Choice, effort?: string) {
   const config = readProviders();
@@ -160,7 +171,7 @@ export async function selectedModel(choice?: Choice, effort?: string) {
   const model = modelRuntime.getModel(provider, choice.id);
   if (!model) throw new OmpError("Choose an available model for Ryoni.");
   // a subscription signed in from Settings wins over a saved key
-  if (provider !== "local" && provider !== "ember" && config[provider] && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
+  if (provider !== "local" && provider !== "ember" && provider !== "pool" && config[provider] && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
   else if (model.contextWindow < 32768) {
     // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
     // headroom on loopback. Only the transport sees the adjustment, never compaction.

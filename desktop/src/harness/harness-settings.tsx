@@ -39,8 +39,8 @@ function facts(row: HarnessStatus) {
   return [row.version, account, models ? `${models} ${models === 1 ? "model" : "models"}` : undefined].filter(Boolean).join(" · ");
 }
 
-export function HarnessSettings({ call, shared, changeShared, openAccounts, openOmp }: {
-  call: EngineCall; shared: ModelSelection; changeShared: (patch: Partial<ModelSelection>) => void; openAccounts: () => void; openOmp: () => void;
+export function HarnessSettings({ call, shared, changeShared, openAccounts, openOmp, openPool }: {
+  call: EngineCall; shared: ModelSelection; changeShared: (patch: Partial<ModelSelection>) => void; openAccounts: () => void; openOmp: () => void; openPool?: () => void;
 }) {
   const { harnesses, defaultHarness, request } = useHarnesses(call);
   const [busy, setBusy] = useState<HarnessId | "refresh" | "default" | "providers">();
@@ -96,7 +96,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
             : <Switch aria-label={`Use ${harnessNames[row.id]}`} checked={row.enabled} pending={busy === row.id ? "saving" : undefined} aria-disabled={!!busy}
               onCheckedChange={enabled => { if (!busy) void run(row.id, { op: "harness-enable", id: row.id, enabled }, `Could not change ${harnessNames[row.id]}.`); }} />}
         </span>
-        {row.id === "ryoni" && providersOpen && <RyoniConnections row={row} busy={!!busy} call={call}
+        {row.id === "ryoni" && providersOpen && <RyoniConnections row={row} busy={!!busy} call={call} openPool={openPool}
           refresh={() => void request({ op: "harnesses" })}
           change={action => run("providers", action, `Could not ${action.op === "harness-connect" ? "save" : "remove"} this Ryoni provider.`)} />}
       </div>)}

@@ -1,5 +1,5 @@
 import { About } from "./release-settings";
-import { ChatTeardropTextIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
+import { ChatTeardropTextIcon, FlowArrowIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
 import {
   BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, KeyIcon as KeyRound, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
   PlayIcon, StackIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
@@ -34,6 +34,7 @@ import { RyokuAgentSettings } from "./ryoku-agent-settings";
 const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));
 const OmpSkillsPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpSkillsPanel })));
 const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpMemoryPanel })));
+const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: module.ModelPool })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
 // What belongs to one harness sits with it. What every harness uses has a group of its own.
@@ -48,6 +49,9 @@ const sections: SettingsDestination[] = [
   { id: "harnesses", label: "Harnesses", icon: StackIcon, group: "Harnesses",
     keywords: "Ryoni built-in providers API key OpenAI Anthropic Google OpenRouter Mistral DeepSeek local server OMP Claude Code Codex OpenCode Pi little-coder install sign in login default model bots agents programs",
     description: "The programs that run your agents. They share your chats, notes, skills and connectors." },
+  { id: "pool", label: "Model pool", icon: FlowArrowIcon, group: "Harnesses", heading: "Model pool",
+    keywords: "free models providers gateway router fallback failover Groq Cerebras Gemini OpenRouter NVIDIA Mistral GitHub Models Z.ai Ollama Cloud quota rate limit usage left keys Ryoni Free Auto Paid",
+    description: "Free and paid providers behind one model. Ryoni moves to the next one when a provider fails." },
   { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "Harnesses",
     keywords: "agent credentials connections authentication providers model subscription API key Ollama OpenAI ChatGPT Anthropic Claude Google Gemini OpenRouter Copilot",
     description: "The providers OMP can use. Other harnesses keep their own sign-in." },
@@ -167,8 +171,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>
+      <TabsContent value="pool" className="settings-fields"><Suspense><ModelPool call={call} openHarnesses={() => setSection("harnesses")} /></Suspense></TabsContent>
       <TabsContent value="credentials" className="settings-fields"><ProviderConnections call={call} credentialsChanged={credentialsChanged} /></TabsContent>
-      <TabsContent value="harnesses" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")}
+      <TabsContent value="harnesses" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openPool={() => setSection("pool")}
         changeShared={patch => change(value => ({ ...value, preferences: { ...value.preferences, sharedModel: { ...value.preferences.sharedModel, ...patch } } }))} /></TabsContent>
       <Suspense fallback={<p role="status">Loading…</p>}>
         <TabsContent value="omp" className="settings-fields"><OmpSettingsPanel call={call} project={project} /></TabsContent>

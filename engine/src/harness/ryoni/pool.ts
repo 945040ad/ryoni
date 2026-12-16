@@ -1,0 +1,602 @@
+// Ryoni's model pool: a gateway on loopback that serves one OpenAI-compatible model and walks the
+// owner's providers in order. A provider that errors, times out or runs out of quota is put to
+// rest for a while and the request moves to the next one before any reply reaches the chat.
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { join } from "node:path";
+import { poolCatalog, poolModels, type PoolAttempt, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus,
+  type PoolCatalogModel, type PoolModelId, type PoolReply, type PoolRequest, type PoolStatus, type PoolTier } from "../../../../desktop/src/harness/pool-api";
+import { rememberSecret } from "../../secret-mask";
+import { fromOpenAI, streamToAnthropic, toOpenAI, type AnthropicRequest } from "./pool-anthropic";
+import { OmpError } from "../omp/client";
+
+type Member = { key?: string; on: boolean; models: string[]; found?: PoolCatalogModel[]; foundAt?: number };
+type Config = { token: string; order: string[]; members: Record<string, Member> };
+type Usage = { day: string; requests: number; input: number; output: number; failures: number; served: number };
+type Rest = { until: number; strikes: number; reason: string; rejected?: boolean };
+export type Route = { provider: PoolCatalogProvider; model: string; key: string };
+
+let dir = "";
+let keyOf: (id: string) => Promise<string | undefined> = async () => undefined;
+/** Where the pool keeps its file, and how it reads the keys Ryoni already saved for the paid lane. */
+export function setupPool(agentDir: string, savedKey: typeof keyOf) { dir = agentDir; keyOf = savedKey; }
+
+const catalogById = new Map(poolCatalog.map(item => [item.id, item]));
+const file = () => join(dir, "pool.json");
+const usageFile = () => join(dir, "pool-usage.json");
+const today = () => new Date().toLocaleDateString("sv");
+
+function writePrivate(path: string, data: unknown) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${randomUUID()}`;
+  try { writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: "wx" }); renameSync(tmp, path); }
+  finally { rmSync(tmp, { force: true }); }
+}
+
+export function readPool(): Config {
+  let data: Partial<Config> = {};
+  try { data = JSON.parse(readFileSync(file(), "utf8")); } catch { /* a first run starts empty */ }
+  const members: Record<string, Member> = {};
+  for (const [id, value] of Object.entries(data.members ?? {})) {
+    const known = catalogById.get(id);
+    if (!known || !value || typeof value !== "object") continue;
+    const key = typeof value.key === "string" && /^[!-~]{6,8192}$/.test(value.key) ? value.key : undefined;
+    if (key) rememberSecret(key);
+    const found = Array.isArray(value.found) ? value.found.filter(item => item && typeof item.id === "string" && typeof item.context === "number").slice(0, 80) : undefined;
+    members[id] = { key, on: known.keyless ? value.on === true : value.on !== false, foundAt: typeof value.foundAt === "number" ? value.foundAt : undefined, found,
+      models: (Array.isArray(value.models) ? value.models : []).filter((model): model is string => typeof model === "string" && model.length < 240) };
+  }
+  const order = [...new Set([...(data.order ?? []).filter(id => catalogById.has(id)), ...poolCatalog.map(item => item.id)])];
+  const config = { token: typeof data.token === "string" && data.token.length >= 32 ? data.token : `ryoni-pool-${randomBytes(24).toString("hex")}`, order, members };
+  if (config.token !== data.token) writePrivate(file(), config);
+  return config;
+}
+
+// --- health and usage, kept between restarts so today's counts and the log survive an update
+
+const rests = new Map<string, Rest>();
+const latency = new Map<string, number>();
+let saved: { usage: Record<string, Usage>; totals: PoolStatus["totals"]; log: PoolLogEntry[]; left: Record<string, PoolMemberStatus["left"]>; rests?: Record<string, Rest> } | undefined;
+function state() {
+  if (saved) return saved;
+  try { saved = JSON.parse(readFileSync(usageFile(), "utf8")); } catch { /* new */ }
+  saved = { usage: saved?.usage ?? {}, totals: saved?.totals ?? { requests: 0, rescued: 0, input: 0, output: 0, since: Date.now() },
+    log: saved?.log ?? [], left: saved?.left ?? {}, rests: saved?.rests };
+  // rests outlive a restart, so a spent or refused provider is not asked again right away
+  for (const [key, rest] of Object.entries(saved.rests ?? {})) if (rest?.until > Date.now() && !rests.has(key)) rests.set(key, rest);
+  return saved;
+}
+let flushTimer: NodeJS.Timeout | undefined;
+const flush = () => { flushTimer ??= setTimeout(() => {
+  flushTimer = undefined;
+  const now = Date.now();
+  try { writePrivate(usageFile(), { ...state(), rests: Object.fromEntries([...rests].filter(([, rest]) => rest.until > now)) }); } catch { /* counts are a nicety */ }
+}, 3000); };
+function usage(id: string) {
+  const all = state().usage;
+  if (all[id]?.day !== today()) all[id] = { day: today(), requests: 0, input: 0, output: 0, failures: 0, served: 0 };
+  return all[id];
+}
+
+const restKey = (route: { provider: { id: string }; model: string }, whole: boolean) => whole ? route.provider.id : `${route.provider.id}/${route.model}`;
+function resting(route: Route) {
+  const now = Date.now();
+  return [rests.get(route.provider.id), rests.get(restKey(route, false))].find(rest => rest && rest.until > now);
+}
+
+/** How long a provider rests after a failure: what it asked for, or a doubling backoff. */
+export function restFor(status: PoolAttempt["status"], headers: Headers | undefined, strikes: number) {
+  const after = headers?.get("retry-after");
+  const asked = after ? (/^\d+(\.\d+)?$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()) : NaN;
+  if (Number.isFinite(asked) && asked > 0) return Math.min(asked, 6 * 3600_000);
+  const reset = headers && resetIn(headers);
+  if (status === 429 && reset) return Math.min(reset, 6 * 3600_000);
+  if (status === 402) return 24 * 3600_000;
+  if (status === 401 || status === 403) return 3600_000;
+  if (status === 404) return 6 * 3600_000;
+  // a 429 with no hint: 90 s, then 3, 6, 12 minutes up to an hour; anything else 10 s doubling to 15 minutes
+  return status === 429 ? Math.min(90_000 * 2 ** strikes, 3600_000) : Math.min(10_000 * 2 ** strikes, 15 * 60_000);
+}
+
+// Groq writes "1m30.5s", others plain seconds or a timestamp
+const duration = (text: string) => {
+  if (/^\d+(\.\d+)?$/.test(text)) { const n = Number(text); return n > 1e9 ? n * (n > 1e12 ? 1 : 1000) - Date.now() : n * 1000; }
+  let total = 0;
+  for (const [, n, unit] of text.matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) total += Number(n) * ({ ms: 1, s: 1000, m: 60_000, h: 3600_000 } as Record<string, number>)[unit];
+  return total || NaN;
+};
+const pairs = (headers: Headers) => { const out: [string, string][] = []; headers.forEach((value, name) => out.push([name, value])); return out; };
+const resetIn = (headers: Headers) => {
+  const values = pairs(headers).filter(([name]) => /^x-ratelimit-reset/.test(name)).map(([, value]) => duration(value)).filter(n => n > 0);
+  return values.length ? Math.max(...values) : undefined;
+};
+
+/** What the provider says is left, read from x-ratelimit-* headers (Groq, Cerebras, Mistral, OpenAI, NVIDIA and more). */
+export function leftFromHeaders(headers: Headers): NonNullable<PoolMemberStatus["left"]> {
+  const found = new Map<string, { remaining?: number; limit?: number; reset?: number }>();
+  for (const [name, value] of pairs(headers)) {
+    const match = /^x-ratelimit-(remaining|limit|reset)-(.+)$/.exec(name);
+    if (!match) continue;
+    const row = found.get(match[2]) ?? {};
+    if (match[1] === "reset") row.reset = duration(value); else row[match[1] as "remaining" | "limit"] = Number(value);
+    found.set(match[2], row);
+  }
+  const words: Record<string, string> = { requests: "requests", tokens: "tokens this minute", "requests-day": "requests today", "tokens-day": "tokens today",
+    "requests-minute": "requests this minute", "tokens-minute": "tokens this minute", "tokens-month": "tokens this month", "requests-hour": "requests this hour",
+    "tokens-hour": "tokens this hour", "requests-month": "requests this month" };
+  return [...found].filter(([, row]) => Number.isFinite(row.remaining)).map(([kind, row]) => ({
+    label: words[kind] ?? kind.replaceAll("-", " "), remaining: Number.isFinite(row.limit) ? Math.min(row.remaining!, row.limit!) : row.remaining!, limit: Number.isFinite(row.limit) ? row.limit : undefined,
+    resetAt: row.reset && Number.isFinite(row.reset) ? Date.now() + row.reset : undefined,
+  })).sort((a, b) => (a.limit ? a.remaining / a.limit : 1) - (b.limit ? b.remaining / b.limit : 1));
+}
+
+// --- routes
+
+async function routesFor(tiers: PoolTier[], config = readPool()): Promise<Route[]> {
+  state();
+  const routes: Route[] = [];
+  for (const id of config.order) {
+    const provider = catalogById.get(id)!, member = config.members[id];
+    if (!tiers.includes(provider.tier) || member?.on === false) continue;
+    const key = provider.ryoni ? (member?.on ? await keyOf(provider.ryoni) : undefined) : provider.keyless && member?.on ? member.key ?? "" : member?.key;
+    if (key === undefined) continue;
+    const models = chosenModels(provider, member);
+    for (const model of models) routes.push({ provider: id === "ember" ? { ...provider, baseUrl: emberBase() } : provider, model, key });
+  }
+  // rested routes go last, soonest back first, so a pool that is all resting still tries
+  const now = Date.now(), restUntil = (route: Route) => resting(route)?.until ?? now;
+  return routes.map((route, index) => ({ route, index })).sort((a, b) => Number(restUntil(a.route) > now) - Number(restUntil(b.route) > now)
+    || (restUntil(a.route) > now ? restUntil(a.route) - restUntil(b.route) : a.index - b.index)).map(item => item.route);
+}
+/** What a provider offers today: its own list when Ryoni has read it, the catalog's otherwise. */
+export const availableModels = (provider: PoolCatalogProvider, member?: Member) => member?.found?.length ? member.found : provider.models;
+/** The owner's picks, or the two best of what is offered: two models give a provider a second chance when one is rate limited. */
+const chosenModels = (provider: PoolCatalogProvider, member?: Member) =>
+  member?.models.length ? member.models : availableModels(provider, member).slice(0, provider.tier === "paid" || provider.keyless ? 1 : 2).map(item => item.id);
+
+// models a chat cannot use: speech, embeddings, guards, OCR and the like
+const notChat = /embed|whisper|tts|ocr|guard|moderation|orpheus|transcribe|voxtral|clip|retriev|pii|detector|calibration|safety|translate|fim|rerank|starcoder|cosmos|allam|decider|image|audio|vision-embed|realtime/i;
+/** Ranks a provider's own model list by the catalog's preferences, so new free models are picked up as they appear. */
+export function rankModels(provider: PoolCatalogProvider, listed: { id: string; context?: number; tools?: boolean }[]): PoolCatalogModel[] {
+  const prefer = (provider.prefer ?? []).map(pattern => new RegExp(pattern, "i"));
+  const score = (id: string) => { const at = prefer.findIndex(pattern => pattern.test(id)); return at < 0 ? prefer.length : at; };
+  const known = new Map(provider.models.map(item => [item.id, item]));
+  return listed.filter(item => !notChat.test(item.id) && item.tools !== false)
+    .sort((a, b) => score(a.id) - score(b.id) || a.id.localeCompare(b.id))
+    .map(item => ({ id: item.id, name: known.get(item.id)?.name ?? prettyName(item.id), context: item.context ?? known.get(item.id)?.context ?? 131_072 }));
+}
+const prettyName = (id: string) => id.replace(/^[^/]+\//, "").replace(/:free$/, "").split(/[-_]/).map(word => /^\d|^[a-z]{1,3}$/.test(word) && !/^(pro|max|air|mini|nano)$/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+
+/** Reads the models a provider offers this key today. */
+async function discover(provider: PoolCatalogProvider, key: string): Promise<PoolCatalogModel[] | undefined> {
+  const reply = await fetch(`${provider.baseUrl.replace(/\/+$/, "")}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15_000) }).catch(() => undefined);
+  if (!reply?.ok) return undefined;
+  const data = await reply.json().catch(() => undefined) as { data?: unknown[]; models?: unknown[] } | undefined;
+  const rows = (data?.data ?? data?.models ?? []) as { id?: string; name?: string; context_length?: number; context_window?: number; supported_parameters?: string[] }[];
+  const listed = rows.filter(row => typeof row?.id === "string").map(row => ({ id: row.id!.replace(/^models\//, ""), context: row.context_length ?? row.context_window,
+    tools: row.supported_parameters ? row.supported_parameters.includes("tools") : undefined }))
+    // a shared gateway lists paid models too: keep its free ones
+    .filter(row => !["openrouter-free", "kilo"].includes(provider.id) || /:free$|^openrouter\/free$|^kilo-auto\/free$|-free$/.test(row.id));
+  const ranked = rankModels(provider, listed);
+  return ranked.length ? ranked.slice(0, 40) : undefined;
+}
+const discovering = new Set<string>();
+async function refreshModels(id: string, force = false) {
+  const provider = catalogById.get(id), config = readPool(), member = config.members[id];
+  if (!provider || provider.ryoni || discovering.has(id) || (!member?.key && !provider.keyless)) return;
+  if (!force && member?.foundAt && Date.now() - member.foundAt < 24 * 3600_000) return;
+  discovering.add(id);
+  try {
+    const found = await discover(provider, member?.key ?? "");
+    const fresh = readPool();
+    if (!fresh.members[id]) return;
+    fresh.members[id].foundAt = Date.now();
+    if (found) {
+      fresh.members[id].found = found;
+      // picks a provider no longer lists are dropped, so a retired model is not tried forever
+      fresh.members[id].models = fresh.members[id].models.filter(model => found.some(item => item.id === model));
+    }
+    writePrivate(file(), fresh);
+  } finally { discovering.delete(id); }
+}
+
+const emberBase = () => `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
+
+const capped = (body: Record<string, unknown>, cap?: number) => cap && Number(body.max_tokens) > cap ? { ...body, max_tokens: cap } : body;
+
+/** The request as one provider accepts it. Strict drops everything but the basics, for a provider that refused the rest. */
+export function shape(body: Record<string, unknown>, route: { provider: { id: string }; model: string }, strict = false) {
+  const out: Record<string, unknown> = { ...body, model: route.model };
+  for (const field of ["store", "prompt_cache_key", "prompt_cache_retention", "metadata", "user", "service_tier", "parallel_tool_calls"]) delete out[field];
+  if (out.max_completion_tokens !== undefined) { out.max_tokens ??= out.max_completion_tokens; delete out.max_completion_tokens; }
+  if (out.stream) out.stream_options = { include_usage: true };
+  if (strict) for (const field of Object.keys(out)) if (!["model", "messages", "tools", "tool_choice", "stream", "max_tokens", "temperature"].includes(field)) delete out[field];
+  if (strict && Array.isArray(out.messages)) out.messages = out.messages.map(message => message && typeof message === "object" && (message as { role?: string }).role === "developer" ? { ...message, role: "system" } : message);
+  return out;
+}
+
+const firstTimeout = 60_000;
+type Outcome = { ok: true; response: Response; spent?: NonNullable<PoolMemberStatus["left"]>[number]; text?: string; held?: Uint8Array[]; reader?: ReadableStreamDefaultReader<Uint8Array> } | { ok: false; status: PoolAttempt["status"]; error: string; headers?: Headers };
+
+async function attempt(route: Route, body: Record<string, unknown>, signal: AbortSignal, strict: boolean): Promise<Outcome> {
+  const abort = new AbortController(), stop = () => abort.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, firstTimeout);
+  let kept = false;
+  try {
+    const response = await fetch(`${route.provider.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+      method: "POST", signal: abort.signal, body: JSON.stringify(capped(shape(body, route, strict), outCaps.get(restKey(route, false)))),
+      headers: { "content-type": "application/json", ...(route.key ? { authorization: `Bearer ${route.key}` } : {}),
+        ...(route.provider.id.startsWith("openrouter") ? { "http-referer": "https://ryoku.dev", "x-title": "Ryoni" } : {}),
+        ...(route.provider.id === "anthropic" ? { "x-api-key": route.key, "anthropic-version": "2023-06-01" } : {}) },
+    });
+    const left = leftFromHeaders(response.headers);
+    if (left.length) { state().left[route.provider.id] = left; flush(); }
+    // the provider says this window is spent: rest until it refills instead of meeting a 429
+    const spent = response.ok ? left.find(item => item.remaining <= 0 && /request/.test(item.label) && item.resetAt) : undefined;
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      return { ok: false, status: response.status, headers: response.headers, error: errorText(text) || response.statusText };
+    }
+    if (!body.stream) {
+      const text = await response.text();
+      const reply = (() => { try { return JSON.parse(text); } catch { return undefined; } })();
+      const message = reply?.choices?.[0]?.message;
+      if (reply?.error || !message) return { ok: false, status: 502, error: errorText(text) || "The provider sent no answer." };
+      kept = true;
+      return { ok: true, response, text, spent };
+    }
+    // Hold the stream until real text, reasoning or a tool call arrives: up to there a switch goes unseen
+    const reader = response.body!.getReader(), decoder = new TextDecoder(), held: Uint8Array[] = [];
+    let text = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return { ok: false, status: 502, error: /\[DONE\]/.test(text) ? "The provider sent an empty reply." : "The provider closed the reply before it began." };
+      held.push(value);
+      text += decoder.decode(value, { stream: true });
+      const verdict = opened(text);
+      if (verdict === "error") return { ok: false, status: 502, error: errorText(text.split(/^data:\s*/m).find(part => part.includes('"error"')) ?? text) };
+      if (verdict === "content") { kept = true; return { ok: true, response, held, reader, spent }; }
+    }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return { ok: false, status: abort.signal.aborted ? "timeout" : "network", error: abort.signal.aborted ? "No reply within a minute." : String((error as Error)?.cause ?? (error as Error)?.message ?? error) };
+  } finally {
+    clearTimeout(timer);
+    // a reply that is being passed on stops with the chat; a failed one needs no listener
+    if (!kept) signal.removeEventListener("abort", stop);
+  }
+}
+
+/** Whether a stream has begun answering, failed, or not said yet. */
+export function opened(text: string): "content" | "error" | undefined {
+  for (const line of text.split("\n")) {
+    const data = /^data:\s*(\{.*\})\s*$/.exec(line)?.[1];
+    if (!data) continue;
+    let event: { error?: unknown; choices?: { delta?: { content?: string | null; reasoning?: string | null; reasoning_content?: string | null; tool_calls?: unknown[] }; finish_reason?: string | null }[] };
+    try { event = JSON.parse(data); } catch { continue; }
+    if (event.error) return "error";
+    const delta = event.choices?.[0]?.delta;
+    if (delta && (delta.content || delta.reasoning || delta.reasoning_content || delta.tool_calls?.length)) return "content";
+  }
+  return undefined;
+}
+
+function errorText(text: string) {
+  try { const data = JSON.parse(text); const error = Array.isArray(data) ? data[0]?.error : data.error; return String(error?.message ?? error ?? data.message ?? text).slice(0, 300); }
+  catch { return text.slice(0, 300); }
+}
+
+function strike(route: Route, status: PoolAttempt["status"], headers: Headers | undefined, error: string) {
+  // the key or the whole provider is at fault: rest every model of it
+  const whole = status === 401 || status === 402 || status === 403 || status === "network" || (typeof status === "number" && status >= 500);
+  const key = restKey(route, whole), before = rests.get(key);
+  const strikes = before && before.until > Date.now() - 10 * 60_000 ? before.strikes + 1 : 0;
+  rests.set(key, { until: Date.now() + restFor(status, headers, strikes), strikes, reason: error, rejected: status === 401 || status === 403 });
+  flush();
+  return whole;
+}
+
+export type Served = { ok: true; route: Route; outcome: Extract<Outcome, { ok: true }>; attempts: PoolAttempt[]; started: number }
+  | { ok: false; attempts: PoolAttempt[]; status: number; error: string };
+
+/** Tries each route in turn until one starts a good reply. */
+// Free tiers cap tokens per minute as well as context: Groq's is 8,000. A request a route refused
+// as too large is not sent there again at that size for an hour.
+const ceilings = new Map<string, { tokens: number; until: number }>();
+// a request bigger than a route takes at all; "too many tokens" this minute is a rate, rested like a 429
+const tooLarge = /request too large|too long|context.{0,20}(length|window|limit)|maximum context|reduce the length|prompt is too/i;
+// the most a route writes in one reply, read from its refusals ("max_tokens must be less than or equal to 16384")
+const outCaps = new Map<string, number>();
+export const outputCap = (error: string) => Number(/max_(?:completion_)?tokens.{0,60}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
+/** A rough count, a token being about four characters of JSON. */
+export const estimateTokens = (body: Record<string, unknown>) =>
+  Math.ceil(JSON.stringify([body.messages, body.tools]).length / 4) + (Number(body.max_tokens ?? body.max_completion_tokens) || 0);
+const contextOf = (route: Route) => availableModels(route.provider, readPool().members[route.provider.id]).find(item => item.id === route.model)?.context;
+function fits(route: Route, tokens: number) {
+  const ceiling = ceilings.get(restKey(route, false));
+  if (ceiling && ceiling.until > Date.now() && tokens >= ceiling.tokens) return false;
+  return tokens <= (contextOf(route) ?? Infinity);
+}
+
+export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string): Promise<Served> {
+  const tokens = estimateTokens(body);
+  const listed = (await routesFor(poolModels[model].tiers)).filter(route => !only || route.provider.id === only);
+  // routes this request is too big for go last, still a last resort
+  const routes = [...listed.filter(route => fits(route, tokens)), ...listed.filter(route => !fits(route, tokens))];
+  const attempts: PoolAttempt[] = [];
+  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add a key in Settings › Model pool." };
+  let last: Extract<Outcome, { ok: false }> | undefined;
+  const down = new Set<string>();
+  for (const route of routes) {
+    // the provider itself failed a moment ago: its other models would too
+    if (down.has(route.provider.id)) continue;
+    for (const strict of [false, true]) {
+      const started = Date.now();
+      const outcome = await attempt(route, body, signal, strict);
+      const ms = Date.now() - started;
+      usage(route.provider.id).requests++;
+      if (outcome.ok) {
+        latency.set(route.provider.id, Math.round((latency.get(route.provider.id) ?? ms) * .6 + ms * .4));
+        rests.delete(restKey(route, false)); rests.delete(route.provider.id);
+        if (outcome.spent) rests.set(restKey(route, false), { until: outcome.spent.resetAt!, strikes: 0, reason: `No ${outcome.spent.label} left` });
+        attempts.push({ provider: route.provider.id, model: route.model, status: outcome.response.status, ms });
+        return { ok: true, route, outcome, attempts, started };
+      }
+      usage(route.provider.id).failures++;
+      attempts.push({ provider: route.provider.id, model: route.model, status: outcome.status, ms, error: outcome.error });
+      last = outcome;
+      // too long a reply asked for: ask again within the route's own limit
+      const cap = outcome.status === 400 || outcome.status === 422 ? outputCap(outcome.error) : undefined;
+      if (!strict && cap && cap < (Number(body.max_tokens ?? body.max_completion_tokens) || Infinity)) { outCaps.set(restKey(route, false), cap); continue; }
+      // a 400 may be a field this provider does not take: try once more with only the basics
+      if (!strict && (outcome.status === 400 || outcome.status === 422) && !/context|token|too long|length/i.test(outcome.error)) continue;
+      if (outcome.status === 413 || tooLarge.test(outcome.error)) ceilings.set(restKey(route, false), { tokens: Math.floor(tokens * .9), until: Date.now() + 3600_000 });
+      else if ((typeof outcome.status !== "number" || ![400, 422].includes(outcome.status)) && strike(route, outcome.status, outcome.headers, outcome.error)) down.add(route.provider.id);
+      break;
+    }
+  }
+  flush();
+  return { ok: false, attempts, status: typeof last?.status === "number" ? last.status : 502, error: last?.error ?? "Every provider in the pool failed." };
+}
+
+function record(model: PoolModelId, served: Served, input = 0, output = 0) {
+  const s = state(), now = Date.now();
+  const entry: PoolLogEntry = { id: randomUUID(), at: now, model, ok: served.ok, attempts: served.attempts,
+    ms: served.attempts.reduce((sum, item) => sum + item.ms, 0), ...(served.ok ? { provider: served.route.provider.id, served: served.route.model, input, output } : {}) };
+  if (served.ok) {
+    const today = usage(served.route.provider.id);
+    today.served++; today.input += input; today.output += output;
+    if (served.attempts.length > 1) s.totals.rescued++;
+    s.totals.requests++; s.totals.input += input; s.totals.output += output;
+  }
+  s.log = [entry, ...s.log].slice(0, 80);
+  flush();
+  return entry;
+}
+
+// --- the gateway
+
+let server: Server | undefined;
+let address: string | undefined;
+const defaultPort = Number(process.env.RYONI_POOL_PORT) || 7741;
+
+/** Starts the gateway once and gives its URL. */
+export function startPool(): Promise<string> {
+  if (address) return Promise.resolve(address);
+  return new Promise((resolve, reject) => {
+    const next = createServer((request, response) => { void handle(request, response).catch(() => { if (!response.headersSent) send(response, 500, { error: { message: "The Ryoni pool failed." } }); else response.end(); }); });
+    next.keepAliveTimeout = 30_000;
+    const listen = (port: number) => next.listen(port, "127.0.0.1");
+    next.on("error", error => (error as NodeJS.ErrnoException).code === "EADDRINUSE" && !next.listening ? listen(0) : reject(error));
+    next.on("listening", () => {
+      server = next;
+      const port = (next.address() as { port: number }).port;
+      resolve(address = `http://127.0.0.1:${port}/v1`);
+    });
+    listen(defaultPort);
+    next.unref();
+  });
+}
+export const stopPool = () => { server?.close(); server = undefined; address = undefined; };
+
+function send(response: ServerResponse, status: number, body: unknown) {
+  response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+}
+
+const poolModelId = (value: unknown): PoolModelId | undefined => {
+  const id = String(value ?? "").replace(/^(ryoni\/|pool\/)/, "");
+  return Object.hasOwn(poolModels, id) ? id as PoolModelId : undefined;
+};
+
+async function handle(request: IncomingMessage, response: ServerResponse) {
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  const token = readPool().token;
+  const given = request.headers.authorization?.replace(/^Bearer\s+/i, "") ?? request.headers["x-api-key"];
+  if (given !== token) return send(response, 401, { error: { message: "Use the Ryoni pool key from Settings › Model pool.", type: "authentication_error" } });
+  if (request.method === "GET" && url.pathname === "/v1/models")
+    return send(response, 200, { object: "list", data: Object.entries(poolModels).map(([id, item]) => ({ id, object: "model", owned_by: "ryoni", name: item.name })) });
+  const anthropic = url.pathname === "/v1/messages" || url.pathname === "/v1/messages/count_tokens";
+  if (request.method !== "POST" || (url.pathname !== "/v1/chat/completions" && !anthropic)) return send(response, 404, { error: { message: "Not found." } });
+  let body: Record<string, unknown>;
+  try {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of request) { size += chunk.length; if (size > 64 * 1024 * 1024) throw new Error(); chunks.push(chunk); }
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch { return send(response, 400, { error: { message: "Send a JSON chat request." } }); }
+  if (url.pathname === "/v1/messages/count_tokens") return send(response, 200, { input_tokens: estimateTokens(toOpenAI(body as AnthropicRequest, "")) });
+  if (anthropic) return messages(body as AnthropicRequest, response);
+  const model = poolModelId(body.model);
+  if (!model) return send(response, 404, { error: { message: `Choose ${Object.keys(poolModels).join(", ")}.`, type: "invalid_request_error" } });
+  const abort = new AbortController();
+  response.on("close", () => { if (!response.writableFinished) abort.abort(); });
+  const served = await serve(model, body, abort.signal).catch(() => undefined);
+  if (!served) return;
+  if (!served.ok) { record(model, served); return send(response, served.status, { error: { message: served.error, type: "pool_exhausted" } }); }
+  const { outcome } = served;
+  // which provider answered and what was skipped, for tools that want to show it
+  const told = { "x-ryoni-provider": served.route.provider.id, "x-ryoni-model": served.route.model, "x-ryoni-attempts": String(served.attempts.length) };
+  if (!outcome.reader) {
+    const text = outcome.text ?? "";
+    let used: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+    try { used = JSON.parse(text).usage; } catch { /* still pass it on */ }
+    record(model, served, used?.prompt_tokens, used?.completion_tokens);
+    response.writeHead(200, { "content-type": "application/json", ...told }).end(text);
+    return;
+  }
+  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...told });
+  // the usage chunk comes last; keep the tail of the stream to read it
+  const held = [...outcome.held ?? []];
+  let tail = "", chunk: Uint8Array | undefined = held.shift();
+  const decoder = new TextDecoder();
+  try {
+    while (chunk) {
+      response.write(chunk);
+      tail = (tail + decoder.decode(chunk, { stream: true })).slice(-8192);
+      if (held.length) { chunk = held.shift(); continue; }
+      const next = await outcome.reader.read();
+      chunk = next.done ? undefined : next.value;
+    }
+  } catch { /* the provider or the chat went away: end what was sent */ }
+  const used = tail.split("\n").map(line => { try { return JSON.parse(line.replace(/^data:\s*/, "")).usage; } catch { return undefined; } }).filter(Boolean).at(-1);
+  record(model, served, used?.prompt_tokens, used?.completion_tokens);
+  response.end();
+}
+
+// Claude Code asks for Claude models by name: those go to Ryoni Free, unless the name is a pool model
+async function messages(request: AnthropicRequest, response: ServerResponse) {
+  const model = poolModelId(request.model) ?? "free";
+  const fail = (status: number, message: string) => send(response, status, { type: "error", error: { type: status === 429 ? "rate_limit_error" : "api_error", message } });
+  const abort = new AbortController();
+  response.on("close", () => { if (!response.writableFinished) abort.abort(); });
+  const served = await serve(model, toOpenAI(request, model), abort.signal).catch(() => undefined);
+  if (!served) return;
+  if (!served.ok) { record(model, served); return fail(served.status === 429 ? 429 : 529, served.error); }
+  const told = { "x-ryoni-provider": served.route.provider.id, "x-ryoni-model": served.route.model, "x-ryoni-attempts": String(served.attempts.length) };
+  const { outcome } = served, name = request.model ?? model;
+  if (!outcome.reader) {
+    const reply = fromOpenAI(JSON.parse(outcome.text ?? "{}"), name);
+    record(model, served, reply.usage.input_tokens, reply.usage.output_tokens);
+    return void response.writeHead(200, { "content-type": "application/json", ...told }).end(JSON.stringify(reply));
+  }
+  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...told });
+  const stream = streamToAnthropic(name, (event, data) => response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  const decoder = new TextDecoder(), held = [...outcome.held ?? []];
+  try {
+    for (;;) {
+      const chunk = held.shift() ?? await outcome.reader.read().then(next => next.done ? undefined : next.value);
+      if (!chunk) break;
+      stream.push(decoder.decode(chunk, { stream: true }));
+    }
+  } catch { /* the provider or the client went away: close what was sent */ }
+  const used = stream.end();
+  record(model, served, used.input_tokens, used.output_tokens);
+  response.end();
+}
+
+// --- settings
+
+async function status(): Promise<PoolStatus> {
+  const config = readPool(), s = state(), now = Date.now();
+  const members = await Promise.all(config.order.map(async (id): Promise<PoolMemberStatus> => {
+    const provider = catalogById.get(id)!, member = config.members[id];
+    const keyed = provider.ryoni ? !!(await keyOf(provider.ryoni)) : !!member?.key || !!provider.keyless;
+    const on = provider.ryoni || provider.keyless ? member?.on === true : member?.on !== false;
+    const models = chosenModels(provider, member);
+    if (member?.key || (provider.keyless && member?.on)) void refreshModels(id).catch(() => undefined);
+    const rest = [rests.get(id), ...models.map(model => rests.get(`${id}/${model}`))].filter(item => item && item.until > now)
+      .sort((a, b) => a!.until - b!.until)[0];
+    const allResting = (rests.get(id)?.until ?? 0) > now || models.every(model => (rests.get(`${id}/${model}`)?.until ?? 0) > now);
+    const day = usage(id);
+    return {
+      id, on, keyed, models, available: availableModels(provider, member), until: rest?.until, reason: rest?.reason, latency: latency.get(id),
+      state: !keyed ? "no-key" : !on ? "off" : rest?.rejected ? "rejected" : allResting && rest ? "cooling" : "ready",
+      today: { requests: day.requests, input: day.input, output: day.output, failures: day.failures, served: day.served },
+      left: s.left[id] ?? (provider.daily && keyed ? [{ label: "requests today", remaining: Math.max(0, provider.daily - day.requests), limit: provider.daily }] : undefined),
+    };
+  }));
+  return { url: address, token: config.token, running: !!server, order: config.order, members, log: s.log.slice(0, 40), totals: s.totals };
+}
+
+/** OpenRouter keeps a key endpoint that says what is left. */
+let askedOpenRouter = 0;
+async function refreshOpenRouter(config: Config) {
+  const key = config.members["openrouter-free"]?.key;
+  if (!key || Date.now() - askedOpenRouter < 60_000) return;
+  askedOpenRouter = Date.now();
+  const reply = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000) }).catch(() => undefined);
+  const data = await reply?.json().catch(() => undefined) as { data?: { is_free_tier?: boolean; free_model_daily_requests?: { limit?: number; remaining?: number } } } | undefined;
+  if (!data?.data) return;
+  // the free count resets at midnight UTC
+  const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
+  const counted = data.data.free_model_daily_requests, daily = counted?.limit ?? (data.data.is_free_tier === false ? 1000 : 50);
+  state().left["openrouter-free"] = [{ label: "free requests today", remaining: counted?.remaining ?? Math.max(0, daily - usage("openrouter-free").requests), limit: daily, resetAt: reset.getTime() }];
+}
+
+function save(config: Config) {
+  try { writePrivate(file(), config); }
+  catch { throw new OmpError("Could not save the model pool. Check file permissions and disk space."); }
+}
+
+export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
+  const config = readPool();
+  if (request.op === "pool-set") {
+    const provider = catalogById.get(String(request.provider));
+    if (!provider) throw new OmpError("Choose a provider from the pool.");
+    const member = config.members[provider.id] ?? { on: !provider.ryoni && !provider.keyless, models: [] };
+    if (request.forget) { delete config.members[provider.id]; rests.delete(provider.id); }
+    else {
+      if (request.key !== undefined) {
+        if (provider.ryoni) throw new OmpError(`${provider.name} uses the key saved for Ryoni.`);
+        const key = String(request.key).trim();
+        if (!/^[!-~]{6,8192}$/.test(key)) throw new OmpError("Enter a valid API key.");
+        rememberSecret(key);
+        member.key = key; member.on = true;
+        for (const id of [...rests.keys()]) if (id === provider.id || id.startsWith(provider.id + "/")) rests.delete(id);
+      }
+      if (typeof request.on === "boolean") member.on = request.on;
+      if (Array.isArray(request.models)) member.models = request.models.filter(model => typeof model === "string" && /^[^\s\x00-\x1f]{1,240}$/.test(model)).slice(0, 12);
+      config.members[provider.id] = member;
+    }
+    save(config);
+    // a new key or a provider just turned on: read what it offers today before the first request
+    if (!request.forget && (request.key !== undefined || request.on)) await refreshModels(provider.id, request.key !== undefined).catch(() => undefined);
+  } else if (request.op === "pool-order") {
+    if (!Array.isArray(request.order)) throw new OmpError("Choose an order.");
+    config.order = [...new Set([...request.order.filter(id => catalogById.has(id)), ...config.order])];
+    save(config);
+  } else if (request.op === "pool-test") {
+    const model = request.model ?? (request.provider && catalogById.get(request.provider)?.tier === "paid" ? "paid" : "free");
+    const body = { model, stream: false, max_tokens: 400, messages: [{ role: "user", content: "Reply with one short friendly sentence that says you are ready." }] };
+    const started = Date.now();
+    const served = await serve(model, body, AbortSignal.timeout(90_000), request.provider);
+    if (!served.ok) { record(model, served); return { poolTest: { ok: false, ms: Date.now() - started, attempts: served.attempts, text: served.error }, pool: await status() }; }
+    const data = (() => { try { return JSON.parse(served.outcome.text ?? ""); } catch { return undefined; } })() as { choices?: { message?: { content?: string; reasoning_content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } } | undefined;
+    record(model, served, data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
+    const message = data?.choices?.[0]?.message as { content?: string; reasoning_content?: string; reasoning?: string } | undefined;
+    const text = message?.content?.trim() || "(it was still thinking when the test ended)";
+    return { poolTest: { ok: true, text, provider: served.route.provider.id, model: served.route.model, ms: Date.now() - started, attempts: served.attempts }, pool: await status() };
+  } else await refreshOpenRouter(config).catch(() => undefined);
+  await startPool().catch(() => undefined);
+  return { pool: await status() };
+}
+
+/** Something in the pool could serve, without asking for keys. */
+export const poolConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && (member.key || catalogById.get(id)?.ryoni || catalogById.get(id)?.keyless));
+
+/** The pool's models for pi, when at least one provider can serve them. */
+export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; context: number }[]> {
+  const config = readPool(), out: { id: PoolModelId; name: string; context: number }[] = [];
+  for (const [id, item] of Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]) {
+    const routes = await routesFor(item.tiers, config);
+    if (id === "auto" && !(routes.some(route => route.provider.tier === "free") && routes.some(route => route.provider.tier === "paid"))) continue;
+    if (!routes.length) continue;
+    const contexts = routes.map(route => availableModels(route.provider, config.members[route.provider.id]).find(model => model.id === route.model)?.context ?? 32_768);
+    // the median window: a longer chat simply moves to the providers that can hold it
+    const sorted = contexts.sort((a, b) => a - b);
+    out.push({ id, name: item.name, context: Math.max(32_768, sorted[Math.floor((sorted.length - 1) / 2)]) });
+  }
+  return out;
+}

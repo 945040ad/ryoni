@@ -1,3 +1,4 @@
+import { poolRequest } from "./harness/ryoni/pool";
 import { computerTask } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -734,6 +735,12 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
     case "harnesses": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":
     case "harness-signin": case "harness-signin-status": case "harness-signin-code": return result(await harnessRequest(request));
+    case "pool": case "pool-set": case "pool-order": case "pool-test": {
+      const reply = await poolRequest(request);
+      // the pool's models come and go with its keys, so the picker hears of it
+      if (request.op !== "pool" && request.op !== "pool-test") await harnessRequest({ op: "harnesses", refresh: true }).catch(() => undefined);
+      return result(reply);
+    }
     case "shared-memory": return result({ sharedMemory: sharedNotes() });
     case "shared-memory-save": return result({ sharedMemory: await saveNotes(request.cwd, request.text) });
     case "omp-settings": case "omp-setting-set": case "omp-setting-reset":

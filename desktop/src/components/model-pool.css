@@ -1,0 +1,171 @@
+.pool {
+  --move: var(--lithic-motion-spatial, 280ms) var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1));
+  --wash: var(--lithic-motion-effects, 160ms) var(--lithic-motion-curve-tint, ease-out);
+  display: grid; gap: 22px; min-width: 0;
+}
+/* icons here follow the text size unless a control sizes them */
+.pool :where(svg) { inline-size: 1em; block-size: 1em; flex: none; }
+.pool-test > svg { inline-size: 15px; block-size: 15px; }
+.pool-loading, .pool-empty, .pool-problem { color: var(--muted); font-size: 12px; padding: 14px; }
+.pool-problem { color: var(--danger); }
+.pool .settings-section-heading { padding-inline: 2px; margin-block-end: 8px; }
+.pool-link { color: var(--signal); text-decoration: underline; text-underline-offset: 2px; }
+
+/* the hero: what the pool did, and the providers it walks */
+.pool-hero {
+  display: grid; gap: 16px; padding: 18px; border: 1px solid var(--line); border-radius: calc(var(--control-radius) * 1.5);
+  background: radial-gradient(120% 140% at 100% 0%, var(--signal-wash), transparent 60%), var(--surface);
+}
+.pool-hero-copy h2 { font-size: 18px; font-weight: 660; letter-spacing: -.01em; }
+.pool-hero-copy p { margin-top: 5px; max-width: 62ch; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.pool-hero-copy strong { color: var(--ink); font-weight: 620; }
+.pool-start { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.pool-start p, .pool-note { color: var(--muted); font-size: 12px; }
+
+.pool-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.pool-stats > div { display: grid; gap: 2px; padding-inline: 12px; border-inline-start: 1px solid var(--line); }
+.pool-stats > div:first-child { padding-inline-start: 0; border: 0; }
+.pool-stats dt { color: var(--muted); font-size: 11px; }
+.pool-stats dd { font-size: 20px; font-weight: 640; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.pool-stats dd[data-good] { color: var(--success); }
+
+.pool-flow { display: grid; grid-template-columns: auto minmax(60px, 1fr) minmax(0, max-content); align-items: center; min-height: 34px; }
+.pool-flow[data-empty] { display: flex; }
+.pool-flow-source { align-self: center; }
+.pool-flow-wires { inline-size: 100%; block-size: calc(var(--rows) * 34px); overflow: visible; }
+.pool-flow-wires path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.pool-flow-wires path[data-state=ready] { stroke: color-mix(in srgb, var(--success) 45%, var(--line)); }
+.pool-flow-wires path:is([data-state=cooling], [data-state=rejected]) { stroke-dasharray: 4 5; stroke: color-mix(in srgb, var(--warning) 50%, var(--line)); }
+.pool-flow-wires path[data-state=served] { stroke: var(--signal); stroke-width: 2.25; }
+.pool-flow-wires path[data-state=skipped] { stroke: var(--danger); stroke-dasharray: 3 4; }
+.pool-flow-targets { display: grid; grid-auto-rows: 34px; align-items: center; }
+.pool-flow-targets .pool-node small { margin-inline-start: 2px; color: var(--muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pool-wire { inline-size: 26px; block-size: 1.5px; background: var(--line); }
+.pool-node {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); font-size: 12px; font-weight: 560; white-space: nowrap;
+}
+.pool-node[data-you] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.pool-node[data-you] .pool-initial { background: var(--paper); color: var(--ink); }
+.pool-node[data-ghost] { color: var(--muted); border-style: dashed; padding-inline: 10px; }
+.pool-node[data-state=cooling] { color: var(--muted); border-style: dashed; }
+.pool-node[data-skipped] { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--danger); }
+.pool-node[data-served] { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); }
+.pool-more { margin-inline-start: 6px; color: var(--muted); font-size: 12px; }
+.pool-initial {
+  display: inline-grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: 999px;
+  background: var(--signal-wash); color: var(--signal); font-size: 11px; font-weight: 700;
+}
+
+.pool-model-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pool-model-chip {
+  display: grid; grid-template-columns: auto 1fr; column-gap: 7px; align-items: center; text-align: start; min-width: 170px;
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface);
+}
+.pool-model-chip strong { font-size: 12.5px; font-weight: 620; }
+.pool-model-chip small { grid-column: 2; color: var(--muted); font-size: 11px; }
+.pool-model-chip:not(:disabled):hover { background: var(--hover); }
+.pool-model-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pool-model-chip:disabled { cursor: default; }
+.pool-model-chip:not([data-ready]) { border-style: dashed; }
+.pool-dot { inline-size: 7px; block-size: 7px; border-radius: 999px; background: var(--muted); opacity: .5; flex: none; }
+.pool-model-chip[data-ready] .pool-dot, .pool-state[data-state=ready] .pool-dot { background: var(--success); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); }
+
+/* provider cards */
+.pool-cards { display: grid; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); overflow: hidden; }
+.pool-card + .pool-card { border-block-start: 1px solid var(--line); }
+.pool-card { position: relative; }
+.pool-card[data-over]::before { content: ""; position: absolute; inset: -1px 0 auto; block-size: 2px; background: var(--signal); z-index: 1; }
+.pool-card[data-state=no-key] .pool-card-row { opacity: .78; }
+.pool-card-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 6px; min-height: 52px; }
+.pool-grip { flex: none; inline-size: 16px; block-size: 16px; color: var(--muted); opacity: .45; cursor: grab; }
+.pool-card:hover .pool-grip { opacity: 1; }
+.pool-card-name { display: grid; flex: 1; min-width: 0; text-align: start; gap: 1px; }
+.pool-card-name strong { font-size: 13px; font-weight: 610; }
+.pool-card-name small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-card-name:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.pool-card[data-state=rejected] .pool-card-name small { color: var(--danger); }
+.pool-latency { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pool-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; min-width: 74px; }
+.pool-state[data-state=ready] { color: var(--ink); }
+.pool-state[data-state=cooling] .pool-dot { background: var(--warning); opacity: 1; }
+.pool-state[data-state=rejected] { color: var(--danger); }
+.pool-state[data-state=rejected] .pool-dot { background: var(--danger); opacity: 1; }
+.pool-caret { transition: none; }
+.pool-card[data-open] .pool-caret { rotate: 180deg; }
+
+.pool-meter { display: grid; gap: 3px; inline-size: 132px; flex: none; }
+.pool-meter-bar { display: block; block-size: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.pool-meter-bar > span { display: block; block-size: 100%; border-radius: inherit; background: var(--success); }
+.pool-meter[data-low] .pool-meter-bar > span { background: var(--warning); }
+.pool-meter-text { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pool-card-body { display: grid; gap: 12px; padding: 4px 14px 14px 54px; }
+.pool-key { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.pool-key label { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; color: var(--muted); font-size: 12px; }
+.pool-key input { border: 1px solid var(--line); border-radius: 6px; min-height: 32px; padding: 0 8px; width: 100%; color: var(--ink); background: var(--paper); }
+.pool-key input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pool-models { display: grid; gap: 6px; }
+.pool-models > span, .pool-today, .pool-left { color: var(--muted); font-size: 12px; }
+.pool-models > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.pool-models button {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; background: var(--surface);
+}
+.pool-models button:hover { background: var(--hover); }
+.pool-models button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pool-models button[aria-pressed=true] { border-color: var(--signal); background: var(--signal-wash); color: var(--ink); }
+.pool-models b { display: inline-grid; place-items: center; inline-size: 16px; block-size: 16px; border-radius: 999px; background: var(--signal); color: var(--paper); font-size: 10px; }
+.pool-left { display: grid; gap: 2px; padding-inline-start: 16px; list-style: disc; }
+.pool-card-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.pool-test { display: flex; gap: 8px; align-items: flex-start; padding: 9px 11px; border-radius: var(--control-radius); background: color-mix(in srgb, var(--danger) 9%, transparent); font-size: 12px; line-height: 1.45; }
+.pool-test > svg { flex: none; margin-top: 2px; color: var(--danger); }
+.pool-test[data-ok] { background: color-mix(in srgb, var(--success) 10%, transparent); }
+.pool-test[data-ok] > svg { color: var(--success); }
+.pool-test q { color: var(--ink); font-style: italic; }
+
+/* the log */
+.pool-log { display: grid; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); overflow: hidden; }
+.pool-log-row { display: grid; grid-template-columns: 62px 82px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 12px; font-size: 12px; }
+.pool-log-row + .pool-log-row { border-block-start: 1px solid var(--line); }
+.pool-log-row time, .pool-log-tokens { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pool-log-row:not([data-ok]) .pool-log-tokens { color: var(--danger); }
+.pool-log-model { font-weight: 560; white-space: nowrap; }
+.pool-chain { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.pool-hop-chip { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent); }
+.pool-arrow { color: var(--muted); font-size: 11px; }
+.pool-hop-chip[data-ok] { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--ink); text-decoration: none; }
+.pool-hop-chip small { font-size: 10.5px; opacity: .8; font-variant-numeric: tabular-nums; }
+
+.pool-endpoint { display: grid; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.pool-endpoint > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 10px; padding: 6px 12px; min-height: 40px; }
+.pool-endpoint > div + div { border-block-start: 1px solid var(--line); }
+.pool-endpoint dt { color: var(--muted); font-size: 12px; }
+.pool-endpoint dd { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.pool-endpoint code { font-family: var(--font-mono, monospace); font-size: 11.5px; padding: 2px 6px; border-radius: 4px; background: var(--raised); overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .pool-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
+  .pool-stats > div:nth-child(3) { padding-inline-start: 0; border: 0; }
+  .pool-meter, .pool-latency { display: none; }
+  .pool-card-body { padding-inline-start: 14px; }
+  .pool-log-row { grid-template-columns: 54px minmax(0, 1fr); }
+  .pool-log-model, .pool-log-tokens { display: none; }
+}
+
+/* a request runs along the wires once; nothing moves at rest */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ryoku-reduced-motion]) .pool {
+    & .pool-flow-wires path[data-state=served] { stroke-dasharray: 1; animation: pool-draw 620ms var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1)) both; }
+    & .pool-flow-wires path[data-state=skipped] { animation: pool-flash 520ms ease-out both; animation-delay: calc(var(--hop, 0) * 70ms); }
+    & .pool-node[data-served] { animation: pool-land 520ms ease-out both; }
+    & .pool-meter-bar > span { transition: inline-size var(--move), background-color var(--wash); }
+    & .pool-caret { transition: rotate var(--move); }
+    & .pool-card-body, & .pool-test { animation: pool-open var(--wash) both; }
+    & .pool-log-row:first-child { animation: pool-open var(--move) both; }
+  }
+}
+@keyframes pool-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes pool-flash { from { opacity: 0; } 30% { opacity: 1; } to { opacity: .55; } }
+@keyframes pool-land { from { box-shadow: 0 0 0 0 var(--signal-wash); } 40% { box-shadow: 0 0 0 7px var(--signal-wash); } to { box-shadow: 0 0 0 3px var(--signal-wash); } }
+@keyframes pool-open { from { opacity: 0; translate: 0 -3px; } to { opacity: 1; translate: 0 0; } }

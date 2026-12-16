@@ -1,0 +1,222 @@
+// The model pool against fake providers: a failing provider is skipped without the chat seeing it.
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { poolCatalog } from "../desktop/src/harness/pool-api";
+import { leftFromHeaders, opened, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
+
+type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
+async function fake(handler: Handler) {
+  const hits: Record<string, unknown>[] = [];
+  const server = createServer(async (request: IncomingMessage, response) => {
+    if (request.method === "GET") return void response.writeHead(404).end();
+    let text = "";
+    for await (const chunk of request) text += chunk;
+    const body = JSON.parse(text);
+    hits.push(body);
+    handler(body, response);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, hits, close: () => server.close() };
+}
+const sse = (response: ServerResponse, text: string) => {
+  response.writeHead(200, { "content-type": "text/event-stream", "x-ratelimit-limit-requests": "1000", "x-ratelimit-remaining-requests": "990" });
+  response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+  response.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 3 } })}\n\n`);
+  response.end("data: [DONE]\n\n");
+};
+
+const dir = mkdtempSync(join(tmpdir(), "ryoni-pool-"));
+process.env.RYONI_POOL_PORT = "0";
+setupPool(dir, async () => undefined);
+const groq = poolCatalog.find(item => item.id === "groq")!, cerebras = poolCatalog.find(item => item.id === "cerebras")!, gemini = poolCatalog.find(item => item.id === "gemini")!;
+
+// 1. a rate-limited provider is passed over, rests, and the next request starts elsewhere
+const limited = await fake((_, response) => response.writeHead(429, { "retry-after": "120", "content-type": "application/json" }).end('{"error":{"message":"Rate limit reached"}}'));
+const good = await fake((body, response) => sse(response, `hello from ${body.model}`));
+groq.baseUrl = limited.url; cerebras.baseUrl = good.url;
+await poolRequest({ op: "pool-order", order: ["groq", "cerebras", "gemini"] });
+await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_key" });
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key" });
+let served = await serve("free", { model: "free", stream: true, messages: [{ role: "user", content: "hi" }], store: false, max_completion_tokens: 50 }, new AbortController().signal);
+assert.ok(served.ok);
+assert.equal(served.route.provider.id, "cerebras");
+// Groq limits each model separately, so its second model is a real second chance
+assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["groq", 429], ["groq", 429], ["cerebras", 200]]);
+assert.equal(good.hits[0].model, "gpt-oss-120b", "the provider gets its own model id, not the pool's");
+assert.equal(good.hits[0].store, undefined, "fields other providers refuse are dropped");
+assert.equal(good.hits[0].max_tokens, 50);
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.ok(served.ok);
+assert.equal(served.attempts[0].provider, "cerebras", "a resting provider is tried last");
+assert.equal(limited.hits.length, 2);
+
+// 2. a stream that opens with an error moves on before anything reaches the chat
+const broken = await fake((_, response) => { response.writeHead(200, { "content-type": "text/event-stream" }); response.end('data: {"error":{"message":"Provider returned error","code":502}}\n\n'); });
+await poolRequest({ op: "pool-order", order: ["gemini", "cerebras", "groq"] });
+gemini.baseUrl = broken.url;
+await poolRequest({ op: "pool-set", provider: "gemini", key: "AIza_test_key" });
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.ok(served.ok);
+assert.deepEqual(served.attempts.map(item => item.provider), ["gemini", "cerebras"]);
+
+// 2b. a reply that ends with nothing in it also moves on
+const empty = await fake((_, response) => { response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ choices: [{ delta: { role: "assistant", content: "" } }] })}\n\ndata: [DONE]\n\n`); });
+gemini.baseUrl = empty.url;
+await poolRequest({ op: "pool-set", provider: "gemini", key: "AIza_test_key_2" });
+await poolRequest({ op: "pool-order", order: ["gemini", "cerebras", "groq"] });
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.ok(served.ok);
+assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["gemini", 502], ["cerebras", 200]]);
+assert.equal(opened('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'), undefined, "a role-only chunk is not an answer yet");
+assert.equal(opened('data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n'), "content");
+
+// 3. a provider that refuses an unknown field is asked again with only the basics
+const picky = await fake((body, response) => body.frequency_penalty !== undefined
+  ? response.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"Unrecognized request argument: frequency_penalty"}}')
+  : sse(response, "ok"));
+groq.baseUrl = picky.url;
+await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_key_2" });
+await poolRequest({ op: "pool-order", order: ["groq", "cerebras"] });
+served = await serve("free", { model: "free", stream: true, frequency_penalty: 0, messages: [] }, new AbortController().signal);
+assert.ok(served.ok);
+assert.equal(served.route.provider.id, "groq");
+assert.equal(picky.hits.length, 2);
+
+// 4. what is left, from each provider's own headers
+const left = leftFromHeaders(new Headers({ "x-ratelimit-limit-requests-day": "14400", "x-ratelimit-remaining-requests-day": "14390",
+  "x-ratelimit-limit-tokens-minute": "60000", "x-ratelimit-remaining-tokens-minute": "1200", "x-ratelimit-reset-tokens-minute": "7.66s" }));
+assert.equal(left[0].label, "tokens this minute", "the scarcest one comes first");
+assert.equal(left[1].remaining, 14390);
+assert.ok(left[0].resetAt! > Date.now() + 7000);
+assert.equal(restFor(429, new Headers({ "x-ratelimit-reset-requests": "1m30s" }), 0), 90_000);
+assert.equal(restFor(429, new Headers({ "retry-after": "5" }), 3), 5000);
+assert.equal(restFor(503, undefined, 2), 40_000);
+assert.equal(shape({ messages: [{ role: "developer", content: "x" }], seed: 1 }, { provider: { id: "zai" }, model: "m" }, true).seed, undefined);
+
+// 4a. a route's output limit is read from its refusal and used at once
+assert.equal(outputCap("`max_tokens` must be less than or equal to `16384`"), 16384);
+const capping = await fake((body, response) => Number(body.max_tokens) > 16384
+  ? response.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"`max_tokens` must be less than or equal to `16384`"}}')
+  : sse(response, "capped ok"));
+const savedUrl = groq.baseUrl; groq.baseUrl = capping.url;
+served = await serve("free", { model: "free", stream: true, max_tokens: 32000, messages: [] }, new AbortController().signal);
+assert.ok(served.ok && served.route.provider.id === "groq");
+assert.equal(capping.hits.at(-1)!.max_tokens, 16384);
+served = await serve("free", { model: "free", stream: true, max_tokens: 32000, messages: [] }, new AbortController().signal);
+assert.equal(served.attempts.length, 1, "the cap is remembered");
+groq.baseUrl = savedUrl; capping.close();
+
+// 4b. today's free models are ranked by the catalog's preferences; speech and embedding models are left out
+const ranked = rankModels(groq, [{ id: "whisper-large-v3" }, { id: "allam-2-7b" }, { id: "qwen/qwen3.8-27b", context: 131072 }, { id: "openai/gpt-oss-120b" }, { id: "meta-llama/llama-prompt-guard-2-22m" }]);
+assert.deepEqual(ranked.map(item => item.id), ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
+assert.equal(ranked[0].name, "GPT-OSS 120B");
+
+// 5. through the gateway: a client with the pool key gets the stream and usage is counted; others are refused
+cerebras.baseUrl = limited.url;
+await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
+const url = await startPool();
+const token = readPool().token;
+const refused = await fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: "Bearer nope" }, body: "{}" });
+assert.equal(refused.status, 401);
+const reply = await fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+  body: JSON.stringify({ model: "free", stream: true, messages: [{ role: "user", content: "hi" }] }) });
+assert.equal(reply.status, 200);
+const text = await reply.text();
+assert.match(text, /hello from|"ok"/);
+assert.match(text, /\[DONE\]/);
+assert.equal(reply.headers.get("x-ryoni-provider"), "groq");
+assert.equal(reply.headers.get("x-ryoni-attempts"), "3");
+const models = await (await fetch(`${url}/models`, { headers: { authorization: `Bearer ${token}` } })).json() as { data: { id: string }[] };
+assert.ok(models.data.some(item => item.id === "free"));
+const { pool } = await poolRequest({ op: "pool" });
+assert.ok(pool!.log[0].ok && pool!.log[0].output === 3, "the gateway reads usage from the stream's last chunk");
+assert.equal(pool!.totals.rescued, 1, "a request another provider finished counts as rescued");
+assert.deepEqual(pool!.log[0].attempts.map(item => item.provider), ["cerebras", "cerebras", "groq"]);
+assert.equal(pool!.members.find(item => item.id === "cerebras")!.state, "cooling");
+const groqStatus = pool!.members.find(item => item.id === "groq")!;
+assert.equal(groqStatus.state, "ready");
+assert.equal(groqStatus.left?.[0].remaining, 990);
+
+// 5b. a keyless provider is off until the owner turns it on, then needs no key
+const kilo = poolCatalog.find(item => item.id === "kilo")!;
+kilo.baseUrl = good.url;
+assert.equal((await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "kilo")!.state, "off");
+await poolRequest({ op: "pool-set", provider: "kilo", on: true });
+await poolRequest({ op: "pool-order", order: ["kilo"] });
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.ok(served.ok && served.route.provider.id === "kilo" && served.route.key === "");
+await poolRequest({ op: "pool-set", provider: "kilo", on: false });
+
+// 5c. a route that said a request is too large is skipped for requests that size, smaller ones still go there
+const small = await fake((body, response) => JSON.stringify(body.messages).length > 2000
+  ? response.writeHead(413, { "content-type": "application/json" }).end('{"error":{"message":"Request too large for model: tokens per minute (TPM): Limit 8000"}}')
+  : sse(response, "small ok"));
+const roomy = await fake((_, response) => sse(response, "roomy ok"));
+groq.baseUrl = small.url; cerebras.baseUrl = roomy.url;
+await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_key_3", models: ["openai/gpt-oss-120b"] });
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
+await poolRequest({ op: "pool-order", order: ["groq", "cerebras"] });
+const big = [{ role: "user", content: "x".repeat(5000) }];
+served = await serve("free", { model: "free", stream: true, messages: big }, new AbortController().signal);
+assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["groq", 413], ["cerebras", 200]]);
+served = await serve("free", { model: "free", stream: true, messages: big }, new AbortController().signal);
+assert.deepEqual(served.attempts.map(item => item.provider), ["cerebras"], "the too-small route is not tried again at that size");
+served = await serve("free", { model: "free", stream: true, messages: [{ role: "user", content: "hi" }] }, new AbortController().signal);
+assert.equal(served.ok && served.route.provider.id, "groq", "a small request still goes first to Groq");
+
+// 5d. a provider whose headers say the window is spent rests until it refills, before any 429
+const last = await fake((_, response) => {
+  response.writeHead(200, { "content-type": "text/event-stream", "x-ratelimit-limit-requests-day": "100", "x-ratelimit-remaining-requests-day": "0", "x-ratelimit-reset-requests-day": "3600" });
+  response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "last one" } }] })}\n\ndata: [DONE]\n\n`);
+});
+groq.baseUrl = last.url;
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.equal(served.ok && served.route.provider.id, "groq");
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.equal(served.ok && served.route.provider.id, "cerebras", "the spent provider is passed over without asking it");
+assert.equal((await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "groq")!.state, "cooling");
+
+// 5e. Anthropic's Messages API: Claude Code's requests and its tool calls go through the same pool
+const tooler = await fake((body, response) => {
+  tooler.last = body;
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  for (const delta of [{ content: "Let me look." }, { tool_calls: [{ index: 0, id: "call_1", function: { name: "Read", arguments: '{"path":' } }] }, { tool_calls: [{ index: 0, function: { arguments: '"a.txt"}' } }] }])
+    response.write(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`);
+  response.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`);
+  response.end(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 9 } })}\n\ndata: [DONE]\n\n`);
+}) as Awaited<ReturnType<typeof fake>> & { last?: Record<string, unknown> };
+cerebras.baseUrl = tooler.url;
+await poolRequest({ op: "pool-order", order: ["cerebras"] });
+const messagesReply = await fetch(`${url.replace(/\/v1$/, "")}/v1/messages`, { method: "POST", headers: { "x-api-key": token, "content-type": "application/json", "anthropic-version": "2023-06-01" },
+  body: JSON.stringify({ model: "claude-sonnet-4-6", stream: true, max_tokens: 100, system: [{ type: "text", text: "Be brief." }],
+    tools: [{ name: "Read", description: "Read a file", input_schema: { type: "object", properties: { path: { type: "string" } } } }],
+    messages: [{ role: "user", content: "read a.txt" }, { role: "assistant", content: [{ type: "tool_use", id: "t0", name: "Read", input: { path: "b.txt" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t0", content: "bee" }, { type: "text", text: "now a.txt" }] }] }) });
+assert.equal(messagesReply.status, 200);
+const events = (await messagesReply.text()).split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)));
+assert.deepEqual(events.map(item => item.type), ["message_start", "content_block_start", "content_block_delta", "content_block_stop", "content_block_start",
+  "content_block_delta", "content_block_delta", "content_block_stop", "message_delta", "message_stop"]);
+assert.equal(events[4].content_block.name, "Read");
+assert.equal(events[5].delta.partial_json + events[6].delta.partial_json, '{"path":"a.txt"}');
+assert.equal(events[8].delta.stop_reason, "tool_use");
+const sent = tooler.last!.messages as { role: string; content?: unknown; tool_call_id?: string; tool_calls?: unknown[] }[];
+assert.deepEqual(sent.map(item => item.role), ["system", "user", "assistant", "tool", "user"], "tool results become tool messages before the user's text");
+assert.equal(sent[3].tool_call_id, "t0");
+assert.equal((tooler.last!.tools as { function: { name: string } }[])[0].function.name, "Read");
+const counted = await (await fetch(`${url.replace(/\/v1$/, "")}/v1/messages/count_tokens`, { method: "POST", headers: { "x-api-key": token },
+  body: JSON.stringify({ messages: [{ role: "user", content: "hello there" }] }) })).json() as { input_tokens: number };
+assert.ok(counted.input_tokens > 0);
+
+// 6. every provider failing ends in one clear error, not a hang
+for (const item of [groq, cerebras, gemini]) item.baseUrl = limited.url;
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.equal(served.ok, false);
+assert.equal(served.ok === false && served.status, 429);
+
+stopPool();
+for (const item of [limited, good, broken, picky, empty, small, roomy, last, tooler]) item.close();
+console.log("pool: ok");

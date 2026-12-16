@@ -27,7 +27,7 @@ function UpdateSwitch({ value, set, busy }: { value: boolean; set: (value: boole
   </div>;
 }
 
-export function Welcome({ finish, replay }: { finish: (connect: boolean | "ember") => void; replay: boolean }) {
+export function Welcome({ finish, replay }: { finish: (connect: boolean | "ember" | "free") => void; replay: boolean }) {
   const [auto, set] = useState(false);
   const [busy, waiting] = useState(false);
   const [error, warn] = useState(false);
@@ -36,7 +36,7 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean | "ember
     waiting(true);
     void window.ryoni?.runtime("read").then(info => set(info.automatic), () => warn(true)).finally(() => waiting(false));
   }, [replay]);
-  async function enter(connect: boolean | "ember") {
+  async function enter(connect: boolean | "ember" | "free") {
     waiting(true);
     try {
       await window.ryoni?.runtime("set", auto);
@@ -61,6 +61,7 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean | "ember
         {error && <p role="alert">Couldn’t save preferences on this device. Check storage and try again.</p>}
         <footer><Button variant="ghost-muted" disabled={busy} onClick={() => void enter(false)}>Explore first</Button>
           <Button variant="ghost" disabled={busy} onClick={() => void enter(true)}>Connect a provider</Button>
+          <Button variant="outline" disabled={busy} onClick={() => void enter("free")}>Start with free models</Button>
           <Button disabled={busy} onClick={() => void enter("ember")}>Use Ryoku Ember <ArrowRightIcon /></Button></footer>
       </div>
     </section>

@@ -21,6 +21,7 @@ import type { VisualBrowserReply, VisualBrowserRequest } from "./visual-browser-
 import type { RyoportReply, RyoportRequest } from "./ryoku-native-api";
 import type { RyokuAgentReply, RyokuAgentRequest } from "./ryoku-agent-api";
 import type { HarnessReply, HarnessRequest } from "./harness/harness-api";
+import type { PoolReply, PoolRequest } from "./harness/pool-api";
 import type { SharedMemoryReply, SharedMemoryRequest } from "./shared-memory-api";
 import type { OmpTranscriptMessage } from "./chat/transcript-api";
 
@@ -43,7 +44,7 @@ export type EngineRequest =
   | OmpSettingsRequest | OmpLibraryRequest | OmpChatRequest | OmpAuthRequest | OmpProjectRequest | ForgeRequest | OmpWorkspaceStatusRequest | ConversationToolsRequest | ShownMediaRequest
   | ComposerMentionRequest | UsageRequest | ProwlRequest | BotAutomationRequest | BotConnectorRequest | BotFilesRequest | BotAppsRequest
   | VisualBrowserRequest | RyoportRequest | RyokuAgentRequest | WorkspaceToolsRequest
-  | HarnessRequest | SharedMemoryRequest
+  | HarnessRequest | PoolRequest | SharedMemoryRequest
   | { op: "get" }
   | { op: "init"; workspace: Workspace }
   | { op: "update"; revision: number; workspace: Workspace }
@@ -75,7 +76,7 @@ export type EngineRequest =
   | { op: "background-release" | "background-check" }
   | { op: "stop" };
 
-export interface EngineResponse extends Snapshot, HarnessReply, SharedMemoryReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
+export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, SharedMemoryReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
   ompPromptHistory?: OmpTranscriptMessage[];
   chatImage?: string;
   pastedFile?: string;

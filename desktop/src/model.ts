@@ -16,7 +16,7 @@ export interface ModelSelection { harness?: HarnessId; provider: string; model: 
 export const sharedModel: ModelSelection = { provider: "auto", model: "" };
 const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "Ollama"], ["openai", "OpenAI"],
   ["openai-codex", "OpenAI Codex"], ["anthropic", "Anthropic"], ["google", "Google"], ["github-copilot", "GitHub Copilot"],
-  ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"]]);
+  ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["pool", "Model pool"]]);
 
 export function providerName(id: string) {
   return commonProviderNames.get(id) ?? id.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
