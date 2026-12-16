@@ -30,7 +30,7 @@ jobs:
           npm ci --prefix desktop --no-audit --no-fund
       - name: Version, test and build
         run: |
-          node --test release/version.test.mjs
+          node --test release/version.test.mjs release/launchers.test.mjs
           # Run 1 was a compatibility check that failed before publishing.
           node release/version.mjs "$((GITHUB_RUN_NUMBER - 1))"
           bash release/runtime.sh

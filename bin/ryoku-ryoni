@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=bin/runtime.sh
+# shellcheck source=SCRIPTDIR/runtime.sh
 source "$(dirname "$(realpath -- "$0")")/runtime.sh"
 unset ELECTRON_RUN_AS_NODE __QUICKSHELL_CRASH_INFO_FD __QUICKSHELL_CRASH_DUMP_PID __QUICKSHELL_CRASH_SIGNAL
 export RYONI_ENGINE_LAUNCHER="$root/bin/ryoku-ryoni-engine"
