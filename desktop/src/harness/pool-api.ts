@@ -31,7 +31,7 @@ const m = (id: string, name: string, context: number): PoolCatalogModel => ({ id
 // Free tiers as of December 2026 (GitHub Models, SambaNova and OpenCode Zen's free models are gone)
 export const poolCatalog: PoolCatalogProvider[] = [
   { id: "cerebras", name: "Cerebras", tier: "free", baseUrl: "https://api.cerebras.ai/v1", signup: "https://cloud.cerebras.ai/",
-    allowance: "Fastest. 14,400 requests and 1M tokens a day",
+    allowance: "Fastest. About 2,400 requests a day, 30K tokens a minute",
     models: [m("gpt-oss-120b", "GPT-OSS 120B", 65_536), m("qwen-3.8-27b", "Qwen 3.8 27B", 65_536)], prefer: ["gpt-oss-120b", "qwen", "glm", "inkling"] },
   { id: "groq", name: "Groq", tier: "free", baseUrl: "https://api.groq.com/openai/v1", signup: "https://console.groq.com/keys",
     allowance: "Fast. 1,000 requests a day per model",

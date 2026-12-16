@@ -1,4 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
+import { poolModels, type PoolModelId } from "../../harness/pool-api";
 import { CheckIcon as Check, CaretDownIcon as ChevronDown, GearSixIcon, KeyIcon as KeyRound, MagnifyingGlassIcon as Search } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
@@ -270,7 +271,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       variant={inSettings || placement === "bottom" ? "outline" : "ghost-muted"}
       aria-label={triggerHarness ? `Choose model for ${harnessNames[triggerHarness]}` : "Choose harness and model"}
       title={model && initialHarness === inUse ? `${harnessNames[inUse]} · ${providerName(model.provider)}` : undefined} />}>
-      {triggerText ?? (model ? <>{!forHarness && <HarnessMark harness={inUse} size={14} />}<span className="omp-model-name">{options?.name || model.name || model.id}</span></> : useDefault || forHarness ? <span className="omp-model-name">{defaultLabel}</span> : "Choose model")}
+      {triggerText ?? (model ? <>{!forHarness && <HarnessMark harness={inUse} size={14} />}<span className="omp-model-name">{options?.name || model.name || (model.provider === "pool" ? poolModels[model.id as PoolModelId]?.name : undefined) || model.id}</span></> : useDefault || forHarness ? <span className="omp-model-name">{defaultLabel}</span> : "Choose model")}
       {!triggerText && currentEffort && (hasEffort || configurableModel) && <span className="omp-effort-label">{label(currentEffort)}</span>}
       <ChevronDown />
     </Popover.Trigger>

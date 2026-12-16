@@ -156,7 +156,8 @@
 /* a request runs along the wires once; nothing moves at rest */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-ryoku-reduced-motion]) .pool {
-    & .pool-flow-wires path[data-state=served] { stroke-dasharray: 1; animation: pool-draw 620ms var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1)) both; }
+    /* a reveal, not a dash: non-scaling strokes ignore pathLength and would stay dashed */
+    & .pool-flow-wires path[data-state=served] { animation: pool-draw 620ms var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1)) both; }
     & .pool-flow-wires path[data-state=skipped] { animation: pool-flash 520ms ease-out both; animation-delay: calc(var(--hop, 0) * 70ms); }
     & .pool-node[data-served] { animation: pool-land 520ms ease-out both; }
     & .pool-meter-bar > span { transition: inline-size var(--move), background-color var(--wash); }
@@ -165,7 +166,7 @@
     & .pool-log-row:first-child { animation: pool-open var(--move) both; }
   }
 }
-@keyframes pool-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes pool-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes pool-flash { from { opacity: 0; } 30% { opacity: 1; } to { opacity: .55; } }
 @keyframes pool-land { from { box-shadow: 0 0 0 0 var(--signal-wash); } 40% { box-shadow: 0 0 0 7px var(--signal-wash); } to { box-shadow: 0 0 0 3px var(--signal-wash); } }
 @keyframes pool-open { from { opacity: 0; translate: 0 -3px; } to { opacity: 1; translate: 0 0; } }

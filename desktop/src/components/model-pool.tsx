@@ -150,7 +150,7 @@ function PoolFlow({ members, pulse }: { members: PoolMemberStatus[]; pulse?: Poo
       {rows.map((member, index) => {
         const y = index * row + row / 2, mid = height / 2;
         const state = pulse?.provider === member.id ? "served" : failed.has(member.id) ? "skipped" : member.state;
-        return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state} pathLength={state === "served" ? 1 : undefined}
+        return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state}
           vectorEffect="non-scaling-stroke" style={{ "--hop": index } as React.CSSProperties} />;
       })}
     </svg>
