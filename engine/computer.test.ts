@@ -1,36 +1,225 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { computerChoice, computerTask, keepNewestImages } from "./src/computer";
+import { addUsage, brief, computerChoice, computerControl, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, taskTitle } from "./src/computer";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
+const pills: any[] = [];
+presence.status = json => { pills.push(JSON.parse(json)); };
 
-test("a computer task looks, acts and answers through Ryoku's tools", async () => {
-  const faux = fauxProvider();
-  const models = createModels();
-  models.setProvider(faux.provider);
-  faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("screenshot", {})], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("click", { x: 10, y: 20 })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxText("Track 47 is playing.")]),
-  ]);
-  const ran: string[] = [];
-  const hands = {
+// hands whose tools record their calls; `act` lets a test step in mid-action
+function fakeHands(ran: string[], act: Record<string, (params: any) => Promise<void> | void> = {}) {
+  return {
     guide: async () => "Ryoku guide",
-    tools: async () => ["screenshot", "click"].map(name => ({
+    tools: async () => ["screenshot", "click", "type"].map(name => ({
       name, label: name, description: name, parameters: { type: "object", properties: {} },
       execute: async (_id: string, params: unknown) => {
+        await act[name]?.(params);
         ran.push(`${name} ${JSON.stringify(params)}`);
-        return { content: name === "screenshot" ? [image] : [{ type: "text", text: "clicked" }], details: undefined };
+        return { content: name === "screenshot" ? [image] : [{ type: "text", text: `${name} ok` }], details: undefined };
       },
     })),
   };
-  const result = await computerTask("Open Track 47", { models: models as any, model: faux.getModel(), hands, Agent, usageLog: false });
+}
+
+function setup(responses: any[]) {
+  resetComputer();
+  pills.length = 0;
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  faux.setResponses(responses);
+  return { models: models as any, model: faux.getModel(), Agent, usageLog: false, hold: 5 };
+}
+
+const said = (context: any) => JSON.stringify(context.messages);
+
+test("a computer task plans, acts, sees the result of each action and finishes", async () => {
+  const ran: string[] = [];
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Open Track 47" }] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("click", { x: 10, y: 20 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Open Track 47", done: true }] }), fauxToolCall("done", { summary: "Track 47 is playing." })], { stopReason: "toolUse" }),
+  ]);
+  const result = await computerTask("Open Track 47", { ...options, hands: fakeHands(ran) });
+  assert.equal(result.state, "done");
   assert.equal(result.reply, "Track 47 is playing.");
-  assert.deepEqual(ran, ["screenshot {}", 'click {"x":10,"y":20}']);
-  assert.equal(result.steps, 2);
+  // the click came back with a fresh screenshot, without a turn of its own
+  assert.deepEqual(ran, ['click {"x":10,"y":20}', 'screenshot {"max_edge":1280}']);
   assert.equal(result.usage.turns, 3);
+  assert.ok(pills.some(pill => pill.state === "working" && pill.title === "Open Track 47" && pill.detail === "Clicking"));
+  assert.deepEqual(pills.at(-1), { state: "done", title: "Open Track 47", detail: "", say: "Track 47 is playing." });
+  const shared = JSON.parse(readFileSync(join(process.env.XDG_RUNTIME_DIR!, "ryoku-agent", "task.json"), "utf8"));
+  assert.equal(shared.state, "done");
+  assert.equal(shared.id, result.id);
+});
+
+test("a plain answer without done still ends the task", async () => {
+  let prompt = "";
+  const options = setup([fauxAssistantMessage([fauxText("It is **4 pm**, see [the clock](https://time.is).")]),
+    (context: any) => { prompt = said(context); return fauxAssistantMessage([fauxText("Yes.")]); }]);
+  const result = await computerTask("What time is it?", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "It is 4 pm, see the clock.");
+  // a follow-up right after knows what "that" was
+  await computerTask("is that right?", { ...options, hands: fakeHands([]) });
+  assert.match(prompt, /is that right\?\\n\\nEarlier tasks.*What time is it\? -> done: It is 4 pm/);
+});
+
+test("the owner's words reach a running task without starting over", async () => {
+  let release!: () => void;
+  const clicking = new Promise<void>(resolve => { release = resolve; });
+  let heard = false;
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("click", { x: 1, y: 1 })], { stopReason: "toolUse" }),
+    (context: any) => {
+      heard = said(context).includes("The owner says: make it blue");
+      return fauxAssistantMessage([fauxToolCall("done", { summary: "Made it blue." })], { stopReason: "toolUse" });
+    },
+  ]);
+  const started = computerTask("Draw a box", { ...options, hands: fakeHands([], { click: () => clicking }), wait: 0 });
+  assert.equal((await started).state, "working");
+  const steered = await computerTask("make it blue", { ...options, wait: 0 });
+  assert.equal(steered.steered, true);
+  release();
+  await computerSettled();
+  assert.equal(heard, true);
+  assert.equal(computerStatus()?.reply, "Made it blue.");
+});
+
+test("a paused task resumes from its plan and notes in a fresh context", async () => {
+  let prompt = "";
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the video", done: true }, { text: "Fill the sheet" }] }),
+      fauxToolCall("note", { text: "best video: Tiny City, 41k views" }), fauxToolCall("click", { x: 5, y: 5 })], { stopReason: "toolUse" }),
+    (context: any) => {
+      prompt = said(context);
+      return fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the video", done: true }, { text: "Fill the sheet", done: true }] }),
+        fauxToolCall("done", { summary: "The sheet is ready." })], { stopReason: "toolUse" });
+    },
+  ]);
+  const hands = fakeHands([], { click: () => { computerControl("pause"); } });
+  const paused = await computerTask("Make a sheet of my best videos", { ...options, hands, wait: 2000 });
+  assert.equal(paused.state, "paused");
+  assert.equal(paused.title, "Fill the sheet");
+  assert.equal(pills.at(-1).state, "paused");
+  computerControl("resume", { ...options, hands });
+  await computerSettled();
+  assert.equal(computerStatus()?.state, "done");
+  assert.match(prompt, /Goal: Make a sheet of my best videos/);
+  assert.match(prompt, /\[x\] Find the video/);
+  assert.match(prompt, /best video: Tiny City, 41k views/);
+  assert.match(prompt, /paused you/);
+});
+
+test("a question waits for the owner's answer, which carries the task on", async () => {
+  let prompt = "";
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("ask", { question: "Post this to X now?" })], { stopReason: "toolUse" }),
+    (context: any) => {
+      prompt = said(context);
+      return fauxAssistantMessage([fauxToolCall("done", { summary: "Posted." })], { stopReason: "toolUse" });
+    },
+  ]);
+  const asked = await computerTask("Write a post promoting Ryoni", { ...options, hands: fakeHands([]), wait: 2000 });
+  assert.equal(asked.state, "paused");
+  assert.equal(asked.question, "Post this to X now?");
+  assert.equal(pills.at(-1).state, "waiting");
+  await computerTask("yes, post it", { ...options, wait: 2000 });
+  await computerSettled();
+  assert.match(prompt, /You asked: Post this to X now\?\\nThe owner says: yes, post it/);
+  assert.equal(computerStatus()?.reply, "Posted.");
+});
+
+test("the owner's own typing makes an action wait, not fail", async () => {
+  let tries = 0;
+  const ran: string[] = [];
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("type", { text: "hello" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("done", { summary: "Typed." })], { stopReason: "toolUse" }),
+  ]);
+  const hands = fakeHands(ran, { type: () => { if (++tries < 3) throw new Error("the owner is using the mouse or keyboard. Wait until they stop"); } });
+  const result = await computerTask("Type hello", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.equal(tries, 3);
+  assert.ok(pills.some(pill => pill.detail?.includes("You have the mouse")));
+});
+
+test("cancel ends a paused task", async () => {
+  const options = setup([fauxAssistantMessage([fauxToolCall("ask", { question: "Which account?" })], { stopReason: "toolUse" })]);
+  await computerTask("Post it", { ...options, hands: fakeHands([]), wait: 2000 });
+  assert.equal(computerControl("cancel")?.state, "cancelled");
+  await computerSettled();
+  assert.equal(pills.at(-1).state, "idle");
+});
+
+// The owner's machine had an Anthropic key with no credit saved first: every
+// task failed at once. A provider that refuses before any step hands over.
+// A model wrote "I still need to open X" and stopped, with three plan steps
+// open: the job ended there. Open steps now get it going again.
+test("a model that stops with plan steps open is sent back to them", async () => {
+  let prompt = "";
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Take screenshots", done: true }, { text: "Write the post" }] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("I still need to write the post.")]),
+    (context: any) => {
+      prompt = said(context);
+      return fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Take screenshots", done: true }, { text: "Write the post", done: true }] }),
+        fauxToolCall("done", { summary: "The post is written." })], { stopReason: "toolUse" });
+    },
+  ]);
+  const result = await computerTask("Write a post about Ryoni", { ...options, hands: fakeHands([]) });
+  assert.match(prompt, /these plan steps are not done: Write the post/);
+  assert.equal(result.reply, "The post is written.");
+});
+
+test("done with plan steps open is sent back once, then taken", async () => {
+  const answers: string[] = [];
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Attach the screenshots" }] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("done", { summary: "There is no way to attach images." })], { stopReason: "toolUse" }),
+    (context: any) => { answers.push(said(context)); return fauxAssistantMessage([fauxToolCall("done", { summary: "X refused the image." })], { stopReason: "toolUse" }); },
+  ]);
+  const result = await computerTask("Post with screenshots", { ...options, hands: fakeHands([]) });
+  assert.match(answers[0], /Not done yet: Attach the screenshots/);
+  assert.equal(result.reply, "X refused the image.");
+});
+
+test("a provider that refuses before the first step hands the job to the next one", async () => {
+  const { models, model, ...options } = setup([
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: '400 {"message":"Your credit balance is too low to access the API."}' }),
+    fauxAssistantMessage([fauxToolCall("done", { summary: "Done on the second model." })], { stopReason: "toolUse" }),
+  ]);
+  const picked: string[] = [];
+  const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
+  const result = await computerTask("Open Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "anthropic"] });
+  assert.deepEqual(picked, ["anthropic", "openai"]);
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "Done on the second model.");
+});
+
+// "hold on" cut the model's stream, which ended in a provider error and
+// failed the paused task; the owner's "keep going" then had nothing to resume.
+test("a stream cut off by a pause or cancel does not fail the task", () => {
+  const cut = [{ role: "assistant", content: [], errorMessage: "OpenAI Responses stream ended before a terminal response event" }];
+  const usage = () => ({ turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
+  assert.doesNotThrow(() => addUsage({ state: "paused", usage: usage() }, cut));
+  assert.doesNotThrow(() => addUsage({ state: "cancelled", usage: usage() }, cut));
+  assert.throws(() => addUsage({ state: "working", usage: usage() }, cut), /stream ended/);
+});
+
+test("a new context is told the goal, what the owner said, the plan, notes and recent actions", () => {
+  const text = brief({ goal: "Pitch Ryoni on X", heard: ["use the dark screenshots"], plan: [{ text: "Open Ryoni", done: true }, { text: "Write the post", done: false }],
+    notes: ["saved ~/Pictures/Screenshots/Ryoni/home.png"], log: ["click {}"] }, "(fresh)");
+  assert.match(text, /^Goal: Pitch Ryoni on X/);
+  assert.match(text, /- use the dark screenshots/);
+  assert.match(text, /- \[ \] Write the post/);
+  assert.match(text, /home\.png/);
+  assert.match(text, /Look at the screen first/);
+  assert.equal(taskTitle({ goal: "Pitch Ryoni on X", plan: [{ text: "Open Ryoni", done: true }, { text: "Write the post", done: false }] }), "Write the post");
 });
 
 test("only the two newest screenshots stay in what the model reads", () => {
@@ -40,7 +229,6 @@ test("only the two newest screenshots stay in what the model reads", () => {
   assert.deepEqual(images, [0, 1, 0, 1]);
   assert.equal((kept[0] as any).content[1].text, "(older screenshot removed)");
 });
-
 
 // The agent uses Ryoni's own providers, set in Ryoni's settings, never the
 // pi TUI's sign-ins: the fastest model of the first one connected.

@@ -54,7 +54,10 @@ export type EngineRequest =
   | { op: "doctor-start"; about?: "checks" | "update" }
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
-  | { op: "computer-task"; text: string }
+  // wait: ms to wait for the job to end before answering with its state
+  | { op: "computer-task"; text: string; wait?: number | string }
+  | { op: "computer-control"; action: "pause" | "resume" | "cancel" }
+  | { op: "computer-status" }
   | { op: "voice-reply"; threadId: string; messageId: string }
   | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
   | { op: "paste-file"; text: string }
@@ -88,7 +91,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   taskId?: string;
   messageId?: string;
   voiceReply?: { done: boolean; text?: string; failed?: boolean };
-  computerTask?: ComputerResult;
+  computerTask?: ComputerResult | null;
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;
   providers?: AgentProvider[];
@@ -99,8 +102,18 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
 
 export type EngineCall = (request: EngineRequest) => Promise<EngineResponse | undefined>;
 
-/** A desktop task the engine's computer-use agent ran, and what it cost. */
+export type ComputerState = "working" | "paused" | "done" | "failed" | "cancelled";
+
+/** A desktop task the engine's computer-use agent runs, and what it cost. */
 export interface ComputerResult {
+  id?: string;
+  state?: ComputerState;
+  goal?: string;
+  title?: string;
+  plan?: { text: string; done: boolean }[];
+  question?: string;
+  // the owner's words went to a job already under way
+  steered?: boolean;
   reply: string;
   model: string;
   ms: number;

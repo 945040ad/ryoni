@@ -1,5 +1,5 @@
 import { poolRequest } from "./harness/ryoni/pool";
-import { computerTask } from "./computer";
+import { computerControl, computerStatus, computerTask } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -614,8 +614,14 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     // a spoken or typed task done on the desktop by the in-process agent
     case "computer-task": {
       if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
-      return result({ computerTask: await computerTask(request.text.slice(0, 2000)) });
+      const wait = request.wait === undefined ? Infinity : Math.max(0, Number(request.wait) || 0);
+      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait }) });
     }
+    case "computer-control": {
+      if (!["pause", "resume", "cancel"].includes(request.action)) throw new Error("Invalid action.");
+      return result({ computerTask: computerControl(request.action) ?? null });
+    }
+    case "computer-status": return result({ computerTask: computerStatus() ?? null });
     case "voice-reply":
       return result({ voiceReply: voiceReply(store.read().workspace, active.has(request.threadId), request.threadId, request.messageId) });
     case "conversation-approval": {
