@@ -544,7 +544,7 @@ export function App() {
 
   if (welcome) return <RyokuHost value={host}><Welcome replay={welcome === "replay"} finish={connect => {
     showIntro(null);
-    if (connect) setEditor({ type: "settings", section: "credentials" });
+    if (connect) setEditor({ type: "settings", section: connect === "ember" ? "harnesses" : "credentials" });
     else if (welcome === "first" && !linked.current) selectActivity("bots");
   }} /></RyokuHost>;
 

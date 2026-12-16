@@ -87,6 +87,16 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
   return task;
 }
 
+// The desktop's Ryoku Account makes this computer's Ember key; nobody types or sees one.
+function emberKey(): Promise<string> {
+  return new Promise((resolve, reject) => execFile("ryoku-hub", ["account", "ember"], { timeout: 60_000 }, (error, stdout) => {
+    let key: unknown;
+    try { key = JSON.parse(stdout).key; } catch { /* refused below */ }
+    if (!error && typeof key === "string" && key.startsWith("emb_")) resolve(key);
+    else reject(new OmpError("Sign in to your Ryoku Account in Ryoku Settings first. Ember comes with Ryoku Ember."));
+  }));
+}
+
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
   if (request.op === "harness-signin") return { signin: await startSignIn(request.provider, () => runtime(), undefined,
@@ -100,6 +110,7 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
     return { signin, harnesses: await harnesses(false), defaultHarness: defaultHarness() };
   }
   if (request.op === "harness-connect" || request.op === "harness-disconnect") {
+    if (request.op === "harness-connect" && request.provider === "ember" && !request.apiKey) request = { ...request, apiKey: await emberKey() };
     changeProvider(request);
     await checking.get("ryoni");
     await check("ryoni");

@@ -8,7 +8,7 @@ export function RyoniConnections({ row, busy, change, call, refresh }: {
   row: HarnessStatus; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;
   call: EngineCall; refresh: () => void;
 }) {
-  const [provider, setProvider] = useState<RyoniProvider>(row.connections?.[0] ?? "openai");
+  const [provider, setProvider] = useState<RyoniProvider>(row.connections?.[0] ?? "ember");
   const [notice, setNotice] = useState("");
   const saved = row.connections?.includes(provider);
   const local = provider === "local";
@@ -17,6 +17,8 @@ export function RyoniConnections({ row, busy, change, call, refresh }: {
   // a subscription signs in through the browser; ChatGPT (Codex) only comes from pi
   const signInLabel = signInProviders[provider];
   const keyless = provider === "openai-codex";
+  // Ember's key comes from the desktop's Ryoku Account, never from the person
+  const ember = provider === "ember";
   const [signin, setSignin] = useState<SignIn>();
   const waiting = signin?.provider === provider && signin.state === "waiting";
 
@@ -80,13 +82,15 @@ export function RyoniConnections({ row, busy, change, call, refresh }: {
       <label className="field"><span>Context window (tokens)</span>
         <input type="number" name="contextWindow" defaultValue={localModel?.context ?? 32768}
           required min={4096} max={1048576} disabled={busy} /></label>
-    </> : keyless ? <p>{saved ? "Signed in with the account the pi TUI used." : "This sign-in comes over from the pi TUI. Use Sign in with ChatGPT under OpenAI instead."}</p>
+    </> : ember ? <p>{saved ? "Ember is connected through your Ryoku Account." : "Ember comes with Ryoku Ember: chat and the computer agent, no API keys, nothing to run on this computer. Sign in to your Ryoku Account in Ryoku Settings first."}</p>
+    : keyless ? <p>{saved ? "Signed in with the account the pi TUI used." : "This sign-in comes over from the pi TUI. Use Sign in with ChatGPT under OpenAI instead."}</p>
     : <label className="field" key={provider + !!saved}><span>{ryoniProviders[provider]} API key</span>
       <input name="apiKey" type="password" autoComplete="off" spellCheck={false} required={!signInLabel} minLength={6} maxLength={8192}
         placeholder={saved ? "Enter a replacement key" : "Enter API key"} disabled={busy} /></label>}
     <div className="harness-actions">
       {signInLabel && <Button size="sm" disabled={busy || waiting} onClick={beginSignIn}>{signInLabel}</Button>}
-      {!keyless && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{saved ? "Replace key" : "Save key"}</Button>}
+      {ember && !saved && <Button type="submit" size="sm" disabled={busy}>Use my Ryoku Account</Button>}
+      {!keyless && !ember && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{saved ? "Replace key" : "Save key"}</Button>}
       {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Remove</Button>}
     </div>
     {waiting && <div className="ryoni-signin" role="status">
@@ -96,8 +100,8 @@ export function RyoniConnections({ row, busy, change, call, refresh }: {
           onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void sendCode(); } }} /></label>}
       {signin.needsCode && <Button size="sm" disabled={code.trim().length < 4} onClick={() => void sendCode()}>Finish</Button>}
     </div>}
-    <p>{local ? `Use an OpenAI-compatible server running on ${host} at localhost, 127.0.0.1 or [::1]. Match the context window configured on that server.`
-      : `Ryoni saves the key in a private, unencrypted file under your account on ${host}.`}</p>
+    {!ember && <p>{local ? `Use an OpenAI-compatible server running on ${host} at localhost, 127.0.0.1 or [::1]. Match the context window configured on that server.`
+      : `Ryoni saves the key in a private, unencrypted file under your account on ${host}.`}</p>}
     {notice && <p role="status">{notice}</p>}
   </form>;
 }

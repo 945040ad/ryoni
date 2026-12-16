@@ -50,4 +50,7 @@ test("the computer model follows Ryoni's connected providers", () => {
   assert.deepEqual(computerChoice(["openai"]), { provider: "openai", id: "gpt-6-luna" });
   assert.deepEqual(computerChoice(["openai", "charm"], "charm/prism-core"), { provider: "charm", id: "prism-core" });
   assert.equal(computerChoice(["mistral"]), undefined);
+  // Ember works the desktop when nothing the owner connected can, and never ahead of it
+  assert.deepEqual(computerChoice(["ember"]), { provider: "ember", id: "ember" });
+  assert.deepEqual(computerChoice(["ember", "anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
 });

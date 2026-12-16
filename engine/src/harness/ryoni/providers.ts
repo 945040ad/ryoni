@@ -73,9 +73,16 @@ export function changeProvider(request: Change) {
   finally { rmSync(tmp, { force: true }); }
 }
 
+// Ember on the Ryoku Ember plan: one model, routed and paid for by the account server. The key is
+// this computer's, made by `ryoku-hub account ember` after the desktop signs in.
+const emberUrl = `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
+
 export async function runtime(config: Providers = readProviders()) {
   const { ModelRuntime } = await loadSdk();
   const models = await ModelRuntime.create({ credentials: signIns, modelsPath: null, refreshOnCreate: false });
+  if (config.ember) models.registerProvider("ember", { baseUrl: emberUrl, api: "openai-completions", apiKey: config.ember,
+    models: [{ id: "ember", name: "Ember", input: ["text", "image"], reasoning: false, contextWindow: 272_000, maxTokens: 16_384,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   // Charm Hyper speaks OpenAI's chat API; its Prism models as Charm lists them
   if (config.charm) models.registerProvider("charm", { baseUrl: "https://hyper.charm.land/v1", api: "openai-completions", apiKey: config.charm,
     models: ([["prism-flash", "Prism Flash", 0.33, 1.31, 0.03], ["prism-core", "Prism Core", 1.7, 5, 0.16], ["prism", "Prism", 2.2, 11, 0.22]] as const).map(([id, name, input, output, cacheRead]) =>
@@ -90,7 +97,7 @@ export async function runtime(config: Providers = readProviders()) {
   return models;
 }
 
-const preferred = { openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
+const preferred = { ember: "ember", openai: "gpt-5.4-mini", anthropic: "claude-sonnet-4-6", google: "gemini-flash-latest",
   openrouter: "~anthropic/claude-sonnet-latest", mistral: "mistral-medium-latest", deepseek: "deepseek-flash", charm: "prism-flash",
   "openai-codex": "gpt-6-luna" };
 
