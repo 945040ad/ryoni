@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerChoice, computerControl, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, taskTitle } from "./src/computer";
+import { addUsage, brief, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, saveComputerModel, taskTitle } from "./src/computer";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
@@ -267,4 +267,19 @@ test("the computer model follows Ryoni's connected providers", () => {
   // Ember works the desktop when nothing the owner connected can, and never ahead of it
   assert.deepEqual(computerChoice(["ember"]), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["ember", "anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+});
+
+// The owner picks the computer model in Ryoni Settings; RYONI_COMPUTER_MODEL
+// still wins, and a choice whose provider is not connected falls back.
+test("the computer model the owner chose is tried first, then the usual order", () => {
+  saveComputerModel("openai/gpt-6.1-terra");
+  try {
+    assert.deepEqual(computerChoices(["anthropic", "openai", "ember"]).map(c => `${c.provider}/${c.id}`),
+      ["openai/gpt-6.1-terra", "anthropic/claude-haiku-5-5", "ember/ember"]);
+    assert.deepEqual(computerChoice(["anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+    assert.deepEqual(computerChoice(["openai"], "openai/gpt-6-luna"), { provider: "openai", id: "gpt-6-luna" });
+    assert.deepEqual(computerSettings(["ember"]), { model: "openai/gpt-6.1-terra", automatic: { provider: "ember", id: "ember" } });
+    assert.throws(() => saveComputerModel("no slash"));
+  } finally { saveComputerModel(""); }
+  assert.deepEqual(computerChoice(["anthropic", "openai"]), { provider: "anthropic", id: "claude-haiku-5-5" });
 });

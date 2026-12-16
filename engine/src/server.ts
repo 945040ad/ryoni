@@ -1,5 +1,5 @@
 import { poolRequest } from "./harness/ryoni/pool";
-import { computerControl, computerStatus, computerTask } from "./computer";
+import { computerControl, computerSettings, computerStatus, computerTask, saveComputerModel } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -622,6 +622,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ computerTask: computerControl(request.action) ?? null });
     }
     case "computer-status": return result({ computerTask: computerStatus() ?? null });
+    case "computer-settings": return result({ computerSettings: computerSettings() });
+    case "computer-settings-set": saveComputerModel(request.model); return result({ computerSettings: computerSettings() });
     case "voice-reply":
       return result({ voiceReply: voiceReply(store.read().workspace, active.has(request.threadId), request.threadId, request.messageId) });
     case "conversation-approval": {

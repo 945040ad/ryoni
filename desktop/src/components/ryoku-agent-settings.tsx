@@ -1,11 +1,44 @@
 import { ClipboardIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
-import type { EngineCall } from "../engine-api";
+import type { EngineCall, EngineResponse } from "../engine-api";
+import { providerName } from "../model";
 import type { RyokuAgentInfo } from "../ryoku-agent-api";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
+import { ModelPicker } from "./chat/model-picker";
 import { RyokuCommandCatalog } from "./ryoku-command-catalog";
+
+type ComputerSettings = NonNullable<EngineResponse["computerSettings"]>;
+const modelText = (m: { provider: string; id: string }) => m.provider === "ember" ? "Ryoku Ember, included with your plan" : `${providerName(m.provider)} · ${m.id}`;
+
+// The model Ryoni works the screen with when Ryoku hands it a spoken task.
+function ComputerModel({ call }: { call: EngineCall }) {
+  const [settings, setSettings] = useState<ComputerSettings>();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { void call({ op: "computer-settings" }).then(r => setSettings(r?.computerSettings)); }, [call]);
+  async function save(model: string) {
+    setSaving(true);
+    try { setSettings((await call({ op: "computer-settings-set", model }))?.computerSettings); return true; }
+    catch { return false; }
+    finally { setSaving(false); }
+  }
+  const [provider, id] = settings?.model ? settings.model.split(/\/(.*)/s) : [];
+  const chosen = provider && id ? { harness: "ryoni" as const, provider, id } : undefined;
+  return <SettingsGroup>
+    <div className="field settings-row">
+      <span>Model for computer use
+        <small>{chosen ? modelText(chosen) : settings?.automatic ? `Automatic: ${modelText(settings.automatic)}`
+          : "Connect a provider under Harnesses › Ryoni, or sign in to Ryoku Ember in Ryoku Settings."}</small>
+      </span>
+      <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
+        open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}
+        useDefault={chosen ? () => void save("") : undefined} defaultAction="Use automatic"
+        onPick={async row => row.harness === "ryoni" && await save(`${row.provider}/${row.id}`)} />
+    </div>
+  </SettingsGroup>;
+}
 
 export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall; enabled: boolean; change: (value: boolean) => void }) {
   const [info, setInfo] = useState<RyokuAgentInfo>();
@@ -31,6 +64,7 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
         <Switch id="ryoku-agent-desktop" checked={enabled} disabled={!enabled && !info?.manifest.live} onCheckedChange={change} />
       </div>
     </SettingsGroup>
+    <ComputerModel call={call} />
     <RyokuCommandCatalog call={call} manifest={info?.manifest} loading={loading} refresh={refresh} />
     <SettingsGroup>
       <div className="field settings-row">

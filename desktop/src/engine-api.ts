@@ -58,6 +58,9 @@ export type EngineRequest =
   | { op: "computer-task"; text: string; wait?: number | string }
   | { op: "computer-control"; action: "pause" | "resume" | "cancel" }
   | { op: "computer-status" }
+  // model: "provider/id", or "" to take the first connected provider
+  | { op: "computer-settings" }
+  | { op: "computer-settings-set"; model: string }
   | { op: "voice-reply"; threadId: string; messageId: string }
   | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
   | { op: "paste-file"; text: string }
@@ -92,6 +95,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   messageId?: string;
   voiceReply?: { done: boolean; text?: string; failed?: boolean };
   computerTask?: ComputerResult | null;
+  computerSettings?: { model: string; automatic: { provider: string; id: string } | null };
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;
   providers?: AgentProvider[];

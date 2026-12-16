@@ -5,13 +5,13 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { McpClient } from "@earendil-works/pi-mcp";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { connectedProviders, selectedModel } from "./harness/ryoni/providers";
+import { changeProvider, connectedProviders, emberKey, selectedModel } from "./harness/ryoni/providers";
 import type { ComputerResult, ComputerState } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
@@ -22,18 +22,39 @@ import { engineHome } from "./paths";
 const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { provider: "charm", id: "prism-flash" },
   { provider: "openai", id: "gpt-6-luna" }, { provider: "openai-codex", id: "gpt-6-luna" }, { provider: "ember", id: "ember" }];
 
+// The model the owner chose in Ryoni Settings › Ryoku, "" for automatic.
+const settingsPath = () => join(engineHome, "computer-settings.json");
+export function savedComputerModel(): string {
+  try {
+    const model = JSON.parse(readFileSync(settingsPath(), "utf8")).model;
+    return typeof model === "string" ? model : "";
+  } catch { return ""; }
+}
+export function saveComputerModel(model: unknown) {
+  if (typeof model !== "string" || model.length > 200 || (model && !/^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(model))) throw new Error("Choose a model as provider/id.");
+  writeFileSync(settingsPath(), JSON.stringify({ model }), { mode: 0o600 });
+}
+export function computerSettings(connected = connectedProviders()) {
+  return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null };
+}
+
 // The model of the first of Ryoni's own providers that is connected (in
-// Ryoni's settings, never the pi TUI's sign-ins), or RYONI_COMPUTER_MODEL.
-export function computerChoice(connected: string[], override = process.env.RYONI_COMPUTER_MODEL) {
+// Ryoni's settings, never the pi TUI's sign-ins), or the one the owner chose,
+// or RYONI_COMPUTER_MODEL.
+export function computerChoice(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel()) {
   return computerChoices(connected, override)[0];
 }
 
 // every usable model in order; a provider that refuses (no credit, a bad
 // key) before the first step hands the job to the next one
-export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL) {
+export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel()) {
   const [provider, id] = override?.split("/") ?? [];
   const pinned = provider && id && connected.includes(provider) ? [{ provider, id }] : [];
   return [...pinned, ...computerModels.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
+}
+async function withEmber() {
+  try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); } catch { return []; }
+  return computerChoices(connectedProviders());
 }
 const refused = /credit|billing|quota|insufficient|unauthori[sz]ed|invalid.*(api|key)|\b40[123]\b|\b429\b/i;
 let workingChoice: string | undefined;
@@ -378,10 +399,12 @@ async function drive(run: Run, options: Options) {
   run.driving = true;
   try {
     let { models, model } = options;
-    const choices = computerChoices(options.connected ?? connectedProviders());
+    let choices = computerChoices(options.connected ?? connectedProviders());
     const select = options.select ?? (selectedModel as NonNullable<Options["select"]>);
     if (workingChoice) choices.sort((a, b) => Number(`${b.provider}/${b.id}` === workingChoice) - Number(`${a.provider}/${a.id}` === workingChoice));
     if (!models || !model) {
+      // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
+      if (!choices.length && !options.connected) choices = await withEmber();
       if (!choices.length) throw new Error("Connect Ryoku Ember, sign in with Claude or ChatGPT, or connect Charm Hyper in Ryoni's settings under Harnesses, Ryoni, so it can work the desktop.");
       ({ modelRuntime: models, model } = await select(choices.shift()!));
     }

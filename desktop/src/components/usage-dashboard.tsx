@@ -226,7 +226,8 @@ export function UsageDashboard({ call, workspace, openTask, openRoutine, navigat
               {overview.providers.slice(0, showProviders ? undefined : 4).map(({ provider, totals }) => <li key={provider} className="usage-provider-row">
                 <span className="usage-provider-icon"><ProviderMark provider={provider} size={13} /></span><strong>{providerName(provider)}</strong>
                 <span title={totals.tokens.toLocaleString()}>{compact.format(totals.tokens)} tokens</span>
-                <span className="usage-provider-cost">{cost(totals.cost)}</span>
+                {/* Ember is shown as its share of the month in Ryoku Settings, never in dollars */}
+                <span className="usage-provider-cost">{provider === "ember" ? "Included" : cost(totals.cost)}</span>
               </li>)}
             </ul>
             {overview.providers.length > 4 && <Button className="usage-show-providers" size="compact" variant="ghost-muted"
