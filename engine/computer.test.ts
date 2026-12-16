@@ -201,6 +201,32 @@ test("a provider that refuses before the first step hands the job to the next on
   assert.equal(result.reply, "Done on the second model.");
 });
 
+// After an engine restart a paused task came back, and "keep going" started it
+// on the first model again: its key had no credit, and since the task already
+// had steps it failed instead of handing over. A refusal before the session's
+// first step hands over at any point, and the new model gets the brief.
+test("a resumed task whose model refuses hands over and keeps its goal", async () => {
+  let prompt = "";
+  const { models, model, ...options } = setup([
+    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the date", done: true }, { text: "Circle it" }] }),
+      fauxToolCall("click", { x: 5, y: 5 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: '400 {"message":"Your credit balance is too low to access the API."}' }),
+    (context: any) => { prompt = said(context); return fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the date", done: true }, { text: "Circle it", done: true }] }),
+      fauxToolCall("done", { summary: "Circled 1991." })], { stopReason: "toolUse" }); },
+  ]);
+  const picked: string[] = [];
+  const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
+  const hands = fakeHands([], { click: () => { computerControl("pause"); } });
+  const paused = await computerTask("Circle the Linux kernel's first release", { ...options, hands, select, connected: ["openai", "anthropic"], wait: 2000 });
+  assert.equal(paused.state, "paused");
+  computerControl("resume");
+  await computerSettled();
+  assert.deepEqual(picked, ["anthropic", "openai"]);
+  assert.equal(computerStatus()?.state, "done");
+  assert.match(prompt, /Goal: Circle the Linux kernel's first release/);
+  assert.match(prompt, /\[x\] Find the date/);
+});
+
 // "hold on" cut the model's stream, which ended in a provider error and
 // failed the paused task; the owner's "keep going" then had nothing to resume.
 test("a stream cut off by a pause or cancel does not fail the task", () => {

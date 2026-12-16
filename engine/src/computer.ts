@@ -422,6 +422,7 @@ async function drive(run: Run, options: Options) {
       const prompt = !fresh ? brief(task, run.feedback, before)
         : before.length ? `${task.goal}\n\nEarlier tasks, as data for words like "that", "also" or "again":\n${before.map(row => `- ${row.goal} -> ${row.state}${row.reply ? `: ${row.reply}` : ""}`).join("\n")}` : task.goal;
       fresh = false;
+      const heard = run.feedback;
       run.feedback = undefined;
       await publish(task, "Thinking");
       await agent.prompt(prompt);
@@ -429,11 +430,14 @@ async function drive(run: Run, options: Options) {
       let reply: string;
       try { reply = addUsage(task, agent.state.messages); }
       catch (error) {
-        const next = !options.model && task.steps === 0 && refused.test(String((error as Error)?.message)) ? choices.shift() : undefined;
+        // a refusal before this session acted hands over, also on a resumed
+        // task, which keeps its brief and what the owner said
+        const next = !options.model && sessionSteps === 0 && refused.test(String((error as Error)?.message)) ? choices.shift() : undefined;
         if (!next) throw error;
         ({ modelRuntime: models, model } = await select(next));
         task.model = `${model.provider}/${model.id}`;
-        fresh = true;
+        fresh = task.log.length === 0 && task.plan.length === 0;
+        run.feedback ??= heard;
         continue;
       }
       workingChoice = task.model;
