@@ -63,7 +63,9 @@ export function changeProvider(request: Change) {
     delete config[provider];
     void signIns.delete(provider);
   }
-  else Object.assign(config, { [provider]: validate(provider, provider === "local" ? request : string(request.apiKey)?.trim()) });
+  // Ember is only marked on; its key stays in the desktop's keyring (see accountKey)
+  else Object.assign(config, { [provider]: provider === "ember" ? "account" : validate(provider, provider === "local" ? request : string(request.apiKey)?.trim()) });
+  if (provider === "ember") cached = undefined;
   const tmp = file + "." + randomUUID();
   try {
     mkdirSync(agentDir, { recursive: true, mode: 0o700 });
@@ -88,10 +90,18 @@ export function emberKey(): Promise<string> {
   }));
 }
 
+let cached: { key?: string; at: number } | undefined;
+const accountKey = async () => {
+  if (!cached || Date.now() - cached.at > 60_000) cached = { key: await emberKey().catch(() => undefined), at: Date.now() };
+  return cached.key;
+};
+
 export async function runtime(config: Providers = readProviders()) {
   const { ModelRuntime } = await loadSdk();
+  // Ryoni keeps no copy of the Ember key: signing out in Ryoku Hub turns Ember off here too
+  const ember = config.ember && await accountKey();
   const models = await ModelRuntime.create({ credentials: signIns, modelsPath: null, refreshOnCreate: false });
-  if (config.ember) models.registerProvider("ember", { baseUrl: emberUrl, api: "openai-completions", apiKey: config.ember,
+  if (ember) models.registerProvider("ember", { baseUrl: emberUrl, api: "openai-completions", apiKey: ember,
     models: [{ id: "ember", name: "Ember", input: ["text", "image"], reasoning: false, contextWindow: 272_000, maxTokens: 16_384,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   // Charm Hyper speaks OpenAI's chat API; its Prism models as Charm lists them
@@ -131,7 +141,8 @@ export async function probe(): Promise<HarnessProbe> {
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
       })).sort((a, b) => Number(b.id === first) - Number(a.id === first));
     });
-    return { installed: true, connections, models };
+    // Ember signed out in Ryoku Hub: show it as not connected rather than empty
+    return { installed: true, connections: connections.filter(id => id !== "ember" || models.some(model => model.provider === "ember")), models };
   } catch (error) {
     return { installed: true, models: [], problem: error instanceof OmpError ? error.message : "The built-in harness could not load. Update or reinstall Ryoni." };
   }
@@ -148,7 +159,7 @@ export async function selectedModel(choice?: Choice, effort?: string) {
   const model = modelRuntime.getModel(provider, choice.id);
   if (!model) throw new OmpError("Choose an available model for Ryoni.");
   // a subscription signed in from Settings wins over a saved key
-  if (provider !== "local" && config[provider] && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
+  if (provider !== "local" && provider !== "ember" && config[provider] && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, config[provider]!);
   else if (model.contextWindow < 32768) {
     // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
     // headroom on loopback. Only the transport sees the adjustment, never compaction.

@@ -102,7 +102,9 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); }
       catch { throw new HelperError("Sign in to your Ryoku Account in Ryoku Settings, or choose another model in Ryoni Settings › Oni Helper."); }
     }
-    const { model, modelRuntime } = await selectedModel({ provider: request.provider, id: request.model }).catch(() => { throw unavailable; });
+    const { model, modelRuntime } = await selectedModel({ provider: request.provider, id: request.model }).catch(() => {
+      throw request.provider === "ember" ? new HelperError("Sign in to your Ryoku Account in Ryoku Settings, or choose another model in Ryoni Settings › Oni Helper.") : unavailable;
+    });
     if (request.images.length && !model.input.includes("image"))
       throw new HelperError("Choose a model that accepts images in Ryoni Settings › Oni Helper.");
     const content = [{ type: "text" as const, text: request.message }, ...request.images];

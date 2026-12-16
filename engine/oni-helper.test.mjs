@@ -163,17 +163,18 @@ test("invalid, oversized, tool-enabled or external content never reaches a harne
 // Its SDK is a dynamic import, so this CLI sits beside the engine's node_modules.
 const sdkCli = process.env.RYONI_TEST_CLI || join(import.meta.dirname, "node_modules/.cache/ryoni-oni-cli.mjs");
 if (!process.env.RYONI_TEST_CLI) await import("node:fs/promises").then(fs => fs.cp(cli, sdkCli));
-async function ryoni(input, providers) {
+async function ryoni(input, providers, extra = {}) {
   const home = await mkdtemp(join(root, "ryoni-"));
   await mkdir(join(home, "harness", "ryoni"), { recursive: true });
   if (providers) await writeFile(join(home, "harness", "ryoni", "providers.json"), JSON.stringify(providers));
-  const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_ENGINE_HOME: home };
+  const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_ENGINE_HOME: home, ...extra };
   const proc = spawn(process.execPath, [sdkCli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
   let stdout = "";
   proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
   proc.stdin.end(JSON.stringify(input));
   const [code] = await once(proc, "close");
-  return { code, frames: stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) };
+  const saved = await readFile(join(home, "harness", "ryoni", "providers.json"), "utf8").catch(() => "");
+  return { code, saved, frames: stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) };
 }
 
 test("ryoni without a Ryoku Account asks to sign in instead of failing silently", async () => {
@@ -182,12 +183,11 @@ test("ryoni without a Ryoku Account asks to sign in instead of failing silently"
   assert.match(frames.at(-1).error, /Sign in to your Ryoku Account/);
 });
 
-test("ryoni streams a reply from a provider saved in Ryoni", async () => {
-  const seen = [];
+async function fakeModel(seen) {
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", chunk => { body += chunk; }).on("end", () => {
-      seen.push(JSON.parse(body));
+      seen.push({ ...JSON.parse(body), path: req.url, authorization: req.headers.authorization });
       res.writeHead(200, { "content-type": "text/event-stream" });
       for (const content of ["Two ", "words"]) res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content } }] })}\n\n`);
       res.end(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
@@ -195,6 +195,12 @@ test("ryoni streams a reply from a provider saved in Ryoni", async () => {
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
+  return server;
+}
+
+test("ryoni streams a reply from a provider saved in Ryoni", async () => {
+  const seen = [];
+  const server = await fakeModel(seen);
   try {
     const local = { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "fixture", contextWindow: 32768 };
     const text = { ...request, messages: [{ role: "user", content: "sensitive selection" }] };
@@ -203,5 +209,23 @@ test("ryoni streams a reply from a provider saved in Ryoni", async () => {
     assert.deepEqual(frames, [{ delta: "Two " }, { delta: "words" }, { done: true }]);
     assert.match(JSON.stringify(seen[0].messages), /Oni Helper/);
     assert.match(JSON.stringify(seen[0].messages), /sensitive selection/);
+  } finally { server.close(); }
+});
+
+test("ryoni connects Ember from the Ryoku Account on the first ask and never saves its key", async () => {
+  const seen = [];
+  const server = await fakeModel(seen);
+  const hub = await mkdtemp(join(root, "hub-"));
+  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember"}'\n`, { mode: 0o700 });
+  try {
+    const extra = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` };
+    const text = { ...request, messages: [{ role: "user", content: "sensitive selection" }] };
+    const { code, frames, saved } = await ryoni({ ...text, harness: "ryoni", provider: "ember", model: "ember" }, undefined, extra);
+    assert.equal(code, 0, JSON.stringify(frames));
+    assert.deepEqual(frames.at(-1), { done: true });
+    assert.equal(seen[0].path, "/v1/ember/chat/completions");
+    assert.equal(seen[0].model, "ember");
+    assert.equal(seen[0].authorization, "Bearer emb_fixture_device_key");
+    assert.deepEqual(JSON.parse(saved), { ember: "account" });
   } finally { server.close(); }
 });
