@@ -59,7 +59,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let steering: string[] = [], followUp: string[] = [], heard: string[] = [];
   let todos: OmpTodoPhase[] = [];
   let totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, context: { tokens?: number; contextWindow?: number } = {};
-  let spent: Record<string, number> | undefined;
+  let spent: Record<string, number> | undefined, routed: string | undefined;
   let reply = undefined as Reply | undefined, run: HarnessRun | undefined, starting: Promise<HarnessRun> | undefined, turn: Turn | undefined;
   let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, finishing = Promise.resolve();
   let settle = () => {};
@@ -88,9 +88,9 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const blocks = current.blocks.filter(block => block.type === "toolCall" || (block.type === "text" ? block.text : block.thinking).trim());
     emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks } });
     if (!blocks.length) return;
-    const used = spent;
-    spent = undefined;
-    const message = { role: "assistant", content: blocks, api: "ryoni", provider: adapter.id, model: model?.id ?? "default", timestamp: current.at,
+    const used = spent, served = routed;
+    spent = undefined; routed = undefined;
+    const message = { role: "assistant", content: blocks, api: "ryoni", provider: adapter.id, model: model?.id ?? "default", ...(served ? { responseModel: served } : {}), timestamp: current.at,
       stopReason: stopReason ?? (blocks.some(block => block.type === "toolCall") ? "toolUse" : "stop"),
       usage: { input: used?.input ?? 0, output: used?.output ?? 0, cacheRead: used?.cacheRead ?? 0, cacheWrite: used?.cacheWrite ?? 0,
         totalTokens: (used?.input ?? 0) + (used?.output ?? 0) + (used?.cacheRead ?? 0) + (used?.cacheWrite ?? 0), cost: { total: used?.cost ?? 0 } } };
@@ -220,6 +220,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     },
     usage(usage) {
       spent ??= {};
+      routed = usage.routed ?? routed;
       for (const key of ["input", "output", "cacheRead", "cacheWrite", "cost"] as const) {
         totals[key] += usage[key] ?? 0;
         spent[key] = (spent[key] ?? 0) + (usage[key] ?? 0);

@@ -6,7 +6,7 @@ type Block = { type: string; text?: string; id?: string; name?: string; input?: 
   source?: { type: string; media_type?: string; data?: string; url?: string }; is_error?: boolean };
 type Message = { role: "user" | "assistant"; content: string | Block[] };
 export type AnthropicRequest = { model?: string; system?: string | Block[]; messages?: Message[]; tools?: { name: string; description?: string; input_schema?: unknown }[];
-  tool_choice?: { type: string; name?: string }; max_tokens?: number; temperature?: number; stop_sequences?: string[]; stream?: boolean };
+  tool_choice?: { type: string; name?: string }; max_tokens?: number; temperature?: number; stop_sequences?: string[]; stream?: boolean; metadata?: { user_id?: string } };
 
 const text = (content: string | Block[] | undefined) => typeof content === "string" ? content
   : (content ?? []).filter(block => block.type === "text").map(block => block.text ?? "").join("\n");

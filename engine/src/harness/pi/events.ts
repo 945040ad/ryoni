@@ -28,7 +28,9 @@ export function sessionEvents(events: HarnessEvents, name: string) {
           if (part.type === "thinking") events.block("thinking", `${block}:${index}`, String(part.thinking));
         });
         const used = record(message.usage);
-        events.usage({ input: count(used.input), output: count(used.output), cacheRead: count(used.cacheRead), cacheWrite: count(used.cacheWrite), cost: count(record(used.cost).total), context: count(used.totalTokens) });
+        events.usage({ input: count(used.input), output: count(used.output), cacheRead: count(used.cacheRead), cacheWrite: count(used.cacheWrite), cost: count(record(used.cost).total), context: count(used.totalTokens),
+          // the model pool names the provider and model that really answered
+          routed: message.provider === "pool" ? string(message.responseModel) : undefined });
         failed = message.stopReason === "error" ? string(message.errorMessage) ?? "" : undefined;
         aborted = message.stopReason === "aborted";
         return;

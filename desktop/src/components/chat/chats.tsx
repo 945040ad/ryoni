@@ -67,6 +67,7 @@ import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue"
 import { LiveTurnStatus } from "../live-turn-status";
 import { useVisualAutoOpen, VisualSurface } from "../visual-workspace";
 import type { ConversationApproval } from "../../conversation-tools-api";
+import { routeLabel } from "../../harness/pool-api";
 import "./chats.css";
 
 type Dialog = "rename" | "history" | "shortcuts" | "clear" | "copy";
@@ -1139,7 +1140,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                       <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Copy reply" title="Copy reply" onClick={() => void copyReply(message.text)}><CopyIcon /></Button>
                       {message.at > 0 && <time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>}
                       {message.model && <span className="reply-model" title={isHarness(message.model.provider) ? harnessNames[message.model.provider] : providerName(message.model.provider)}>
-                        {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}{message.model.id}</span>}
+                        {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}{message.model.id.startsWith("pool:") ? routeLabel(message.model.id) ?? message.model.id.slice(5) : message.model.id}</span>}
                     </footer>}</div>
                 </article>;
               })}

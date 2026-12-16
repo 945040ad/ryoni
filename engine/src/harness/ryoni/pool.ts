@@ -320,11 +320,22 @@ function fits(route: Route, tokens: number) {
   return tokens <= (contextOf(route) ?? Infinity);
 }
 
-export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string): Promise<Served> {
+// a chat stays on the route that last answered it (Kilo's sticky decision), so the model
+// does not change between turns and the provider's prompt cache keeps working
+const sticky = new Map<string, string>();
+const remember = (session: string | undefined, route: Route) => {
+  if (!session) return;
+  sticky.delete(session); sticky.set(session, restKey(route, false));
+  if (sticky.size > 500) sticky.delete(sticky.keys().next().value!);
+};
+
+export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string, session?: string): Promise<Served> {
   const tokens = estimateTokens(body);
   const listed = (await routesFor(poolModels[model].tiers)).filter(route => !only || route.provider.id === only);
   // routes this request is too big for go last, still a last resort
   const routes = [...listed.filter(route => fits(route, tokens)), ...listed.filter(route => !fits(route, tokens))];
+  const kept = session ? routes.findIndex(route => restKey(route, false) === sticky.get(session)) : -1;
+  if (kept > 0 && !resting(routes[kept]) && fits(routes[kept], tokens)) routes.unshift(...routes.splice(kept, 1));
   const attempts: PoolAttempt[] = [];
   if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add a key in Settings › Model pool." };
   let last: Extract<Outcome, { ok: false }> | undefined;
@@ -342,6 +353,7 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
         rests.delete(restKey(route, false)); rests.delete(route.provider.id);
         if (outcome.spent) rests.set(restKey(route, false), { until: outcome.spent.resetAt!, strikes: 0, reason: `No ${outcome.spent.label} left` });
         attempts.push({ provider: route.provider.id, model: route.model, status: outcome.response.status, ms });
+        remember(session, route);
         return { ok: true, route, outcome, attempts, started };
       }
       usage(route.provider.id).failures++;
@@ -432,7 +444,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (!model) return send(response, 404, { error: { message: `Choose ${Object.keys(poolModels).join(", ")}.`, type: "invalid_request_error" } });
   const abort = new AbortController();
   response.on("close", () => { if (!response.writableFinished) abort.abort(); });
-  const served = await serve(model, body, abort.signal).catch(() => undefined);
+  const session = [request.headers["x-session-affinity"], request.headers["x-session-id"]].find(value => typeof value === "string") as string | undefined;
+  const served = await serve(model, body, abort.signal, undefined, session).catch(() => undefined);
   if (!served) return;
   if (!served.ok) { record(model, served); return send(response, served.status, { error: { message: served.error, type: "pool_exhausted" } }); }
   const { outcome } = served;
@@ -447,6 +460,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return;
   }
   response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...told });
+  // an empty first chunk names the route; pi keeps it as the reply's responseModel
+  response.write(`data: ${JSON.stringify({ id: "ryoni-route", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: `pool:${served.route.provider.id}/${served.route.model}`, choices: [] })}\n\n`);
   // the usage chunk comes last; keep the tail of the stream to read it
   const held = [...outcome.held ?? []];
   let tail = "", chunk: Uint8Array | undefined = held.shift();
@@ -471,7 +486,7 @@ async function messages(request: AnthropicRequest, response: ServerResponse) {
   const fail = (status: number, message: string) => send(response, status, { type: "error", error: { type: status === 429 ? "rate_limit_error" : "api_error", message } });
   const abort = new AbortController();
   response.on("close", () => { if (!response.writableFinished) abort.abort(); });
-  const served = await serve(model, toOpenAI(request, model), abort.signal).catch(() => undefined);
+  const served = await serve(model, toOpenAI(request, model), abort.signal, undefined, request.metadata?.user_id).catch(() => undefined);
   if (!served) return;
   if (!served.ok) { record(model, served); return fail(served.status === 429 ? 429 : 529, served.error); }
   const told = { "x-ryoni-provider": served.route.provider.id, "x-ryoni-model": served.route.model, "x-ryoni-attempts": String(served.attempts.length) };

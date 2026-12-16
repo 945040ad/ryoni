@@ -4,7 +4,8 @@ import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { poolCatalog } from "../desktop/src/harness/pool-api";
+import { poolCatalog, routeLabel } from "../desktop/src/harness/pool-api";
+import { transcriptEntry } from "./src/chat/transcript";
 import { leftFromHeaders, opened, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
 
 type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
@@ -128,6 +129,12 @@ assert.equal(reply.status, 200);
 const text = await reply.text();
 assert.match(text, /hello from|"ok"/);
 assert.match(text, /\[DONE\]/);
+assert.match(text.split("\n")[0], /"model":"pool:groq\/[^"]+","choices":\[\]/, "the first chunk names the route that answered");
+assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · GPT-OSS 120B");
+// a saved reply shows the route that answered, while the chat keeps Ryoni Free as its model
+const saved = transcriptEntry({ type: "message", id: "r", message: { role: "assistant", provider: "ryoni", model: "pool/free", responseModel: "pool:groq/openai/gpt-oss-120b",
+  content: [{ type: "text", text: "hi" }], timestamp: 1 } }, "test", 0);
+assert.equal(saved?.type === "message" && saved.value.model?.id, "pool:groq/openai/gpt-oss-120b");
 assert.equal(reply.headers.get("x-ryoni-provider"), "groq");
 assert.equal(reply.headers.get("x-ryoni-attempts"), "3");
 const models = await (await fetch(`${url}/models`, { headers: { authorization: `Bearer ${token}` } })).json() as { data: { id: string }[] };
@@ -210,6 +217,17 @@ assert.equal((tooler.last!.tools as { function: { name: string } }[])[0].functio
 const counted = await (await fetch(`${url.replace(/\/v1$/, "")}/v1/messages/count_tokens`, { method: "POST", headers: { "x-api-key": token },
   body: JSON.stringify({ messages: [{ role: "user", content: "hello there" }] }) })).json() as { input_tokens: number };
 assert.ok(counted.input_tokens > 0);
+
+// 5b. a chat keeps the route that answered it, as long as that route is not resting
+for (const item of [groq, cerebras]) item.baseUrl = good.url;
+await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, "groq", "chat-1");
+assert.ok(served.ok && served.route.provider.id === "groq");
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, undefined, "chat-1");
+assert.ok(served.ok && served.route.provider.id === "groq", "the chat stays on its route");
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, undefined, "chat-2");
+assert.ok(served.ok && served.route.provider.id === "cerebras", "another chat starts at the top of the order");
 
 // 6. every provider failing ends in one clear error, not a hang
 for (const item of [groq, cerebras, gemini]) item.baseUrl = limited.url;

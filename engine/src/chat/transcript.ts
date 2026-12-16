@@ -289,7 +289,7 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
   ])).digest("hex").slice(0, 32);
   if (images.length) message.images = images;
   const provider = identifier(row.provider), model = identifier(row.model);
-  if (doer && provider && model) message.model = { provider, id: model };
+  if (doer && provider && model) message.model = { provider, id: identifier(row.responseModel) ?? model };
   if (doer) {
     const activity = recentActivity(blocks.flatMap(item => {
       const block = record(item), id = toolId(block.id), name = identifier(block.name);

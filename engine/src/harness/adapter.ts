@@ -40,7 +40,7 @@ export interface HarnessEvents {
   toolStart(tool: { id: string; name: string; args: Record<string, unknown> }): void;
   toolUpdate(id: string, text: string): void;
   toolEnd(id: string, result: { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }): void;
-  usage(usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; context?: number; window?: number }): void;
+  usage(usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; context?: number; window?: number; routed?: string }): void;
   subagent(type: "subagent_lifecycle" | "subagent_progress" | "subagent_event", payload: Record<string, unknown>): void;
   commands(commands: OmpCommand[]): void;
   todos(phases: OmpTodoPhase[]): void;

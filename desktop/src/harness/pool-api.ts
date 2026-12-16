@@ -81,6 +81,13 @@ export const poolCatalog: PoolCatalogProvider[] = [
     models: [m("mistral-medium-latest", "Mistral Medium", 131_072), m("devstral-medium-latest", "Devstral Medium", 131_072)] },
 ];
 
+/** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as "Cerebras · GPT-OSS 120B". */
+export function routeLabel(id: string) {
+  const [providerId, ...rest] = id.replace(/^pool:/, "").split("/"), model = rest.join("/");
+  const provider = poolCatalog.find(item => item.id === providerId);
+  return provider && `${provider.name} · ${provider.models.find(item => item.id === model)?.name ?? model}`;
+}
+
 export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; blurb: string }> = {
   free: { name: "Ryoni Free", tiers: ["free"], blurb: "Free providers only" },
   auto: { name: "Ryoni Auto", tiers: ["free", "paid"], blurb: "Free first, then your paid keys" },

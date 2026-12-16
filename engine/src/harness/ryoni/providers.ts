@@ -119,7 +119,7 @@ export async function runtime(config: Providers = readProviders()) {
   if (pool.length) models.registerProvider("pool", { baseUrl: await startPool(), api: "openai-completions", apiKey: readPool().token,
     models: pool.map(({ id, name, context }) => ({ id, name, input: ["text"], reasoning: false, contextWindow: context, maxTokens: 16_384,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens" } })) });
+      compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens", sendSessionAffinityHeaders: true } })) });
   if (config.local) {
     const { baseUrl, model, contextWindow } = config.local;
     // OpenAI-compatible clients require a nonempty key even on unauthenticated loopback servers.
