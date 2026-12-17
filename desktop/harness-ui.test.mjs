@@ -98,7 +98,7 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         const fits = page.scrollWidth <= page.clientWidth;
         (await find('.ryoni-connections [data-variant="ghost-destructive"]:enabled')).click();
         await until(() => draft.missingModel);
-        (await find('[role="tab"][aria-label="Harnesses"]')).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        (await find('[role="tab"][aria-label="All harnesses"]')).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
         (await find('[aria-label="Choose harness and model"]')).click();
         (await find('.harness-rail [aria-label="Ryoni"]')).click();
         const model = await find('.omp-popup-option:not(:disabled) strong');

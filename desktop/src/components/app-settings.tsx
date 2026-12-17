@@ -37,18 +37,15 @@ const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module =
 const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: module.ModelPool })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
-// Ryoni's own pages first; what every harness uses next; OMP keeps a group of its own.
+// Ryoni's own pages first, what every harness uses next, then the other harnesses with OMP's pages.
 const sections: SettingsDestination[] = [
   { id: "general", label: "General", icon: SlidersHorizontal, heading: "Appearance",
     keywords: "theme dark light color mode chat threads settle inactivity daemon background startup autostart notifications sound" },
   { id: "voice", label: "Voice", icon: MicrophoneIcon, keywords: "microphone dictation speech to text transcription translation project dictionary vocabulary" },
   { id: "environments", label: "Environments", icon: HardDrivesIcon, keywords: "remote SSH devices servers workspaces host port identity" },
-  { id: "providers", label: "Providers", icon: FlowArrowIcon, group: "Ryoni", heading: "Providers",
+  { id: "providers", label: "Providers", icon: FlowArrowIcon, group: "Ryoni", heading: "Ryoni providers",
     keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
-    description: "Everything Ryoni can answer with, behind one model. When a provider fails, the next one answers." },
-  { id: "harnesses", label: "Harnesses", icon: StackIcon, group: "Ryoni",
-    keywords: "Ryoni OMP Claude Code Codex OpenCode Pi little-coder ACP agent client protocol Gemini Kimi Kiro Qwen Goose install sign in login default model bots agents programs",
-    description: "Ryoni runs your chats. Other agents can take a chat too, and share your notes, skills and connectors." },
+    description: "Only Ryoni uses these: one model with every provider behind it. Claude Code, Codex, OpenCode and the other harnesses sign in on their own, under Harnesses." },
   { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Ryoni",
     description: "Ask about selected text without leaving the app you’re using.",
     keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
@@ -61,12 +58,15 @@ const sections: SettingsDestination[] = [
   { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Shared by all", keywords: "apps plugins MCP tools integrations permissions bot grants" },
   { id: "vault", label: "Agent Vault", icon: VaultIcon, group: "Shared by all", keywords: "security secrets keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
   { id: "browser", label: "Browser", icon: BrowserIcon, group: "Shared by all", keywords: "desktop computer screen sharing viewport automation headless" },
-  { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "OMP",
+  { id: "harnesses", label: "All harnesses", icon: StackIcon, group: "Harnesses", heading: "Harnesses",
+    keywords: "Ryoni OMP Claude Code Codex OpenCode Pi little-coder ACP agent client protocol Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
+    description: "Ryoni runs your chats. Other agents can take a chat too, each with its own sign-in, and share your notes, skills and connectors." },
+  { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "Harnesses",
     keywords: "agent credentials connections authentication providers model subscription API key Ollama OpenAI ChatGPT Anthropic Claude Google Gemini OpenRouter Copilot",
     description: "The providers OMP signs in to. Ryoni keeps its own in Providers." },
-  { id: "omp", label: "OMP settings", icon: Terminal, group: "OMP", description: "OMP’s version, updates, and everything OMP itself can be set to.",
+  { id: "omp", label: "OMP settings", icon: Terminal, group: "Harnesses", description: "OMP’s version, updates, and everything OMP itself can be set to.",
     keywords: "update automatically version runtime goals" },
-  { id: "omp-memory", label: "OMP memory", icon: Brain, group: "OMP", description: "Only OMP reads these. Shared notes are under Memory." },
+  { id: "omp-memory", label: "OMP memory", icon: Brain, group: "Harnesses", description: "Only OMP reads these. Shared notes are under Memory." },
   { id: "about", label: "About", icon: InfoIcon, group: "App", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
 ];
 // links from before Providers took over the model pool

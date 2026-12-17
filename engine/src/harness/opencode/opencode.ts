@@ -11,7 +11,7 @@ import { harnessEnvironment, missing, readableFailure, retrying, run } from "../
 // OpenCode runs as a local server: https://opencode.ai/docs/server/. Every chat gets its own, with a password, on loopback.
 const name = "OpenCode";
 
-async function serve(cwd: string, config: Record<string, unknown>, extra: NodeJS.ProcessEnv, closed: (reason?: string) => void) {
+export async function serve(cwd: string, config: Record<string, unknown>, extra: NodeJS.ProcessEnv, closed: (reason?: string) => void) {
   const password = randomBytes(24).toString("base64url");
   const child = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", "0"], { cwd, stdio: ["ignore", "pipe", "pipe"],
     env: harnessEnvironment(cwd, { ...extra, OPENCODE_SERVER_PASSWORD: password, OPENCODE_CONFIG_CONTENT: JSON.stringify({ autoupdate: false, share: "disabled", ...config }) }) });
@@ -40,9 +40,9 @@ async function serve(cwd: string, config: Record<string, unknown>, extra: NodeJS
     void done.then(() => { clearTimeout(timer); reject(new OmpError(failure ?? `${name} closed while starting.`)); });
   }).catch(async error => { await close(); throw error; });
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
-  async function api(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<unknown> {
+  async function api(path: string, body?: unknown, method = body === undefined ? "GET" : "POST", timeout = 45_000): Promise<unknown> {
     const response = await fetch(address + path, { method, headers: { authorization, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(45_000)]) });
+      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(timeout)]) });
     const reply = await response.text();
     if (!response.ok) throw new OmpError(readableFailure(name, string(record(record(safe(reply)).data).message) ?? `HTTP ${response.status}`));
     return safe(reply);
@@ -77,7 +77,10 @@ async function probe(): Promise<HarnessProbe> {
       const models = list(providers).map(record).flatMap(provider => Object.values(record(provider.models)).map(record).filter(row => row.status !== "deprecated" && record(row.capabilities).toolcall !== false).map(row => ({
         provider: String(provider.id), id: String(row.id), name: string(row.name), context: count(record(row.limit).context) || undefined, efforts: Object.keys(record(row.variants)),
         default: current ? current === `${provider.id}/${row.id}` : record(defaults)[String(provider.id)] === row.id && provider === list(providers)[0] })));
-      return { installed: true, version, signedIn: models.length > 0, models };
+      if (models.length) return { installed: true, version, signedIn: true, models };
+      const connected = list(record(await server.api("/provider").catch(() => ({}))).connected).flatMap(id => string(id) ?? []);
+      return { installed: true, version, signedIn: false, models, problem: connected.length
+        ? `OpenCode is signed in to ${connected.join(", ")} but offers no models that can use tools.` : "OpenCode has no providers yet." };
     } finally { await server.close(); }
   } catch { return { installed: true, version, models: [], problem: "OpenCode did not answer." }; }
 }

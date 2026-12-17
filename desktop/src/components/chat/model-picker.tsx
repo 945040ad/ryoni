@@ -7,6 +7,7 @@ import { providerName } from "../../model";
 import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
 import { harnessNames, type HarnessId } from "../../harness/harness-api";
 import { useHarnesses } from "../../harness/use-harnesses";
+import { openSetupNext, setupHarnesses } from "../../harness/harness-setup";
 import { Button } from "../../ui/button";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { HarnessMark } from "../../ui/harness-mark";
@@ -203,7 +204,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
         {!rows.length && <p role="status">{loading ? "Loading available models…" : failed ? `Could not load models from ${harnessNames[harness]}.`
           : harness === "omp" && !query && !provider ? "Connect a provider in Settings › OMP accounts to see models."
           : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Providers."
-          : !query && shown?.signIn && !shown.models.length ? shown.problem ?? `Sign in first. Run ${shown.signIn} in a terminal.` : "No matching available models."}</p>}
+          : !query && shown?.signIn && !shown.models.length ? shown.problem ?? (setupHarnesses.includes(harness) ? `${harnessNames[harness]} has no models yet. Sign in to it first.`
+            : `Sign in first. Run ${shown.signIn} in a terminal.`) : "No matching available models."}</p>}
         {rows.map((row, index) => {
           const current = harness !== inUse ? false : model ? row.provider === model.provider && row.id === model.id && !row.role : !!chatId && row.current;
           return <button type="button" id={`${resultId}-option-${index}`} key={`${row.provider}/${row.id}/${row.role ?? ""}`}
@@ -256,6 +258,9 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
           onClick={() => { useProviderDefault(provider, harness); close(); }}>Use {providerName(provider)} default</Button>}
         {useDefault && <Button size="sm" type="button" variant="ghost-muted" disabled={modelLocked || changingModel || changingEffort}
           onClick={() => { useDefault(); close(); }}>{defaultAction}</Button>}
+        {manage && setupHarnesses.includes(harness) && shown?.installed && !shown.models.length && <Button size="sm" type="button" onClick={() => { openSetupNext.id = harness; setOpen(false); manage(); }}>
+          <KeyRound /> Sign in to {harnessNames[harness]}
+        </Button>}
         {manage && forHarness === "ryoni" && !shown?.models.length && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); manage(); }}>
           <KeyRound /> Manage harnesses
         </Button>}

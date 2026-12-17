@@ -6,7 +6,7 @@ import type { CatalogEntry, HarnessRequest, HarnessStatus } from "../harness/har
 import { RyoniConnections } from "../harness/ryoni-connections";
 
 // pi's providers (the list OMP uses), OpenCode's models.dev list, Ember and a local server: one place to add any of them
-const kinds = [["all", "All"], ["subscription", "Subscriptions"], ["key", "API keys"], ["opencode", "More from OpenCode"], ["local", "Local"]] as const;
+const kinds = [["all", "All"], ["subscription", "Subscriptions"], ["key", "API keys"], ["opencode", "More"], ["local", "Local"]] as const;
 type Kind = typeof kinds[number][0];
 const kindOf = (entry: CatalogEntry): Kind[] => [
   ...entry.subscription ? ["subscription" as const] : [],
@@ -38,7 +38,7 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version }: {
 
   return <section className="pool-lane provider-catalog" aria-label="Add a provider">
     <div className="settings-section-heading"><h2>Add a provider</h2>
-      <p>Every provider OMP and OpenCode know, with an API key or the plan you already pay for. Free keys for the pool are further down.</p></div>
+      <p>For Ryoni chats, with an API key or the plan you already pay for. Free keys for the pool are further down.</p></div>
     <div className="provider-catalog-bar">
       <label className="provider-search"><MagnifyingGlassIcon aria-hidden="true" />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={entries ? `Search ${entries.length - 1} providers` : "Loading providers…"}
@@ -62,7 +62,9 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version }: {
     {!query && shown.length > 48 && <p className="pool-empty">{shown.length - 48} more: search to find them.</p>}
     {picked && <div className="provider-connect" key={picked.id}>
       <h3><span className="pool-initial" aria-hidden="true">{picked.name.slice(0, 1)}</span>{picked.name}
-        {picked.source === "models.dev" && <small>from OpenCode's list, OpenAI-compatible</small>}</h3>
+        {picked.source === "models.dev" && <small>OpenAI-compatible</small>}</h3>
+      {/* tried 2026-12-17: Zen refuses its free models to any client but OpenCode's own */}
+      {picked.id === "opencode" && <p className="pool-empty">OpenCode Zen’s free models answer only inside OpenCode: pick OpenCode in a chat for those. Here Zen bills each request to your key.</p>}
       <RyoniConnections entry={picked} row={row} busy={busy} call={call} change={change} refresh={refresh} />
     </div>}
   </section>;

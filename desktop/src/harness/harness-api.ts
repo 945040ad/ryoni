@@ -84,9 +84,13 @@ export type HarnessRequest =
   | { op: "harnesses"; refresh?: boolean }
   | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; contextWindow?: number }
   | { op: "harness-disconnect"; id: "ryoni"; provider: RyoniProvider }
-  | { op: "harness-signin"; id: "ryoni"; provider: RyoniProvider }
-  | { op: "harness-signin-status"; id: "ryoni"; provider: RyoniProvider }
-  | { op: "harness-signin-code"; id: "ryoni"; provider: RyoniProvider; code: string }
+  // Ryoni's own providers, or Claude Code, Codex and OpenCode through their own sign-in.
+  // method: "console" for Claude Code, "key" with a key, or OpenCode's browser sign-in by number
+  | { op: "harness-signin"; id: HarnessId; provider: string; method?: string; key?: string }
+  | { op: "harness-signin-status"; id: HarnessId; provider: string }
+  | { op: "harness-signin-code"; id: HarnessId; provider: string; code: string }
+  | { op: "harness-signout"; id: "claude" | "codex" | "opencode"; provider?: string }
+  | { op: "harness-setup"; id: "opencode" }
   | { op: "harness-catalog"; id: "ryoni" }
   | { op: "acp-agents"; id: "acp" }
   | { op: "acp-add"; id: "acp"; registry?: string; agent?: { name: string; command: string; args: string[]; env?: Record<string, string> } }
@@ -95,7 +99,13 @@ export type HarnessRequest =
   | { op: "harness-default"; id: HarnessId }
   | { op: "harness-install"; id: HarnessId };
 
+/** What OpenCode can sign in to: saved here, connected some other way (an environment key), or not yet. */
+export interface HarnessSetup {
+  providers: { id: string; name: string; saved: boolean; connected: boolean; browser: { index: number; label: string }[] }[];
+}
+
 export interface HarnessReply {
+  setup?: HarnessSetup;
   harnesses?: HarnessStatus[];
   defaultHarness?: HarnessId;
   signin?: SignIn;

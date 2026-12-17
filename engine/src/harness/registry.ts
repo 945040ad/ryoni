@@ -17,6 +17,7 @@ import { ryoni } from "./ryoni/ryoni";
 import { agentDir, catalog, changeProvider, emberKey, runtime } from "./ryoni/providers";
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
+import { harnessLoginCode, harnessLoginStatus, harnessLogout, loginHarness, opencodeSetup, startHarnessLogin } from "./logins";
 
 const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { ryoni, claude, codex, opencode, pi, "little-coder": littleCoder, acp };
 export const harnessAdapter = (id: Exclude<HarnessId, "omp">) => adapters[id];
@@ -38,8 +39,8 @@ function check(id: HarnessId) {
     const result = id === "omp" ? await run("omp", ["--version"]).then(version => ({ installed: true, version: version.replace(/^\D*/, ""), models: [] }), error => ({ installed: !missing(error), models: [] }))
       : await adapters[id].probe();
     const row = { id, checkedAt: Date.now(), ...result };
-    // A check that failed once should not empty the picker.
-    if (id !== "ryoni" && row.installed && !row.models.length && "problem" in row && row.problem) row.models = found.get(id)?.models ?? [];
+    // A check that failed once should not empty the picker. One that answered "no models" is believed.
+    if (id !== "ryoni" && row.installed && !row.models.length && "problem" in row && row.problem && row.signedIn === undefined) row.models = found.get(id)?.models ?? [];
     found.set(id, row);
     if (id !== "ryoni") {
       const tmp = `${file}.${id}.new`;
@@ -65,7 +66,8 @@ export async function harnesses(refresh = false) {
 export const knownHarnesses = () => [...found.values()].map(status);
 
 export const harnessModels = (id: HarnessId): HarnessModel[] => found.get(id)?.models ?? [];
-export async function readyModels(id: HarnessId) { return found.has(id) ? harnessModels(id) : (await check(id)).models; }
+// an empty answer is asked again: the person may have signed in since
+export async function readyModels(id: HarnessId) { return harnessModels(id).length || (id === "omp" && found.has(id)) ? harnessModels(id) : (await check(id)).models; }
 
 export function usableHarness(value: unknown): HarnessId {
   if (!isHarness(value)) throw new OmpError("Choose a harness.");
@@ -99,14 +101,33 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
     await check("acp");
     return { acpAgents: shown(acpAgents), harnesses: await harnesses(false), defaultHarness: defaultHarness() };
   }
-  if (request.op === "harness-signin") return { signin: await startSignIn(request.provider, () => runtime(), undefined,
-    { agentName: "Ryoni", getDeviceId: () => deviceId(join(agentDir, "device-id")) }) };
-  if (request.op === "harness-signin-code") signInCode(request.provider, request.code);
-  if (request.op === "harness-signin-status" || request.op === "harness-signin-code") {
-    const signin = signInStatus(request.provider);
+  if (request.op === "harness-setup") return { setup: await opencodeSetup() };
+  if (request.op === "harness-signout") {
+    if (!loginHarness(request.id)) throw new OmpError("Choose a harness.");
+    await harnessLogout(request.id, request.provider);
+    await checking.get(request.id);
+    await check(request.id);
+    return { harnesses: await harnesses(false), defaultHarness: defaultHarness() };
+  }
+  if ((request.op === "harness-signin" || request.op === "harness-signin-status" || request.op === "harness-signin-code") && request.id !== "ryoni" && !loginHarness(request.id))
+    throw new OmpError("Sign in to this harness in a terminal.");
+  if (request.op === "harness-signin") {
+    const signin = loginHarness(request.id) ? await startHarnessLogin(request.id, request.provider, request.method ?? "", request.key)
+      : await startSignIn(request.provider, () => runtime(), undefined, { agentName: "Ryoni", getDeviceId: () => deviceId(join(agentDir, "device-id")) });
     if (signin.state !== "done") return { signin };
-    await checking.get("ryoni");
-    await check("ryoni");
+    // a key is saved at once
+    await check(request.id);
+    return { signin, harnesses: await harnesses(false), defaultHarness: defaultHarness() };
+  }
+  if (request.op === "harness-signin-code") {
+    if (loginHarness(request.id)) harnessLoginCode(request.id, request.provider, request.code);
+    else signInCode(request.provider, request.code);
+  }
+  if (request.op === "harness-signin-status" || request.op === "harness-signin-code") {
+    const signin = loginHarness(request.id) ? harnessLoginStatus(request.id, request.provider) : signInStatus(request.provider);
+    if (signin.state !== "done") return { signin };
+    await checking.get(request.id);
+    await check(request.id);
     return { signin, harnesses: await harnesses(false), defaultHarness: defaultHarness() };
   }
   if (request.op === "harness-connect" || request.op === "harness-disconnect") {

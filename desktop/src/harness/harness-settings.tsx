@@ -1,5 +1,5 @@
 import { ArrowsClockwiseIcon, CheckIcon, CopyIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ModelFields } from "../components/model-fields";
 import type { EngineCall } from "../engine-api";
 import type { ModelSelection } from "../model";
@@ -11,6 +11,7 @@ import { Switch } from "../ui/switch";
 import { harnessIds, harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
 import { useHarnesses } from "./use-harnesses";
 import { AcpAgents } from "./acp-agents";
+import { HarnessSetup, openSetupNext, setupHarnesses } from "./harness-setup";
 import "./harness-settings.css";
 
 const about: Record<HarnessId, string> = {
@@ -46,6 +47,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
   const { harnesses, defaultHarness, request } = useHarnesses(call);
   const [busy, setBusy] = useState<HarnessId | "refresh" | "default">();
   const [error, setError] = useState("");
+  const [setupOpen, setSetupOpen] = useState<HarnessId | undefined>(() => { const id = openSetupNext.id; openSetupNext.id = undefined; return id; });
   // Someone who just installed or signed in to one elsewhere comes here to see it.
   useEffect(() => { void request({ op: "harnesses", refresh: true }); }, [request]);
   async function run(what: NonNullable<typeof busy>, action: Parameters<typeof request>[0], failed: string) {
@@ -77,17 +79,20 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
     <SettingsGroup className="harness-list">
       {!harnesses.length && harnessIds.map(id => <div className="harness-row" key={id} data-off><span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
         <div><strong>{harnessNames[id]}</strong><small>Checking…</small></div></div>)}
-      {harnesses.map(row => <div className="harness-row" key={row.id} data-off={!row.installed || !row.enabled || undefined}>
+      {harnesses.map(row => { const setup = setupHarnesses.includes(row.id) && row.installed && row.enabled; return <Fragment key={row.id}>
+      <div className="harness-row" data-off={!row.installed || !row.enabled || undefined}>
         <span className="harness-mark"><HarnessMark harness={row.id} size={20} /></span>
         <div>
           <strong>{harnessNames[row.id]}</strong><small className="harness-facts">{facts(row)}</small>
           <p>{about[row.id]}</p>
           {row.problem && row.enabled && <p role="status">{row.problem}</p>}
-          {row.installed && row.enabled && !row.problem && row.signIn && row.signedIn === false && <p className="harness-next">To sign in, run <Command>{row.signIn}</Command></p>}
+          {!setup && row.installed && row.enabled && !row.problem && row.signIn && row.signedIn === false && <p className="harness-next">To sign in, run <Command>{row.signIn}</Command></p>}
           {row.id === "little-coder" && row.installed && row.enabled && <p className="harness-next">Add your models in <code>~/.config/little-coder/models.json</code></p>}
         </div>
         <span className="harness-actions">
           {row.id === "ryoni" && <Button size="sm" variant="outline" onClick={openProviders}>Providers</Button>}
+          {setup && <Button size="sm" variant={row.signedIn === false && setupOpen !== row.id ? "outline" : "ghost-muted"} aria-expanded={setupOpen === row.id}
+            onClick={() => setSetupOpen(open => open === row.id ? undefined : row.id)}>{row.signedIn === false ? "Sign in" : row.id === "opencode" ? "Accounts" : "Account"}</Button>}
           {row.id === "omp" ? <><Button size="sm" variant="ghost-muted" onClick={openAccounts}>Accounts</Button><Button size="sm" variant="ghost-muted" onClick={openOmp}>Settings</Button></>
             : !row.installed && row.id !== "ryoni" ? <Button size="sm" variant="outline" disabled={!!busy} title={row.install}
               onClick={() => void run(row.id, { op: "harness-install", id: row.id }, `${harnessNames[row.id]} did not install.`)}>
@@ -95,7 +100,9 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
             : <Switch aria-label={`Use ${harnessNames[row.id]}`} checked={row.enabled} pending={busy === row.id ? "saving" : undefined} aria-disabled={!!busy}
               onCheckedChange={enabled => { if (!busy) void run(row.id, { op: "harness-enable", id: row.id, enabled }, `Could not change ${harnessNames[row.id]}.`); }} />}
         </span>
-      </div>)}
+      </div>
+      {setup && setupOpen === row.id && <HarnessSetup row={row} call={call} refresh={() => void request({ op: "harnesses" })} />}
+      </Fragment>; })}
     </SettingsGroup>
     <AcpAgents call={call} changed={() => void request({ op: "harnesses" })} />
     <section className="settings-subsection" aria-labelledby="shared-model-heading">
