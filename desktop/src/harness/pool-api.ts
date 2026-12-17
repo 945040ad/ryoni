@@ -1,3 +1,4 @@
+import { ryoniProviders } from "./harness-api";
 // The model pool: one model in every picker, served by Ryoni's local gateway, which tries the
 // providers below in the owner's order and moves on, unseen, when one fails or runs out.
 
@@ -24,6 +25,8 @@ export interface PoolCatalogProvider {
   keyless?: boolean;
   /** the key is Ryoni's own saved provider key, not one typed here */
   ryoni?: string;
+  /** signed in with a subscription: only its own client calls it */
+  subscription?: boolean;
 }
 
 const m = (id: string, name: string, context: number): PoolCatalogModel => ({ id, name, context });
@@ -65,27 +68,16 @@ export const poolCatalog: PoolCatalogProvider[] = [
   { id: "kilo", name: "Kilo Gateway", tier: "free", keyless: true, baseUrl: "https://api.kilo.ai/api/gateway", signup: "https://app.kilo.ai/",
     allowance: "No key needed. 200 requests an hour", models: [m("kilo-auto/free", "Kilo Auto Free", 256_000)], prefer: ["kilo-auto/free"] },
 
-  // Paid: the keys already saved for Ryoni, reached through each one's OpenAI-compatible endpoint
-  { id: "ember", name: "Ryoku Ember", tier: "paid", ryoni: "ember", baseUrl: "", models: [m("ember", "Ember", 272_000)] },
-  { id: "openai", name: "OpenAI", tier: "paid", ryoni: "openai", baseUrl: "https://api.openai.com/v1",
-    models: [m("gpt-5.4-mini", "GPT-5.4 mini", 400_000), m("gpt-5.4", "GPT-5.4", 400_000)] },
-  { id: "anthropic", name: "Anthropic", tier: "paid", ryoni: "anthropic", baseUrl: "https://api.anthropic.com/v1",
-    models: [m("claude-sonnet-4-6", "Claude Sonnet 4.6", 200_000), m("claude-haiku-4-5", "Claude Haiku 4.5", 200_000)] },
-  { id: "google", name: "Google", tier: "paid", ryoni: "google", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    models: [m("gemini-flash-latest", "Gemini Flash", 1_048_576), m("gemini-pro-latest", "Gemini Pro", 1_048_576)] },
-  { id: "openrouter", name: "OpenRouter", tier: "paid", ryoni: "openrouter", baseUrl: "https://openrouter.ai/api/v1",
-    models: [m("anthropic/claude-sonnet-4.6", "Claude Sonnet 4.6", 200_000), m("openai/gpt-5.4-mini", "GPT-5.4 mini", 400_000)] },
-  { id: "deepseek", name: "DeepSeek", tier: "paid", ryoni: "deepseek", baseUrl: "https://api.deepseek.com/v1",
-    models: [m("deepseek-chat", "DeepSeek Chat", 131_072)] },
-  { id: "mistral", name: "Mistral", tier: "paid", ryoni: "mistral", baseUrl: "https://api.mistral.ai/v1",
-    models: [m("mistral-medium-latest", "Mistral Medium", 131_072), m("devstral-medium-latest", "Devstral Medium", 131_072)] },
 ];
 
+// names of paid members, learned from the pool's status, for routes the static catalog lacks
+export const learnedNames = new Map<string, string>();
 /** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as "Cerebras · GPT-OSS 120B". */
 export function routeLabel(id: string) {
   const [providerId, ...rest] = id.replace(/^pool:/, "").split("/"), model = rest.join("/");
   const provider = poolCatalog.find(item => item.id === providerId);
-  return provider && `${provider.name} · ${provider.models.find(item => item.id === model)?.name ?? model}`;
+  const name = provider?.name ?? learnedNames.get(providerId) ?? ryoniProviders[providerId as keyof typeof ryoniProviders] ?? providerId;
+  return providerId && `${name} · ${provider?.models.find(item => item.id === model)?.name ?? model}`;
 }
 
 export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; blurb: string }> = {
@@ -96,7 +88,14 @@ export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; 
 
 export interface PoolMemberStatus {
   id: string;
+  name: string;
+  tier: PoolTier;
   on: boolean;
+  /** Ryoni calls it with its own client instead of through the gateway */
+  direct: boolean;
+  subscription?: boolean;
+  /** it can go through the gateway, so other tools can use it */
+  gateway: boolean;
   /** a key is saved here, or Ryoni has one for this provider */
   keyed: boolean;
   models: string[];
@@ -130,7 +129,7 @@ export interface PoolStatus {
 
 export type PoolRequest =
   | { op: "pool" }
-  | { op: "pool-set"; provider: string; key?: string; on?: boolean; models?: string[]; forget?: boolean }
+  | { op: "pool-set"; provider: string; key?: string; on?: boolean; models?: string[]; forget?: boolean; direct?: boolean }
   | { op: "pool-order"; order: string[] }
   | { op: "pool-test"; provider?: string; model?: PoolModelId };
 

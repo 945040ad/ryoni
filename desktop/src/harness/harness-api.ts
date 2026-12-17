@@ -7,14 +7,36 @@ export const harnessNames: Record<HarnessId, string> = {
 
 // what the plan behind the Ember provider gives, for people who have no plan yet
 export const emberPlanPage = "https://ai.ryoku.dev/pricing";
-export const ryoniProviders = {
+export const ryoniProviders: Record<string, string> = {
   pool: "Model pool", ember: "Ryoku Ember", openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
   mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", "openai-codex": "ChatGPT (Codex)", local: "Local server",
-} as const;
+};
 // subscriptions signed in from Settings instead of an API key
 export const signInProviders: Partial<Record<string, string>> = { anthropic: "Sign in with Claude", openai: "Sign in with ChatGPT" };
-export interface SignIn { provider: string; state: "waiting" | "done" | "failed"; url?: string; needsCode?: boolean; message?: string }
-export type RyoniProvider = keyof typeof ryoniProviders;
+export interface SignIn { provider: string; state: "waiting" | "done" | "failed"; url?: string; needsCode?: boolean; message?: string; userCode?: string }
+// any provider in Ryoni's catalog; the names above are the ones Ryoni knew before the catalog
+export type RyoniProvider = string;
+
+/** One provider Ryoni can answer with, as Settings › Providers lists it. */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  /** takes an API key */
+  key: boolean;
+  /** signs in with a subscription; the words pi uses for it */
+  subscription?: string;
+  /** how many chat models it offers */
+  models: number;
+  /** ryoni: Ember and a local server; pi: the catalog OMP uses; models.dev: the OpenAI-compatible ones OpenCode lists */
+  source: "ryoni" | "pi" | "models.dev";
+  /** where to make a key */
+  signup?: string;
+  /** a popular one, shown before searching */
+  featured?: boolean;
+  connected: boolean;
+  /** signed in with a subscription rather than a key */
+  signedIn?: boolean;
+}
 
 export const isHarness = (value: unknown): value is HarnessId => harnessIds.includes(value as HarnessId);
 
@@ -51,6 +73,7 @@ export type HarnessRequest =
   | { op: "harness-signin"; id: "ryoni"; provider: RyoniProvider }
   | { op: "harness-signin-status"; id: "ryoni"; provider: RyoniProvider }
   | { op: "harness-signin-code"; id: "ryoni"; provider: RyoniProvider; code: string }
+  | { op: "harness-catalog"; id: "ryoni" }
   | { op: "harness-enable"; id: HarnessId; enabled: boolean }
   | { op: "harness-default"; id: HarnessId }
   | { op: "harness-install"; id: HarnessId };
@@ -59,4 +82,5 @@ export interface HarnessReply {
   harnesses?: HarnessStatus[];
   defaultHarness?: HarnessId;
   signin?: SignIn;
+  catalog?: CatalogEntry[];
 }

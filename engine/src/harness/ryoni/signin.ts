@@ -7,7 +7,7 @@ import { OmpError } from "../omp/client";
 // Sign in to Claude or ChatGPT from Ryoni's settings, never a terminal. The
 // engine runs pi-ai's OAuth flow and opens the browser; a code pasted into
 // Settings finishes it when the browser cannot call back.
-export interface SignIn { provider: string; state: "waiting" | "done" | "failed"; url?: string; needsCode?: boolean; message?: string }
+export interface SignIn { provider: string; state: "waiting" | "done" | "failed"; url?: string; needsCode?: boolean; message?: string; userCode?: string }
 type Flow = SignIn & { code?: (value: string) => void; abort: AbortController };
 type Login = { login(provider: string, type: "oauth", interaction: any, options?: LoginOptions): Promise<unknown> };
 type LoginOptions = { agentName?: string; getDeviceId?: () => string };
@@ -37,11 +37,19 @@ export async function startSignIn(provider: string, runtime: () => Promise<Login
         flow.url = event.url;
         open(event.url);
         shown();
+      } else if (event.type === "device_code" && event.verificationUri) {
+        // GitHub Copilot: the person types this code on the page that opens
+        flow.url = event.verificationUri;
+        flow.userCode = event.userCode;
+        open(event.verificationUri);
+        shown();
       } else if (event.type === "progress") flow.message = event.message;
     },
     prompt: (prompt: any) => new Promise<string>((resolve, reject) => {
       // Claude asks browser or copy-code first; its first choice is the browser.
       if (prompt.type === "select" && prompt.options?.length) return resolve(prompt.options[0].id);
+      // a question that may be left blank, like Copilot's enterprise domain, takes the usual answer
+      if (prompt.type === "text" && /blank for/i.test(prompt.message)) return resolve("");
       if (prompt.type !== "manual_code") return reject(new OmpError("This sign-in needs a step Ryoni cannot show. Use an API key instead."));
       flow.needsCode = true;
       flow.code = resolve;

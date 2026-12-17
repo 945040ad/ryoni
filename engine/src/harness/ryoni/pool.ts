@@ -11,7 +11,8 @@ import { rememberSecret } from "../../secret-mask";
 import { fromOpenAI, streamToAnthropic, toOpenAI, type AnthropicRequest } from "./pool-anthropic";
 import { OmpError } from "../omp/client";
 
-type Member = { key?: string; on: boolean; models: string[]; found?: PoolCatalogModel[]; foundAt?: number };
+// direct: the owner wants this provider called by its own client, not through the gateway
+type Member = { key?: string; on: boolean; models: string[]; found?: PoolCatalogModel[]; foundAt?: number; direct?: boolean };
 type Config = { token: string; order: string[]; members: Record<string, Member> };
 type Usage = { day: string; requests: number; input: number; output: number; failures: number; served: number };
 type Rest = { until: number; strikes: number; reason: string; rejected?: boolean };
@@ -22,7 +23,18 @@ let keyOf: (id: string) => Promise<string | undefined> = async () => undefined;
 /** Where the pool keeps its file, and how it reads the keys Ryoni already saved for the paid lane. */
 export function setupPool(agentDir: string, savedKey: typeof keyOf) { dir = agentDir; keyOf = savedKey; }
 
-const catalogById = new Map(poolCatalog.map(item => [item.id, item]));
+const free = new Map(poolCatalog.map(item => [item.id, item]));
+// the paid lane is every provider connected in Settings › Providers, fed by providers.ts
+let paid = new Map<string, PoolCatalogProvider>();
+export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; models: PoolCatalogModel[] };
+export function setPaid(list: PaidMember[]) {
+  paid = new Map(list.map(item => [item.id, { id: item.id, name: item.name, tier: "paid" as const, ryoni: item.id, subscription: item.subscription || undefined,
+    baseUrl: item.gateway === "ember" ? emberBase() : item.gateway ?? "", models: item.models }]));
+}
+const catalogById = { get: (id: string) => free.get(id) ?? paid.get(id), has: (id: string) => free.has(id) || paid.has(id) };
+const validId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id);
+/** A subscription, a provider with no OpenAI-compatible endpoint, or one the owner marked: called directly, never through the gateway. */
+export const isDirect = (provider: PoolCatalogProvider, member?: Member) => provider.tier === "paid" && (!provider.baseUrl || !!provider.subscription || member?.direct === true);
 const file = () => join(dir, "pool.json");
 const usageFile = () => join(dir, "pool-usage.json");
 const today = () => new Date().toLocaleDateString("sv");
@@ -40,14 +52,16 @@ export function readPool(): Config {
   const members: Record<string, Member> = {};
   for (const [id, value] of Object.entries(data.members ?? {})) {
     const known = catalogById.get(id);
-    if (!known || !value || typeof value !== "object") continue;
+    // a paid member is kept while Providers has not said yet what is connected
+    if (!validId(id) || !value || typeof value !== "object") continue;
     const key = typeof value.key === "string" && /^[!-~]{6,8192}$/.test(value.key) ? value.key : undefined;
     if (key) rememberSecret(key);
     const found = Array.isArray(value.found) ? value.found.filter(item => item && typeof item.id === "string" && typeof item.context === "number").slice(0, 80) : undefined;
-    members[id] = { key, on: known.keyless ? value.on === true : value.on !== false, foundAt: typeof value.foundAt === "number" ? value.foundAt : undefined, found,
+    members[id] = { key, on: !known || known.keyless || known.ryoni ? value.on === true : value.on !== false, foundAt: typeof value.foundAt === "number" ? value.foundAt : undefined, found,
+      direct: value.direct === true || undefined,
       models: (Array.isArray(value.models) ? value.models : []).filter((model): model is string => typeof model === "string" && model.length < 240) };
   }
-  const order = [...new Set([...(data.order ?? []).filter(id => catalogById.has(id)), ...poolCatalog.map(item => item.id)])];
+  const order = [...new Set([...(data.order ?? []).filter(validId), ...poolCatalog.map(item => item.id), ...paid.keys()])];
   const config = { token: typeof data.token === "string" && data.token.length >= 32 ? data.token : `ryoni-pool-${randomBytes(24).toString("hex")}`, order, members };
   if (config.token !== data.token) writePrivate(file(), config);
   return config;
@@ -125,10 +139,20 @@ export function leftFromHeaders(headers: Headers): NonNullable<PoolMemberStatus[
   const words: Record<string, string> = { requests: "requests", tokens: "tokens this minute", "requests-day": "requests today", "tokens-day": "tokens today",
     "requests-minute": "requests this minute", "tokens-minute": "tokens this minute", "tokens-month": "tokens this month", "requests-hour": "requests this hour",
     "tokens-hour": "tokens this hour", "requests-month": "requests this month" };
-  return [...found].filter(([, row]) => Number.isFinite(row.remaining)).map(([kind, row]) => ({
+  // Claude and ChatGPT subscriptions report the share of their 5-hour and weekly windows used
+  const windows: NonNullable<PoolMemberStatus["left"]> = [];
+  for (const [window, label] of [["5h", "% of the 5-hour window"], ["7d", "% of the weekly limit"]]) {
+    const used = Number(headers.get(`anthropic-ratelimit-unified-${window}-utilization`) ?? NaN), reset = Number(headers.get(`anthropic-ratelimit-unified-${window}-reset`));
+    if (Number.isFinite(used)) windows.push({ label, remaining: Math.max(0, Math.round((1 - used) * 100)), limit: 100, resetAt: reset > 1e9 ? reset * 1000 : undefined });
+  }
+  for (const [window, label] of [["primary", "% of the 5-hour window"], ["secondary", "% of the weekly limit"]]) {
+    const used = Number(headers.get(`x-codex-${window}-used-percent`) ?? NaN), after = Number(headers.get(`x-codex-${window}-reset-after-seconds`));
+    if (Number.isFinite(used)) windows.push({ label, remaining: Math.max(0, Math.round(100 - used)), limit: 100, resetAt: Number.isFinite(after) ? Date.now() + after * 1000 : undefined });
+  }
+  return [...windows, ...[...found].filter(([, row]) => Number.isFinite(row.remaining)).map(([kind, row]) => ({
     label: words[kind] ?? kind.replaceAll("-", " "), remaining: Number.isFinite(row.limit) ? Math.min(row.remaining!, row.limit!) : row.remaining!, limit: Number.isFinite(row.limit) ? row.limit : undefined,
     resetAt: row.reset && Number.isFinite(row.reset) ? Date.now() + row.reset : undefined,
-  })).sort((a, b) => (a.limit ? a.remaining / a.limit : 1) - (b.limit ? b.remaining / b.limit : 1));
+  }))].sort((a, b) => (a.limit ? a.remaining / a.limit : 1) - (b.limit ? b.remaining / b.limit : 1));
 }
 
 // --- routes
@@ -137,8 +161,8 @@ async function routesFor(tiers: PoolTier[], config = readPool()): Promise<Route[
   state();
   const routes: Route[] = [];
   for (const id of config.order) {
-    const provider = catalogById.get(id)!, member = config.members[id];
-    if (!tiers.includes(provider.tier) || member?.on === false) continue;
+    const provider = catalogById.get(id), member = config.members[id];
+    if (!provider || !tiers.includes(provider.tier) || member?.on === false || isDirect(provider, member)) continue;
     const key = provider.ryoni ? (member?.on ? await keyOf(provider.ryoni) : undefined) : provider.keyless && member?.on ? member.key ?? "" : member?.key;
     if (key === undefined) continue;
     const models = chosenModels(provider, member);
@@ -329,15 +353,15 @@ const remember = (session: string | undefined, route: Route) => {
   if (sticky.size > 500) sticky.delete(sticky.keys().next().value!);
 };
 
-export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string, session?: string): Promise<Served> {
+export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string[], session?: string): Promise<Served> {
   const tokens = estimateTokens(body);
-  const listed = (await routesFor(poolModels[model].tiers)).filter(route => !only || route.provider.id === only);
+  const listed = (await routesFor(poolModels[model].tiers)).filter(route => !only?.length || only.includes(route.provider.id));
   // routes this request is too big for go last, still a last resort
   const routes = [...listed.filter(route => fits(route, tokens)), ...listed.filter(route => !fits(route, tokens))];
   const kept = session ? routes.findIndex(route => restKey(route, false) === sticky.get(session)) : -1;
   if (kept > 0 && !resting(routes[kept]) && fits(routes[kept], tokens)) routes.unshift(...routes.splice(kept, 1));
   const attempts: PoolAttempt[] = [];
-  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add a key in Settings › Model pool." };
+  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add one in Settings › Providers." };
   let last: Extract<Outcome, { ok: false }> | undefined;
   const down = new Set<string>();
   for (const route of routes) {
@@ -418,7 +442,7 @@ function send(response: ServerResponse, status: number, body: unknown) {
 }
 
 const poolModelId = (value: unknown): PoolModelId | undefined => {
-  const id = String(value ?? "").replace(/^(ryoni\/|pool\/)/, "");
+  const id = String(value ?? "").replace(/^(ryoni\/|pool\/)/, "").replace(/~.*$/, "");
   return Object.hasOwn(poolModels, id) ? id as PoolModelId : undefined;
 };
 
@@ -426,7 +450,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const token = readPool().token;
   const given = request.headers.authorization?.replace(/^Bearer\s+/i, "") ?? request.headers["x-api-key"];
-  if (given !== token) return send(response, 401, { error: { message: "Use the Ryoni pool key from Settings › Model pool.", type: "authentication_error" } });
+  if (given !== token) return send(response, 401, { error: { message: "Use the Ryoni pool key from Settings › Providers.", type: "authentication_error" } });
   if (request.method === "GET" && url.pathname === "/v1/models")
     return send(response, 200, { object: "list", data: Object.entries(poolModels).map(([id, item]) => ({ id, object: "model", owned_by: "ryoni", name: item.name })) });
   const anthropic = url.pathname === "/v1/messages" || url.pathname === "/v1/messages/count_tokens";
@@ -445,7 +469,9 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const abort = new AbortController();
   response.on("close", () => { if (!response.writableFinished) abort.abort(); });
   const session = [request.headers["x-session-affinity"], request.headers["x-session-id"]].find(value => typeof value === "string") as string | undefined;
-  const served = await serve(model, body, abort.signal, undefined, session).catch(() => undefined);
+  // Ryoni's own chats name the gateway's share of their chain after a tilde
+  const only = /~([a-z0-9._,-]+)$/.exec(String(body.model))?.[1].split(",");
+  const served = await serve(model, body, abort.signal, only, session).catch(() => undefined);
   if (!served) return;
   if (!served.ok) { record(model, served); return send(response, served.status, { error: { message: served.error, type: "pool_exhausted" } }); }
   const { outcome } = served;
@@ -515,9 +541,9 @@ async function messages(request: AnthropicRequest, response: ServerResponse) {
 
 async function status(): Promise<PoolStatus> {
   const config = readPool(), s = state(), now = Date.now();
-  const members = await Promise.all(config.order.map(async (id): Promise<PoolMemberStatus> => {
+  const members = await Promise.all(config.order.filter(id => catalogById.has(id)).map(async (id): Promise<PoolMemberStatus> => {
     const provider = catalogById.get(id)!, member = config.members[id];
-    const keyed = provider.ryoni ? !!(await keyOf(provider.ryoni)) : !!member?.key || !!provider.keyless;
+    const keyed = provider.ryoni ? !!provider.subscription || !!(await keyOf(provider.ryoni)) : !!member?.key || !!provider.keyless;
     const on = provider.ryoni || provider.keyless ? member?.on === true : member?.on !== false;
     const models = chosenModels(provider, member);
     if (member?.key || (provider.keyless && member?.on)) void refreshModels(id).catch(() => undefined);
@@ -527,6 +553,7 @@ async function status(): Promise<PoolStatus> {
     const day = usage(id);
     return {
       id, on, keyed, models, available: availableModels(provider, member), until: rest?.until, reason: rest?.reason, latency: latency.get(id),
+      name: provider.name, tier: provider.tier, direct: isDirect(provider, member), subscription: provider.subscription, gateway: !!provider.baseUrl && !provider.subscription,
       state: !keyed ? "no-key" : !on ? "off" : rest?.rejected ? "rejected" : allResting && rest ? "cooling" : "ready",
       today: { requests: day.requests, input: day.input, output: day.output, failures: day.failures, served: day.served },
       left: s.left[id] ?? (provider.daily && keyed ? [{ label: "requests today", remaining: Math.max(0, provider.daily - day.requests), limit: provider.daily }] : undefined),
@@ -560,6 +587,7 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
   if (request.op === "pool-set") {
     const provider = catalogById.get(String(request.provider));
     if (!provider) throw new OmpError("Choose a provider from the pool.");
+    if (request.direct === false && (!provider.baseUrl || provider.subscription)) throw new OmpError(`${provider.name} can only be called directly.`);
     const member = config.members[provider.id] ?? { on: !provider.ryoni && !provider.keyless, models: [] };
     if (request.forget) { delete config.members[provider.id]; rests.delete(provider.id); }
     else {
@@ -572,6 +600,7 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
         for (const id of [...rests.keys()]) if (id === provider.id || id.startsWith(provider.id + "/")) rests.delete(id);
       }
       if (typeof request.on === "boolean") member.on = request.on;
+      if (typeof request.direct === "boolean") member.direct = request.direct || undefined;
       if (Array.isArray(request.models)) member.models = request.models.filter(model => typeof model === "string" && /^[^\s\x00-\x1f]{1,240}$/.test(model)).slice(0, 12);
       config.members[provider.id] = member;
     }
@@ -583,10 +612,18 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
     config.order = [...new Set([...request.order.filter(id => catalogById.has(id)), ...config.order])];
     save(config);
   } else if (request.op === "pool-test") {
+    const one = request.provider ? catalogById.get(request.provider) : undefined;
+    if (one && isDirect(one, config.members[one.id])) {
+      const model = chosenModels(one, config.members[one.id])[0], started = Date.now();
+      const { headers, ...result } = await testDirect(one.id, model).catch((error: Error): Tested => ({ ok: false, text: error.message || "No reply." }));
+      const ms = Date.now() - started;
+      noteDirect(one.id, model, result.ok ? 200 : 502, headers, ms, result.ok ? undefined : result.text, { input: 0, output: 0 });
+      return { poolTest: { ...result, provider: one.id, model, ms, attempts: [{ provider: one.id, model, status: result.ok ? 200 : 502, ms }] }, pool: await status() };
+    }
     const model = request.model ?? (request.provider && catalogById.get(request.provider)?.tier === "paid" ? "paid" : "free");
     const body = { model, stream: false, max_tokens: 400, messages: [{ role: "user", content: "Reply with one short friendly sentence that says you are ready." }] };
     const started = Date.now();
-    const served = await serve(model, body, AbortSignal.timeout(90_000), request.provider);
+    const served = await serve(model, body, AbortSignal.timeout(90_000), request.provider ? [request.provider] : undefined);
     if (!served.ok) { record(model, served); return { poolTest: { ok: false, ms: Date.now() - started, attempts: served.attempts, text: served.error }, pool: await status() }; }
     const data = (() => { try { return JSON.parse(served.outcome.text ?? ""); } catch { return undefined; } })() as { choices?: { message?: { content?: string; reasoning_content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } } | undefined;
     record(model, served, data?.usage?.prompt_tokens, data?.usage?.completion_tokens);
@@ -599,13 +636,13 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
 }
 
 /** Something in the pool could serve, without asking for keys. */
-export const poolConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && (member.key || catalogById.get(id)?.ryoni || catalogById.get(id)?.keyless));
+export const poolConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && (member.key || catalogById.get(id)?.ryoni || catalogById.get(id)?.keyless) && catalogById.has(id));
 
 /** The pool's models for pi, when at least one provider can serve them. */
 export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; context: number }[]> {
   const config = readPool(), out: { id: PoolModelId; name: string; context: number }[] = [];
   for (const [id, item] of Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]) {
-    const routes = await routesFor(item.tiers, config);
+    const routes = [...await routesFor(item.tiers, config), ...directRoutes(item.tiers, config)];
     if (id === "auto" && !(routes.some(route => route.provider.tier === "free") && routes.some(route => route.provider.tier === "paid"))) continue;
     if (!routes.length) continue;
     const contexts = routes.map(route => availableModels(route.provider, config.members[route.provider.id]).find(model => model.id === route.model)?.context ?? 32_768);
@@ -614,4 +651,65 @@ export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; 
     out.push({ id, name: item.name, context: Math.max(32_768, sorted[Math.floor((sorted.length - 1) / 2)]) });
   }
   return out;
+}
+
+// --- direct members: Ryoni's own chats call them with each provider's own client
+
+const directRoutes = (tiers: PoolTier[], config: Config): Route[] => config.order.flatMap(id => {
+  const provider = catalogById.get(id), member = config.members[id];
+  if (!provider || !tiers.includes(provider.tier) || !member?.on || !isDirect(provider, member)) return [];
+  return chosenModels(provider, member).map(model => ({ provider, model, key: "" }));
+});
+
+export type ChainStep = { kind: "gateway"; only: string[] } | { kind: "direct"; provider: string; model: string };
+/** The order a Ryoni chat tries its pool: runs of gateway members go to the gateway together, direct members one model at a time. */
+export function poolChain(model: string): ChainStep[] {
+  const id = Object.hasOwn(poolModels, model) ? model as PoolModelId : "free", config = readPool(), steps: ChainStep[] = [];
+  state();
+  const direct = new Set(directRoutes(poolModels[id].tiers, config).map(route => route.provider.id));
+  if (!direct.size) return [{ kind: "gateway", only: [] }];
+  const now = Date.now(), later: ChainStep[] = [];
+  for (const member of config.order) {
+    const provider = catalogById.get(member);
+    if (!provider || !poolModels[id].tiers.includes(provider.tier) || config.members[member]?.on === false) continue;
+    if (!direct.has(member)) {
+      const last = steps.at(-1);
+      if (last?.kind === "gateway") last.only.push(member); else steps.push({ kind: "gateway", only: [member] });
+      continue;
+    }
+    // a resting direct member waits at the end, like a resting route at the gateway
+    for (const route of directRoutes(poolModels[id].tiers, config).filter(route => route.provider.id === member))
+      ((resting(route)?.until ?? 0) > now ? later : steps).push({ kind: "direct", provider: member, model: route.model });
+  }
+  return [...steps, ...later];
+}
+
+type Tested = { ok: boolean; text: string; headers?: Headers };
+let testDirect: (provider: string, model: string) => Promise<Tested> = async () => ({ ok: false, text: "Not ready yet." });
+export const setDirectTester = (test: typeof testDirect) => { testDirect = test; };
+
+/** What one direct attempt did: rests, today's counts, what is left, the log. */
+export function noteDirect(provider: string, model: string, status: PoolAttempt["status"], headers: Headers | undefined, ms: number, error?: string, used?: { input: number; output: number }) {
+  const entry = catalogById.get(provider);
+  if (!entry) return;
+  const route: Route = { provider: entry, model, key: "" };
+  const day = usage(provider);
+  day.requests++;
+  if (headers) { const left = leftFromHeaders(headers); if (left.length) state().left[provider] = left; }
+  if (error === undefined) {
+    latency.set(provider, Math.round((latency.get(provider) ?? ms) * .6 + ms * .4));
+    rests.delete(restKey(route, false)); rests.delete(provider);
+    if (used) { day.served++; day.input += used.input; day.output += used.output; }
+  } else { day.failures++; strike(route, status, headers, error); }
+  flush();
+  return { provider, model, status, ms, ...(error ? { error } : {}) } satisfies PoolAttempt;
+}
+
+/** A chat's pool request that ended in this process, logged beside the gateway's. */
+export function logDirect(model: PoolModelId, attempts: PoolAttempt[], ok: boolean, input = 0, output = 0) {
+  const s = state(), served = ok ? attempts.at(-1) : undefined;
+  s.log = [{ id: randomUUID(), at: Date.now(), model, ok, attempts, ms: attempts.reduce((sum, item) => sum + item.ms, 0),
+    ...(served ? { provider: served.provider, served: served.model, input, output } : {}) }, ...s.log].slice(0, 80);
+  if (ok) { s.totals.requests++; s.totals.input += input; s.totals.output += output; if (attempts.length > 1) s.totals.rescued++; }
+  flush();
 }

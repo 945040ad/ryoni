@@ -170,3 +170,67 @@
 @keyframes pool-flash { from { opacity: 0; } 30% { opacity: 1; } to { opacity: .55; } }
 @keyframes pool-land { from { box-shadow: 0 0 0 0 var(--signal-wash); } 40% { box-shadow: 0 0 0 7px var(--signal-wash); } to { box-shadow: 0 0 0 3px var(--signal-wash); } }
 @keyframes pool-open { from { opacity: 0; translate: 0 -3px; } to { opacity: 1; translate: 0 0; } }
+
+/* how a connected provider is reached */
+.pool-badges { display: inline-flex; gap: 4px; flex: none; }
+.provider-badge {
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); font-size: 10.5px; font-weight: 600; white-space: nowrap;
+}
+.provider-badge[data-direct] { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 40%, var(--line)); background: var(--signal-wash); }
+.provider-badge[data-on] { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, var(--line)); }
+.pool-direct-tag { padding: 0 5px; border-radius: 999px; background: var(--signal-wash); color: var(--signal); font-size: 9.5px; font-style: normal; font-weight: 650; }
+.pool-flow-wires path[data-direct][data-state=ready] { stroke: color-mix(in srgb, var(--signal) 55%, var(--line)); }
+.pool-route label { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; }
+.pool-route label span { display: grid; gap: 2px; color: var(--muted); }
+.pool-route strong { color: var(--ink); font-weight: 610; }
+
+/* Ember leads: the one provider that needs nothing pasted */
+.ember-card {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--signal) 35%, var(--line)); border-radius: calc(var(--control-radius) * 1.5);
+  background: radial-gradient(90% 160% at 0% 50%, var(--signal-wash), transparent 70%), var(--surface);
+}
+.ember-mark { display: grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: 999px; background: var(--signal); color: var(--paper); font-size: 20px; }
+.ember-card h2 { font-size: 15px; font-weight: 650; }
+.ember-card p { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 60ch; }
+.ember-card .ember-note { color: var(--warning); }
+.ember-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; }
+@media (max-width: 720px) { .ember-card { grid-template-columns: auto minmax(0, 1fr); } .ember-actions { grid-column: 1 / -1; justify-content: start; } }
+
+/* add a provider: the whole catalog, searchable */
+.provider-catalog-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 10px; }
+.provider-search {
+  display: flex; align-items: center; gap: 6px; flex: 1 1 220px; padding: 0 10px; min-height: 32px;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); color: var(--muted);
+}
+.provider-search:focus-within { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); }
+.provider-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font-size: 12.5px; outline: none; }
+.provider-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.provider-kinds button {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); font-size: 12px; font-weight: 560; transition: background var(--wash), color var(--wash), border-color var(--wash);
+}
+.provider-kinds button small { font-size: 10.5px; font-variant-numeric: tabular-nums; opacity: .7; }
+.provider-kinds button:hover { color: var(--ink); }
+.provider-kinds button[aria-checked=true] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.provider-kinds button:focus-visible, .provider-tile:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.provider-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+.provider-tile {
+  display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 8px 10px; text-align: start;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface);
+  transition: border-color var(--wash), background var(--wash);
+}
+.provider-tile:hover { border-color: color-mix(in srgb, var(--signal) 40%, var(--line)); }
+.provider-tile[aria-pressed=true] { border-color: var(--signal); background: var(--signal-wash); }
+.provider-tile[data-connected] .pool-initial { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.provider-tile-text { display: grid; flex: 1; min-width: 0; }
+.provider-tile-text strong { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.provider-tile-text small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.provider-connect { margin-top: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.provider-connect h3 { display: flex; align-items: center; gap: 8px; margin-block-end: 10px; font-size: 14px; font-weight: 640; }
+.provider-connect h3 small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.ryoni-signin-code { padding: 1px 6px; border-radius: 6px; background: var(--signal-wash); color: var(--signal); font-family: var(--mono, monospace); letter-spacing: .08em; }
+@media (prefers-reduced-motion: reduce) { .provider-kinds button, .provider-tile { transition: none; } }
+.provider-connect .ryoni-connections { font-size: 12.5px; }
+.provider-connect .ryoni-connections > p { color: var(--muted); font-size: 12px; }

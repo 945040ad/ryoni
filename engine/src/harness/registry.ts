@@ -13,7 +13,7 @@ import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
 import { ryoni } from "./ryoni/ryoni";
-import { agentDir, changeProvider, emberKey, runtime } from "./ryoni/providers";
+import { agentDir, catalog, changeProvider, emberKey, runtime } from "./ryoni/providers";
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 
@@ -89,6 +89,7 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
 
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
+  if (request.op === "harness-catalog") return { catalog: await catalog() };
   if (request.op === "harness-signin") return { signin: await startSignIn(request.provider, () => runtime(), undefined,
     { agentName: "Ryoni", getDeviceId: () => deviceId(join(agentDir, "device-id")) }) };
   if (request.op === "harness-signin-code") signInCode(request.provider, request.code);
@@ -101,6 +102,10 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
   }
   if (request.op === "harness-connect" || request.op === "harness-disconnect") {
     if (request.op === "harness-connect" && request.provider === "ember" && !request.apiKey) request = { ...request, apiKey: await emberKey() };
+    // a provider is saved only when the catalog has it, so a typo never leaves a dead entry
+    const wanted = request.provider;
+    if (request.op === "harness-connect" && !["ember", "local", "charm"].includes(wanted) && !(await catalog()).some(item => item.id === wanted && item.key))
+      throw new OmpError("Choose a provider from the list.");
     changeProvider(request);
     await checking.get("ryoni");
     await check("ryoni");

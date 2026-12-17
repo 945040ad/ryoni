@@ -47,6 +47,25 @@ test("signing in opens the browser and takes a pasted code when it cannot call b
   assert.throws(() => signInCode("openai", "x"), /No sign-in/);
 });
 
+test("GitHub Copilot signs in with a device code and no enterprise question", async () => {
+  const opened: string[] = [];
+  let finish = () => {};
+  const models = {
+    login: async (_provider: string, _type: string, interaction: any) => {
+      assert.equal(await interaction.prompt({ type: "text", message: "GitHub Enterprise URL/domain (blank for github.com)" }), "");
+      interaction.notify({ type: "device_code", userCode: "ABCD-1234", verificationUri: "https://github.com/login/device" });
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { type: "oauth" };
+    },
+  };
+  const started = await startSignIn("github-copilot", async () => models as any, url => { opened.push(url); });
+  assert.deepEqual(started, { provider: "github-copilot", state: "waiting", url: "https://github.com/login/device", userCode: "ABCD-1234" });
+  assert.deepEqual(opened, ["https://github.com/login/device"]);
+  finish();
+  for (let i = 0; i < 50 && signInStatus("github-copilot").state === "waiting"; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(signInStatus("github-copilot").state, "done");
+});
+
 test("ChatGPT sign-in keeps one device ID for this install", async () => {
   const file = join(await temp(), "device-id");
   const id = deviceId(file);

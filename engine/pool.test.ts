@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { poolCatalog, routeLabel } from "../desktop/src/harness/pool-api";
 import { transcriptEntry } from "./src/chat/transcript";
-import { leftFromHeaders, opened, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
+import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
+import { failover } from "./src/harness/ryoni/pool-direct";
+import { leftFromHeaders, opened, poolChain, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
 
 type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
 async function fake(handler: Handler) {
@@ -222,12 +224,84 @@ assert.ok(counted.input_tokens > 0);
 for (const item of [groq, cerebras]) item.baseUrl = good.url;
 await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
 await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
-served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, "groq", "chat-1");
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, ["groq"], "chat-1");
 assert.ok(served.ok && served.route.provider.id === "groq");
 served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, undefined, "chat-1");
 assert.ok(served.ok && served.route.provider.id === "groq", "the chat stays on its route");
 served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, undefined, "chat-2");
 assert.ok(served.ok && served.route.provider.id === "cerebras", "another chat starts at the top of the order");
+
+// 7. subscriptions are called directly: the chain hands them to their own client, never the gateway
+setPaid([{ id: "anthropic", name: "Anthropic", subscription: true, models: [{ id: "claude-sonnet-5-5", name: "Sonnet", context: 200_000 }] },
+  { id: "deepseek", name: "DeepSeek", subscription: false, gateway: good.url, models: [{ id: "deepseek-flash", name: "Flash", context: 128_000 }] }]);
+for (const item of [groq, cerebras]) item.baseUrl = good.url;
+setupPool(dir, async id => id === "deepseek" ? "sk-test-key" : undefined);
+await poolRequest({ op: "pool-set", provider: "anthropic", on: true });
+await poolRequest({ op: "pool-set", provider: "deepseek", on: true });
+await assert.rejects(poolRequest({ op: "pool-set", provider: "anthropic", direct: false }), /only be called directly/);
+await poolRequest({ op: "pool-order", order: ["cerebras", "anthropic", "deepseek", "groq"] });
+// members without a key may ride along in a gateway step: the gateway skips them
+const chain = poolChain("auto");
+assert.deepEqual(chain.slice(0, 2), [{ kind: "gateway", only: ["cerebras"] }, { kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5" }]);
+assert.deepEqual(chain[2].kind === "gateway" && chain[2].only.slice(0, 2), ["deepseek", "groq"]);
+assert.equal(chain.length, 3);
+const status = (await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "anthropic")!;
+assert.ok(status.direct && status.subscription && !status.gateway, "a subscription shows as direct");
+// the gateway serves only the members it was asked for
+served = await serve("auto", { model: "auto", stream: true, messages: [] }, new AbortController().signal, ["deepseek"]);
+assert.ok(served.ok && served.route.provider.id === "deepseek");
+
+// a failing direct step moves on unseen; the chat keeps its pool model and learns who answered
+const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");
+const target = { id: "auto", name: "Auto", api: "openai-completions", provider: "pool", baseUrl: url } as never;
+const calls: string[] = [];
+const answer = (text: string) => ({ role: "assistant", content: [{ type: "text", text }], api: "anthropic-messages", provider: "anthropic", model: "x", stopReason: "stop",
+  usage: { input: 5, output: 2 }, timestamp: 0 }) as never;
+const stream = (model: { id: string; provider: string }, _: unknown, options?: { onResponse?: (r: { status: number; headers: Record<string, string> }) => void; maxRetries?: number; apiKey?: string }) => {
+  calls.push(`${model.provider}:${model.id}:${options?.maxRetries ?? "own"}:${options?.apiKey ?? "own key"}`);
+  const out = createAssistantMessageEventStream();
+  queueMicrotask(() => {
+    if (model.provider === "anthropic") {
+      options?.onResponse?.({ status: 429, headers: { "anthropic-ratelimit-unified-5h-utilization": "1", "anthropic-ratelimit-unified-5h-reset": "4102444800" } });
+      out.push({ type: "error", reason: "error", error: { ...answer(""), stopReason: "error", errorMessage: "rate limited" } });
+    } else {
+      out.push({ type: "text_delta", contentIndex: 0, delta: "hi", partial: answer("hi") } as never);
+      out.push({ type: "done", reason: "stop", message: answer("hi") });
+    }
+    out.end();
+  });
+  return out;
+};
+const seen = [];
+for await (const event of failover({ target, context: { messages: [] }, options: { apiKey: "pool-token" } as never, stream: stream as never,
+  steps: [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5" }, { kind: "gateway", only: ["deepseek", "groq"] }],
+  model: (provider, id) => ({ ...(target as object), provider, id }) as never, create: createAssistantMessageEventStream })) seen.push(event);
+assert.deepEqual(calls, ["anthropic:claude-sonnet-5-5:0:own key", "pool:auto~deepseek,groq:own:pool-token"], "the subscription never gets the pool's token");
+assert.deepEqual(seen.map(event => event.type), ["text_delta", "done"], "the failed attempt never reaches the chat");
+const usage = (await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "anthropic")!;
+assert.equal(usage.left?.[0]?.label, "% of the 5-hour window");
+assert.equal(usage.left?.[0]?.remaining, 0);
+
+// 7b. subscription windows read from Claude and ChatGPT headers
+const windows = leftFromHeaders(new Headers({ "anthropic-ratelimit-unified-7d-utilization": "0.25", "x-codex-primary-used-percent": "40", "x-codex-primary-reset-after-seconds": "60" }));
+assert.deepEqual(windows.map(row => [row.label, row.remaining]), [["% of the 5-hour window", 60], ["% of the weekly limit", 75]]);
+
+// 7c. models.dev: only OpenAI-compatible https providers pi lacks, tool-calling models, newest first
+const trimmed = trimModelsDev({
+  acme: { id: "acme", name: "Acme", npm: "@ai-sdk/openai-compatible", api: "https://api.acme.dev/v1/", models: {
+    old: { id: "acme-1", name: "Acme 1", tool_call: true, release_date: "2025-01-01", limit: { context: 8000, output: 1000 } },
+    new: { id: "acme-2", name: "Acme 2", tool_call: true, release_date: "2026-10-01", modalities: { input: ["text", "image"] } },
+    chat: { id: "acme-chat", tool_call: false } } },
+  plain: { id: "plain", npm: "@ai-sdk/openai-compatible", api: "http://insecure.dev/v1", models: { a: { id: "a", tool_call: true } } },
+  groq: { id: "groq", npm: "@ai-sdk/openai-compatible", api: "https://api.groq.com/openai/v1", models: { a: { id: "a", tool_call: true } } },
+  other: { id: "other", npm: "@ai-sdk/anthropic", api: "https://other.dev", models: { a: { id: "a", tool_call: true } } },
+}, new Set());
+assert.deepEqual(trimmed.map(item => [item.id, item.api, item.models.map(model => model.id)]), [["acme", "https://api.acme.dev/v1", ["acme-2", "acme-1"]]]);
+assert.equal(trimmed[0].models[0].image, true);
+assert.deepEqual(newestFirst([{ id: "claude-sonnet-4-6" }, { id: "gpt-6" }, { id: "claude-sonnet-5-5" }, { id: "gpt-6.2" }]).map(item => item.id),
+  ["gpt-6.2", "gpt-6", "claude-sonnet-5-5", "claude-sonnet-4-6"]);
+setPaid([]);
+setupPool(dir, async () => undefined);
 
 // 6. every provider failing ends in one clear error, not a hang
 for (const item of [groq, cerebras, gemini]) item.baseUrl = limited.url;

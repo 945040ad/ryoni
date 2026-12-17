@@ -1,10 +1,11 @@
-import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckIcon, CopyIcon, DotsSixVerticalIcon, LightningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckIcon, CopyIcon, DotsSixVerticalIcon, FireIcon, LightningIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
-import { poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
+import { learnedNames, poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
-import { RyoniConnections } from "../harness/ryoni-connections";
+import { emberPlanPage } from "../harness/harness-api";
+import { ProviderCatalog } from "./provider-catalog";
 import { useHarnesses } from "../harness/use-harnesses";
 import "./model-pool.css";
 
@@ -12,12 +13,16 @@ const catalog = new Map(poolCatalog.map(item => [item.id, item]));
 const number = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat();
 let offered = new Map<string, PoolCatalogModel[]>();
+// the free providers come from the catalog; connected ones (keys, plans, Ember) from the pool's status
+const nameOf = (id: string) => catalog.get(id)?.name ?? learnedNames.get(id) ?? id;
+const providerOf = (member: PoolMemberStatus): PoolCatalogProvider => catalog.get(member.id)
+  ?? { id: member.id, name: member.name, tier: member.tier, baseUrl: member.gateway ? "gateway" : "", models: member.available, ryoni: member.id, subscription: member.subscription };
 const modelName = (provider: string, id?: string) => (offered.get(provider) ?? catalog.get(provider)?.models)?.find(model => model.id === id)?.name ?? id ?? "";
 const ago = (at: number) => { const s = Math.round((Date.now() - at) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
 const until = (at: number) => { const s = Math.max(1, Math.round((at - Date.now()) / 1000)); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`; };
 const stateWords: Record<PoolMemberStatus["state"], string> = { ready: "Ready", cooling: "Resting", off: "Off", "no-key": "Add a key", rejected: "Key refused" };
-// "tokens this minute" fits a row as "tok/min"
-const short = (label: string) => label.replace("requests", "req").replace("tokens", "tok").replace(" this minute", "/min").replace(" this hour", "/hr")
+// "tokens this minute" fits a row as "tok/min", a plan's "% of the 5-hour window" as "% of 5h"
+const short = (label: string) => label.replace("% of the 5-hour window", "% of 5h").replace("% of the weekly limit", "% of week").replace("requests", "req").replace("tokens", "tok").replace(" this minute", "/min").replace(" this hour", "/hr")
   .replace(" today", "/day").replace(" this month", "/mo").replace("free req/day", "free/day");
 const paidWords: Partial<Record<PoolMemberStatus["state"], string>> = { "no-key": "Not connected" };
 
@@ -25,6 +30,8 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const { harnesses, request } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni");
   const [connecting, setConnecting] = useState(false);
+  const [emberNote, setEmberNote] = useState("");
+  const change = useCallback(async (action: Parameters<typeof request>[0]) => { setConnecting(true); const ok = await request(action).catch(() => false); setConnecting(false); return ok; }, [request]);
   // a sign-in finished elsewhere shows up when this page opens
   useEffect(() => { void request({ op: "harnesses", refresh: true }); }, [request]);
   const [pool, setPool] = useState<PoolStatus>();
@@ -40,6 +47,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
     // a new request plays once along the flow; at rest nothing moves
     if (lastLog.current !== undefined && newest && newest.id !== lastLog.current) setPulse(newest);
     lastLog.current = newest?.id ?? "";
+    for (const member of reply.pool.members) learnedNames.set(member.id, member.name);
     setPool(reply.pool);
   }, []);
 
@@ -70,18 +78,16 @@ export function ModelPool({ call }: { call: EngineCall }) {
     void ask({ op: "pool-order", order });
   }
 
-  const yours = ryoni && <section className="pool-lane" aria-label="Your providers">
-      <div className="settings-section-heading"><h2>Your providers</h2><p>Ryoku Ember, your API keys, subscriptions and local servers.</p></div>
-      <RyoniConnections row={ryoni} busy={connecting} call={call} refresh={() => void request({ op: "harnesses" })}
-        change={async action => { setConnecting(true); const ok = await request(action).catch(() => false); setConnecting(false); return ok; }} />
-    </section>;
-  if (!pool) return <div className="pool">{yours}<div className="pool-loading" role="status">{problem || "Opening the model pool…"}</div></div>;
+  const adding = ryoni && <ProviderCatalog call={call} row={ryoni} busy={connecting} change={change} version={(ryoni.connections ?? []).join()}
+    refresh={() => void request({ op: "harnesses" })} />;
+  if (!pool) return <div className="pool">{adding}<div className="pool-loading" role="status">{problem || "Opening the model pool…"}</div></div>;
   const members = new Map(pool.members.map(member => [member.id, member]));
   offered = new Map(pool.members.map(member => [member.id, member.available]));
   const keyless = pool.members.find(member => catalog.get(member.id)?.keyless && !member.on);
-  const lane = (tier: PoolTier) => pool.order.filter(id => catalog.get(id)?.tier === tier).map(id => members.get(id)!).filter(Boolean);
+  const lane = (tier: PoolTier) => pool.order.map(id => members.get(id)!).filter(member => member?.tier === tier);
   const live = pool.members.filter(member => member.state === "ready" || member.state === "cooling");
-  const freeLive = live.filter(member => catalog.get(member.id)?.tier === "free");
+  const freeLive = live.filter(member => member.tier === "free");
+  const ember = ryoni?.connections?.includes("ember");
   const firstReply = pool.log.filter(entry => entry.ok).map(entry => entry.attempts.at(-1)!.ms);
   const typical = firstReply.length ? firstReply.sort((a, b) => a - b)[Math.floor(firstReply.length / 2)] : undefined;
 
@@ -101,13 +107,13 @@ export function ModelPool({ call }: { call: EngineCall }) {
       <PoolFlow members={live} pulse={pulse} />
       <div className="pool-model-chips">
         {(Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]).map(([id, item]) => {
-          const ready = item.tiers.every(tier => live.some(member => catalog.get(member.id)?.tier === tier));
+          const ready = item.tiers.every(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
           return <button type="button" key={id} className="pool-model-chip" data-ready={ready || undefined} disabled={!ready || result === "running"}
             onClick={() => void test(undefined, id)} title={ready ? `Send a short test through ${item.name}` : undefined}>
             <span className="pool-dot" aria-hidden="true" />
             <strong>{item.name}</strong>
-            <small>{ready ? result === "running" ? "Testing…" : item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on a paid key below" : "Needs a free and a paid provider"}</small>
+            <small>{ready ? result === "running" ? "Testing…" : item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on one of your providers below" : "Needs a free and a paid provider"}</small>
           </button>;
         })}
       </div>
@@ -122,24 +128,36 @@ export function ModelPool({ call }: { call: EngineCall }) {
 
     {problem && <p className="pool-problem" role="alert">{problem}</p>}
 
-    {yours}
-
-    {(["free", "paid"] as const).map(tier => <section key={tier} className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Paid keys"}>
-      <div className="settings-section-heading">
-        <h2>{tier === "free" ? "Free providers" : "Paid keys"}</h2>
-        <p>{tier === "free" ? "Tried from the top. Drag to change the order. Each one rests for a while after it fails, then comes back."
-          : "Used by Ryoni Auto when every free provider is resting, and by Ryoni Paid. These are the keys and sign-ins saved under Your providers."}</p>
+    {ryoni && !ember && <section className="ember-card" aria-label="Ryoku Ember">
+      <span className="ember-mark" aria-hidden="true"><FireIcon weight="fill" /></span>
+      <div><h2>Start with Ryoku Ember</h2>
+        <p>Ryoku's own models through your Ryoku Account. No keys to paste and nothing to run on this computer. Chat, voice commands and the computer agent all work with it.</p>
+        {emberNote && <p role="status" className="ember-note">{emberNote}</p>}</div>
+      <div className="ember-actions">
+        <Button size="sm" disabled={connecting} onClick={() => void change({ op: "harness-connect", id: "ryoni", provider: "ember" })
+          .then(ok => setEmberNote(ok ? "" : "Sign in to your Ryoku Account in Ryoku Settings first."))}>Use my Ryoku Account</Button>
+        <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ember gives you <ArrowSquareOutIcon /></Button>
       </div>
+    </section>}
+
+    {(["paid", "free"] as const).flatMap(tier => [<section key={tier} className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Your providers"}>
+      <div className="settings-section-heading">
+        <h2>{tier === "free" ? "Free providers" : "Your providers"}</h2>
+        <p>{tier === "free" ? "The free tiers behind Ryoni Free, tried from the top. Drag to change the order. Each one rests for a while after it fails, then comes back."
+          : "Ember, your keys and the plans you signed in with. Pick any of their models in a chat, or switch one on here to back Ryoni Auto and Ryoni Paid. A plan is always called directly by Ryoni with its own client, never through the gateway."}</p>
+      </div>
+      {tier === "paid" && !lane(tier).length && <p className="pool-empty">Nothing connected yet. Add a provider below.</p>}
       <ol className="pool-cards">
-        {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={catalog.get(member.id)!}
+        {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={providerOf(member)}
+          remove={member.tier === "paid" ? () => void change({ op: "harness-disconnect", id: "ryoni", provider: member.id }) : undefined}
           open={open === member.id} toggle={() => setOpen(open === member.id ? undefined : member.id)}
           first={index === 0} last={index === all.length - 1} served={pulse?.provider === member.id ? pulse.id : undefined}
           up={() => move(member.id, all[index - 1].id)} down={() => move(member.id, pool.order.indexOf(all[index + 1].id))}
-          drop={from => from !== member.id && catalog.get(from)?.tier === tier && move(from, member.id)}
+          drop={from => from !== member.id && members.get(from)?.tier === tier && move(from, member.id)}
           test={() => void test(member.id)} result={tests[member.id]}
           change={patch => ask({ op: "pool-set", provider: member.id, ...patch })} />)}
       </ol>
-    </section>)}
+    </section>, tier === "paid" ? adding : null])}
 
     <section className="pool-lane" aria-label="Recent requests">
       <div className="settings-section-heading"><h2>Recent requests</h2><p>What each request tried, newest first. A crossed-out provider was skipped without the chat seeing it.</p></div>
@@ -164,14 +182,15 @@ function PoolFlow({ members, pulse }: { members: PoolMemberStatus[]; pulse?: Poo
       {rows.map((member, index) => {
         const y = index * row + row / 2, mid = height / 2;
         const state = pulse?.provider === member.id ? "served" : failed.has(member.id) ? "skipped" : member.state;
-        return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state}
+        return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state} data-direct={member.direct || undefined}
           vectorEffect="non-scaling-stroke" style={{ "--hop": index } as React.CSSProperties} />;
       })}
     </svg>
     <ol className="pool-flow-targets">
       {rows.map(member => <li key={member.id}>
         <span className="pool-node" data-state={member.state} data-served={pulse?.provider === member.id || undefined} data-skipped={failed.has(member.id) || undefined}>
-          <Initial id={member.id} />{catalog.get(member.id)?.name}
+          <Initial id={member.id} />{member.name}
+          {member.direct && <em className="pool-direct-tag">direct</em>}
           <small>{member.state === "cooling" && member.until ? `back in ${until(member.until)}` : member.latency !== undefined ? `${whole.format(member.latency)} ms` : ""}</small>
         </span>
       </li>)}
@@ -180,7 +199,7 @@ function PoolFlow({ members, pulse }: { members: PoolMemberStatus[]; pulse?: Poo
   </div>;
 }
 
-const Initial = ({ id }: { id: string }) => <span className="pool-initial" aria-hidden="true">{(catalog.get(id)?.name ?? id).slice(0, 1)}</span>;
+const Initial = ({ id }: { id: string }) => <span className="pool-initial" aria-hidden="true">{nameOf(id).slice(0, 1)}</span>;
 
 function Meter({ member, provider }: { member: PoolMemberStatus; provider: PoolCatalogProvider }) {
   const left = member.left?.find(item => item.limit);
@@ -188,14 +207,14 @@ function Meter({ member, provider }: { member: PoolMemberStatus; provider: PoolC
   const share = Math.max(0, Math.min(1, left.remaining / left.limit));
   return <span className="pool-meter" data-low={share < .15 || undefined} title={`${whole.format(left.remaining)} of ${whole.format(left.limit)} ${left.label}${left.resetAt ? `, refills in ${until(left.resetAt)}` : ""}${provider.daily && !member.left?.length ? " (counted by Ryoni)" : ""}`}>
     <span className="pool-meter-bar"><span style={{ inlineSize: `${share * 100}%` }} /></span>
-    <span className="pool-meter-text">{number.format(left.remaining)} {short(left.label)} left</span>
+    <span className="pool-meter-text">{number.format(left.remaining)}{left.label.startsWith("%") ? "" : " "}{short(left.label)} left</span>
   </span>;
 }
 
-function PoolCard({ member, provider, open, toggle, first, last, served, up, down, drop, test, result, change }: {
+function PoolCard({ member, provider, open, toggle, first, last, served, up, down, drop, test, result, change, remove }: {
   member: PoolMemberStatus; provider: PoolCatalogProvider; open: boolean; toggle: () => void; first: boolean; last: boolean; served?: string;
   up: () => void; down: () => void; drop: (from: string) => void; test: () => void; result?: NonNullable<PoolReply["poolTest"]> | "running";
-  change: (patch: { key?: string; on?: boolean; models?: string[]; forget?: boolean }) => Promise<PoolReply | undefined>;
+  change: (patch: { key?: string; on?: boolean; models?: string[]; forget?: boolean; direct?: boolean }) => Promise<PoolReply | undefined>; remove?: () => void;
 }) {
   const [over, setOver] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -227,12 +246,16 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
         <strong>{provider.name}</strong>
         <small>{member.state === "cooling" && member.until ? `Resting ${until(member.until)}: ${member.reason ?? "busy"}`
           : member.state === "rejected" ? member.reason ?? "The provider refused this key."
-          : usable && member.models.length ? member.models.map(id => modelName(member.id, id)).join(" → ") : provider.allowance ?? (paid ? "Save a key in Harnesses › Ryoni" : "")}</small>
+          : usable && member.models.length ? member.models.map(id => modelName(member.id, id)).join(" → ") : provider.allowance ?? ""}</small>
       </button>
+      {paid && <span className="pool-badges">
+        <span className="provider-badge">{member.subscription ? "Plan" : member.id === "ember" ? "Account" : "Key"}</span>
+        <span className="provider-badge" data-direct={member.direct || undefined} title={member.direct ? "Ryoni calls it with its own client" : "Goes through Ryoni's local gateway"}>{member.direct ? "Direct" : "Gateway"}</span>
+      </span>}
       <Meter member={member} provider={provider} />
       {member.latency !== undefined && member.state === "ready" && <span className="pool-latency">{whole.format(member.latency)} ms</span>}
-      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{(paid && paidWords[member.state]) || stateWords[member.state]}</span>
-      {usable && <Switch size="compact" checked={member.on} aria-label={`Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
+      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Not in the pool" : (paid && paidWords[member.state]) || stateWords[member.state]}</span>
+      {usable && <Switch size="compact" checked={member.on} aria-label={paid ? `Back the pool with ${provider.name}` : `Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
       <Button size="icon-xs" variant="ghost-muted" aria-label={open ? "Close" : "Open"} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
     </div>
     {open && <div className="pool-card-body">
@@ -245,6 +268,12 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
         <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : member.keyed ? "Replace" : "Save and test"}</Button>
         {provider.signup && <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(provider.signup!)}>Get a free key <ArrowSquareOutIcon /></Button>}
       </form>}
+      {paid && <div className="pool-route">
+        {member.gateway && !member.subscription ? <label><Switch size="compact" checked={!member.direct} onCheckedChange={on => void change({ direct: !on })} />
+          <span><strong>Pass through the gateway</strong>Lets other tools on this computer use {provider.name} through the pool. Off: only Ryoni calls it, directly.</span></label>
+          : <p className="pool-note"><strong>Direct only.</strong> {member.subscription ? `${provider.name} plans may only be used by their own client, so Ryoni calls it directly and never passes it to other tools.`
+            : `${provider.name} has no OpenAI-compatible endpoint, so Ryoni calls it with its own client.`}</p>}
+      </div>}
       <div className="pool-models" role="group" aria-label="Models to try, in order">
         <span>Models, tried in this order</span>
         <div>{offeredHere.slice(0, 16).map(model => {
@@ -255,13 +284,14 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
         })}</div>
       </div>
       {member.left && member.left.length > 1 && <ul className="pool-left">{member.left.map(item => <li key={item.label}>
-        {whole.format(item.remaining)}{item.limit ? ` of ${whole.format(item.limit)}` : ""} {item.label}{item.resetAt ? `, refills in ${until(item.resetAt)}` : ""}</li>)}</ul>}
+        {item.label.startsWith("%") ? `${item.remaining}${item.label} left` : `${whole.format(item.remaining)}${item.limit ? ` of ${whole.format(item.limit)}` : ""} ${item.label}`}{item.resetAt ? `, refills in ${until(item.resetAt)}` : ""}</li>)}</ul>}
       <p className="pool-today">Today: {whole.format(member.today.served)} answered, {whole.format(member.today.failures)} passed on, {number.format(member.today.input + member.today.output)} tokens.</p>
       <div className="pool-card-actions">
         <Button size="sm" variant="outline" disabled={!usable || result === "running"} onClick={test}><LightningIcon />{result === "running" ? "Testing…" : "Test"}</Button>
         <Button size="sm" variant="ghost-muted" disabled={first} onClick={up} aria-label="Move up"><ArrowUpIcon /></Button>
         <Button size="sm" variant="ghost-muted" disabled={last} onClick={down} aria-label="Move down"><ArrowDownIcon /></Button>
         {!paid && member.keyed && <Button size="sm" variant="ghost-destructive" onClick={() => void change({ forget: true })}>Remove key</Button>}
+        {remove && <Button size="sm" variant="ghost-destructive" onClick={remove}>{member.subscription ? "Sign out" : "Remove"}</Button>}
       </div>
       {result && result !== "running" && <TestResult result={result} />}
     </div>}
@@ -271,7 +301,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
 function TestResult({ result }: { result: NonNullable<PoolReply["poolTest"]> }) {
   return <div className="pool-test" data-ok={result.ok || undefined} role="status">
     {result.ok ? <CheckIcon weight="bold" /> : <XIcon weight="bold" />}
-    <span>{result.ok ? <><strong>{catalog.get(result.provider!)?.name} · {modelName(result.provider!, result.model)}</strong> answered in {whole.format(result.ms)} ms
+    <span>{result.ok ? <><strong>{nameOf(result.provider!)} · {modelName(result.provider!, result.model)}</strong> answered in {whole.format(result.ms)} ms
       {result.attempts.length > 1 && ` after skipping ${result.attempts.length - 1}`}: <q>{result.text}</q></> : <>{result.text}</>}</span>
   </div>;
 }
@@ -283,7 +313,7 @@ function PoolLogRow({ entry }: { entry: PoolLogEntry }) {
     <span className="pool-chain">{entry.attempts.map((item, index) => {
       const ok = typeof item.status === "number" && item.status < 300;
       return <Fragment key={index}>{index > 0 && <span className="pool-arrow" aria-hidden="true">→</span>}<span className="pool-hop-chip" data-ok={ok || undefined} title={item.error ? `${item.status}: ${item.error}` : `${item.ms} ms`}>
-        {catalog.get(item.provider)?.name ?? item.provider}<small>{ok ? `${whole.format(item.ms)} ms` : item.status === "timeout" ? "slow" : item.status === "network" ? "offline" : item.status}</small>
+        {nameOf(item.provider)}<small>{ok ? `${whole.format(item.ms)} ms` : item.status === "timeout" ? "slow" : item.status === "network" ? "offline" : item.status}</small>
       </span></Fragment>;
     })}</span>
     <span className="pool-log-tokens">{!entry.ok ? "no provider could answer" : (entry.input ?? 0) + (entry.output ?? 0) ? `${number.format((entry.input ?? 0) + (entry.output ?? 0))} tokens` : ""}</span>

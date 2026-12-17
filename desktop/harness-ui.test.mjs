@@ -24,6 +24,8 @@ const fixture = `
       window.actions.push([op, id, provider, action.apiKey === "test-only", action.baseUrl ?? null]);
     }
     if (op === "harness-disconnect") { profiles.delete(provider); window.actions.push([op, id, provider]); }
+    if (op === "harness-catalog") return { catalog: [["openai", "OpenAI", true], ["local", "Local server", false]]
+      .map(([id, name, key]) => ({ id, name, key, models: 3, source: "pi", connected: profiles.has(id) })) };
     if (op === "omp-chat-new") window.actions.push([op, action.harness, model.provider, model.id]);
     if (op === "omp-model-picker") return { ompModelPicker: { rows: action.harness === "ryoni" ? [...profiles.values()] : [], total: profiles.size } };
     const snapshot = { defaultHarness: "omp", harnesses: ["omp", "ryoni", "pi"].map(id => ({
@@ -66,9 +68,9 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
           throw Error("Timed out waiting for " + check);
         };
         const find = selector => until(() => document.querySelector(selector)).catch(() => { throw Error("Missing " + selector); });
-        const submit = () => document.querySelector('[aria-label="Ryoni providers"]').requestSubmit();
-        (await find('[aria-label="Ryoni provider"]:enabled')).click();
-        (await until(() => [...document.querySelectorAll(".choice-select-option")].find(el => el.textContent === "OpenAI"))).click();
+        const submit = () => document.querySelector(".provider-connect form").requestSubmit();
+        const tile = name => until(() => [...document.querySelectorAll(".provider-tile")].find(el => el.querySelector("strong")?.textContent === name));
+        (await tile("OpenAI")).click();
         const key = await find('[name="apiKey"][type="password"]');
         const initial = draft.harness;
         draft.choose("ryoni");
@@ -81,8 +83,7 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         if (!draft.ready) throw Error("An old refresh hid the newly connected model");
         const cleared = !key.value && !document.body.innerText.includes("test-only") && !JSON.stringify(sessionStorage).includes("test-only");
         await draft.start();
-        (await find('[aria-label="Ryoni provider"]:enabled')).click();
-        (await until(() => [...document.querySelectorAll(".choice-select-option")].find(el => el.textContent === "Local server"))).click();
+        (await tile("Local server")).click();
         (await find('[name="model"]')).value = "example:8b";
         const context = await find('[name="contextWindow"]');
         if (context.value !== "32768") throw Error("Unexpected default context window");
