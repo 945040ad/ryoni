@@ -534,6 +534,8 @@ export async function computerTask(text: string, options: Options & { wait?: num
   current = run;
   run.finished = drive(run, options);
   await waitFor(run, options.wait ?? Infinity);
+  // the state turns done before its last save: answer once the shared file says so too
+  if (!live(run)) await run.finished;
   return view(task);
 }
 
