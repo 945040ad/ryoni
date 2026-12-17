@@ -198,12 +198,17 @@ async function publish(task: Task, detail?: string, say?: string) {
   const pill = { working: "working", paused: task.question ? "waiting" : "paused", done: "done", failed: "failed", cancelled: "idle" }[task.state];
   presence.status(JSON.stringify({ state: pill, title: taskTitle(task), detail: detail ?? task.question ?? task.why ?? "", say: say ?? (task.state === "done" || task.state === "failed" ? task.reply : undefined) }));
   const runtime = process.env.XDG_RUNTIME_DIR;
-  const shared = { id: task.id, state: task.state, goal: task.goal, title: taskTitle(task), updated: task.updated };
-  await Promise.all([
-    runtime && mkdir(join(runtime, "ryoku-agent"), { recursive: true }).then(() => atomicWrite(join(runtime, "ryoku-agent", "task.json"), JSON.stringify(shared))),
-    atomicWrite(taskFile(), JSON.stringify({ task, earlier })),
-  ]).catch(() => undefined);
+  const shared = JSON.stringify({ id: task.id, state: task.state, goal: task.goal, title: taskTitle(task), updated: task.updated });
+  const saved = JSON.stringify({ task, earlier });
+  // one write at a time, in the order of the changes: two at once shared a temp file, and a
+  // finished task's file could end on the "working" it had a moment before
+  writes = writes.then(() => Promise.all([
+    runtime && mkdir(join(runtime, "ryoku-agent"), { recursive: true }).then(() => atomicWrite(join(runtime, "ryoku-agent", "task.json"), shared)),
+    atomicWrite(taskFile(), saved),
+  ])).catch(() => undefined);
+  await writes;
 }
+let writes: Promise<unknown> = Promise.resolve();
 
 async function atomicWrite(path: string, text: string) {
   const temp = `${path}.${process.pid}.tmp`;
