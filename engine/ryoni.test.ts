@@ -20,6 +20,13 @@ const env = { ...process.env };
 replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root });
 assert.equal(homedir(), root);
 after(async () => { replaceEnv(env); await rm(root, { recursive: true, force: true }); });
+// OpenCode's provider list comes from models.dev: a small stand-in, slow like the real 7 MB one
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://models.dev/api.json"
+  ? new Promise(resolve => setTimeout(() => resolve(Response.json({ acme: { id: "acme", name: "Acme AI", npm: "@ai-sdk/openai-compatible", api: "https://api.acme.dev/v1",
+    models: { a: { id: "acme-1", name: "Acme 1", tool_call: true } } } })), 300))
+  : realFetch(input, init)) as typeof fetch;
+after(() => { globalThis.fetch = realFetch; });
 const { harnessIds } = await import("../desktop/src/harness/harness-api");
 // The registry returns all harnesses. Skip probing unrelated programs.
 const cache = join(root, "harness-status.json");
@@ -470,4 +477,12 @@ test("personal skills override Ryoni defaults in both the full catalog and a sma
     } finally { await client.close(); }
   }
   assert.equal(await readFile(guide, "utf8"), body);
+});
+
+test("the first look at Settings › Providers already has OpenCode's providers", async () => {
+  const { catalog } = await import("./src/harness/ryoni/providers");
+  (await import("./src/harness/ryoni/catalog")).forgetModelsDev();
+  const first = await catalog();
+  assert.deepEqual(first.filter(item => item.source === "models.dev").map(item => [item.id, item.name, item.models]), [["acme", "Acme AI", 1]]);
+  assert.ok(first.some(item => item.id === "ember") && first.some(item => item.id === "anthropic" && item.subscription), "Ember and pi's providers are there too");
 });

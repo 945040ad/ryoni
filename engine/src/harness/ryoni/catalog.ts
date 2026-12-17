@@ -66,6 +66,8 @@ export function extraProviders(piIds: Set<string>): ExtraProvider[] {
   return cached!.providers.filter(item => !piIds.has(item.id));
 }
 export const modelsDevReady = () => fetching ?? Promise.resolve();
+/** A first launch, for tests: no saved copy of the list. */
+export function forgetModelsDev() { cached = undefined; rmSync(file(), { force: true }); }
 
 async function refresh(piIds: Set<string>) {
   const reply = await fetch("https://models.dev/api.json", { signal: AbortSignal.timeout(30_000) }).catch(() => undefined);

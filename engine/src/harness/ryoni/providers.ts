@@ -12,7 +12,7 @@ import { rememberSecret } from "../../secret-mask";
 import { record, string, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
 import { poolChain, poolConfigured, poolModelsFor, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
-import { extraProviders, featured, freeTwin, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
+import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { failover } from "./pool-direct";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
 
@@ -198,6 +198,8 @@ function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers
 /** Every provider Ryoni can use, for Settings › Providers. */
 export async function catalog(): Promise<CatalogEntry[]> {
   const config = readProviders(), subscribed = new Set(signedIn()), models = await runtime(config);
+  // the first time, OpenCode's list is still downloading: wait for it rather than show half the providers
+  await modelsDevReady();
   const piIds = new Set(models.getProviders().map(item => item.id));
   const entry = (id: string, name: string, rest: Partial<CatalogEntry> & Pick<CatalogEntry, "key" | "models" | "source">): CatalogEntry =>
     ({ id, name, connected: id in config || subscribed.has(id), signedIn: subscribed.has(id) || undefined, featured: featured.has(id) || undefined, signup: signup[id], ...rest });
