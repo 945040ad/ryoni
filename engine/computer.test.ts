@@ -1,10 +1,11 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, saveComputerModel, taskTitle } from "./src/computer";
+import { addUsage, brief, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, ryokuStamp, saveComputerModel, taskTitle } from "./src/computer";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
@@ -282,4 +283,22 @@ test("the computer model the owner chose is tried first, then the usual order", 
     assert.throws(() => saveComputerModel("no slash"));
   } finally { saveComputerModel(""); }
   assert.deepEqual(computerChoice(["anthropic", "openai"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+});
+
+// A desktop update replaced ryoku while the engine's server kept running the
+// old one: computer use missed the update until Ryoni restarted.
+test("an updated ryoku binary is noticed, so its server is opened again", () => {
+  const bin = mkdtempSync(join(tmpdir(), "ryoku-bin-"));
+  const path = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    assert.equal(ryokuStamp(), "");
+    writeFileSync(join(bin, "ryoku"), "#!/bin/sh\n");
+    utimesSync(join(bin, "ryoku"), 1000, 1000);
+    const before = ryokuStamp();
+    assert.match(before, /ryoku 1000000$/);
+    assert.equal(ryokuStamp(), before);
+    utimesSync(join(bin, "ryoku"), 2000, 2000);
+    assert.notEqual(ryokuStamp(), before);
+  } finally { process.env.PATH = path; }
 });

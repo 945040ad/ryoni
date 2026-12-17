@@ -5,8 +5,8 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { McpClient } from "@earendil-works/pi-mcp";
 import type { Model } from "@earendil-works/pi-ai";
@@ -79,13 +79,26 @@ export type { ComputerResult };
 type Models = Pick<ModelRuntime, "getModel" | "streamSimple">;
 let ryoku: ComputerHands | undefined;
 
-// one `ryoku agent mcp` for the engine's life, opened again if it ended
+// Which ryoku binary is on PATH, and when it was written. A desktop update
+// replaces it, and a server opened before kept running the old code.
+export function ryokuStamp(): string {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    try { return `${join(dir, "ryoku")} ${statSync(join(dir, "ryoku")).mtimeMs}`; } catch { /* next */ }
+  }
+  return "";
+}
+
+// one `ryoku agent mcp`, opened again if it ended or the desktop updated ryoku
 function ryokuHands(): ComputerHands {
   if (ryoku) return ryoku;
   let client: McpClient | undefined;
+  let opened = "";
   let instructions = "";
   const open = async (): Promise<McpClient> => {
-    if (client) return client;
+    if (client && ryokuStamp() === opened) return client;
+    void client?.close().catch(() => undefined);
+    client = undefined;
+    opened = ryokuStamp();
     const { McpClient, StdioTransport } = await sdkModule("pi-mcp");
     const next = new McpClient({ name: "ryoni-computer", version: "1.0.0" });
     await next.connect(new StdioTransport({ command: "ryoku", args: ["agent", "mcp"] }));
