@@ -202,7 +202,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
       <div className="omp-popup-list" id={resultId}>
         {!rows.length && <p role="status">{loading ? "Loading available models…" : failed ? `Could not load models from ${harnessNames[harness]}.`
           : harness === "omp" && !query && !provider ? "Connect a provider in Settings › OMP accounts to see models."
-          : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Harnesses › Ryoni › Providers."
+          : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Providers."
           : !query && shown?.signIn && !shown.models.length ? shown.problem ?? `Sign in first. Run ${shown.signIn} in a terminal.` : "No matching available models."}</p>}
         {rows.map((row, index) => {
           const current = harness !== inUse ? false : model ? row.provider === model.provider && row.id === model.id && !row.role : !!chatId && row.current;

@@ -9,13 +9,12 @@ import { HarnessMark } from "../ui/harness-mark";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
 import { harnessIds, harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
-import { RyoniConnections } from "./ryoni-connections";
 import { useHarnesses } from "./use-harnesses";
 import "./harness-settings.css";
 
 const about: Record<HarnessId, string> = {
-  omp: "Comes with Ryoni. Works with any provider and is the only one with goals.",
-  ryoni: "Built in. Bring your own API key or use a local model.",
+  ryoni: "Ryoni’s own harness. Every provider in Providers, behind one model.",
+  omp: "Oh My Pi, installed alongside. The only one with goals. Signs in on its own.",
   claude: "Anthropic’s coding agent, with your Claude account.",
   codex: "OpenAI’s coding agent, with your ChatGPT account.",
   opencode: "Open source, works with any provider.",
@@ -39,12 +38,11 @@ function facts(row: HarnessStatus) {
   return [row.version, account, models ? `${models} ${models === 1 ? "model" : "models"}` : undefined].filter(Boolean).join(" · ");
 }
 
-export function HarnessSettings({ call, shared, changeShared, openAccounts, openOmp, openPool }: {
-  call: EngineCall; shared: ModelSelection; changeShared: (patch: Partial<ModelSelection>) => void; openAccounts: () => void; openOmp: () => void; openPool?: () => void;
+export function HarnessSettings({ call, shared, changeShared, openAccounts, openOmp, openProviders }: {
+  call: EngineCall; shared: ModelSelection; changeShared: (patch: Partial<ModelSelection>) => void; openAccounts: () => void; openOmp: () => void; openProviders: () => void;
 }) {
   const { harnesses, defaultHarness, request } = useHarnesses(call);
-  const [busy, setBusy] = useState<HarnessId | "refresh" | "default" | "providers">();
-  const [providersOpen, setProvidersOpen] = useState(false);
+  const [busy, setBusy] = useState<HarnessId | "refresh" | "default">();
   const [error, setError] = useState("");
   // Someone who just installed or signed in to one elsewhere comes here to see it.
   useEffect(() => { void request({ op: "harnesses", refresh: true }); }, [request]);
@@ -87,8 +85,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
           {row.id === "little-coder" && row.installed && row.enabled && <p className="harness-next">Add your models in <code>~/.config/little-coder/models.json</code></p>}
         </div>
         <span className="harness-actions">
-          {row.id === "ryoni" && <Button size="sm" variant="outline" aria-expanded={providersOpen}
-            disabled={!!busy} onClick={() => setProvidersOpen(!providersOpen)}>Providers</Button>}
+          {row.id === "ryoni" && <Button size="sm" variant="outline" onClick={openProviders}>Providers</Button>}
           {row.id === "omp" ? <><Button size="sm" variant="ghost-muted" onClick={openAccounts}>Accounts</Button><Button size="sm" variant="ghost-muted" onClick={openOmp}>Settings</Button></>
             : !row.installed && row.id !== "ryoni" ? <Button size="sm" variant="outline" disabled={!!busy} title={row.install}
               onClick={() => void run(row.id, { op: "harness-install", id: row.id }, `${harnessNames[row.id]} did not install.`)}>
@@ -96,9 +93,6 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
             : <Switch aria-label={`Use ${harnessNames[row.id]}`} checked={row.enabled} pending={busy === row.id ? "saving" : undefined} aria-disabled={!!busy}
               onCheckedChange={enabled => { if (!busy) void run(row.id, { op: "harness-enable", id: row.id, enabled }, `Could not change ${harnessNames[row.id]}.`); }} />}
         </span>
-        {row.id === "ryoni" && providersOpen && <RyoniConnections row={row} busy={!!busy} call={call} openPool={openPool}
-          refresh={() => void request({ op: "harnesses" })}
-          change={action => run("providers", action, `Could not ${action.op === "harness-connect" ? "save" : "remove"} this Ryoni provider.`)} />}
       </div>)}
     </SettingsGroup>
     <section className="settings-subsection" aria-labelledby="shared-model-heading">

@@ -1,4 +1,4 @@
-export const harnessIds = ["omp", "ryoni", "claude", "codex", "opencode", "pi", "little-coder"] as const;
+export const harnessIds = ["ryoni", "omp", "claude", "codex", "opencode", "pi", "little-coder"] as const;
 export type HarnessId = typeof harnessIds[number];
 
 export const harnessNames: Record<HarnessId, string> = {

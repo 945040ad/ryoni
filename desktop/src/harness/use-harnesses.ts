@@ -21,10 +21,10 @@ export function useHarnesses(call: EngineCall, active = true) {
     // A slow probe of another program can finish after a provider was added or removed.
     if (action.op === "harnesses" && started !== revision) return true;
     if (action.op !== "harnesses") revision++;
-    last = { harnesses: reply.harnesses, defaultHarness: reply.defaultHarness ?? "omp" };
+    last = { harnesses: reply.harnesses, defaultHarness: reply.defaultHarness ?? "ryoni" };
     for (const notify of listeners) notify();
     return true;
   }, [call]);
   useEffect(() => { if (active) void request({ op: "harnesses" }); }, [active, request]);
-  return { harnesses: found?.harnesses ?? [], defaultHarness: found?.defaultHarness ?? "omp", request };
+  return { harnesses: found?.harnesses ?? [], defaultHarness: found?.defaultHarness ?? "ryoni", request };
 }

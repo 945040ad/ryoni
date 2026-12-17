@@ -166,10 +166,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.deepEqual(codex?.model, preferred);
   const { ompChat: opened } = await ompChatRequest({ op: "omp-connect", chatId: codex!.id });
   assert.equal(opened?.thinking, "high");
-  assert.equal(defaultHarness(), "omp");
+  assert.equal(defaultHarness(), "ryoni");
 
   await setDefaultHarness("codex");
-  t.after(() => setDefaultHarness("omp"));
+  t.after(() => setDefaultHarness("ryoni"));
   const { ompNewChat: plain } = await ompChatRequest({ op: "omp-chat-new", cwd: root });
   assert.equal(plain?.harness, "codex");
   assert.equal(plain?.model?.id, "fallback");

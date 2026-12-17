@@ -27,22 +27,12 @@ function UpdateSwitch({ value, set, busy }: { value: boolean; set: (value: boole
   </div>;
 }
 
-export function Welcome({ finish, replay }: { finish: (connect: boolean | "ember" | "free") => void; replay: boolean }) {
-  const [auto, set] = useState(false);
-  const [busy, waiting] = useState(false);
+export function Welcome({ finish }: { finish: (connect: boolean | "ember" | "free") => void; replay?: boolean }) {
   const [error, warn] = useState(false);
-  useEffect(() => {
-    if (!replay) return;
-    waiting(true);
-    void window.ryoni?.runtime("read").then(info => set(info.automatic), () => warn(true)).finally(() => waiting(false));
-  }, [replay]);
-  async function enter(connect: boolean | "ember" | "free") {
-    waiting(true);
-    try {
-      await window.ryoni?.runtime("set", auto);
-      localStorage.setItem(key, "done");
-      finish(connect);
-    } catch { warn(true); waiting(false); }
+  function enter(connect: boolean | "ember" | "free") {
+    try { localStorage.setItem(key, "done"); }
+    catch { warn(true); return; }
+    finish(connect);
   }
   return <main className="ry-welcome">
     <section aria-labelledby="welcome-title">
@@ -55,17 +45,48 @@ export function Welcome({ finish, replay }: { finish: (connect: boolean | "ember
       <div className="welcome-copy">
         <h1 id="welcome-title">Meet Controller</h1>
         <p>Tell Controller what you want to get done. It can build your team, assign tasks and schedule work.</p>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Ryoni and OMP with Prowl search and RTK summaries</div>
+        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Ryoni’s own agent, with Prowl search and RTK summaries</div>
+        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Every provider behind one model: Ember, free tiers, your keys and subscriptions</div>
         <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Starter skills, including Ponytail</div>
-        <UpdateSwitch value={auto} set={set} busy={busy} />
         {error && <p role="alert">Couldn’t save preferences on this device. Check storage and try again.</p>}
-        <footer><Button variant="ghost-muted" disabled={busy} onClick={() => void enter(false)}>Explore first</Button>
-          <Button variant="ghost" disabled={busy} onClick={() => void enter(true)}>Connect a provider</Button>
-          <Button variant="outline" disabled={busy} onClick={() => void enter("free")}>Start with free models</Button>
-          <Button disabled={busy} onClick={() => void enter("ember")}>Use Ryoku Ember <ArrowRightIcon /></Button></footer>
+        <footer><Button variant="ghost-muted" onClick={() => enter(false)}>Explore first</Button>
+          <Button variant="ghost" onClick={() => enter(true)}>Connect a provider</Button>
+          <Button variant="outline" onClick={() => enter("free")}>Start with free models</Button>
+          <Button onClick={() => enter("ember")}>Use Ryoku Ember <ArrowRightIcon /></Button></footer>
       </div>
     </section>
   </main>;
+}
+
+// OMP's version and updates, shown on its own settings page
+export function OmpRuntime() {
+  const [info, report] = useState<RuntimeInfo>();
+  const [busy, waiting] = useState(false);
+  const [error, warn] = useState(false);
+  async function request(action: "read" | "set" | "check", value?: boolean) {
+    waiting(true);
+    warn(false);
+    try { report(await window.ryoni!.runtime(action, value)); }
+    catch { warn(true); }
+    finally { waiting(false); }
+  }
+  useEffect(() => { void request("read"); }, []);
+  useEffect(() => {
+    if (!info?.pending || busy) return;
+    const timer = setTimeout(() => void request("read"), 2200);
+    return () => clearTimeout(timer);
+  }, [info, busy]);
+  return <SettingsGroup title="Version">
+    <div className="field settings-row"><span>OMP {info?.omp && "v" + info.omp}
+      <small>{info?.pending ? "Checking for an update…" : info?.message ||
+        (info?.lastCheck ? "Last checked " + new Date(info.lastCheck).toLocaleString() : "Comes with Ryoni")}</small></span>
+      <Button variant="outline" size="sm" disabled={busy || info?.pending} onClick={() => void request("check")}>
+        {busy || info?.pending ? <ArrowsClockwiseIcon className="animate-spin" /> : <ArrowClockwiseIcon />} Check now
+      </Button>
+    </div>
+    <UpdateSwitch value={!!info?.automatic} busy={!info || busy || !!info.pending} set={value => void request("set", value)} />
+    {error && <p role="alert">OMP’s version is unavailable. Try again in a moment.</p>}
+  </SettingsGroup>;
 }
 
 export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; preferRtk: boolean; setRtk: (enabled: boolean) => void }) {
@@ -88,19 +109,11 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
   return <>
     <div className="ry-about">
       <span className="rail-mark" />
-      <div><h2>Ryoni {info && <span>{info.source ?? `v${info.version}`}</span>}</h2><p>Desktop for coding agents · Linux x86-64</p></div>
+      <div><h2>Ryoni {info && <span>{info.source ?? `v${info.version}`}</span>}</h2><p>An agent app with its own harness · Linux x86-64</p></div>
       <Button variant="outline" size="sm" onClick={welcome}>Show welcome</Button>
     </div>
     <DesktopUpdateSettings />
     <SettingsGroup title="Runtime on this device">
-      <div className="field settings-row"><span>OMP {info?.omp && "v" + info.omp}
-        <small>{info?.pending ? "Checking for an update…" : info?.message ||
-          (info?.lastCheck ? "Last checked " + new Date(info.lastCheck).toLocaleString() : "Bundled agent runtime")}</small></span>
-        <Button variant="outline" size="sm" disabled={busy || info?.pending} onClick={() => void request("check")}>
-          {busy || info?.pending ? <ArrowsClockwiseIcon className="animate-spin" /> : <ArrowClockwiseIcon />} Check now
-        </Button>
-      </div>
-      <UpdateSwitch value={!!info?.automatic} busy={!info || busy || info.pending} set={value => void request("set", value)} />
       <div className="field settings-row"><span>Prowl {info?.prowl && "v" + info.prowl}<small>Code search and indexing · Updates with Ryoni</small></span></div>
       {info?.rtk && <div className="field settings-row">
         <label htmlFor="prefer-rtk">Prefer RTK v{info.rtk}

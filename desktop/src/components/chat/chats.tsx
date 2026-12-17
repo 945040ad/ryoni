@@ -831,7 +831,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
         } catch { setError("Could not export this conversation."); }
         break;
       }
-      case "/login": case "/logout": onSettings(harness === "omp" ? "credentials" : "harnesses"); break;
+      case "/login": case "/logout": onSettings(harness === "omp" ? "credentials" : harness === "ryoni" ? "providers" : "harnesses"); break;
       case "/settings": onSettings(harness === "omp" ? "omp" : "harnesses"); break;
       case "/skills": onSettings("skills"); break;
       case "/fork": await action("fork"); break;

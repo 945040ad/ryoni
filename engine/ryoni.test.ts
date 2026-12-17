@@ -84,7 +84,7 @@ async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: 
   t.after(() => { server.close(); server.closeAllConnections(); });
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   const status = await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example", contextWindow });
-  assert.equal(status.defaultHarness, "omp");
+  assert.equal(status.defaultHarness, "ryoni");
   const model = harnessModels("ryoni").find(row => row.id === "example");
   assert.ok(model);
   return { requests, model };

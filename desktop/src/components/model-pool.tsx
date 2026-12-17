@@ -4,6 +4,8 @@ import type { EngineCall } from "../engine-api";
 import { poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { RyoniConnections } from "../harness/ryoni-connections";
+import { useHarnesses } from "../harness/use-harnesses";
 import "./model-pool.css";
 
 const catalog = new Map(poolCatalog.map(item => [item.id, item]));
@@ -19,7 +21,12 @@ const short = (label: string) => label.replace("requests", "req").replace("token
   .replace(" today", "/day").replace(" this month", "/mo").replace("free req/day", "free/day");
 const paidWords: Partial<Record<PoolMemberStatus["state"], string>> = { "no-key": "Not connected" };
 
-export function ModelPool({ call, openHarnesses }: { call: EngineCall; openHarnesses: () => void }) {
+export function ModelPool({ call }: { call: EngineCall }) {
+  const { harnesses, request } = useHarnesses(call);
+  const ryoni = harnesses.find(row => row.id === "ryoni");
+  const [connecting, setConnecting] = useState(false);
+  // a sign-in finished elsewhere shows up when this page opens
+  useEffect(() => { void request({ op: "harnesses", refresh: true }); }, [request]);
   const [pool, setPool] = useState<PoolStatus>();
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string>();
@@ -63,7 +70,12 @@ export function ModelPool({ call, openHarnesses }: { call: EngineCall; openHarne
     void ask({ op: "pool-order", order });
   }
 
-  if (!pool) return <div className="pool-loading" role="status">{problem || "Opening the model pool…"}</div>;
+  const yours = ryoni && <section className="pool-lane" aria-label="Your providers">
+      <div className="settings-section-heading"><h2>Your providers</h2><p>Ryoku Ember, your API keys, subscriptions and local servers.</p></div>
+      <RyoniConnections row={ryoni} busy={connecting} call={call} refresh={() => void request({ op: "harnesses" })}
+        change={async action => { setConnecting(true); const ok = await request(action).catch(() => false); setConnecting(false); return ok; }} />
+    </section>;
+  if (!pool) return <div className="pool">{yours}<div className="pool-loading" role="status">{problem || "Opening the model pool…"}</div></div>;
   const members = new Map(pool.members.map(member => [member.id, member]));
   offered = new Map(pool.members.map(member => [member.id, member.available]));
   const keyless = pool.members.find(member => catalog.get(member.id)?.keyless && !member.on);
@@ -110,11 +122,13 @@ export function ModelPool({ call, openHarnesses }: { call: EngineCall; openHarne
 
     {problem && <p className="pool-problem" role="alert">{problem}</p>}
 
+    {yours}
+
     {(["free", "paid"] as const).map(tier => <section key={tier} className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Paid keys"}>
       <div className="settings-section-heading">
         <h2>{tier === "free" ? "Free providers" : "Paid keys"}</h2>
         <p>{tier === "free" ? "Tried from the top. Drag to change the order. Each one rests for a while after it fails, then comes back."
-          : <>Used by Ryoni Auto when every free provider is resting, and by Ryoni Paid. These are the keys saved in <button type="button" className="pool-link" onClick={openHarnesses}>Harnesses › Ryoni</button>.</>}</p>
+          : "Used by Ryoni Auto when every free provider is resting, and by Ryoni Paid. These are the keys and sign-ins saved under Your providers."}</p>
       </div>
       <ol className="pool-cards">
         {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={catalog.get(member.id)!}
