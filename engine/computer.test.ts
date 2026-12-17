@@ -318,3 +318,15 @@ test("a dropped connection is waited out and the task carries on", async () => {
   assert.match(prompt, /Fill the sheet/);
   assert.match(prompt, /row 1 typed/);
 });
+
+// asked to draw in a canvas app, the agent once dragged closed paths with a
+// rectangle tool and drew nothing; the prompt says how a drawing app takes strokes
+test("the agent is told to draw inside apps with the mouse", async () => {
+  let system = "";
+  const options = setup([(context: any) => { system = said(context); return fauxAssistantMessage([fauxText("Drawn.")]); }]);
+  await computerTask("Draw a house in Excalidraw", { ...options, hands: fakeHands([]) });
+  assert.match(system, /draw inside apps too.*with drag, never annotate/);
+  assert.match(system, /shape tool.*two points/);
+  assert.match(system, /pen or freedraw tool.*up to 40 points/);
+  assert.match(system, /Never draw a signature/);
+});
