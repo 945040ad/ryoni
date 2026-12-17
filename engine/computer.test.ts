@@ -302,3 +302,19 @@ test("an updated ryoku binary is noticed, so its server is opened again", () => 
     assert.notEqual(ryokuStamp(), before);
   } finally { process.env.PATH = path; }
 });
+
+// A demo run died on one "Connection error.: AggregateError (ETIMEDOUT)".
+test("a dropped connection is waited out and the task carries on", async () => {
+  let prompt = "";
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("note", { text: "row 1 typed" }), fauxToolCall("click", { x: 1, y: 1 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "Connection error.: AggregateError (ETIMEDOUT)" }),
+    (context: any) => { prompt = said(context); return fauxAssistantMessage([fauxToolCall("done", { summary: "Sheet filled." })], { stopReason: "toolUse" }); },
+  ]);
+  const result = await computerTask("Fill the sheet", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "Sheet filled.");
+  assert.match(prompt, /connection dropped/);
+  assert.match(prompt, /Fill the sheet/);
+  assert.match(prompt, /row 1 typed/);
+});

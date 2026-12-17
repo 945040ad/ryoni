@@ -56,6 +56,8 @@ async function withEmber() {
   try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); } catch { return []; }
   return computerChoices(connectedProviders());
 }
+// a dropped link is no answer from the model: a demo run died on one timeout
+const dropped = /connection error|ETIMEDOUT|ECONNRESET|EAI_AGAIN|socket hang up|fetch failed/i;
 const refused = /credit|billing|quota|insufficient|unauthori[sz]ed|invalid.*(api|key)|\b40[123]\b|\b429\b/i;
 let workingChoice: string | undefined;
 
@@ -432,7 +434,7 @@ async function drive(run: Run, options: Options) {
     const hands = options.hands ?? ryokuHands();
     const system = `${instructions}\n\n${await hands.guide()}`;
     let fresh = task.log.length === 0 && task.plan.length === 0;
-    let nudges = 0;
+    let nudges = 0, drops = 0;
     while (task.state === "working" || task.state === "paused") {
       if (task.state === "paused") {
         await publish(task);
@@ -472,6 +474,11 @@ async function drive(run: Run, options: Options) {
       let reply: string;
       try { reply = addUsage(task, agent.state.messages); }
       catch (error) {
+        if (dropped.test(String((error as Error)?.message)) && drops++ < 3) {
+          await sleep((options.hold ?? 3000) * drops);
+          run.feedback ??= "(The connection dropped for a moment. Look at the screen again and carry on.)";
+          continue;
+        }
         // a refusal before this session acted hands over, also on a resumed
         // task, which keeps its brief and what the owner said
         const next = !options.model && sessionSteps === 0 && refused.test(String((error as Error)?.message)) ? choices.shift() : undefined;
