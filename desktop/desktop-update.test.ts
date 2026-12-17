@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, parseRelease, releasePage, updateRoot } from "./electron/desktop-release.mjs";
+import { automaticCheckDue, cachedRelease, downloadRelease, installation, installedNewerThan, latestRelease, newer, parseRelease, releasePage, updateRoot } from "./electron/desktop-release.mjs";
 
 const content = Buffer.from("Ryoni release");
 const digest = createHash("sha256").update(content).digest("hex");
@@ -236,4 +236,15 @@ test("a failed Hub step never implies installation or exposes privileged output"
   assert.match(hubUpdateError(failure, 0), /timed out checking/);
   assert.doesNotMatch(hubUpdateError(failure, 0), /private/);
   assert.equal(hubUpdateError({ code: 126 }, 0), "Authorization cancelled.");
+});
+
+test("a package updated from Ryoku Hub under a running window asks only for a restart", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ryoni-installed-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.equal(await installedNewerThan(root, "0.3.0"), undefined);
+  await mkdir(join(root, "desktop"));
+  await writeFile(join(root, "desktop/package.json"), JSON.stringify({ version: "0.3.2" }));
+  assert.equal(await installedNewerThan(root, "0.3.0"), "0.3.2");
+  assert.equal(await installedNewerThan(root, "0.3.2"), undefined);
+  assert.equal(await installedNewerThan(root, "0.4.0"), undefined);
 });

@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
-  automaticCheckDue, cachedRelease, downloadRelease, installation, latestRelease, newer, rateLimitMessage, ReleaseCheckError,
+  automaticCheckDue, cachedRelease, downloadRelease, installation, installedNewerThan, latestRelease, newer, rateLimitMessage, ReleaseCheckError,
   releasePage, updateRoot, type Installation, type Release,
 } from "./desktop-release.mjs";
 import { followHubUpdate, hubUpdateError, type HubStage } from "./hub-update.mjs";
@@ -75,8 +75,18 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
     return saving;
   }
 
+  // Ryoku Hub or a terminal updated the package under this running window: it only needs a restart
+  async function installedNewer() {
+    if ((kind !== "hub" && kind !== "package") || busy() || state.phase === "restart") return false;
+    const version = await installedNewerThan(stable, state.current);
+    if (!version) return false;
+    release = { version, size: 0, digest: "" };
+    change({ latest: version, phase: "restart", error: undefined });
+    return true;
+  }
+
   async function check() {
-    if (busy() || download || state.phase === "restart") return;
+    if (busy() || download || state.phase === "restart" || await installedNewer()) return;
     change({ phase: "checking", error: undefined });
     try {
       const unstable = kind === "development" ? (await sourceCopy(root)).branch !== "main" : state.unstable;
@@ -186,7 +196,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
         event.senderFrame?.url !== renderer) throw new Error("Invalid desktop update request.");
     await ready;
     switch (action) {
-      case "read": break;
+      case "read": await installedNewer(); break;
       case "check": void check(); break;
       case "download": if (state.phase === "available" && kind === "user") transfer = startDownload(); break;
       case "cancel": controller?.abort(); break;

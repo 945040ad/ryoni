@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, createWriteStream, createReadStream } from "node:fs";
-import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -238,4 +238,10 @@ export async function downloadRelease(base: string, release: Release, cancel: Ab
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+}
+
+/** The version installed at root when it is newer than the running one: updated from outside this window. */
+export async function installedNewerThan(root: string, current: string) {
+  const version: unknown = await readFile(join(root, "desktop/package.json"), "utf8").then(text => JSON.parse(text).version, () => undefined);
+  return typeof version === "string" && newer(version, current) ? version : undefined;
 }

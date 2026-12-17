@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { homedir } from "node:os";
-import { access, mkdir, rm } from "node:fs/promises";
+import { access, mkdir, rm, stat } from "node:fs/promises";
+import { statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { openTeamRuntime, toolReceipt } from "./team-runtime";
 import { openTaskFlow, taskTool } from "./task-flow-runtime";
 import { moveFlow } from "./task-flow";
@@ -759,10 +761,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-skill-search": case "omp-skill-registry-action": return result(await ompLibrary(request));
     case "background-check":
     case "background-release": {
-      const chats = await ompChatActivity();
-      if (active.size || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length || ryoportBusy() || await terminalsBusy()) {
-        throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first.");
-      }
+      if (await busy()) throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first.");
       if (request.op === "background-check") return result();
       handingOff = true;
       setTimeout(() => { void shutdown(); }, 50);
@@ -773,6 +772,18 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
   }
 }
 
+async function busy() {
+  const chats = await ompChatActivity();
+  return active.size > 0 || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length > 0 || ryoportBusy() || await terminalsBusy();
+}
+
+// An update from Ryoku Hub or a terminal replaces this file but leaves the running engine, and a
+// new window would talk to the old one. Once idle, step aside: systemd or the next window starts the new one.
+const self = fileURLToPath(import.meta.url);
+const build = (info: { ino: number; mtimeMs: number }) => `${info.ino}:${info.mtimeMs}`;
+const started = build(statSync(self));
+const replaced = () => stat(self).then(info => build(info) !== started, () => false);
+
 let scheduling = false;
 const timer = setInterval(async () => {
   if (scheduling || handingOff) return;
@@ -780,6 +791,12 @@ const timer = setInterval(async () => {
   try {
     if (process.env.RYONI_ROOT && !await access(join(process.env.RYONI_ROOT, "bin/ryoku-ryoni-engine")).then(() => true, () => false)) {
       void shutdown();
+      return;
+    }
+    if (await replaced() && !await busy()) {
+      handingOff = true;
+      // a non-zero code so the background service's Restart=on-failure brings up the new build
+      void shutdown(process.env.RYONI_SYSTEMD_UNIT ? 3 : 0);
       return;
     }
     flows.tick();
@@ -870,7 +887,7 @@ await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), resul
 if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: withDoctor(workspace), result: undefined }));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
 
-async function shutdown() {
+async function shutdown(code = 0) {
   clearSecretFiles();
   closeTerminals();
   stopProwlJobs();
@@ -887,7 +904,7 @@ async function shutdown() {
     server.closeAllConnections();
   });
   await rm(socketPath, { force: true });
-  process.exit(0);
+  process.exit(code);
 }
 process.once("SIGTERM", () => void shutdown());
 process.once("SIGINT", () => void shutdown());

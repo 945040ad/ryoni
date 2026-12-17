@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -98,7 +98,18 @@ try {
     for (let i = 0; i < 100 && (await sdkDirs()).length; i++) await wait(50);
     assert.deepEqual(await sdkDirs(), []);
   }
-  console.log("Packaged Ryoni passed the 4K context, approval and parallel review checks.");
+  // Ryoku Hub replaces the engine file under a running engine: once idle it steps aside for the new build
+  await rpc({ op: "get" });
+  const entry = resolve(process.argv[2], "engine/dist/server.mjs");
+  const socket = join(home, (await readdir(home)).find(name => name.startsWith("ryoni-")), "engine.sock");
+  const { atime, mtime } = await stat(entry);
+  await utimes(entry, atime, new Date(mtime.getTime() + 60_000));
+  try {
+    for (let i = 0; i < 100 && await access(socket).then(() => true, () => false); i++) await wait(100);
+    await assert.rejects(access(socket), "a replaced engine kept running");
+    assert.equal((await rpc({ op: "harness-catalog", id: "ryoni" })).catalog.length > 0, true);
+  } finally { await utimes(entry, atime, mtime); }
+  console.log("Packaged Ryoni passed the 4K context, approval, parallel review and replaced engine checks.");
 } finally {
   await rpc().catch(() => {});
   server.closeAllConnections();

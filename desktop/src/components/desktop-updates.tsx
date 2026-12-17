@@ -89,7 +89,7 @@ function Actions({ state: s, request }: { state: UpdateState; request: Request }
   if (working(s)) return s.startedAt ? <Elapsed key={s.startedAt} startedAt={s.startedAt} /> : null;
   if (!hasUpdate(s)) return <Button variant="outline" size="sm" onClick={() => request("check")}><ArrowClockwiseIcon /> Check for updates</Button>;
   if (s.phase === "downloading") return <Button variant="outline" size="sm" onClick={() => request("cancel")}>Cancel download</Button>;
-  if (s.kind === "package" || s.kind === "manual") return <Button variant="outline" size="sm" onClick={() => request("notes")}>View release <ArrowSquareOutIcon /></Button>;
+  if ((s.kind === "package" || s.kind === "manual") && s.phase !== "restart") return <Button variant="outline" size="sm" onClick={() => request("notes")}>View release <ArrowSquareOutIcon /></Button>;
   if (s.phase === "available" && s.kind === "user") return <Button size="sm" onClick={() => request("download")}>
     <DownloadSimpleIcon weight="bold" /> {s.error ? "Retry download" : "Download"}</Button>;
   return <Button size="sm" onClick={() => request("install")}><ArrowClockwiseIcon weight="bold" />
