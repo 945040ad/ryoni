@@ -4,9 +4,11 @@ import { Button } from "../ui/button";
 import { emberPlanPage, signInProviders, type CatalogEntry, type HarnessRequest, type HarnessStatus, type SignIn } from "./harness-api";
 
 /** Connect one provider from Settings › Providers: a key, a sign-in, Ember or a local server. */
-export function RyoniConnections({ entry, row, busy, change, call, refresh }: {
+export function RyoniConnections({ entry, row, busy, change, call, refresh, mode }: {
   entry: CatalogEntry; row: HarnessStatus; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;
   call: EngineCall; refresh: () => void;
+  /** a provider with both shows only its plan sign-in, or only its key field */
+  mode?: "plan" | "key";
 }) {
   const provider = entry.id, name = entry.name;
   const [notice, setNotice] = useState("");
@@ -15,8 +17,8 @@ export function RyoniConnections({ entry, row, busy, change, call, refresh }: {
   const localModel = row.models.find(item => item.provider === "local");
   const [host] = useState(() => window.ryoni?.currentEnvironment() ? "the SSH host" : "this computer");
   // a subscription signs in through the browser; one with no key field signs in only
-  const signInLabel = signInProviders[provider] ?? (entry.subscription ? `Sign in with ${entry.subscription}` : undefined);
-  const keyless = !entry.key && !!signInLabel;
+  const signInLabel = mode === "key" ? undefined : signInProviders[provider] ?? (entry.subscription ? `Sign in with ${entry.subscription}` : undefined);
+  const keyless = (mode === "plan" || !entry.key) && !!signInLabel;
   // Ember's key comes from the desktop's Ryoku Account, never from the person
   const ember = provider === "ember";
   const [signin, setSignin] = useState<SignIn>();
@@ -85,8 +87,8 @@ export function RyoniConnections({ entry, row, busy, change, call, refresh }: {
       {signInLabel && <Button size="sm" disabled={busy || waiting} onClick={beginSignIn}>{signInLabel}</Button>}
       {ember && !saved && <Button type="submit" size="sm" disabled={busy}>Use my Ryoku Account</Button>}
       {ember && !saved && <Button size="sm" variant="ghost" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ryoku Ember gives you</Button>}
-      {!keyless && !ember && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{saved ? "Replace key" : "Save key"}</Button>}
-      {entry.signup && !saved && !ember && !local && <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(entry.signup!)}>Get a key</Button>}
+      {!keyless && !ember && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{local ? "Save" : saved ? "Replace key" : "Save key"}</Button>}
+      {entry.signup && !saved && !ember && !local && mode !== "plan" && <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(entry.signup!)}>Get a key</Button>}
       {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Remove</Button>}
     </div>
     {waiting && <div className="ryoni-signin" role="status">

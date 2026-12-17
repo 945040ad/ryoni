@@ -1,5 +1,5 @@
 import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckIcon, CopyIcon, DotsSixVerticalIcon, FireIcon, LightningIcon, XIcon } from "@phosphor-icons/react";
-import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
 import { learnedNames, poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
 import { Button } from "../ui/button";
@@ -78,9 +78,10 @@ export function ModelPool({ call }: { call: EngineCall }) {
     void ask({ op: "pool-order", order });
   }
 
-  const adding = ryoni && <ProviderCatalog call={call} row={ryoni} busy={connecting} change={change} version={(ryoni.connections ?? []).join()}
-    refresh={() => void request({ op: "harnesses" })} />;
-  if (!pool) return <div className="pool">{adding}<div className="pool-loading" role="status">{problem || "Opening the model pool…"}</div></div>;
+  const adding = (freeDoor: ReactNode) => ryoni && <ProviderCatalog call={call} row={ryoni} busy={connecting} change={change} version={(ryoni.connections ?? []).join()}
+    refresh={() => void request({ op: "harnesses" })} freeDoor={freeDoor} door="free" />;
+  // keys and plans can be added even while the pool does not answer
+  if (!pool) return <div className="pool">{adding(<p className="pool-loading" role="status">{problem || "Opening the model pool…"}</p>)}</div>;
   const members = new Map(pool.members.map(member => [member.id, member]));
   offered = new Map(pool.members.map(member => [member.id, member.available]));
   const keyless = pool.members.find(member => catalog.get(member.id)?.keyless && !member.on);
@@ -91,6 +92,22 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const firstReply = pool.log.filter(entry => entry.ok).map(entry => entry.attempts.at(-1)!.ms);
   const typical = firstReply.length ? firstReply.sort((a, b) => a - b)[Math.floor(firstReply.length / 2)] : undefined;
 
+  const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Your providers"}>
+    {tier === "paid" ? <div className="settings-section-heading"><h2>Your providers</h2>
+      <p>What you connected: Ember, plans and keys. Pick any of their models in a chat, or switch one on to back Ryoni Auto and Ryoni Paid.</p></div>
+      : <p className="pool-note">Tried from the top. Drag to change the order. One that fails rests for a while, then comes back.</p>}
+    <ol className="pool-cards">
+      {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={providerOf(member)}
+        remove={member.tier === "paid" ? () => void change({ op: "harness-disconnect", id: "ryoni", provider: member.id }) : undefined}
+        open={open === member.id} toggle={() => setOpen(open === member.id ? undefined : member.id)}
+        first={index === 0} last={index === all.length - 1} served={pulse?.provider === member.id ? pulse.id : undefined}
+        up={() => move(member.id, all[index - 1].id)} down={() => move(member.id, pool.order.indexOf(all[index + 1].id))}
+        drop={from => from !== member.id && members.get(from)?.tier === tier && move(from, member.id)}
+        test={() => void test(member.id)} result={tests[member.id]}
+        change={patch => ask({ op: "pool-set", provider: member.id, ...patch })} />)}
+    </ol>
+  </section>;
+
   return <div className="pool">
     <section className="pool-hero" aria-label="Model pool">
       <div className="pool-hero-copy">
@@ -98,12 +115,12 @@ export function ModelPool({ call }: { call: EngineCall }) {
         <p>Pick <strong>Ryoni Free</strong> in any chat. Ryoni sends each request to the first provider that can take it.
           When one is busy, out of quota or down, the next one answers and the chat never sees the switch.</p>
       </div>
-      <dl className="pool-stats">
+      {pool.totals.requests > 0 && <dl className="pool-stats">
         <div><dt>Requests</dt><dd>{whole.format(pool.totals.requests)}</dd></div>
         <div><dt>Rescued</dt><dd data-good={pool.totals.rescued > 0 || undefined}>{whole.format(pool.totals.rescued)}</dd></div>
         <div><dt>Tokens</dt><dd>{number.format(pool.totals.input + pool.totals.output)}</dd></div>
         <div><dt>First reply</dt><dd>{typical === undefined ? "–" : `${whole.format(typical)} ms`}</dd></div>
-      </dl>
+      </dl>}
       <PoolFlow members={live} pulse={pulse} />
       <div className="pool-model-chips">
         {(Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]).map(([id, item]) => {
@@ -119,11 +136,6 @@ export function ModelPool({ call }: { call: EngineCall }) {
       </div>
       {Object.entries(tests).filter(([id]) => id.startsWith("pool:")).slice(-1).map(([id, result]) => result !== "running" &&
         <TestResult key={id} result={result} />)}
-      {!freeLive.length && <div className="pool-start">
-        {keyless && <Button size="sm" onClick={() => void ask({ op: "pool-set", provider: keyless.id, on: true }).then(() => test(undefined, "free"))}>
-          <LightningIcon weight="fill" /> Start free now, no key</Button>}
-        <p>{keyless ? `Uses ${catalog.get(keyless.id)?.name}, which needs no sign-up. ` : ""}For more room, add free keys from Cerebras and Groq below: each takes a minute and both answer fast.</p>
-      </div>}
     </section>
 
     {problem && <p className="pool-problem" role="alert">{problem}</p>}
@@ -140,30 +152,20 @@ export function ModelPool({ call }: { call: EngineCall }) {
       </div>
     </section>}
 
-    {(["paid", "free"] as const).flatMap(tier => [<section key={tier} className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Your providers"}>
-      <div className="settings-section-heading">
-        <h2>{tier === "free" ? "Free providers" : "Your providers"}</h2>
-        <p>{tier === "free" ? "The free tiers behind Ryoni Free, tried from the top. Drag to change the order. Each one rests for a while after it fails, then comes back."
-          : "Ember, your keys and the plans you signed in with. Pick any of their models in a chat, or switch one on here to back Ryoni Auto and Ryoni Paid. A plan is always called directly by Ryoni with its own client, never through the gateway."}</p>
-      </div>
-      {tier === "paid" && !lane(tier).length && <p className="pool-empty">Nothing connected yet. Add a provider below.</p>}
-      <ol className="pool-cards">
-        {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={providerOf(member)}
-          remove={member.tier === "paid" ? () => void change({ op: "harness-disconnect", id: "ryoni", provider: member.id }) : undefined}
-          open={open === member.id} toggle={() => setOpen(open === member.id ? undefined : member.id)}
-          first={index === 0} last={index === all.length - 1} served={pulse?.provider === member.id ? pulse.id : undefined}
-          up={() => move(member.id, all[index - 1].id)} down={() => move(member.id, pool.order.indexOf(all[index + 1].id))}
-          drop={from => from !== member.id && members.get(from)?.tier === tier && move(from, member.id)}
-          test={() => void test(member.id)} result={tests[member.id]}
-          change={patch => ask({ op: "pool-set", provider: member.id, ...patch })} />)}
-      </ol>
-    </section>, tier === "paid" ? adding : null])}
+    {lane("paid").length > 0 && lanes("paid")}
+    {adding(<>
+      {!freeLive.length && <div className="pool-start">
+        {keyless && <Button size="sm" onClick={() => void ask({ op: "pool-set", provider: keyless.id, on: true }).then(() => test(undefined, "free"))}>
+          <LightningIcon weight="fill" /> Start free now, no key</Button>}
+        <p>{keyless ? `Uses ${catalog.get(keyless.id)?.name}, which needs no sign-up. ` : ""}For more room, add free keys from Cerebras and Groq: each takes a minute and both answer fast.</p>
+      </div>}
+      {lanes("free")}
+    </>)}
 
-    <section className="pool-lane" aria-label="Recent requests">
+    {pool.log.length > 0 && <section className="pool-lane" aria-label="Recent requests">
       <div className="settings-section-heading"><h2>Recent requests</h2><p>What each request tried, newest first. A crossed-out provider was skipped without the chat seeing it.</p></div>
-      {pool.log.length ? <ol className="pool-log">{pool.log.slice(0, 14).map(entry => <PoolLogRow key={entry.id} entry={entry} />)}</ol>
-        : <p className="pool-empty">Nothing yet. Requests appear here as chats use the pool.</p>}
-    </section>
+      <ol className="pool-log">{pool.log.slice(0, 14).map(entry => <PoolLogRow key={entry.id} entry={entry} />)}</ol>
+    </section>}
 
     <Elsewhere pool={pool} />
   </div>;

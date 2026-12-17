@@ -25,7 +25,7 @@ const fixture = `
     }
     if (op === "harness-disconnect") { profiles.delete(provider); window.actions.push([op, id, provider]); }
     if (op === "harness-catalog") return { catalog: [["openai", "OpenAI", true], ["local", "Local server", false]]
-      .map(([id, name, key]) => ({ id, name, key, models: 3, source: "pi", connected: profiles.has(id) })) };
+      .map(([id, name, key]) => ({ id, name, key, models: 3, source: "pi", connected: profiles.has(id), subscription: id === "openai" ? "ChatGPT" : undefined })) };
     if (op === "omp-chat-new") window.actions.push([op, action.harness, model.provider, model.id]);
     if (op === "omp-model-picker") return { ompModelPicker: { rows: action.harness === "ryoni" ? [...profiles.values()] : [], total: profiles.size } };
     const snapshot = { defaultHarness: "omp", harnesses: ["omp", "ryoni", "pi"].map(id => ({
@@ -70,7 +70,16 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         const find = selector => until(() => document.querySelector(selector)).catch(() => { throw Error("Missing " + selector); });
         const submit = () => document.querySelector(".provider-connect form").requestSubmit();
         const tile = name => until(() => [...document.querySelectorAll(".provider-tile")].find(el => el.querySelector("strong")?.textContent === name));
+        const door = name => until(() => [...document.querySelectorAll(".provider-doors [role=radio]")].find(el => el.querySelector("strong")?.textContent === name));
+        // a provider with both a plan and a key shows only the one its door is for
+        (await door("A plan you pay for")).click();
         (await tile("OpenAI")).click();
+        const plan = await find(".provider-connect");
+        if (plan.querySelector('[name="apiKey"]') || !plan.innerText.includes("Sign in")) throw Error("The plan door offered a key field");
+        (await door("API key")).click();
+        await until(() => !document.querySelector(".provider-connect"));
+        (await tile("OpenAI")).click();
+        if ((await find(".provider-connect")).innerText.includes("Sign in")) throw Error("The key door offered a plan sign-in");
         const key = await find('[name="apiKey"][type="password"]');
         const initial = draft.harness;
         draft.choose("ryoni");
@@ -83,7 +92,7 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         if (!draft.ready) throw Error("An old refresh hid the newly connected model");
         const cleared = !key.value && !document.body.innerText.includes("test-only") && !JSON.stringify(sessionStorage).includes("test-only");
         await draft.start();
-        (await tile("Local server")).click();
+        (await door("On this computer")).click();
         (await find('[name="model"]')).value = "example:8b";
         const context = await find('[name="contextWindow"]');
         if (context.value !== "32768") throw Error("Unexpected default context window");
