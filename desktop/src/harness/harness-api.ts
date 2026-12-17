@@ -18,7 +18,11 @@ export interface SignIn { provider: string; state: "waiting" | "done" | "failed"
 export type RyoniProvider = string;
 
 /** An agent added under ACP agents: Ryoni runs its command and speaks the Agent Client Protocol with it. */
-export interface AcpAgent { id: string; name: string; command: string; args: string[]; env?: Record<string, string>; registry?: string }
+export interface AcpAgent {
+  id: string; name: string; command: string; args: string[]; env?: Record<string, string>; registry?: string;
+  /** the models the agent offered when it last opened a session, and the one it starts with */
+  models?: { id: string; name: string }[]; current?: string;
+}
 /** One agent from the public ACP registry, and how it starts on this computer. */
 export interface AcpRegistryEntry {
   id: string; name: string; description?: string; version?: string;

@@ -41,7 +41,7 @@ export function AcpAgents({ call, changed }: { call: EngineCall; changed: () => 
       <p>Agents that speak the Agent Client Protocol run as harnesses here: pick one in any chat under ACP agents. Ryoni asks before they run commands or change files.</p></div>
     {agents?.length ? <ul className="acp-list">{agents.map(agent => <li key={agent.id}>
       <span className="pool-initial" aria-hidden="true">{agent.name.slice(0, 1)}</span>
-      <span><strong>{agent.name}</strong><code>{[agent.command.split("/").at(-1), ...agent.args].join(" ")}</code></span>
+      <span><strong>{agent.name}</strong><code>{[agent.command.split("/").at(-1), ...agent.args].join(" ")}{agent.models?.length ? ` · ${agent.models.length} models` : ""}</code></span>
       <Button size="icon-sm" variant="ghost-muted" aria-label={`Remove ${agent.name}`} disabled={!!busy}
         onClick={() => void act(agent.id, { op: "acp-remove", id: "acp", agent: agent.id }, `${agent.name} removed.`)}><TrashIcon /></Button>
     </li>)}</ul> : agents && <p className="acp-empty">No agents yet.</p>}

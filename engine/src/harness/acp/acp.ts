@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { AcpAgent, AcpRegistryEntry } from "../../../../desktop/src/harness/harness-api";
@@ -78,6 +79,21 @@ async function download(id: string, version: string, item: NonNullable<AcpRegist
   return command;
 }
 
+// Agents list models one of two ways: a "model" config option (OpenCode) or the models field.
+type Offered = { models: { id: string; name: string }[]; current?: string; set?: { configId: string } | "set_model" };
+export function modelsOf(session: Record<string, unknown>): Offered {
+  const option = list(session.configOptions).map(record).find(item => item.category === "model" && item.type === "select");
+  if (option) {
+    // a choice may be a group of choices
+    const flat = list(option.options).map(record).flatMap(item => item.options ? list(item.options).map(record) : [item]);
+    return { models: flat.filter(item => typeof item.value === "string").map(item => ({ id: String(item.value), name: String(item.name ?? item.value) })).slice(0, 300),
+      current: string(option.currentValue), set: { configId: String(option.id) } };
+  }
+  const models = record(session.models);
+  return { models: list(models.availableModels).map(record).filter(item => typeof item.modelId === "string").map(item => ({ id: String(item.modelId), name: String(item.name ?? item.modelId) })).slice(0, 300),
+    current: string(models.currentModelId), set: "set_model" };
+}
+
 /** Adds an agent from the registry, or a command of the person's own, once it answers. */
 export async function addAgent(request: { registry?: string; agent?: Partial<AcpAgent> }): Promise<AcpAgent[]> {
   let agent: AcpAgent;
@@ -93,12 +109,22 @@ export async function addAgent(request: { registry?: string; agent?: Partial<Acp
     agent = { id: `custom-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent"}`, name, command,
       args: list(given.args).map(String).filter(Boolean).slice(0, 40), env: Object.fromEntries(Object.entries(record(given.env)).filter(([key]) => /^[A-Z_][A-Z0-9_]*$/i.test(key)).map(([key, value]) => [key, String(value)])) };
   }
-  // it has to answer before it is listed
-  const client = await connect(agent, process.env.HOME ?? "/", () => undefined, async () => undefined, 180_000);
+  // it has to answer before it is listed; a first session shows its models, when it opens one without a sign-in
+  const scratch = await mkdtemp(join(tmpdir(), "ryoni-acp-"));
+  const client = await connect(agent, scratch, () => undefined, async () => undefined, 180_000).catch(async error => { await rm(scratch, { recursive: true, force: true }); throw error; });
+  const offered = await client.request("session/new", { cwd: scratch, mcpServers: [] }, 60_000).then(modelsOf, () => undefined);
   await client.close();
+  await rm(scratch, { recursive: true, force: true });
+  if (offered?.models.length) Object.assign(agent, { models: offered.models, current: offered.current });
   const agents = [...readAgents().filter(item => item.id !== agent.id), agent];
   await writeAgents(agents);
   return agents;
+}
+async function rememberModels(id: string, offered: Offered) {
+  const agents = readAgents(), agent = agents.find(item => item.id === id);
+  if (!agent || !offered.models.length || JSON.stringify([agent.models, agent.current]) === JSON.stringify([offered.models, offered.current])) return;
+  Object.assign(agent, { models: offered.models, current: offered.current });
+  await writeAgents(agents).catch(() => undefined);
 }
 export async function removeAgent(id: string) {
   const agents = readAgents().filter(item => item.id !== id);
@@ -205,14 +231,26 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     await client.request("authenticate", { methodId: methods[0].id }, 5 * 60_000);
     return client.request(method, params, 120_000);
   });
+  let offered: Offered;
   try {
     if (options.resume && can.loadSession) {
       session = options.resume;
       loading = true;
-      await opened("session/load", { sessionId: session, cwd: options.cwd, mcpServers }).finally(() => { loading = false; });
-    } else session = String((await opened("session/new", { cwd: options.cwd, mcpServers })).sessionId);
+      offered = modelsOf(await opened("session/load", { sessionId: session, cwd: options.cwd, mcpServers }).finally(() => { loading = false; }));
+    } else {
+      const opening = await opened("session/new", { cwd: options.cwd, mcpServers });
+      session = String(opening.sessionId);
+      offered = modelsOf(opening);
+    }
     events.native(session);
   } catch (error) { await client.close(); throw new OmpError(readableFailure(agent.name, (error as Error).message)); }
+  void rememberModels(agent.id, offered);
+  // the model picked in Ryoni, when the agent offers it and is not on it already
+  const wanted = options.model?.id;
+  if (wanted && wanted !== "default" && wanted !== offered.current && offered.models.some(model => model.id === wanted))
+    await (offered.set === "set_model" ? client.request("session/set_model", { sessionId: session, modelId: wanted })
+      : client.request("session/set_config_option", { sessionId: session, configId: offered.set!.configId, value: wanted }))
+      .catch(() => events.status(`${agent.name} kept its own model.`));
 
   let first = !options.resume;
   return {
@@ -235,7 +273,9 @@ async function start(options: HarnessStart, events: HarnessEvents) {
 }
 
 async function probe(): Promise<HarnessProbe> {
-  return { installed: true, models: readAgents().map(agent => ({ provider: agent.id, id: "default", name: agent.name })) };
+  return { installed: true, models: readAgents().flatMap(agent => agent.models?.length
+    ? agent.models.map(model => ({ provider: agent.id, id: model.id, name: model.name, ...(model.id === agent.current ? { default: true } : {}) }))
+    : [{ provider: agent.id, id: "default", name: agent.name }]) };
 }
 
 export const acp: HarnessAdapter = { id: "acp", install: [], probe, start };
