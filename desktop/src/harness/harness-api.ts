@@ -1,8 +1,8 @@
-export const harnessIds = ["ryoni", "omp", "claude", "codex", "opencode", "pi", "little-coder"] as const;
+export const harnessIds = ["ryoni", "omp", "claude", "codex", "opencode", "pi", "little-coder", "acp"] as const;
 export type HarnessId = typeof harnessIds[number];
 
 export const harnessNames: Record<HarnessId, string> = {
-  omp: "OMP", ryoni: "Ryoni", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", pi: "Pi", "little-coder": "little-coder",
+  omp: "OMP", ryoni: "Ryoni", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", pi: "Pi", "little-coder": "little-coder", acp: "ACP agents",
 };
 
 // what the plan behind the Ember provider gives, for people who have no plan yet
@@ -16,6 +16,16 @@ export const signInProviders: Partial<Record<string, string>> = { anthropic: "Si
 export interface SignIn { provider: string; state: "waiting" | "done" | "failed"; url?: string; needsCode?: boolean; message?: string; userCode?: string }
 // any provider in Ryoni's catalog; the names above are the ones Ryoni knew before the catalog
 export type RyoniProvider = string;
+
+/** An agent added under ACP agents: Ryoni runs its command and speaks the Agent Client Protocol with it. */
+export interface AcpAgent { id: string; name: string; command: string; args: string[]; env?: Record<string, string>; registry?: string }
+/** One agent from the public ACP registry, and how it starts on this computer. */
+export interface AcpRegistryEntry {
+  id: string; name: string; description?: string; version?: string;
+  launch?: { command: string; args: string[]; env?: Record<string, string> };
+  /** no command here yet: a checked download comes first */
+  download?: { archive: string; sha256: string; cmd: string; args: string[]; env?: Record<string, string> };
+}
 
 /** One provider Ryoni can answer with, as Settings › Providers lists it. */
 export interface CatalogEntry {
@@ -74,6 +84,9 @@ export type HarnessRequest =
   | { op: "harness-signin-status"; id: "ryoni"; provider: RyoniProvider }
   | { op: "harness-signin-code"; id: "ryoni"; provider: RyoniProvider; code: string }
   | { op: "harness-catalog"; id: "ryoni" }
+  | { op: "acp-agents"; id: "acp" }
+  | { op: "acp-add"; id: "acp"; registry?: string; agent?: { name: string; command: string; args: string[]; env?: Record<string, string> } }
+  | { op: "acp-remove"; id: "acp"; agent: string }
   | { op: "harness-enable"; id: HarnessId; enabled: boolean }
   | { op: "harness-default"; id: HarnessId }
   | { op: "harness-install"; id: HarnessId };
@@ -83,4 +96,6 @@ export interface HarnessReply {
   defaultHarness?: HarnessId;
   signin?: SignIn;
   catalog?: CatalogEntry[];
+  acpAgents?: AcpAgent[];
+  acpRegistry?: AcpRegistryEntry[];
 }

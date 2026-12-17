@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { harnessIds, harnessNames, isHarness, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
+import { harnessIds, harnessNames, isHarness, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
 import { engineHome } from "../paths";
 import type { HarnessAdapter } from "./adapter";
+import { acp, acpRegistry, addAgent, readAgents, removeAgent } from "./acp/acp";
 import { claude } from "./claude/claude";
 import { codex } from "./codex/codex";
 import { defaultHarness, harnessOff, setDefaultHarness, setHarnessOff } from "./chat-state";
@@ -17,7 +18,7 @@ import { agentDir, catalog, changeProvider, emberKey, runtime } from "./ryoni/pr
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 
-const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { ryoni, claude, codex, opencode, pi, "little-coder": littleCoder };
+const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { ryoni, claude, codex, opencode, pi, "little-coder": littleCoder, acp };
 export const harnessAdapter = (id: Exclude<HarnessId, "omp">) => adapters[id];
 
 const file = join(engineHome, "harness-status.json"), fresh = 10 * 60_000;
@@ -50,7 +51,7 @@ function check(id: HarnessId) {
   return task;
 }
 
-const status = (row: Found): HarnessStatus => ({ ...row, enabled: !harnessOff(row.id), ...(row.id === "omp" || row.id === "ryoni" ? {} : { install: `npm install -g ${adapters[row.id].install.join(" ")}`, signIn: adapters[row.id].signIn }) });
+const status = (row: Found): HarnessStatus => ({ ...row, enabled: !harnessOff(row.id), ...(row.id === "omp" || row.id === "ryoni" || row.id === "acp" ? {} : { install: `npm install -g ${adapters[row.id].install.join(" ")}`, signIn: adapters[row.id].signIn }) });
 
 export async function harnesses(refresh = false) {
   return Promise.all(harnessIds.map(async id => {
@@ -74,7 +75,7 @@ export function usableHarness(value: unknown): HarnessId {
 }
 
 const installing = new Map<HarnessId, Promise<void>>();
-function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
+function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
   const running = installing.get(id);
   if (running) return running;
   // In the user's own folder, so it needs no password. Claude Code and OpenCode put their program in place with a script of their own.
@@ -90,6 +91,14 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni">) {
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
   if (request.op === "harness-catalog") return { catalog: await catalog() };
+  // an agent's environment may hold a key: it stays in the engine
+  const shown = (agents: AcpAgent[]) => agents.map(({ env: _env, ...agent }) => agent);
+  if (request.op === "acp-agents") return { acpAgents: shown(readAgents()), acpRegistry: await acpRegistry() };
+  if (request.op === "acp-add" || request.op === "acp-remove") {
+    const acpAgents = request.op === "acp-add" ? await addAgent(request) : await removeAgent(request.agent);
+    await check("acp");
+    return { acpAgents: shown(acpAgents), harnesses: await harnesses(false), defaultHarness: defaultHarness() };
+  }
   if (request.op === "harness-signin") return { signin: await startSignIn(request.provider, () => runtime(), undefined,
     { agentName: "Ryoni", getDeviceId: () => deviceId(join(agentDir, "device-id")) }) };
   if (request.op === "harness-signin-code") signInCode(request.provider, request.code);
@@ -115,10 +124,12 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
   } else if (request.op === "harness-default") {
     usableHarness(request.id);
     if (request.id === "ryoni" && !(await readyModels("ryoni")).length) throw new OmpError("Connect a Ryoni provider first.");
+    if (request.id === "acp" && !(await readyModels("acp")).length) throw new OmpError("Add an ACP agent first.");
     await setDefaultHarness(request.id);
   } else if (request.op === "harness-install") {
     if (request.id === "omp") throw new OmpError("Ryoni installs OMP with its own updates.");
     if (request.id === "ryoni") throw new OmpError("The Ryoni harness is built in.");
+    if (request.id === "acp") throw new OmpError("Add ACP agents one at a time in Settings › Harnesses.");
     await install(request.id);
     await setHarnessOff(request.id, false);
     await check(request.id);

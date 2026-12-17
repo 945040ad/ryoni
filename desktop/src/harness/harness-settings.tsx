@@ -10,6 +10,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
 import { harnessIds, harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
 import { useHarnesses } from "./use-harnesses";
+import { AcpAgents } from "./acp-agents";
 import "./harness-settings.css";
 
 const about: Record<HarnessId, string> = {
@@ -20,6 +21,7 @@ const about: Record<HarnessId, string> = {
   opencode: "Open source, works with any provider.",
   pi: "Small, open source, and works with any provider.",
   "little-coder": "Pi set up for small models that run on this computer.",
+  acp: "Gemini CLI, Goose, Kimi, Qwen Code and any other agent that speaks ACP.",
 };
 
 function Command({ children }: { children: string }) {
@@ -62,9 +64,9 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
         <ChoiceSelect aria-label="New chats use" value={defaultHarness} disabled={!harnesses.length || !!busy}
           onValueChange={id => void run("default", { op: "harness-default", id: id as HarnessId }, "Could not change what new chats use.")}>
           {usable.map(row => {
-            const needsSetup = row.id === "ryoni" && !row.models.length;
+            const needsSetup = (row.id === "ryoni" || row.id === "acp") && !row.models.length;
             return <option key={row.id} value={row.id} disabled={needsSetup}
-              data-detail={needsSetup ? "Add a provider first" : undefined}>{harnessNames[row.id]}</option>;
+              data-detail={needsSetup ? row.id === "acp" ? "Add an agent first" : "Add a provider first" : undefined}>{harnessNames[row.id]}</option>;
           })}
         </ChoiceSelect></div>
     </SettingsGroup>
@@ -95,6 +97,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
         </span>
       </div>)}
     </SettingsGroup>
+    <AcpAgents call={call} changed={() => void request({ op: "harnesses" })} />
     <section className="settings-subsection" aria-labelledby="shared-model-heading">
       <div className="settings-section-heading"><h2 id="shared-model-heading">Default for bots</h2><p>Bots without a model of their own use this one.</p></div>
       <ModelFields call={call} value={shared} change={changeShared} />

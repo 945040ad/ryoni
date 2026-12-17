@@ -26,3 +26,32 @@
   .harness-row > .harness-actions { grid-column: 2; }
   .harness-facts { display: block; margin-inline-start: 0; }
 }
+
+/* ACP agents: the ones added, and the registry to add from */
+.acp-agents { display: grid; gap: 10px; justify-items: start; }
+.acp-agents > * { justify-self: stretch; }
+.acp-agents > .button, .acp-agents > button { justify-self: start; }
+.acp-empty, .acp-notice { color: var(--muted); font-size: 12px; }
+.acp-list { display: grid; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.acp-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.acp-list li + li { border-block-start: 1px solid var(--line); }
+.acp-list li > span:nth-child(2) { display: grid; flex: 1; min-width: 0; }
+.acp-list strong { font-size: 13px; font-weight: 610; }
+.acp-list code { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.acp-list .pool-initial, .acp-registry .pool-initial {
+  display: inline-grid; place-items: center; flex: none; inline-size: 22px; block-size: 22px; border-radius: 999px;
+  background: var(--signal-wash); color: var(--signal); font-size: 11px; font-weight: 700;
+}
+.acp-add { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.acp-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 32px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--muted); }
+.acp-search:focus-within { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); }
+.acp-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font-size: 12.5px; outline: none; }
+.acp-registry { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; max-block-size: 320px; overflow: auto; }
+.acp-registry li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); }
+.acp-registry li > span { display: grid; flex: 1; min-width: 0; }
+.acp-registry strong { font-size: 12.5px; font-weight: 600; }
+.acp-registry small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.acp-custom { display: grid; gap: 8px; padding-block-start: 10px; border-block-start: 1px solid var(--line); }
+.acp-custom > strong { font-size: 12.5px; font-weight: 620; }
+.acp-custom > div { display: flex; gap: 6px; }
+.acp-custom textarea { font-family: var(--mono, monospace); font-size: 12px; }

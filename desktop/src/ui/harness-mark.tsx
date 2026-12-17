@@ -1,4 +1,5 @@
 // The OpenCode and Pi glyphs come from Orca, MIT. See licenses/orca-MIT.txt.
+import { PlugsConnectedIcon } from "@phosphor-icons/react";
 import type { HarnessId } from "../harness/harness-api";
 import { OmpMark } from "./omp-mark";
 import { ProviderMark } from "./provider-mark";
@@ -7,6 +8,7 @@ export function HarnessMark({ harness = "omp", size = 14 }: { harness?: HarnessI
   if (harness === "omp") return <OmpMark size={size} />;
   if (harness === "ryoni") return <span className="ryoni-mark" aria-hidden="true" style={{ width: size, height: size }} />;
   if (harness === "claude" || harness === "codex") return <ProviderMark provider={harness === "claude" ? "anthropic" : "openai"} size={size} />;
+  if (harness === "acp") return <PlugsConnectedIcon aria-hidden="true" size={size} />;
   // little-coder has no logo of its own.
   if (harness === "little-coder") return <span className="provider-initial" aria-hidden="true" style={{ width: size, height: size, fontSize: size * .62 }}>lc</span>;
   return harness === "pi" ? <svg aria-hidden="true" width={size} height={size} viewBox="110 110 580 580" fill="currentColor">
