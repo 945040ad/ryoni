@@ -1,9 +1,10 @@
 // OMP can run in a user session or on an SSH host. Inherit capabilities by
 // name so adding a credential to the engine never exports it to every chat.
+// LIBEI_SOCKET is how OMP's /computer finds the desktop's input server.
 const runtime = [
   "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TEMP", "TMP", "TZ", "LANG", "LANGUAGE",
   "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_TIME", "LC_NUMERIC", "LC_COLLATE", "TERM", "COLORTERM", "NO_COLOR",
-  "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP",
+  "DISPLAY", "WAYLAND_DISPLAY", "LIBEI_SOCKET", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP",
   "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS",
   "XDG_SESSION_TYPE", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "BROWSER", "EDITOR", "VISUAL",
   "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",

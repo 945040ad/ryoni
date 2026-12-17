@@ -428,7 +428,7 @@ test("Infisical uses the configured CONNECT proxy, its CA, and a placeholder on 
 test("OMP keeps profiles, model credentials and desktop sockets while dropping unrelated variables", async () => {
   const { ompEnvironment } = await import("./src/harness/omp/environment");
   const keep = { HOME: "/home/owner", PI_CODING_AGENT_DIR: "/profile", OMP_PROFILE: "user", OPENAI_API_KEY: randomUUID(),
-    HTTPS_PROXY: "http://proxy.example", WAYLAND_DISPLAY: "wayland-0", SSH_AUTH_SOCK: "/socket", PATH: "/bin" };
+    HTTPS_PROXY: "http://proxy.example", WAYLAND_DISPLAY: "wayland-0", LIBEI_SOCKET: "ryoku-eis-0", SSH_AUTH_SOCK: "/socket", PATH: "/bin" };
   assert.deepEqual(ompEnvironment("/project", { ...keep, NODE_OPTIONS: "-r other", COMPOSIO_API_KEY: randomUUID(),
     INFISICAL_TOKEN: randomUUID(), AWS_SECRET_ACCESS_KEY: randomUUID(), PRIVATE_API_KEY: randomUUID(), PWD: "/tmp" }),
     { ...keep, PWD: "/project" });
