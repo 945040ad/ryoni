@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   },
   initialTarget: () => ipcRenderer.invoke("ryoni:initial-target"),
   oniHelper: (action: string, patch?: unknown) => ipcRenderer.invoke("ryoni:oni-helper", action, patch),
+  terminalProwl: (action: string) => ipcRenderer.invoke("ryoni:terminal-prowl", action),
   onTarget: (receive: (target: unknown) => void) => {
     const listener = (_event: IpcRendererEvent, target: unknown) => receive(target);
     ipcRenderer.on("ryoni:target", listener);

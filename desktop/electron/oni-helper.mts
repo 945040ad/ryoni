@@ -1,12 +1,29 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type OniSelection = { harness: "ryoni" | "pi" | "omp"; provider: string; model: string };
 export type OniPreferences = OniSelection & { enabled: boolean; browser: boolean; configured: boolean };
 export type OniChange = { enabled: boolean } | { browser: boolean } | OniSelection;
-export type OniReply = { preferences?: OniPreferences; error?: string };
+// missing: not installed; stopped: its service is off; outdated: too old for Ryoni
+export type OniReply = { preferences?: OniPreferences; error?: string; missing?: boolean; stopped?: boolean; outdated?: boolean };
+
+// Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
+// such as an oni-helper checkout, whose installer builds it.
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const bundled = () => [process.env.RYONI_ONI_HELPER ?? "", join(appRoot, "oni-helper"), join(appRoot, "out/runtime/oni-helper")]
+  .map(folder => folder && join(folder, "install.sh")).find(path => path && existsSync(path));
+export const oniBundled = () => !!bundled();
+
+function setup(action: "install" | "start"): Promise<OniReply> {
+  const installer = bundled();
+  if (action === "install" && !installer) return Promise.resolve({ error: "This copy of Ryoni has no Oni Helper to install. Update Ryoni." });
+  const [file, args] = action === "install" ? ["/bin/sh", [installer!]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
+  return new Promise(resolve => execFile(file, args, { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
+    resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || "Oni Helper did not install." } : {})));
+}
 
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";
 
@@ -21,6 +38,11 @@ function validChange(value: unknown) {
 }
 
 export async function oniHelper(action: unknown, patch?: unknown): Promise<OniReply> {
+  if (action === "install" || action === "start") {
+    if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
+    const done = await setup(action);
+    return done.error ? done : oniHelper("preferences");
+  }
   if (typeof action !== "string" || !["preferences", "configure", "summon"].includes(action) ||
       (action === "configure" ? !validChange(patch) : patch !== undefined)) {
     throw new Error("Invalid Oni Helper request.");
@@ -29,10 +51,10 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
   return new Promise(resolve => {
     const child = execFile(existsSync(installed) ? installed : "oni-helper", [action], { timeout: 14_000, maxBuffer: 65_536 }, (error, stdout, stderr) => {
       if (error) {
-        resolve({ error: error.code === "ENOENT" ? "Install Oni Helper on this computer, then try again."
-          : /usage: oni-helper/i.test(stderr) ? "Update Oni Helper on this computer, then try again."
-          : /start oni-helper\.service/i.test(stderr) ? "Start the Oni Helper service on this computer, then try again."
-          : stderr.trim().replace(/^oni-helper: /, "").slice(0, 300) || "Oni Helper didn’t respond. Try again." });
+        resolve(error.code === "ENOENT" ? { error: "Oni Helper isn’t installed on this computer yet.", missing: true }
+          : /usage: oni-helper/i.test(stderr) ? { error: "This Oni Helper is older than Ryoni.", outdated: true }
+          : /start oni-helper\.service/i.test(stderr) ? { error: "Oni Helper is installed but not running.", stopped: true }
+          : { error: stderr.trim().replace(/^oni-helper: /, "").slice(0, 300) || "Oni Helper didn’t respond. Try again." });
         return;
       }
       if (action === "summon") { resolve({}); return; }
@@ -44,7 +66,7 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
           return;
         }
       } catch { /* Old versions don't return JSON. */ }
-      resolve({ error: "Update Oni Helper on this computer, then try again." });
+      resolve({ error: "This Oni Helper is older than Ryoni.", outdated: true });
     });
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(action === "configure" ? JSON.stringify(patch) : undefined);

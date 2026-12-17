@@ -156,6 +156,7 @@ export function ProwlSettings({ call, project, enabled, change }: {
       <div className="settings-row field"><span>Local engine<small>{available ? `Prowl ${snapshot.version}` : refreshing ? "Checking Prowl…" : overviewFailed ? "Could not read Prowl status" : "Prowl is unavailable on this device"}</small></span>
         <Button size="icon-sm" variant="ghost-muted" aria-label="Refresh Prowl projects" title="Refresh Prowl projects" disabled={refreshing} onClick={() => void refresh(true)}><RotateCw /></Button>
       </div>
+      <TerminalProwl />
     </SettingsGroup>
     <section className="prowl-settings-panel" aria-labelledby="prowl-projects-heading">
       <header><h3 id="prowl-projects-heading">Projects</h3><Button size="compact" variant="ghost-muted" disabled={!available || !!job} onClick={() => void attachFolder()}><FolderOpen /> Attach folder</Button></header>
@@ -230,5 +231,20 @@ export function ProwlSettings({ call, project, enabled, change }: {
       {result && <Result result={result} />}
     </section>
     {!!catalog?.commands && <details className="prowl-native-command-list"><summary>Native command reference</summary><pre>{catalog.commands}</pre></details>}
+  </div>;
+}
+
+// Ryoni carries Prowl for its own agents; the terminal and other agents need the Ryoku app
+function TerminalProwl() {
+  const [state, setState] = useState<{ installed: boolean; ryokuHost: boolean } | "installing" | "failed">();
+  useEffect(() => { void window.ryoni?.terminalProwl("status").then(setState, () => undefined); }, []);
+  if (!state || (typeof state === "object" && !state.installed && !state.ryokuHost)) return null;
+  const installed = typeof state === "object" && state.installed;
+  return <div className="settings-row field"><span>In your terminal<small>{installed ? "The prowl command works in any terminal and for other coding agents."
+    : state === "failed" ? "Prowl did not install. Try again." : "Install the prowl command for the terminal, Claude Code, Codex and other agents."}</small></span>
+    {!installed && <Button size="sm" variant="outline" disabled={state === "installing"} onClick={() => {
+      setState("installing");
+      void window.ryoni?.terminalProwl("install").then(setState, () => setState("failed"));
+    }}>{state === "installing" ? "Installing…" : "Install"}</Button>}
   </div>;
 }

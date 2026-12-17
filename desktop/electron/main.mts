@@ -358,6 +358,14 @@ if (!app.requestSingleInstanceLock()) {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent) throw new Error("Oni Helper request denied.");
     return oniHelper(action, patch);
   });
+  // Prowl for the terminal is the Ryoku app "prowl"; Ryoni's own copy needs nothing installed
+  ipcMain.handle("ryoni:terminal-prowl", async (event, action: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || (action !== "status" && action !== "install")) throw new Error("Prowl request denied.");
+    const ryokuHost = existsSync("/usr/bin/pkexec") && existsSync("/usr/bin/ryoku-host");
+    if (action === "install" && ryokuHost) await new Promise<void>((resolve, reject) =>
+      execFile("/usr/bin/pkexec", ["/usr/bin/ryoku-host", "apps", "ryoku", "install", "prowl"], { maxBuffer: 4 << 20 }, error => error ? reject(new Error("Prowl did not install.")) : resolve()));
+    return { installed: existsSync("/usr/bin/prowl"), ryokuHost };
+  });
   ipcMain.handle("ryoni:engine", async (event, request: { op?: string }) => {
     if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release", "background-check"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
     const reply = await engine(request);

@@ -26,6 +26,18 @@ CGO_ENABLED=1 go -C "$stage/prowl" build -buildvcs=true -p 4 -mod=readonly -tags
   -o "$out/prowl" ./cmd/prowl
 go version -m "$out/prowl" | grep -F "vcs.revision=$revision"
 ln -sf prowl "$out/prowl-agent"
+# Oni Helper, built, with the installer files Settings › Oni Helper runs.
+oni=60be2d2bfdc16b36b6e4be737cbd85fa907cca79
+git init --quiet "$stage/oni"
+git -C "$stage/oni" fetch --quiet --no-tags --depth=1 https://github.com/Ryoku-dev/oni-helper.git "$oni"
+git -C "$stage/oni" checkout --quiet --detach "$oni"
+rm -rf -- "$out/oni-helper"
+mkdir -p "$out/oni-helper/bin" "$out/oni-helper/browser"
+go -C "$stage/oni" build -buildvcs=true -mod=readonly -trimpath -ldflags "-s -w" -o "$out/oni-helper/bin/oni-helper" ./cmd/oni-helper
+go version -m "$out/oni-helper/bin/oni-helper" | grep -F "vcs.revision=$oni"
+cp -a "$stage/oni"/{install.sh,uninstall.sh,LICENSE,packaging,ui} "$out/oni-helper/"
+cp -a "$stage/oni/browser"/{register.py,manifest.chromium.json,manifest.firefox.json,src} "$out/oni-helper/browser/"
+rm -rf -- "$out/oni-helper/ui/tests"
 curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
   https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz -o "$stage/rtk.tar.gz"
 echo "e24a74d05cc66fe7e4eaa31421198314bbb68ad434570141808c58ee2bf4035a  $stage/rtk.tar.gz" | sha256sum -c -

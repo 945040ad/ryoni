@@ -55,10 +55,25 @@ test("Ryoni offers Ember before any provider is connected, and keeps the user's 
   assert.equal(oniChoice({ harnesses: [{ ...ryoni, enabled: false }] }, "ryoni").accepts, undefined);
 });
 
-test("missing helper and pre-settings versions have actionable errors", async () => {
-  assert.match((await oniHelper("preferences")).error!, /install/i);
+test("a missing helper installs from the copy Ryoni carries, then answers", async () => {
+  assert.equal((await oniHelper("preferences")).missing, true);
+  // the bug: Settings said install it and try again, with no way to install
+  const bundle = join(home, "bundle");
+  await mkdir(bundle);
+  const prefs = { enabled: true, browser: false, configured: false, harness: "ryoni", provider: "", model: "" };
+  await writeFile(join(bundle, "oni-helper"), `#!/bin/sh\necho '${JSON.stringify(prefs)}'\n`, { mode: 0o700 });
+  await writeFile(join(bundle, "install.sh"), `/usr/bin/cp "${join(bundle, "oni-helper")}" "${helper}"\n`);
+  process.env.RYONI_ONI_HELPER = bundle;
+  try { assert.deepEqual(await oniHelper("install"), { preferences: prefs }); }
+  finally { delete process.env.RYONI_ONI_HELPER; await rm(helper); }
+  await assert.rejects(oniHelper("install", { enabled: true }));
+});
+
+test("a stopped service and a helper older than Ryoni say so", async () => {
+  await writeFile(helper, "#!/bin/sh\necho 'oni-helper: start oni-helper.service first' >&2; exit 1\n", { mode: 0o700 });
+  assert.equal((await oniHelper("preferences")).stopped, true);
   await writeFile(helper, "#!/bin/sh\necho 'Usage: oni-helper serve'\n", { mode: 0o700 });
-  assert.match((await oniHelper("preferences")).error!, /update/i);
+  assert.equal((await oniHelper("preferences")).outdated, true);
 });
 
 test("reject non-settings actions, incomplete selections and unintended fields before starting a process", async () => {

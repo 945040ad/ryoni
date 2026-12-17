@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, ArrowsClockwiseIcon, ChatTeardropTextIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { OniChange, OniPreferences } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
@@ -22,6 +22,9 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [catalog, setCatalog] = useState<OniCatalog>();
   const [refresh, setRefresh] = useState(0);
   const [open, setOpen] = useState<string>();
+  // what is wrong when there are no preferences: not installed, stopped or too old
+  const [setup, setSetup] = useState<"missing" | "stopped" | "outdated">();
+  const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -30,9 +33,11 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       if (!live) return;
       if (!result?.preferences) {
         setPrefs(undefined);
+        setSetup(result?.missing ? "missing" : result?.stopped ? "stopped" : result?.outdated ? "outdated" : undefined);
         setError(result?.error || "Open the Ryoni desktop app to manage Oni Helper.");
         return;
       }
+      setSetup(undefined);
       setPrefs(result.preferences);
       if (remote) return;
       const { harnesses } = await call({ op: "harnesses", refresh: refresh > 0 }) ?? {};
@@ -72,7 +77,28 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     setRefresh(value => value + 1);
   }
 
-  if (!prefs) return <SettingsGroup><div className="field settings-row">
+  async function install(action: "install" | "start") {
+    setInstalling(true);
+    setError("");
+    const reply = await window.ryoni?.oniHelper(action).catch(() => undefined);
+    setInstalling(false);
+    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); retry(); }
+    else setError(reply?.error || "Oni Helper did not start. Try again.");
+  }
+
+  if (!prefs) return setup ? <section className="oni-setup" aria-labelledby="oni-setup-title">
+    <span className="oni-setup-mark" aria-hidden="true"><ChatTeardropTextIcon size={26} weight="duotone" /></span>
+    <div>
+      <h2 id="oni-setup-title">{setup === "stopped" ? "Oni Helper is installed" : setup === "outdated" ? "Update Oni Helper" : "Add Oni Helper to this computer"}</h2>
+      <p>{setup === "stopped" ? "Start it to ask about any text you select, in any app."
+        : setup === "outdated" ? "This copy is older than Ryoni. Ryoni carries a newer one."
+        : "Select text in any app or browser and ask about it, translate it or rewrite it in place. Press Super + / to open it."}</p>
+      {error && !installing && setup && <p className="oni-setup-note" role="status">{error}</p>}
+    </div>
+    <Button disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
+      {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
+      {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
+  </section> : <SettingsGroup><div className="field settings-row">
     <span role="status">{error || "Checking Oni Helper…"}</span>
     {error && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
   </div></SettingsGroup>;
