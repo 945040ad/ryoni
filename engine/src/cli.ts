@@ -16,13 +16,16 @@ async function connect() {
   catch (error) { if (!disconnected(error)) throw error; }
   if (process.env.RYONI_TUNNEL_SOCKET) throw new Error("The SSH workspace channel is disconnected.");
   await mkdir(runHome, { recursive: true, mode: 0o700 });
-  const handoff = await stat(handoffPath).catch(() => undefined);
-  if ((!handoff || Date.now() - handoff.mtimeMs > 30_000) && !await supervisorStarting()) {
+  const start = async () => {
+    const handoff = await stat(handoffPath).catch(() => undefined);
+    if (handoff && Date.now() - handoff.mtimeMs <= 30_000 || await supervisorStarting()) return;
     const worker = spawn("flock", ["-n", "-o", lockPath, process.execPath, serverEntry], { detached: true, stdio: "ignore" });
     worker.on("error", () => undefined);
     worker.unref();
-  }
+  };
   for (let attempt = 0; attempt < 45; attempt++) {
+    // an engine that just stepped aside for an update holds the lock a moment after its socket goes
+    if (attempt % 8 === 0) await start();
     try { return await engineRequest({ op: "get" }); }
     catch (error) { if (!disconnected(error)) throw error; }
     await wait(120);

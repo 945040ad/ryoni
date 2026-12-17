@@ -17,7 +17,7 @@
     "test:threads": "NODE_PATH=$PWD/node_modules esbuild ../engine/threads.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-threads.test.cjs && node node_modules/.cache/ryoni-threads.test.cjs",
     "test:tools": "NODE_PATH=$PWD/node_modules esbuild ../engine/workspace-tools.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-workspace-tools.test.cjs && node node_modules/.cache/ryoni-workspace-tools.test.cjs",
     "test:voice": "NODE_PATH=$PWD/node_modules esbuild ../engine/voice.test.ts --bundle --platform=node --format=cjs --loader:.svg=text --outfile=node_modules/.cache/ryoni-voice.test.cjs && node node_modules/.cache/ryoni-voice.test.cjs",
-    "test:oni": "node --test oni-helper.test.mts ../engine/oni-helper.test.mjs",
+    "test:oni": "node --test oni-helper.test.mts ../engine/oni-helper.test.mjs ../engine/engine-start.test.mjs",
     "test:native": "node --test ryoku-native.test.mts",
     "test:doctor": "NODE_PATH=$PWD/node_modules esbuild ../engine/doctor.test.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --loader:.svg=text --outfile=node_modules/.cache/ryoni-doctor.test.mjs && node node_modules/.cache/ryoni-doctor.test.mjs",
     "test:show": "NODE_PATH=$PWD/node_modules esbuild ../engine/show-and-secrets.test.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --loader:.svg=text --outfile=node_modules/.cache/ryoni-show.test.mjs && node node_modules/.cache/ryoni-show.test.mjs",
