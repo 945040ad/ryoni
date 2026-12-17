@@ -51,7 +51,7 @@ try {
   await once(server, "listening");
   const catalog = await rpc({ op: "harness-connect", id: "ryoni", provider: "local",
     baseUrl: "http://127.0.0.1:" + server.address().port + "/v1", model: "tiny", contextWindow: 4096 });
-  assert.equal(catalog.defaultHarness, "omp");
+  assert.equal(catalog.defaultHarness, "ryoni");
   const [model] = catalog.harnesses.find(row => row.id === "ryoni").models;
   assert.equal(model.context, 4096);
   const { ompNewChat } = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model });
