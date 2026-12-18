@@ -44,7 +44,7 @@ const sections: SettingsDestination[] = [
   { id: "voice", label: "Voice", icon: MicrophoneIcon, keywords: "microphone dictation speech to text transcription translation project dictionary vocabulary" },
   { id: "environments", label: "Environments", icon: HardDrivesIcon, keywords: "remote SSH devices servers workspaces host port identity" },
   { id: "providers", label: "Providers", icon: FlowArrowIcon, group: "Ryoni", heading: "Ryoni providers",
-    keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
+    keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
     description: "Only Ryoni uses these: one model with every provider behind it. Claude Code, Codex, OpenCode and the other harnesses sign in on their own, under Harnesses." },
   { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Ryoni",
     description: "Ask about selected text without leaving the app you’re using.",

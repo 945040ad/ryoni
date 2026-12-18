@@ -4,6 +4,7 @@ import type { EngineCall } from "../engine-api";
 import { poolCatalog } from "../harness/pool-api";
 import type { CatalogEntry, HarnessRequest, HarnessStatus } from "../harness/harness-api";
 import { RyoniConnections } from "../harness/ryoni-connections";
+import { CustomProviders } from "../harness/custom-providers";
 
 // One question first, how to pay, so free tiers, plans and keys never share a list
 const doors = [
@@ -11,6 +12,7 @@ const doors = [
   ["plan", "A plan you pay for", "Sign in with a monthly plan you already have, like Claude Pro or ChatGPT Plus."],
   ["key", "API key", "Pay the provider for what you use. Paste a key from its website."],
   ["local", "On this computer", "A model server you run yourself, like Ollama or LM Studio."],
+  ["custom", "Custom server", "Any OpenAI-compatible endpoint. Paste its URL and Ryoni fetches its models."],
 ] as const;
 export type Door = typeof doors[number][0];
 const free = new Set(poolCatalog.map(item => item.id));
@@ -52,6 +54,7 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version, fre
         <strong>{label}</strong><small>{about}</small></button>)}
     </div>
     {door === "free" ? freeDoor
+      : door === "custom" ? <div className="provider-connect"><CustomProviders entries={entries ?? []} row={row} busy={busy} change={change} call={call} refresh={refresh} /></div>
       : door === "local" ? local ? <div className="provider-connect">{connect(local)}</div> : <p className="pool-empty">Reading the provider list…</p>
       : <>
         {door === "key" && <label className="provider-search"><MagnifyingGlassIcon aria-hidden="true" />

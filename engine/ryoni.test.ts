@@ -63,6 +63,61 @@ test("Ryoni accepts only local servers and keeps provider keys out of the catalo
   assert.ok(!(await readFile(file, "utf8")).includes(apiKey));
 });
 
+test("Ryoni saves custom OpenAI-compatible providers and fetches their model lists", async t => {
+  const auth: (string | undefined)[] = [];
+  const server = createServer((req, res) => {
+    auth.push(req.headers.authorization);
+    if (req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ id: "beta" }, { id: "alpha" }, { id: "beta" }, { nope: 1 }, "gamma"] }));
+      return;
+    }
+    res.writeHead(req.url === "/gone/models" ? 404 : 401).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const fetched = await harnessRequest({ op: "harness-fetch-models", id: "ryoni", baseUrl: base + "/v1", apiKey: "fixture-only" });
+  assert.deepEqual(fetched.fetchedModels, ["alpha", "beta", "gamma"]);
+  assert.deepEqual(auth, ["Bearer fixture-only"]);
+  await assert.rejects(harnessRequest({ op: "harness-fetch-models", id: "ryoni", baseUrl: base + "/gone" }), /404/);
+  await assert.rejects(harnessRequest({ op: "harness-fetch-models", id: "ryoni", baseUrl: base + "/refused" }), /refused the key/);
+  await assert.rejects(harnessRequest({ op: "harness-fetch-models", id: "ryoni", baseUrl: "not a url" }), /URL/);
+
+  const connect = { op: "harness-connect" as const, id: "ryoni" as const, provider: "custom.acme", name: "Acme", baseUrl: "https://api.acme.dev/v1", models: ["acme-1"] };
+  await assert.rejects(harnessRequest({ ...connect, provider: "custom.UPPER" }), /Choose a Ryoni provider/);
+  await assert.rejects(harnessRequest({ ...connect, provider: "no-such-provider" }), /provider from the list/);
+  await assert.rejects(harnessRequest({ ...connect, baseUrl: "ftp://api.acme.dev" }), /URL/);
+  await assert.rejects(harnessRequest({ ...connect, baseUrl: "https://user@api.acme.dev" }), /URL/);
+  await assert.rejects(harnessRequest({ ...connect, models: [] }), /model ID/i);
+  await assert.rejects(harnessRequest({ ...connect, models: ["two words"] }), /model ID/i);
+  await assert.rejects(harnessRequest({ ...connect, contextWindow: 100 }), /context window/i);
+
+  // a remote URL is fine for a custom provider, unlike the local server
+  const apiKey = "fixture-only-do-not-echo";
+  const status = await harnessRequest({ ...connect, apiKey });
+  const row = status.harnesses?.find(item => item.id === "ryoni");
+  assert.ok(row?.connections?.includes("custom.acme"));
+  assert.ok(row?.models.some(model => model.provider === "custom.acme" && model.id === "acme-1"));
+  assert.ok(!JSON.stringify(status).includes(apiKey));
+  const listed = await harnessRequest({ op: "harness-catalog", id: "ryoni" });
+  const entry = listed.catalog?.find(item => item.id === "custom.acme");
+  assert.ok(entry?.custom && entry.connected && entry.models === 1 && entry.baseUrl === "https://api.acme.dev/v1");
+  assert.ok(!listed.catalog?.some(item => item.id === "custom.acme" && item.key));
+  assert.ok(!JSON.stringify(listed).includes(apiKey));
+
+  // editing without a new key keeps the saved one and replaces the model list
+  const file = join(root, "harness/ryoni/providers.json");
+  await harnessRequest({ ...connect, models: ["acme-1", "acme-2"] });
+  assert.ok((await readFile(file, "utf8")).includes(apiKey));
+  const after = await harnessRequest({ op: "harnesses" });
+  assert.equal(after.harnesses?.find(item => item.id === "ryoni")?.models.filter(model => model.provider === "custom.acme").length, 2);
+  await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider: "custom.acme" });
+  assert.ok(!(await readFile(file, "utf8")).includes(apiKey));
+  assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));
+});
+
 async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: string; args: object })[], contextWindow?: number) {
   const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {

@@ -14,7 +14,7 @@ import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
 import { ryoni } from "./ryoni/ryoni";
-import { agentDir, catalog, changeProvider, emberKey, runtime } from "./ryoni/providers";
+import { agentDir, catalog, changeProvider, emberKey, fetchModels, runtime } from "./ryoni/providers";
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 import { harnessLoginCode, harnessLoginStatus, harnessLogout, loginHarness, opencodeSetup, startHarnessLogin } from "./logins";
@@ -93,6 +93,7 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
   if (request.op === "harness-catalog") return { catalog: await catalog() };
+  if (request.op === "harness-fetch-models") return { fetchedModels: await fetchModels(request.baseUrl, request.apiKey) };
   // an agent's environment may hold a key: it stays in the engine
   const shown = (agents: AcpAgent[]) => agents.map(({ env: _env, ...agent }) => agent);
   if (request.op === "acp-agents") return { acpAgents: shown(readAgents()), acpRegistry: await acpRegistry() };
@@ -134,7 +135,7 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
     if (request.op === "harness-connect" && request.provider === "ember" && !request.apiKey) request = { ...request, apiKey: await emberKey() };
     // a provider is saved only when the catalog has it, so a typo never leaves a dead entry
     const wanted = request.provider;
-    if (request.op === "harness-connect" && !["ember", "local", "charm"].includes(wanted) && !(await catalog()).some(item => item.id === wanted && item.key))
+    if (request.op === "harness-connect" && !["ember", "local", "charm"].includes(wanted) && !wanted.startsWith("custom.") && !(await catalog()).some(item => item.id === wanted && item.key))
       throw new OmpError("Choose a provider from the list.");
     changeProvider(request);
     await checking.get("ryoni");

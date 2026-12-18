@@ -237,3 +237,9 @@
 @media (prefers-reduced-motion: reduce) { .provider-doors button, .provider-tile { transition: none; } }
 .provider-connect .ryoni-connections { font-size: 12.5px; }
 .provider-connect .ryoni-connections > p { color: var(--muted); font-size: 12px; }
+.custom-providers { display: flex; flex-direction: column; gap: 10px; }
+.custom-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.custom-list li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.custom-list-text { display: grid; flex: 1; min-width: 0; }
+.custom-list-text strong { font-size: 12.5px; font-weight: 600; }
+.custom-list-text small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }

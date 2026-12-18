@@ -47,6 +47,9 @@ export interface CatalogEntry {
   signup?: string;
   /** a popular one, shown before searching */
   featured?: boolean;
+  /** a custom OpenAI-compatible endpoint the owner added by URL */
+  custom?: boolean;
+  baseUrl?: string;
   connected: boolean;
   /** signed in with a subscription rather than a key */
   signedIn?: boolean;
@@ -82,8 +85,9 @@ export interface HarnessStatus {
 
 export type HarnessRequest =
   | { op: "harnesses"; refresh?: boolean }
-  | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; contextWindow?: number }
+  | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; models?: string[]; name?: string; contextWindow?: number }
   | { op: "harness-disconnect"; id: "ryoni"; provider: RyoniProvider }
+  | { op: "harness-fetch-models"; id: "ryoni"; baseUrl: string; apiKey?: string }
   // Ryoni's own providers, or Claude Code, Codex and OpenCode through their own sign-in.
   // method: "console" for Claude Code, "key" with a key, or OpenCode's browser sign-in by number
   | { op: "harness-signin"; id: HarnessId; provider: string; method?: string; key?: string }
@@ -110,6 +114,7 @@ export interface HarnessReply {
   defaultHarness?: HarnessId;
   signin?: SignIn;
   catalog?: CatalogEntry[];
+  fetchedModels?: string[];
   acpAgents?: AcpAgent[];
   acpRegistry?: AcpRegistryEntry[];
 }

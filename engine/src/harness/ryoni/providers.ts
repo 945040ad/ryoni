@@ -9,7 +9,7 @@ import { importPiSignIns } from "./signin";
 import { homedir } from "node:os";
 import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
-import { record, string, type Choice, type HarnessProbe } from "../adapter";
+import { record, string, list, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
 import { poolChain, poolConfigured, poolModelsFor, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
 import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
@@ -27,16 +27,37 @@ export const signIns = fileCredentials(credentialsFile);
 const signedIn = (): string[] => { try { return Object.keys(JSON.parse(readFileSync(credentialsFile, "utf8"))); } catch { return []; } };
 type Change = Extract<HarnessRequest, { op: "harness-connect" | "harness-disconnect" }>;
 type Local = { baseUrl: string; model: string; contextWindow: number };
-type Providers = { [id: string]: string | Local | undefined; local?: Local };
+// an OpenAI-compatible endpoint the owner added by URL, under a custom.<slug> id
+export type Custom = { name: string; baseUrl: string; apiKey?: string; models: string[]; contextWindow: number };
+type Providers = { [id: string]: string | Local | Custom | undefined; local?: Local };
 const keyOf = (config: Providers, id: string) => typeof config[id] === "string" ? config[id] as string : undefined;
 // a provider id as pi and models.dev write them; "pool" is the model pool's own page
 const providerId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) && id !== "pool";
+const isCustom = (id: string) => id.startsWith("custom.");
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
 export const providerRevision = () => revision;
 
 function validate(provider: string, value: unknown) {
   if (!providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
+  if (isCustom(provider)) {
+    if (!/^custom\.[a-z0-9][a-z0-9._-]{0,56}$/.test(provider)) throw new OmpError("Use a custom provider ID like custom.my-server.");
+    const { name, baseUrl, apiKey, models, contextWindow = 32768 } = record(value);
+    if (typeof contextWindow !== "number" || !Number.isSafeInteger(contextWindow) || contextWindow < 4096 || contextWindow > 1048576)
+      throw new OmpError("Enter a context window between 4,096 and 1,048,576 tokens.");
+    const url = typeof baseUrl === "string" && baseUrl.length <= 2048 && URL.parse(baseUrl.trim());
+    if (!url || !["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash)
+      throw new OmpError("Enter a complete HTTP or HTTPS base URL, like https://api.example.com/v1.");
+    const shown = string(name)?.trim() || url.hostname;
+    if (!/^[^\x00-\x1f\x7f]{1,80}$/.test(shown)) throw new OmpError("Give the provider a name up to 80 characters.");
+    if (!Array.isArray(models) || !models.length || models.length > 200) throw new OmpError("Add at least one model ID, up to 200.");
+    const ids = [...new Set(models.map(id => typeof id === "string" ? id.trim() : ""))];
+    if (ids.some(id => !/^[^\s\x00-\x1f\x7f]{1,240}$/.test(id))) throw new OmpError("Enter model IDs without spaces, up to 240 characters each.");
+    const key = string(apiKey)?.trim();
+    if (key && !/^[!-~]{6,8192}$/.test(key)) throw new OmpError("Enter a valid API key.");
+    if (key) rememberSecret(key);
+    return { name: shown, baseUrl: url.href.replace(/\/+$/, ""), models: ids, contextWindow, ...(key ? { apiKey: key } : {}) } as Custom;
+  }
   if (provider === "local") {
     const { baseUrl, model, contextWindow = 32768 } = record(value);
     if (typeof contextWindow !== "number" || !Number.isSafeInteger(contextWindow) || contextWindow < 4096 || contextWindow > 1048576)
@@ -73,7 +94,17 @@ export function changeProvider(request: Change) {
     void signIns.delete(provider);
   }
   // Ember is only marked on; its key stays in the desktop's keyring (see accountKey)
-  else (config as Record<string, unknown>)[provider] = provider === "ember" ? "account" : validate(provider, provider === "local" ? request : string(request.apiKey)?.trim());
+  else if (provider === "ember") (config as Record<string, unknown>)[provider] = "account";
+  else {
+    const value = validate(provider, isCustom(provider) || provider === "local" ? request : string(request.apiKey)?.trim());
+    // editing a custom provider without a new key keeps the one already saved
+    if (isCustom(provider) && typeof value === "object") {
+      const custom = value as Custom;
+      const previous = config[provider];
+      if (!custom.apiKey && previous && typeof previous === "object" && "apiKey" in previous && previous.apiKey) custom.apiKey = previous.apiKey;
+    }
+    (config as Record<string, unknown>)[provider] = value;
+  }
   if (provider === "ember") cached = undefined;
   const tmp = file + "." + randomUUID();
   try {
@@ -169,7 +200,40 @@ export async function runtime(config: Providers = readProviders()) {
       models: [{ id: model, name: model, input: ["text"], reasoning: false, contextWindow, maxTokens: Math.min(4096, Math.floor(contextWindow / 8)),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   }
+  for (const [id, value] of Object.entries(config)) {
+    if (!isCustom(id) || !value || typeof value !== "object") continue;
+    const custom = value as Custom;
+    models.registerProvider(id, { baseUrl: custom.baseUrl, api: "openai-completions", apiKey: custom.apiKey ?? "ryoni-custom",
+      models: custom.models.map(modelId => ({ id: modelId, name: modelId, input: ["text"], reasoning: false, contextWindow: custom.contextWindow,
+        maxTokens: Math.min(16_384, Math.floor(custom.contextWindow / 2)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })) });
+  }
   return models;
+}
+
+/** Ask an OpenAI-compatible server which models it serves, for the custom provider form. */
+export async function fetchModels(baseUrl: unknown, apiKey?: unknown): Promise<string[]> {
+  const url = typeof baseUrl === "string" && baseUrl.trim().length <= 2048 && URL.parse(baseUrl.trim());
+  if (!url || !["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash)
+    throw new OmpError("Enter a complete HTTP or HTTPS base URL first.");
+  const key = string(apiKey)?.trim();
+  if (key) rememberSecret(key);
+  let reply: Response;
+  try {
+    reply = await fetch(url.href.replace(/\/+$/, "") + "/models", { headers: key ? { authorization: `Bearer ${key}` } : undefined, signal: AbortSignal.timeout(20_000) });
+  } catch { throw new OmpError("Could not reach the server. Check the URL and that it is running."); }
+  if (reply.status === 401 || reply.status === 403) throw new OmpError("The server refused the key. Check the API key.");
+  if (!reply.ok) throw new OmpError(`The server answered ${reply.status} for /models. Type the model IDs instead.`);
+  let body: unknown;
+  try {
+    const text = await reply.text();
+    if (text.length > 4_000_000) throw new Error();
+    body = JSON.parse(text);
+  } catch { throw new OmpError("The server did not answer with a model list. Type the model IDs instead."); }
+  const items = list(record(body).data).length ? list(record(body).data) : list(record(body).models);
+  const ids = [...new Set(items.map(item => typeof item === "string" ? item.trim() : string(record(item).id)?.trim())
+    .filter((id): id is string => !!id && /^[^\s\x00-\x1f\x7f]{1,240}$/.test(id)))].sort();
+  if (!ids.length) throw new OmpError("The server listed no models. Type the model IDs instead.");
+  return ids.slice(0, 400);
 }
 
 // the model a provider opens with; any other starts at its newest
@@ -183,7 +247,7 @@ const gatewayBase: Record<string, string> = { anthropic: "https://api.anthropic.
   openai: "https://api.openai.com/v1", mistral: "https://api.mistral.ai/v1", xai: "https://api.x.ai/v1" };
 function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers, ember: boolean) {
   const subscribed = new Set(signedIn());
-  const ids = [...new Set([...providerIds(config), ...subscribed])].filter(id => id !== "local" && id !== "pool" && (id !== "ember" || ember));
+  const ids = [...new Set([...providerIds(config), ...subscribed])].filter(id => id !== "local" && id !== "pool" && !isCustom(id) && (id !== "ember" || ember));
   setPaid(ids.map(id => {
     const listed = models.getModels(id), first = preferred[id];
     const sorted = newestFirst(listed).sort((a, b) => Number(b.id === first) - Number(a.id === first));
@@ -205,10 +269,14 @@ export async function catalog(): Promise<CatalogEntry[]> {
     ({ id, name, connected: id in config || subscribed.has(id), signedIn: subscribed.has(id) || undefined, featured: featured.has(id) || undefined, signup: signup[id], ...rest });
   return [
     entry("ember", "Ryoku Ember", { key: false, models: 1, source: "ryoni", featured: true, connected: !!config.ember }),
-    ...models.getProviders().filter(item => !needsMore.has(item.id) && !freeTwin[item.id] && item.id !== "pool" && item.id !== "ember" && item.id !== "local")
+    ...models.getProviders().filter(item => !needsMore.has(item.id) && !freeTwin[item.id] && item.id !== "pool" && item.id !== "ember" && item.id !== "local" && !isCustom(item.id))
       .map(item => entry(item.id, item.name, { key: !!item.auth?.apiKey, subscription: item.auth?.oauth?.isSubscription ? item.auth.oauth.name : undefined,
         models: models.getModels(item.id).length, source: "pi" })),
     ...extraProviders(piIds).map(item => entry(item.id, item.name, { key: true, models: item.models.length, source: "models.dev", signup: item.doc })),
+    ...providerIds(config).filter(isCustom).map(id => {
+      const custom = config[id] as Custom;
+      return entry(id, custom.name, { key: false, models: custom.models.length, source: "ryoni", custom: true, baseUrl: custom.baseUrl });
+    }),
     entry("local", "Local server", { key: false, models: config.local ? 1 : 0, source: "ryoni", featured: true }),
   ];
 }
