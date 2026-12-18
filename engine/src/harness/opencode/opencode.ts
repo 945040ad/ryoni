@@ -40,15 +40,18 @@ export async function serve(cwd: string, config: Record<string, unknown>, extra:
     void done.then(() => { clearTimeout(timer); reject(new OmpError(failure ?? `${name} closed while starting.`)); });
   }).catch(async error => { await close(); throw error; });
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
+  // OpenCode 2 moved its API under /api and wraps replies in {data}; 1.x answers at the root
+  const v2 = await fetch(address + "/api/config", { headers: { authorization }, signal: AbortSignal.timeout(5_000) })
+    .then(reply => reply.ok && (reply.headers.get("content-type") ?? "").includes("json")).catch(() => false);
   async function api(path: string, body?: unknown, method = body === undefined ? "GET" : "POST", timeout = 45_000): Promise<unknown> {
-    const response = await fetch(address + path, { method, headers: { authorization, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    const response = await fetch(address + (v2 ? "/api" : "") + path, { method, headers: { authorization, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(timeout)]) });
     const reply = await response.text();
-    if (!response.ok) throw new OmpError(readableFailure(name, string(record(record(safe(reply)).data).message) ?? `HTTP ${response.status}`));
+    if (!response.ok) throw new OmpError(readableFailure(name, string(record(record(safe(reply)).data).message) ?? string(record(record(safe(reply)).error).message) ?? `HTTP ${response.status}`));
     return safe(reply);
   }
   async function events(receive: (event: Record<string, unknown>) => void) {
-    const response = await fetch(`${address}/event`, { headers: { authorization }, signal: stopped.signal });
+    const response = await fetch(address + (v2 ? "/api" : "") + "/event", { headers: { authorization }, signal: stopped.signal });
     if (!response.body) throw new OmpError(`${name} closed unexpectedly.`);
     void (async () => {
       let rest = "";
@@ -60,7 +63,7 @@ export async function serve(cwd: string, config: Record<string, unknown>, extra:
       }
     })().catch(() => undefined).finally(() => { if (!over) void close(); });
   }
-  return { pid: child.pid, api, events, close };
+  return { pid: child.pid, api, events, close, v2 };
 }
 
 function safe(value: string): unknown { try { return parseMasked(value); } catch { return undefined; } }
@@ -72,6 +75,26 @@ async function probe(): Promise<HarnessProbe> {
   try {
     const server = await serve(homedir(), {}, {}, () => undefined);
     try {
+      if (server.v2) {
+        // 2.x fills its model catalog a few seconds after the server starts; wait for it rather than report none
+        let rows: Record<string, unknown>[] = [];
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          rows = list(record(await server.api("/model")).data).map(record);
+          if (rows.length || Date.now() > deadline) break;
+          await wait(500);
+        }
+        const def = record(record(await server.api("/model/default").catch(() => ({}))).data);
+        const current = string(def.providerID) ? `${def.providerID}/${def.modelID ?? def.id}` : undefined;
+        const models = rows.filter(row => row.type === "chat" && row.status !== "deprecated" && row.enabled !== false && record(row.capabilities).tools !== false)
+          .map(row => ({ provider: String(row.providerID), id: String(row.modelID ?? row.id), name: string(row.name), context: count(record(row.limit).context) || undefined,
+            efforts: list(row.variants).map(record).flatMap(variant => string(variant.id) ?? []),
+            default: current ? current === `${row.providerID}/${row.modelID ?? row.id}` : false }));
+        if (models.length) return { installed: true, version, signedIn: true, models };
+        const connected = list(record(await server.api("/provider").catch(() => ({}))).data).map(record).flatMap(row => string(row.id) ?? []);
+        return { installed: true, version, signedIn: false, models, problem: connected.length
+          ? `OpenCode is signed in to ${connected.join(", ")} but offers no models that can use tools.` : "OpenCode has no providers yet." };
+      }
       const { providers, default: defaults } = record(await server.api("/config/providers"));
       const current = string(record(await server.api("/config")).model);
       const models = list(providers).map(record).flatMap(provider => Object.values(record(provider.models)).map(record).filter(row => row.status !== "deprecated" && record(row.capabilities).toolcall !== false).map(row => ({
@@ -87,6 +110,10 @@ async function probe(): Promise<HarnessProbe> {
 
 const names: Record<string, string> = { patch: "edit", apply_patch: "edit", multiedit: "edit", glob: "find", list: "ls", websearch: "web_search", webfetch: "fetch", todowrite: "todo", todoread: "todo" };
 const args = (input: Record<string, unknown>) => input.filePath ? { ...input, path: input.filePath } : input.description && input.prompt ? { ...input, task: input.description } : input;
+const modelRef = (model: { provider: string; id: string }, effort?: string) => ({ providerID: model.provider, id: model.id, ...(effort ? { variant: effort } : {}) });
+// OpenCode 2 reports tool output as typed content parts instead of one string
+const toolContent = (rows: unknown[]): ToolContent[] => rows.map(record).flatMap(part => part.type === "text" ? text(String(part.text ?? ""))
+  : part.type === "file" ? (() => { const image = chatImageBlock({ mimeType: String(part.mime), data: String(part.uri).replace(/^data:[^,]*,/, "") }, maxToolImageBytes); return image ? [image] : []; })() : []);
 
 async function start(options: HarnessStart, events: HarnessEvents) {
   const bare = options.builtins !== "all", agent = bare || options.persona ? "ryoni" : undefined;
@@ -166,9 +193,76 @@ async function start(options: HarnessStart, events: HarnessEvents) {
       case "session.idle": if (active) { active = false; events.end(aborted ? { aborted } : failure !== undefined ? { error: failure } : {}); failure = undefined; aborted = false; }
     }
   }
+  // OpenCode 2: explicit text/reasoning/tool events instead of message parts, and forms instead of questions
+  const toolNames = new Map<string, string>();
+  async function permit2(request: Record<string, unknown>) {
+    const action = String(request.action);
+    const detail = string(record(request.metadata).command) ?? list(request.resources).map(String).join("\n");
+    const decision = await events.approve({ title: names[action] ?? action, detail });
+    answer(`/session/${session}/permission/${request.id}/reply`, { decision: decision === "deny" ? "reject" : decision });
+  }
+  async function form2(form: Record<string, unknown>) {
+    const fields = list(form.fields).map(record).filter(field => !field.hidden);
+    const optionsOf = (field: Record<string, unknown>) => list(field.options).map(record);
+    const asked = fields.map((field, index) => ({ id: String(index), question: String(field.title ?? field.key), multi: field.type === "multiselect",
+      options: optionsOf(field).map(option => ({ label: String(option.label ?? option.value), description: string(option.description) })) }));
+    const answers = await events.ask(String(form.title ?? "OpenCode has a question"), asked);
+    if (!answers) return answer(`/session/${session}/form/${form.id}/reply`, { answer: {} });
+    const value: Record<string, unknown> = {};
+    fields.forEach((field, index) => {
+      const given = answers.find(item => item.id === String(index));
+      if (!given) return;
+      const options = optionsOf(field);
+      const chosen = (given.selectedOptions ?? []).map(label => options.find(option => String(option.label ?? option.value) === label)?.value ?? label).map(String);
+      if (field.type === "multiselect") value[String(field.key)] = chosen;
+      else if (field.type === "boolean") value[String(field.key)] = chosen.includes("true") || given.customInput === "true";
+      else value[String(field.key)] = given.customInput ?? chosen[0] ?? "";
+    });
+    answer(`/session/${session}/form/${form.id}/reply`, { answer: value });
+  }
+  function receive2(event: Record<string, unknown>) {
+    const data = record(event.data);
+    if (!session || data.sessionID !== session) return;
+    const key = `${data.assistantMessageID}:${data.ordinal}`;
+    switch (event.type) {
+      case "session.text.delta": events.delta("text", key, String(data.delta)); return;
+      case "session.reasoning.delta": events.delta("thinking", key, String(data.delta)); return;
+      case "session.tool.input.started": toolNames.set(String(data.id), String(data.name)); return;
+      case "session.tool.called": {
+        const id = String(data.id), tool = toolNames.get(id) ?? "tool";
+        events.toolStart({ id, name: names[tool] ?? tool, args: args(record(data.input)) });
+        return;
+      }
+      case "session.tool.progress": { const output = string(record(data.metadata).output); if (output) events.toolUpdate(String(data.id), output); return; }
+      case "session.tool.success": events.toolEnd(String(data.id), { content: toolContent(list(data.content)) }); return;
+      case "session.tool.failed": events.toolEnd(String(data.id), { content: text(String(record(data.error).message ?? "The tool failed.")), isError: true }); return;
+      case "session.step.ended": {
+        const tokens = record(data.tokens), cache = record(tokens.cache);
+        const used = { input: count(tokens.input) ?? 0, output: (count(tokens.output) ?? 0) + (count(tokens.reasoning) ?? 0), cacheRead: count(cache.read) ?? 0, cacheWrite: count(cache.write) ?? 0 };
+        events.usage({ ...used, cost: count(data.cost), context: used.input + used.output + used.cacheRead + used.cacheWrite });
+        return;
+      }
+      case "session.retry.scheduled": events.status(retrying(name, string(record(data.error).message))); return;
+      case "session.compaction.started": events.status("OpenCode shortened its memory of this chat."); return;
+      case "session.execution.interrupted":
+        if (data.reason === "user") aborted = true; else failure = "OpenCode stopped.";
+        if (active) { active = false; events.end(aborted ? { aborted } : { error: failure }); failure = undefined; aborted = false; }
+        return;
+      case "session.execution.failed":
+        // a failed execution never goes idle; end the turn here so the chat does not hang
+        failure = string(record(data.error).message) ?? string(record(data.error).type) ?? "";
+        if (active) { active = false; events.end({ error: failure }); failure = undefined; }
+        return;
+      case "session.step.failed": failure = string(record(data.error).message) ?? string(record(data.error).type) ?? ""; return;
+      case "session.idle": if (active) { active = false; events.end(aborted ? { aborted } : failure !== undefined ? { error: failure } : {}); failure = undefined; aborted = false; } return;
+      case "permission.asked": void permit2(data); return;
+      case "form.created": void form2(record(data.form)); return;
+    }
+  }
   // A part says what it is once, when it opens. Its text follows without saying so again.
   const thoughts = new Set<string>();
   const watch = (event: Record<string, unknown>) => {
+    if (server.v2) return receive2(event);
     const opened = record(record(event.properties).part);
     if (event.type === "message.part.updated" && opened.type === "reasoning") thoughts.add(String(opened.id));
     receive(event);
@@ -177,15 +271,26 @@ async function start(options: HarnessStart, events: HarnessEvents) {
   try {
     await server.events(watch);
     if (options.resume) await server.api(`/session/${options.resume}`);
+    else if (server.v2) session = String(record(record(await server.api("/session", { title: "Ryoni", ...(agent ? { agent } : {}), ...(options.model ? { model: modelRef(options.model, options.effort) } : {}) })).data).id);
     else session = String(record(await server.api("/session", { title: "Ryoni" })).id);
     events.native(session);
-    void server.api("/command").then(rows => events.commands(list(rows).map(record).flatMap(row => string(row.name) ? [{ name: String(row.name), description: string(row.description)?.slice(0, 250), source: name }] : []))).catch(() => undefined);
-  } catch (error) { await server.close(); throw error instanceof OmpError ? error : new OmpError(readableFailure(name)); }
+    void server.api("/command").then(rows => events.commands(list(server.v2 ? record(rows).data : rows).map(record).flatMap(row => string(row.name) ? [{ name: String(row.name), description: string(row.description)?.slice(0, 250), source: name }] : []))).catch(() => undefined);
+  } catch (error) { await server.close(); throw error instanceof OmpError ? error : new OmpError(readableFailure(name, string((error as Error)?.message) ?? "")); }
 
   async function post(said: string, images: { mimeType: string; data: string }[]) {
     const command = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(said.trim());
-    const choice = options.model && { providerID: options.model.provider, modelID: options.model.id };
     active = true;
+    if (server.v2) {
+      // 2.x takes the model on the session, not on each prompt
+      if (options.model) await server.api(`/session/${session}/model`, { model: modelRef(options.model, options.effort) }).catch(() => undefined);
+      if (command) {
+        void server.api(`/session/${session}/command`, { name: command[1], text: command[2] ?? "" }).catch(() => undefined);
+        return;
+      }
+      await server.api(`/session/${session}/prompt`, { text: said, files: images.map(image => ({ uri: `data:${image.mimeType};base64,${image.data}` })) });
+      return;
+    }
+    const choice = options.model && { providerID: options.model.provider, modelID: options.model.id };
     if (command) {
       // This one answers only when the turn is over, and the events already report it.
       void server.api(`/session/${session}/command`, { command: command[1], arguments: command[2] ?? "", ...(agent ? { agent } : {}), ...(options.model ? { model: `${options.model.provider}/${options.model.id}` } : {}) }).catch(() => undefined);
@@ -198,9 +303,9 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     pid: server.pid,
     send: post,
     async steer(said: string) { await post(said, []); },
-    async interrupt() { await server.api(`/session/${session}/abort`, {}); },
+    async interrupt() { await server.api(`/session/${session}/${server.v2 ? "interrupt" : "abort"}`, {}); },
     close: () => server.close(),
   };
 }
 
-export const opencode: HarnessAdapter = { id: "opencode", command: "opencode", install: ["opencode-ai"], signIn: "opencode auth login", probe, start };
+export const opencode: HarnessAdapter = { id: "opencode", command: "opencode", install: ["@opencode/cli"], signIn: "opencode auth login", probe, start };

@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import type { HarnessSetup } from "../../../desktop/src/harness/harness-api";
 import { list, record, string } from "./adapter";
 import { OmpError } from "./omp/client";
@@ -75,6 +76,48 @@ async function opencodeLogin(provider: string, method: string, key?: string): Pr
   const flow = begin(flowKey, () => void server.close());
   const finish = () => { flow.state = "done"; flow.code = undefined; void server.close(); };
   try {
+    if (server.v2) {
+      if (method === "key") {
+        if (!key || !/^[!-~]{6,8192}$/.test(key)) throw new OmpError("Paste the whole API key.");
+        await server.api(`/integration/${provider}/connect/key`, { key });
+        finish();
+        return view(flow);
+      }
+      const index = Number(method);
+      const integration = list(record(await server.api("/integration")).data).map(record).find(row => row.id === provider);
+      const way = list(integration?.methods).map(record).filter(item => item.type === "oauth")[index];
+      if (!Number.isInteger(index) || !way) throw new OmpError("OpenCode has no such sign-in for this provider.");
+      // the usual answer to each question it asks first, as OpenCode's own picker would preselect
+      const answer: Record<string, unknown> = {};
+      for (const field of list(way.form).map(record)) {
+        const first = string(record(list(field.options)[0]).value);
+        if (first) answer[String(field.key)] = first;
+        else if (field.required) throw new OmpError("This sign-in needs an answer Ryoni cannot give. Use an API key instead.");
+      }
+      const started = record(record(await server.api(`/integration/${provider}/connect/oauth`, { methodID: way.id, answer })).data);
+      const attempt = String(started.attemptID);
+      flow.url = string(started.url);
+      flow.userCode = deviceCode(string(started.instructions) ?? "");
+      if (!flow.userCode && string(started.instructions)) flow.message = string(started.instructions);
+      if (started.mode === "code") {
+        flow.needsCode = true;
+        flow.code = value => void server.api(`/integration/${provider}/connect/oauth/${attempt}/complete`, { code: value }, "POST", 15 * 60_000)
+          .then(finish, (error: Error) => { if (flow.state === "waiting") fail(flow, error instanceof OmpError ? error.message : "Sign-in did not finish."); });
+      } else {
+        // auto: OpenCode watches the provider itself; the attempt settles when the browser sign-in lands
+        void (async () => {
+          const deadline = Date.now() + 15 * 60_000;
+          while (flow.state === "waiting" && Date.now() < deadline) {
+            const status = string(record(record(await server.api(`/integration/${provider}/connect/oauth/${attempt}`).catch(() => ({}))).data).status);
+            if (status === "complete") return finish();
+            if (status && status !== "pending") return fail(flow, `Sign-in did not finish (${status}).`);
+            await wait(2000);
+          }
+          if (flow.state === "waiting") fail(flow, "Sign-in did not finish.");
+        })();
+      }
+      return view(flow);
+    }
     if (method === "key") {
       if (!key || !/^[!-~]{6,8192}$/.test(key)) throw new OmpError("Paste the whole API key.");
       await server.api(`/auth/${provider}`, { type: "api", key }, "PUT");
@@ -137,7 +180,12 @@ export async function harnessLogout(id: LoginHarness, provider?: string) {
   else {
     if (!provider || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(provider)) throw new OmpError("Choose a provider.");
     const server = await serve(homedir(), {}, {}, () => undefined);
-    try { await server.api(`/auth/${provider}`, undefined, "DELETE"); } finally { await server.close(); }
+    try {
+      if (server.v2) {
+        const creds = list(record(await server.api("/credential")).data).map(record).filter(row => row.integrationID === provider);
+        for (const cred of creds) await server.api(`/credential/${cred.id}`, undefined, "DELETE");
+      } else await server.api(`/auth/${provider}`, undefined, "DELETE");
+    } finally { await server.close(); }
   }
 }
 
@@ -148,6 +196,20 @@ const featured = ["opencode", "opencode-go", "anthropic", "openai", "github-copi
 export async function opencodeSetup(): Promise<HarnessSetup> {
   const server = await serve(homedir(), {}, {}, () => undefined);
   try {
+    if (server.v2) {
+      const [integrations, credentials] = await Promise.all([
+        server.api("/integration").then(reply => list(record(reply).data).map(record)),
+        server.api("/credential").then(reply => list(record(reply).data).map(record))]);
+      const saved = credentials.map(row => String(row.integrationID));
+      const rank = (id: string) => saved.includes(id) ? -1 : featured.includes(id) ? featured.indexOf(id) : featured.length;
+      const providers = integrations.flatMap(row => {
+        const id = string(row.id);
+        if (!id) return [];
+        const browser = list(row.methods).map(record).filter(way => way.type === "oauth").map((way, index) => ({ index, label: string(way.label) ?? "Sign in" }));
+        return [{ id, name: string(row.name) ?? id, saved: saved.includes(id), connected: list(row.connections).length > 0, browser }];
+      }).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
+      return { providers };
+    }
     const [catalog, ways] = await Promise.all([server.api("/provider").then(record), server.api("/provider/auth").then(record)]);
     // only the names of what is saved, never a key
     let saved: string[] = [];
