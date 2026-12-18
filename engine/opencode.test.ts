@@ -59,10 +59,15 @@ const server = http.createServer((req, res) => {
     if (url === "/api/session" && req.method === "POST") return send({ data: { id: "s2" } });
     if (url === "/api/command") return send({ data: [{ name: "review", description: "Review" }] });
     if (url === "/api/session/s2/prompt") {
-      const fail = /fail/.test(JSON.parse(body).text ?? "");
+      const text = JSON.parse(body).text ?? "";
+      const fail = /fail please/.test(text), stepFail = /step fail/.test(text);
       setTimeout(() => emit({ type: "permission.asked", data: { id: "perm1", sessionID: "s2", action: "bash", resources: ["ls"], metadata: { command: "ls" } } }), 30);
       setTimeout(() => {
         if (fail) return emit({ type: "session.execution.failed", data: { sessionID: "s2", error: { type: "provider.free-limit", message: "Free usage limit reached." } } });
+        if (stepFail) {
+          emit({ type: "session.step.failed", data: { sessionID: "s2", error: { message: "The model refused." } } });
+          return emit({ type: "session.execution.succeeded", data: { sessionID: "s2" } });
+        }
         emit({ type: "session.text.delta", data: { sessionID: "s2", assistantMessageID: "a1", ordinal: 0, delta: "Hello " } });
         emit({ type: "session.text.delta", data: { sessionID: "s2", assistantMessageID: "a1", ordinal: 0, delta: "from v2" } });
         emit({ type: "session.tool.input.started", data: { sessionID: "s2", assistantMessageID: "a1", id: "c1", name: "bash" } });
@@ -70,7 +75,8 @@ const server = http.createServer((req, res) => {
         emit({ type: "session.tool.success", data: { sessionID: "s2", assistantMessageID: "a1", id: "c1", content: [{ type: "text", text: "file.txt" }], executed: true } });
         emit({ type: "form.created", data: { sessionID: "s2", form: { id: "form1", sessionID: "s2", title: "Pick", fields: [{ key: "pick", type: "multiselect", title: "Pick one", options: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }] }] } } });
         emit({ type: "session.step.ended", data: { sessionID: "s2", assistantMessageID: "a1", tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.01 } });
-        emit({ type: "session.idle", data: { sessionID: "s2" } });
+        // real 2.x ends a run with session.execution.succeeded and never sends session.idle
+        emit({ type: "session.execution.succeeded", data: { sessionID: "s2" } });
       }, 120);
       return send({ data: {} });
     }
@@ -158,6 +164,14 @@ test("OpenCode 1 and 2 both list their models and run a chat to the end", async 
       await again.ended;
       assert.deepEqual(again.seen.ends, [{ error: "Free usage limit reached." }]);
       await run2.close();
+
+      // a failed step still shows its error when the run then ends as succeeded
+      const third = collector();
+      const run3 = await opencode.start(start, third.events);
+      await run3.send("step fail", []);
+      await third.ended;
+      assert.deepEqual(third.seen.ends, [{ error: "The model refused." }]);
+      await run3.close();
     }
   }
 });

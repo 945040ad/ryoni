@@ -249,11 +249,12 @@ async function start(options: HarnessStart, events: HarnessEvents) {
         if (active) { active = false; events.end(aborted ? { aborted } : { error: failure }); failure = undefined; aborted = false; }
         return;
       case "session.execution.failed":
-        // a failed execution never goes idle; end the turn here so the chat does not hang
+        // 2.x ends every run with a session.execution.* event and sends no idle after it
         failure = string(record(data.error).message) ?? string(record(data.error).type) ?? "";
         if (active) { active = false; events.end({ error: failure }); failure = undefined; }
         return;
       case "session.step.failed": failure = string(record(data.error).message) ?? string(record(data.error).type) ?? ""; return;
+      case "session.execution.succeeded":
       case "session.idle": if (active) { active = false; events.end(aborted ? { aborted } : failure !== undefined ? { error: failure } : {}); failure = undefined; aborted = false; } return;
       case "permission.asked": void permit2(data); return;
       case "form.created": void form2(record(data.form)); return;
