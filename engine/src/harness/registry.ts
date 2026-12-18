@@ -82,8 +82,12 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
   if (running) return running;
   // In the user's own folder, so it needs no password. Claude Code and OpenCode put their program in place with a script of their own.
   const task = new Promise<void>((resolve, reject) => {
-    execFile("npm", ["install", "--global", "--prefix", join(homedir(), ".local"), id === "claude" || id === "opencode" ? `--allow-scripts=${adapters[id].install[0]}` : "--ignore-scripts", "--no-fund", "--no-audit", ...adapters[id].install.map(name => `${name}@latest`)],
+    const go = () => execFile("npm", ["install", "--global", "--prefix", join(homedir(), ".local"), id === "claude" || id === "opencode" ? `--allow-scripts=${adapters[id].install[0]}` : "--ignore-scripts", "--no-fund", "--no-audit", ...adapters[id].install.map(name => `${name}@latest`)],
       { env: harnessEnvironment(homedir()), timeout: 5 * 60_000, maxBuffer: 4 * 1024 * 1024 }, error => error ? reject(error) : resolve());
+    // OpenCode 2 ships as @opencode/cli; npm will not overwrite the old package's opencode command
+    if (id === "opencode") execFile("npm", ["uninstall", "--global", "--prefix", join(homedir(), ".local"), "opencode-ai"],
+      { env: harnessEnvironment(homedir()), timeout: 60_000 }, () => go());
+    else go();
   }).catch(error => { throw new OmpError(missing(error) ? `Installing needs npm. Install Node.js first, then try again.` : `${harnessNames[id]} did not install. Run this in a terminal to see why: npm install -g ${adapters[id].install.join(" ")}`); })
     .finally(() => { installing.delete(id); });
   installing.set(id, task);
