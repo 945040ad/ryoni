@@ -137,7 +137,14 @@ const accountKey = async () => {
 };
 
 // the pool's paid lane reaches the keys saved here; Ember's comes from the account each time
-setupPool(agentDir, async id => id === "ember" ? (readProviders().ember ? await accountKey() : undefined) : id === "local" ? undefined : keyOf(readProviders(), id));
+setupPool(agentDir, async id => {
+  if (id === "ember") return readProviders().ember ? await accountKey() : undefined;
+  if (id === "local") return undefined;
+  const config = readProviders();
+  // a keyless custom server answers without a key; "" keeps it in the pool
+  if (isCustom(id)) { const custom = config[id]; return custom && typeof custom === "object" ? (custom as Custom).apiKey ?? "" : undefined; }
+  return keyOf(config, id);
+});
 setupCatalog(agentDir);
 // Test in Settings › Providers: one short reply through the member's own client
 setDirectTester(async (provider, id) => {
@@ -186,6 +193,13 @@ export async function runtime(config: Providers = readProviders()) {
     models: ([["prism-flash", "Prism Flash", 0.33, 1.31, 0.03], ["prism-core", "Prism Core", 1.7, 5, 0.16], ["prism", "Prism", 2.2, 11, 0.22]] as const).map(([id, name, input, output, cacheRead]) =>
       ({ id, name, input: ["text", "image"], reasoning: false, contextWindow: 1_000_000, maxTokens: 131_072, cost: { input, output, cacheRead, cacheWrite: 0 } })) });
   // fed first, so keys and sign-ins count toward the pool's members
+  for (const [id, value] of Object.entries(config)) {
+    if (!isCustom(id) || !value || typeof value !== "object") continue;
+    const custom = value as Custom;
+    models.registerProvider(id, { baseUrl: custom.baseUrl, api: "openai-completions", apiKey: custom.apiKey ?? "ryoni-custom",
+      models: custom.models.map(modelId => ({ id: modelId, name: modelId, input: ["text"], reasoning: false, contextWindow: custom.contextWindow,
+        maxTokens: Math.min(16_384, Math.floor(custom.contextWindow / 2)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })) });
+  }
   feedPool(models, config, !!ember);
   const pool = await poolModelsFor();
   // one model in the picker; the gateway on loopback picks the provider behind it
@@ -199,13 +213,6 @@ export async function runtime(config: Providers = readProviders()) {
     models.registerProvider("local", { baseUrl, api: "openai-completions", apiKey: "ryoni-local",
       models: [{ id: model, name: model, input: ["text"], reasoning: false, contextWindow, maxTokens: Math.min(4096, Math.floor(contextWindow / 8)),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
-  }
-  for (const [id, value] of Object.entries(config)) {
-    if (!isCustom(id) || !value || typeof value !== "object") continue;
-    const custom = value as Custom;
-    models.registerProvider(id, { baseUrl: custom.baseUrl, api: "openai-completions", apiKey: custom.apiKey ?? "ryoni-custom",
-      models: custom.models.map(modelId => ({ id: modelId, name: modelId, input: ["text"], reasoning: false, contextWindow: custom.contextWindow,
-        maxTokens: Math.min(16_384, Math.floor(custom.contextWindow / 2)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })) });
   }
   return models;
 }
@@ -247,14 +254,16 @@ const gatewayBase: Record<string, string> = { anthropic: "https://api.anthropic.
   openai: "https://api.openai.com/v1", mistral: "https://api.mistral.ai/v1", xai: "https://api.x.ai/v1" };
 function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers, ember: boolean) {
   const subscribed = new Set(signedIn());
-  const ids = [...new Set([...providerIds(config), ...subscribed])].filter(id => id !== "local" && id !== "pool" && !isCustom(id) && (id !== "ember" || ember));
+  const ids = [...new Set([...providerIds(config), ...subscribed])].filter(id => id !== "local" && id !== "pool" && (id !== "ember" || ember));
   setPaid(ids.map(id => {
+    const custom = isCustom(id) ? config[id] as Custom : undefined;
     const listed = models.getModels(id), first = preferred[id];
     const sorted = newestFirst(listed).sort((a, b) => Number(b.id === first) - Number(a.id === first));
-    const keyed = !!keyOf(config, id) && config[id] !== "account";
-    const compatible = gatewayBase[id] ?? listed.find(model => model.api === "openai-completions")?.baseUrl;
-    return { id, name: models.getProvider(id)?.name ?? ryoniProviders[id as keyof typeof ryoniProviders] ?? id, subscription: subscribed.has(id) && !keyed,
-      gateway: id === "ember" ? "ember" : keyed && compatible && !/[{}]/.test(compatible) ? compatible : undefined,
+    const keyed = custom ? !!custom.apiKey : !!keyOf(config, id) && config[id] !== "account";
+    const compatible = custom ? custom.baseUrl : gatewayBase[id] ?? listed.find(model => model.api === "openai-completions")?.baseUrl;
+    return { id, name: custom?.name ?? models.getProvider(id)?.name ?? ryoniProviders[id as keyof typeof ryoniProviders] ?? id, subscription: subscribed.has(id) && !keyed,
+      keyless: custom ? !custom.apiKey : undefined,
+      gateway: id === "ember" ? "ember" : (keyed || custom) && compatible && !/[{}]/.test(compatible) ? compatible : undefined,
       models: sorted.map(model => ({ id: model.id, name: model.name, context: model.contextWindow })) };
   }));
 }

@@ -113,6 +113,22 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   assert.ok((await readFile(file, "utf8")).includes(apiKey));
   const after = await harnessRequest({ op: "harnesses" });
   assert.equal(after.harnesses?.find(item => item.id === "ryoni")?.models.filter(model => model.provider === "custom.acme").length, 2);
+
+  // the pool's paid lane lists it, ready once switched on
+  const { poolRequest } = await import("./src/harness/ryoni/pool");
+  await poolRequest({ op: "pool-set", provider: "custom.acme", on: true });
+  const member = (await poolRequest({ op: "pool" })).pool?.members.find(item => item.id === "custom.acme");
+  assert.ok(member?.on && member.keyed && member.state === "ready" && member.gateway && !member.keyless);
+  assert.ok(member?.available.some(model => model.id === "acme-1"));
+
+  // a keyless custom server needs no key to be ready
+  await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider: "custom.acme" });
+  await harnessRequest(connect);
+  await poolRequest({ op: "pool-set", provider: "custom.acme", on: true });
+  const keyless = (await poolRequest({ op: "pool" })).pool?.members.find(item => item.id === "custom.acme");
+  assert.ok(keyless?.keyed && keyless.keyless && keyless.state === "ready" && keyless.gateway);
+  await poolRequest({ op: "pool-set", provider: "custom.acme", forget: true });
+
   await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider: "custom.acme" });
   assert.ok(!(await readFile(file, "utf8")).includes(apiKey));
   assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));

@@ -26,10 +26,10 @@ export function setupPool(agentDir: string, savedKey: typeof keyOf) { dir = agen
 const free = new Map(poolCatalog.map(item => [item.id, item]));
 // the paid lane is every provider connected in Settings › Providers, fed by providers.ts
 let paid = new Map<string, PoolCatalogProvider>();
-export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; models: PoolCatalogModel[] };
+export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; keyless?: boolean; models: PoolCatalogModel[] };
 export function setPaid(list: PaidMember[]) {
   paid = new Map(list.map(item => [item.id, { id: item.id, name: item.name, tier: "paid" as const, ryoni: item.id, subscription: item.subscription || undefined,
-    baseUrl: item.gateway === "ember" ? emberBase() : item.gateway ?? "", models: item.models }]));
+    keyless: item.keyless || undefined, baseUrl: item.gateway === "ember" ? emberBase() : item.gateway ?? "", models: item.models }]));
 }
 const catalogById = { get: (id: string) => free.get(id) ?? paid.get(id), has: (id: string) => free.has(id) || paid.has(id) };
 const validId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id);
@@ -543,7 +543,7 @@ async function status(): Promise<PoolStatus> {
   const config = readPool(), s = state(), now = Date.now();
   const members = await Promise.all(config.order.filter(id => catalogById.has(id)).map(async (id): Promise<PoolMemberStatus> => {
     const provider = catalogById.get(id)!, member = config.members[id];
-    const keyed = provider.ryoni ? !!provider.subscription || !!(await keyOf(provider.ryoni)) : !!member?.key || !!provider.keyless;
+    const keyed = provider.ryoni ? !!provider.subscription || !!provider.keyless || !!(await keyOf(provider.ryoni)) : !!member?.key || !!provider.keyless;
     const on = provider.ryoni || provider.keyless ? member?.on === true : member?.on !== false;
     const models = chosenModels(provider, member);
     if (member?.key || (provider.keyless && member?.on)) void refreshModels(id).catch(() => undefined);
@@ -553,7 +553,7 @@ async function status(): Promise<PoolStatus> {
     const day = usage(id);
     return {
       id, on, keyed, models, available: availableModels(provider, member), until: rest?.until, reason: rest?.reason, latency: latency.get(id),
-      name: provider.name, tier: provider.tier, direct: isDirect(provider, member), subscription: provider.subscription, gateway: !!provider.baseUrl && !provider.subscription,
+      name: provider.name, tier: provider.tier, direct: isDirect(provider, member), subscription: provider.subscription, gateway: !!provider.baseUrl && !provider.subscription, keyless: provider.keyless,
       state: !keyed ? "no-key" : !on ? "off" : rest?.rejected ? "rejected" : allResting && rest ? "cooling" : "ready",
       today: { requests: day.requests, input: day.input, output: day.output, failures: day.failures, served: day.served },
       left: s.left[id] ?? (provider.daily && keyed ? [{ label: "requests today", remaining: Math.max(0, provider.daily - day.requests), limit: provider.daily }] : undefined),

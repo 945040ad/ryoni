@@ -98,6 +98,8 @@ export interface PoolMemberStatus {
   gateway: boolean;
   /** a key is saved here, or Ryoni has one for this provider */
   keyed: boolean;
+  /** the endpoint needs no API key */
+  keyless?: boolean;
   models: string[];
   /** what the provider offers today, best first */
   available: PoolCatalogModel[];

@@ -16,7 +16,7 @@ let offered = new Map<string, PoolCatalogModel[]>();
 // the free providers come from the catalog; connected ones (keys, plans, Ember) from the pool's status
 const nameOf = (id: string) => catalog.get(id)?.name ?? learnedNames.get(id) ?? id;
 const providerOf = (member: PoolMemberStatus): PoolCatalogProvider => catalog.get(member.id)
-  ?? { id: member.id, name: member.name, tier: member.tier, baseUrl: member.gateway ? "gateway" : "", models: member.available, ryoni: member.id, subscription: member.subscription };
+  ?? { id: member.id, name: member.name, tier: member.tier, baseUrl: member.gateway ? "gateway" : "", models: member.available, ryoni: member.id, subscription: member.subscription, keyless: member.keyless };
 const modelName = (provider: string, id?: string) => (offered.get(provider) ?? catalog.get(provider)?.models)?.find(model => model.id === id)?.name ?? id ?? "";
 const ago = (at: number) => { const s = Math.round((Date.now() - at) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
 const until = (at: number) => { const s = Math.max(1, Math.round((at - Date.now()) / 1000)); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`; };
@@ -251,7 +251,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
           : usable && member.models.length ? member.models.map(id => modelName(member.id, id)).join(" → ") : provider.allowance ?? ""}</small>
       </button>
       {paid && <span className="pool-badges">
-        <span className="provider-badge">{member.subscription ? "Plan" : member.id === "ember" ? "Account" : "Key"}</span>
+        <span className="provider-badge">{member.subscription ? "Plan" : member.id === "ember" ? "Account" : provider.keyless ? "No key" : "Key"}</span>
         <span className="provider-badge" data-direct={member.direct || undefined} title={member.direct ? "Ryoni calls it with its own client" : "Goes through Ryoni's local gateway"}>{member.direct ? "Direct" : "Gateway"}</span>
       </span>}
       <Meter member={member} provider={provider} />
@@ -261,8 +261,9 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       <Button size="icon-xs" variant="ghost-muted" aria-label={open ? "Close" : "Open"} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
     </div>
     {open && <div className="pool-card-body">
-      {provider.keyless && <p className="pool-note">{provider.name} needs no key. Your requests go to {new URL(provider.signup ?? provider.baseUrl).hostname} and share a limit with others on your network.
+      {provider.keyless && !paid && <p className="pool-note">{provider.name} needs no key. Your requests go to {new URL(provider.signup ?? provider.baseUrl).hostname} and share a limit with others on your network.
         {provider.signup && <> <button type="button" className="pool-link" onClick={() => void window.ryoni?.openDocumentLink(provider.signup!)}>Sign in there</button> for a higher limit.</>}</p>}
+      {provider.keyless && paid && <p className="pool-note">{provider.name} needs no API key. Ryoni calls it through the gateway.</p>}
       {!paid && !provider.keyless && <form className="pool-key" onSubmit={saveKey}>
         <label><span>{provider.name} API key</span>
           <input name="key" type="password" autoComplete="off" spellCheck={false} minLength={6} maxLength={8192} required
