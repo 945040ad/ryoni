@@ -62,11 +62,28 @@ test("a missing helper installs from the copy Ryoni carries, then answers", asyn
   await mkdir(bundle);
   const prefs = { enabled: true, browser: false, configured: false, harness: "ryoni", provider: "", model: "" };
   await writeFile(join(bundle, "oni-helper"), `#!/bin/sh\necho '${JSON.stringify(prefs)}'\n`, { mode: 0o700 });
-  await writeFile(join(bundle, "install.sh"), `/usr/bin/cp "${join(bundle, "oni-helper")}" "${helper}"\n`);
+  await writeFile(join(bundle, "install.sh"), `#!/bin/sh\necho "$@" > "${join(bundle, "args")}"\necho "Oni Helper did not add these shortcuts: SUPER + slash." >&2\n/usr/bin/cp "${join(bundle, "oni-helper")}" "${helper}"\n`);
   process.env.RYONI_ONI_HELPER = bundle;
-  try { assert.deepEqual(await oniHelper("install"), { preferences: prefs }); }
-  finally { delete process.env.RYONI_ONI_HELPER; await rm(helper); }
+  try {
+    const reply = await oniHelper("install");
+    assert.deepEqual(reply.preferences, prefs);
+    // Super+/ must be bound by the install, and a taken key reported, not fatal
+    assert.match(await readFile(join(bundle, "args"), "utf8"), /--shortcuts/);
+    assert.match(reply.notice ?? "", /did not add these shortcuts: SUPER \+ slash/);
+  } finally { delete process.env.RYONI_ONI_HELPER; await rm(helper); }
   await assert.rejects(oniHelper("install", { enabled: true }));
+});
+
+test("a failed install shows the installer's own words", async () => {
+  const bundle = join(home, "bundle-fail");
+  await mkdir(bundle);
+  await writeFile(join(bundle, "install.sh"), '#!/bin/sh\necho "first line" >&2\necho "Refusing to overwrite an unrecognized file" >&2\nexit 1\n');
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    const reply = await oniHelper("install");
+    assert.equal(reply.error, "Refusing to overwrite an unrecognized file");
+    assert.equal(reply.preferences, undefined);
+  } finally { delete process.env.RYONI_ONI_HELPER; }
 });
 
 test("a stopped service and a helper older than Ryoni say so", async () => {

@@ -178,3 +178,93 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
   assert.deepEqual(providers, ["Anthropic", "Anthropic"]);
   assert.deepEqual(choice, ["Pi", "Anthropic · claude-sonnet-4.5", true]);
 });
+
+// The first toggle-on: install shows progress, cannot run twice, and reports
+// both a failure and a shortcut the installer could not add.
+const installFixture = `
+  import { createRoot } from "react-dom/client";
+  import { GearIcon } from "@phosphor-icons/react";
+  import { SettingsPage } from "./src/components/settings-page";
+  import { TabsContent } from "./src/ui/tabs";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import { OniHelperSettings } from "./src/components/oni-helper-settings";
+  import "./src/styles.css";
+  import "./src/harness/harness-settings.css";
+  const prefs = { enabled: true, browser: false, configured: true, harness: "ryoni", provider: "ember", model: "ember" };
+  let state = { missing: true };
+  window.__installs = 0;
+  let release;
+  window.__release = () => release && release();
+  window.ryoni = {
+    currentEnvironment: () => null,
+    oniHelper: async (action) => {
+      if (action === "preferences") return state;
+      if (action === "install") {
+        window.__installs++;
+        await new Promise(r => { release = r; });
+        if (window.__installs === 1) return { error: "Refusing to overwrite an unrecognized file" };
+        state = { preferences: prefs };
+        return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + slash." };
+      }
+      return {};
+    }
+  };
+  const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, models: [] }] });
+  const section = { id: "oni-helper", label: "Oni Helper", description: "Ask about selected text.", icon: GearIcon };
+  createRoot(document.getElementById("root")).render(<TooltipProvider>
+    <SettingsPage title="Settings" selected={section.id} sections={[section]} change={() => {}} close={() => {}}>
+      <TabsContent value={section.id} className="settings-fields"><OniHelperSettings call={call} navigate={() => {}} /></TabsContent>
+    </SettingsPage>
+  </TooltipProvider>);
+`;
+
+test("install shows progress, runs once, and reports failures and skipped shortcuts", async t => {
+  const home = await mkdtemp(join(tmpdir(), "oni-install-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const entry = join(import.meta.dirname, "oni-install-test-entry.tsx");
+  await build({
+    root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "oni-install-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? installFixture : null }],
+    build: { outDir: home, lib: { entry, name: "OniInstallTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
+  });
+  await writeFile(join(home, "index.html"), '<!doctype html><html class="dark"><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script></html>');
+  await writeFile(join(home, "test.cjs"), `
+    const { app, BrowserWindow } = require("electron");
+    app.whenReady().then(async () => {
+      const win = new BrowserWindow({ width: 900, height: 700, show: true, webPreferences: { backgroundThrottling: false } });
+      await win.loadFile(__dirname + "/index.html");
+      const result = await win.webContents.executeJavaScript(\`(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const el = async sel => { for (let i = 0; i < 200; i++) { const e = document.querySelector(sel); if (e) return e; await wait(25); } throw Error("timeout " + sel); };
+        const button = () => [...document.querySelectorAll(".oni-setup button")].find(b => /Install Oni Helper|Installing/.test(b.textContent));
+        await el(".oni-setup");
+        button().click();
+        await el(".oni-setup button[disabled]");
+        const busyText = button().textContent;
+        const spinner = !!document.querySelector(".oni-setup button svg.animate-spin");
+        button().click();
+        await wait(120);
+        const calls = window.__installs;
+        window.__release();
+        const errorText = (await el(".oni-setup .oni-setup-note")).textContent;
+        button().click();
+        await el(".oni-setup button[disabled]");
+        window.__release();
+        await el("#oni-enabled");
+        const notice = [...document.querySelectorAll('[role="status"]')].map(e => e.textContent).find(t => /did not add these shortcuts/.test(t)) || "";
+        return { busyText, spinner, calls, errorText, notice };
+      })()\`);
+      console.log(JSON.stringify(result));
+      app.exit();
+    }).catch(error => { console.error(error); app.exit(1); });
+  `);
+  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+    timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+  });
+  const { busyText, spinner, calls, errorText, notice } = JSON.parse(output.trim());
+  assert.match(busyText, /Installing/);
+  assert.ok(spinner, "no spinner while installing");
+  assert.equal(calls, 1, "install ran twice");
+  assert.match(errorText, /Refusing to overwrite/);
+  assert.match(notice, /did not add these shortcuts: SUPER \+ slash/);
+});

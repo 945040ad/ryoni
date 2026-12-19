@@ -21,5 +21,5 @@
 }
 .oni-setup h2 { font-size: 15px; font-weight: 640; }
 .oni-setup p { margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.5; max-width: 58ch; }
-.oni-setup .oni-setup-note { color: var(--warning); }
+.oni-setup-note { color: var(--warning); }
 @media (max-width: 640px) { .oni-setup { grid-template-columns: auto minmax(0, 1fr); } .oni-setup > button { grid-column: 1 / -1; } }

@@ -25,6 +25,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   // what is wrong when there are no preferences: not installed, stopped or too old
   const [setup, setSetup] = useState<"missing" | "stopped" | "outdated">();
   const [installing, setInstalling] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -78,12 +79,14 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   }
 
   async function install(action: "install" | "start") {
+    if (installing) return;
     setInstalling(true);
     setError("");
+    setNotice("");
     const reply = await window.ryoni?.oniHelper(action).catch(() => undefined);
     setInstalling(false);
-    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); retry(); }
-    else setError(reply?.error || "Oni Helper did not start. Try again.");
+    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply.notice ?? ""); retry(); }
+    else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply?.notice ?? ""); }
   }
 
   if (!prefs) return setup ? <section className="oni-setup" aria-labelledby="oni-setup-title">
@@ -94,12 +97,16 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         : setup === "outdated" ? "This copy is older than Ryoni. Ryoni carries a newer one."
         : "Select text in any app or browser and ask about it, translate it or rewrite it in place. Press Super + / to open it."}</p>
       {error && !installing && setup && <p className="oni-setup-note" role="status">{error}</p>}
+      {notice && !installing && <p className="oni-setup-note" role="status">{notice}</p>}
     </div>
     <Button disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
   </section> : <SettingsGroup><div className="field settings-row">
-    <span role="status">{error || "Checking Oni Helper…"}</span>
+    <span role="status" className="inline-flex items-center gap-2">
+      {!error && <ArrowsClockwiseIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
+      {error || "Checking Oni Helper…"}
+    </span>
     {error && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
   </div></SettingsGroup>;
 
@@ -126,6 +133,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       </div>
     </SettingsGroup>
     {error && <p role="alert" className="harness-error">{error}</p>}
+    {notice && <p role="status" className="oni-setup-note">{notice}</p>}
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">
         <div><h2 id="oni-default">Default harness and model</h2>

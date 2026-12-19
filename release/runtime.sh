@@ -27,7 +27,7 @@ CGO_ENABLED=1 go -C "$stage/prowl" build -buildvcs=true -p 4 -mod=readonly -tags
 go version -m "$out/prowl" | grep -F "vcs.revision=$revision"
 ln -sf prowl "$out/prowl-agent"
 # Oni Helper, built, with the installer files Settings › Oni Helper runs.
-oni=60be2d2bfdc16b36b6e4be737cbd85fa907cca79
+oni=618df0fa323a6a8dacaf2439a5224dd00d240925
 git init --quiet "$stage/oni"
 git -C "$stage/oni" fetch --quiet --no-tags --depth=1 https://github.com/Ryoku-dev/oni-helper.git "$oni"
 git -C "$stage/oni" checkout --quiet --detach "$oni"

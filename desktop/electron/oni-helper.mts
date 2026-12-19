@@ -8,7 +8,8 @@ export type OniSelection = { harness: "ryoni" | "pi" | "omp"; provider: string; 
 export type OniPreferences = OniSelection & { enabled: boolean; browser: boolean; configured: boolean };
 export type OniChange = { enabled: boolean } | { browser: boolean } | OniSelection;
 // missing: not installed; stopped: its service is off; outdated: too old for Ryoni
-export type OniReply = { preferences?: OniPreferences; error?: string; missing?: boolean; stopped?: boolean; outdated?: boolean };
+// notice: the install finished but left something out, e.g. a shortcut already in use
+export type OniReply = { preferences?: OniPreferences; error?: string; notice?: string; missing?: boolean; stopped?: boolean; outdated?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -20,9 +21,11 @@ export const oniBundled = () => !!bundled();
 function setup(action: "install" | "start"): Promise<OniReply> {
   const installer = bundled();
   if (action === "install" && !installer) return Promise.resolve({ error: "This copy of Ryoni has no Oni Helper to install. Update Ryoni." });
-  const [file, args] = action === "install" ? ["/bin/sh", [installer!]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
+  // --shortcuts binds Super+/ and Super+Shift+O; a taken key is reported, not fatal.
+  const [file, args] = action === "install" ? ["/bin/sh", [installer!, "--shortcuts"]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
   return new Promise(resolve => execFile(file, args, { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
-    resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || "Oni Helper did not install." } : {})));
+    resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || "Oni Helper did not install." }
+      : stderr.trim() ? { notice: stderr.trim().slice(0, 300) } : {})));
 }
 
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";
@@ -41,7 +44,9 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
   if (action === "install" || action === "start") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
     const done = await setup(action);
-    return done.error ? done : oniHelper("preferences");
+    if (done.error) return done;
+    const reply = await oniHelper("preferences");
+    return done.notice ? { ...reply, notice: done.notice } : reply;
   }
   if (typeof action !== "string" || !["preferences", "configure", "summon"].includes(action) ||
       (action === "configure" ? !validChange(patch) : patch !== undefined)) {
