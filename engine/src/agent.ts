@@ -5,6 +5,7 @@ import { harnessNames } from "../../desktop/src/harness/harness-api";
 import { nativeFiles } from "./harness/chat-state";
 import { openBotChat } from "./harness/open-bot";
 import { openOmp, OmpError, type OmpFrame } from "./harness/omp/client";
+import { projectDirectory } from "./projects/projects";
 import { botSessionDirectory, openBotHome } from "./bot-home";
 import { formatStorage, reviewStorage } from "./storage";
 import { installHostTools, type HostTool } from "./chat/host-tools";
@@ -25,7 +26,7 @@ const storageTool = {
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
-  visual?: { context: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean;
+  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
@@ -37,21 +38,23 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const toolAccess = !manager && direct && !inbound && bot.permission !== "read-only";
   const approvalUi = toolAccess || !!(direct && !inbound && visual?.interactiveHost);
   const home = await openBotHome(bot.id);
+  const project = direct && !inbound && !manager ? visual?.project ?? bot.project : undefined;
+  const cwd = project ? await projectDirectory(project) : home;
   const directory = await botSessionDirectory(home, thread.id);
   live?.signal.throwIfAborted();
   const prompt = visual ? `${context}\n\n${visual.context}` : context;
   live?.phase(`Connecting to ${harnessNames[choice.harness ?? "omp"]}`);
-  const tools = toolsForHome?.(home) ?? [];
+  const tools = toolsForHome?.(cwd) ?? [];
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
   if (toolAccess) flags.push("--tools", `read,grep,glob,edit,write,bash${visual?.desktop ? ",eval" : ""}`, "--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
   else if (visual?.team?.web && !manager) flags.push("--tools", "web_search");
   else if (approvalUi) flags.push("--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
   else if (visual?.automation) flags.push("--approval-mode", "yolo");
-  const other = choice.harness && choice.harness !== "omp" ? await openBotChat(choice, directory, home, {
+  const other = choice.harness && choice.harness !== "omp" ? await openBotChat(choice, directory, cwd, {
     instructions: prompt, access: bot.permission === "full" ? "full" : "ask",
     builtins: toolAccess ? "all" : visual?.team?.web && !manager ? "web" : "none",
   }) : undefined;
-  const client = other?.client ?? await openOmp(home, flags, approvalUi ? "bot-tools" : "restricted", visual?.team?.web);
+  const client = other?.client ?? await openOmp(cwd, flags, approvalUi ? "bot-tools" : "restricted", visual?.team?.web);
   const canceled = new AbortController();
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
   const unsubscribe = live && client.subscribe(live.frame);

@@ -1,0 +1,72 @@
+import { useLayoutEffect, useRef } from "react";
+
+/** Draw only the selection. Text and hit targets stay in their final positions. */
+export function SelectionMotion({ selector }: { selector: string }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
+  const motion = useRef<Animation | null>(null);
+
+  useLayoutEffect(() => {
+    const marker = mark.current;
+    const parent = marker?.parentElement;
+    if (!marker || !parent) return;
+    // The active row can arrive after its id, when a shelf opens or the list loads.
+    if (previous.current?.isConnected && previous.current.matches(selector)) return;
+    const next = parent.querySelector<HTMLElement>(selector);
+    const prior = previous.current;
+    previous.current = next;
+    if (next === prior) return;
+    // When a second click interrupts the travel, pick up where it was painted.
+    const inFlight = motion.current ? marker.getBoundingClientRect() : undefined;
+    motion.current?.cancel();
+    motion.current = null;
+    parent.removeAttribute("data-travel");
+    marker.hidden = true;
+    const root = document.documentElement.dataset;
+    if (!next || !prior?.isConnected || root.ryokuReducedMotion !== undefined ||
+      root.contextDrag !== undefined || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const style = root.ryokuLook;
+    if (style === "adwaita") return; // Adwaita uses the local background fade.
+    const bounds = parent.getBoundingClientRect();
+    const from = inFlight ?? prior.getBoundingClientRect();
+    const to = next.getBoundingClientRect();
+    if (!from.height || !to.height || from.bottom < bounds.top || from.top > bounds.bottom ||
+      to.bottom < bounds.top || to.top > bounds.bottom) return;
+
+    const edge = style === "fluent";
+    const bar = (box: DOMRect) => edge ? Math.min(19, box.height) : box.height;
+    const top = (box: DOMRect) => box.top + (box.height - bar(box)) / 2;
+    const delta = top(from) - top(to);
+    if (Math.abs(delta) < 1) return;
+    const height = bar(to);
+    const target = getComputedStyle(next);
+    const fill = edge ? "var(--signal)" : next.matches(".rail-action") ? "var(--lithic-paint-rail-on, var(--selection))"
+      : next.matches("[data-slot=tabs-trigger]") ? "var(--lithic-paint-nav-on, var(--selection))" : "var(--selection)";
+    Object.assign(marker.style, {
+      left: `${to.left - bounds.left + parent.scrollLeft - parent.clientLeft + (edge ? 1 : 0)}px`,
+      top: `${top(to) - bounds.top + parent.scrollTop - parent.clientTop}px`,
+      width: edge ? "3px" : `${to.width}px`, height: `${height}px`,
+      background: fill, borderRadius: edge ? "4px" : target.borderRadius, clipPath: edge ? "none" : target.clipPath,
+    });
+    parent.dataset.travel = edge ? "bar" : "fill";
+    marker.hidden = false;
+    const pull = Math.min(Math.abs(delta) * .22, edge ? 10 : 23);
+    const start = bar(from);
+    const frame = (offset: number, y: number, h: number) => ({ offset, transform: `translateY(${y}px) scaleY(${h / height})` });
+    const local = style === "material";
+    const keyframes = local ? [{ opacity: .4, transform: "scale(.9, .84)" }, { opacity: 1, transform: "none" }]
+      : [frame(0, delta, start), frame(.52, delta * .48 - pull / 2, (start + height) / 2 + pull),
+        frame(.86, delta < 0 ? -2 : 0, height + 2), frame(1, 0, height)];
+    marker.style.transformOrigin = local ? "center" : "top left";
+    const animation = marker.animate(keyframes, { duration: local ? 190 : edge ? 185 : 225, easing: "cubic-bezier(.2,0,0,1)" });
+    motion.current = animation;
+    animation.onfinish = () => {
+      if (motion.current !== animation) return;
+      motion.current = null;
+      marker.hidden = true;
+      parent.removeAttribute("data-travel");
+    };
+  });
+  useLayoutEffect(() => () => { motion.current?.cancel(); }, []);
+  return <span className="selection-marker" hidden aria-hidden="true" ref={mark} />;
+}

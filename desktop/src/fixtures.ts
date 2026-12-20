@@ -11,7 +11,7 @@ const exampleMessages = new Set(["s1", "s2", "s3", "s4", "weekly-1", "weekly-2",
 const builtInBots = new Set([diskId, "demo:memory", "demo:updates", "demo:focus", controllerBotId]);
 
 export function newController(): Bot {
-  return { ...newBot(), id: controllerBotId, name: "Controller", icon: "network", permission: "ask",
+  return { ...newBot(), id: controllerBotId, name: "Controller", icon: "network",
     instructions: controllerDocuments["SOUL.md"], systemPrompt: controllerDocuments["SYSTEM.md"], memory: controllerDocuments["MEMORY.md"],
     purpose: "Create workers, coordinate assignments, and answer questions about your team." };
 }
@@ -63,7 +63,9 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
         if (builtInBots.has(bot.id) && !selection.model && ["openai", "ollama"].includes(selection.provider)) return { ...bot, ...sharedModel, permission, jobTitle, character };
         if (!bot.provider && harness === "Claude Code") selection.provider = "anthropic";
       }
-      return { ...bot, ...selection, permission, jobTitle, character };
+      const project = typeof bot.project === "string" && bot.project.startsWith("/") && bot.project.length <= 4096 && !bot.project.includes("\0")
+        ? bot.project : undefined;
+      return { ...bot, ...selection, project, permission, jobTitle, character };
     }),
     teams: state.teams?.map(team => ({ ...team, posts: team.posts ?? [], replies: team.replies ?? [] })),
     threads: state.threads.map(thread => ({ ...thread,
@@ -89,7 +91,9 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
         activity: reading.activity === "expanded" || reading.activity === "quiet" ? reading.activity : "summary",
         wrapCode: reading.wrapCode === true,
       } }),
-      sharedModel: modelSelection(state.preferences?.sharedModel),
+      // The old empty selection followed OMP's current model. Preserve explicit choices.
+      sharedModel: !state.preferences?.sharedModel?.provider || state.preferences.sharedModel.provider === "auto"
+        ? defaultPreferences.sharedModel : modelSelection(state.preferences.sharedModel),
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },
       prowlEnabled: state.preferences?.prowlEnabled !== false,
       preferRtk: state.preferences?.preferRtk !== false,

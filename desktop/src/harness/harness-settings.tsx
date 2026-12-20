@@ -16,7 +16,7 @@ import "./harness-settings.css";
 
 const about: Record<HarnessId, string> = {
   ryoni: "Ryoni’s own harness. Every provider in Providers, behind one model.",
-  omp: "Oh My Pi, installed alongside. The only one with goals. Signs in on its own.",
+  omp: "Oh My Pi uses its own sign-in and supports goals with a token budget.",
   claude: "Anthropic’s coding agent, with your Claude account.",
   codex: "OpenAI’s coding agent, with your ChatGPT account.",
   opencode: "Open source, works with any provider.",

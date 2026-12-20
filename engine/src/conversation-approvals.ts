@@ -30,8 +30,10 @@ export function answerConversationApproval(id: string, allow: boolean, note?: st
 
 export async function approveConversationAction(request: Omit<ConversationApproval, "id">, signal: AbortSignal) {
   signal.throwIfAborted();
-  // Only the engine can mark an owner-initiated bot turn as trusted. Separate
+  // Only the engine can mark an owner-initiated turn as trusted. Separate
   // machine, desktop and connector grants still have their own consent flow.
+  if (request.origin.kind === "project" && request.origin.fullAccess &&
+      ["assign", "hire", "configure", "team"].includes(request.action)) return;
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
       !["remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
   if (!await askOwner(request, signal)) throw new OmpError("The user did not approve this conversation action. Do not retry it without a new user request.");

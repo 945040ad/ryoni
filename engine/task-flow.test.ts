@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialWorkspace } from "../desktop/test-workspace";
-import { newTask, type Workspace } from "../desktop/src/model";
+import { newBot, newTask, ryoniAuto, type Workspace } from "../desktop/src/model";
+import { taskSource, withBotActivity } from "../desktop/src/lib/task-view";
 import { partsOf } from "../desktop/src/task-flow-api";
-import { workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
+import { decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
+
+import { initialWorkspace as freshWorkspace, normalizeWorkspace } from "../desktop/src/fixtures";
+
+test("new bots and controller use Full access and follow Ryoni Auto while saved choices win", () => {
+  const fresh = freshWorkspace();
+  assert.equal(newBot().permission, "full");
+  assert.equal(fresh.bots[0].permission, "full");
+  assert.deepEqual(fresh.preferences.sharedModel, { harness: "ryoni", provider: "pool", model: "auto" });
+  const legacy = structuredClone(fresh);
+  legacy.preferences.sharedModel = {provider:"auto", model:""};
+  legacy.bots[0].permission = "ask";
+  assert.deepEqual(normalizeWorkspace(legacy)?.preferences.sharedModel, ryoniAuto);
+  assert.equal(normalizeWorkspace(legacy)?.bots[0].permission, "ask");
+  legacy.preferences.sharedModel = {provider:"explicit", model:"mine"};
+  assert.equal(normalizeWorkspace(legacy)?.preferences.sharedModel.provider, "explicit");
+});
 
 const base: Workspace = { ...initialWorkspace(), tasks: [] };
 const [first, second] = base.bots;
@@ -26,13 +43,64 @@ test("handoffs retain a return link without adding the original chat to either a
   const dismissed = moveFlow(task, "done", { hiddenFromChat: true });
   assert.equal(moveFlow(dismissed, "ready").flow.hiddenFromChat, undefined);
   assert.ok(!workPrompt(workspace, task).includes(sourceChat));
-  assert.ok(!checkPrompt(task, "").includes(sourceChat));
+  assert.ok(!checkPrompt(task).includes(sourceChat));
   const { workspace: back, result: key } = createFlow(base, { ...request, sourceChat: `ryoni://bot/${base.threads[0].botId}/${base.threads[0].id}` });
   assert.ok(flowTask(back, key).flow.sourceChat);
   for (const sourceChat of ["https://example.org", "ryoni://bot/scout/gone", "ryoni://chat/project-thread#prompt=x"]) {
     assert.throws(() => createFlow(base, { ...request, sourceChat }), /source conversation/);
   }
   assert.throws(() => createFlow(base, { text: "x".repeat(24001) }), /24,000/);
+});
+
+test("a chat goal can be paused, resumed and cleared without destroying the worker history", () => {
+  const sourceChat = "ryoni://chat/goal-chat";
+  const { workspace, result } = createFlow(base, { goal: true, text: "Review the changes", sourceChat, botId: first.id });
+  assert.equal(flowTask(workspace, result).flow.goal, true);
+  const paused = stopFlow(workspace, result);
+  assert.equal(stage(paused, result), "held");
+  const resumed = resumeFlow(paused, result);
+  assert.equal(stage(resumed, result), "ready");
+  const cleared = archiveGoal(resumed, result);
+  assert.equal(stage(cleared, result), "held");
+  assert.equal(flowTask(cleared, result).flow.hiddenFromChat, true);
+  assert.deepEqual(dueSteps(cleared, new Set()), []);
+  assert.equal(flowTask(resumeFlow(cleared, result), result).flow.hiddenFromChat, undefined);
+  const regular = createFlow(base, { text: "An unrelated task", sourceChat });
+  assert.throws(() => archiveGoal(regular.workspace, regular.result), /chat goal/);
+});
+
+test("the originating chat stays live through review and surfaces a question from any part", () => {
+  const chat = "sample-chat";
+  const { workspace, result: id } = createFlow(base, { text: "Sort", sourceChat: "ryoni://chat/" + chat, goal: true });
+  const activity = (ws: Workspace) => withBotActivity({}, ws, [])[chat];
+  assert.equal(activity(workspace).working, true);
+  const split = applyAssign(workspace, id, choose([part(first.id), part(second.id)])).workspace;
+  const [one] = partsOf(split, id);
+  const checking = applyReport(start(split, one.id), one.id, { text: "Sorted." });
+  assert.equal(activity(checking).working, true);
+  const ask = applyCheck(checking, one.id, '{"accepted":false,"question":"Which list?"}');
+  assert.equal(activity(ask).attention, true);
+  assert.deepEqual(taskSource(ask.tasks, one), { kind: "omp", id: chat });
+  assert.equal(taskSource(archiveGoal(ask, id).tasks, one), undefined);
+  const original = { [chat]: { working: true, changedAt: Date.now() + 1000 } };
+  const merged = withBotActivity(original, ask, []);
+  assert.equal(merged[chat].changedAt, original[chat].changedAt);
+  assert.equal(merged[chat].working, true);
+  assert.equal("attention" in original[chat], false);
+  assert.equal(activity(archiveGoal(ask, id)), undefined);
+});
+
+test("follow-ups get task references only for visible work in this chat", () => {
+  const here = "ryoni://chat/this-chat", there = "ryoni://chat/another-chat";
+  const own = createFlow(base, { text: "Instructions stay in the task", sourceChat: here, goal: true, botId: first.id });
+  const untrusted = applyReport(start(own.workspace, own.result), own.result, { text: "Unreviewed private report" });
+  const other = createFlow(untrusted, { text: "Other job", sourceChat: there });
+  const context = taskContext(other.workspace, here);
+  assert.ok(context?.includes(own.result) && context.includes("check"));
+  assert.ok(!context.includes(other.result));
+  assert.doesNotMatch(context, /Instructions|Unreviewed|private report|Other job/);
+  assert.equal(taskContext(archiveGoal(other.workspace, own.result), here), undefined);
+  assert.equal(taskContext(base, here), undefined);
 });
 
 test("a task needs only words, and Controller is asked who does it", () => {
@@ -46,13 +114,13 @@ test("a task needs only words, and Controller is asked who does it", () => {
   assert.deepEqual(dueSteps(picked.ws, none), [{ kind: "work", taskId: picked.id }]);
 });
 
-test("a hire gets a home chat and never more than ask", () => {
+test("a new helper gets a home chat and the same Full access default as a manually created bot", () => {
   const { ws, id } = create();
   const hire = [{ key: "new1", name: "Quill", purpose: "Writes release notes.", access: "full" }, { key: "spare", name: "Spare", purpose: "Nobody uses this one." }];
   const { workspace: next, result } = applyAssign(ws, id, "```json\n" + choose([part("new1")], { hire }) + "\n```");
   const bot = next.bots.find(row => row.name === "Quill")!;
   assert.deepEqual(result, [bot.id]);
-  assert.equal(bot.permission, "ask");
+  assert.equal(bot.permission, "full");
   assert.ok(next.threads.some(thread => thread.botId === bot.id));
   assert.equal(next.bots.length, base.bots.length + 1);
   assert.deepEqual([flowTask(next, id).botId, stage(next, id), flowTask(next, id).flow.hired], [bot.id, "ready", true]);
@@ -94,6 +162,26 @@ test("a bot does one task at a time, and a paused one none", () => {
   assert.deepEqual(dueSteps({ ...ws, bots: ws.bots.map(bot => bot.id === first.id ? { ...bot, paused: true } : bot) }, none), []);
 });
 
+test("a malformed review gets one format correction, never another worker turn", async () => {
+  const attempts: boolean[] = [];
+  const ok = '{"accepted":true,"feedback":"Checked."}';
+  assert.equal(await decisionReply("check", async retry => {
+    attempts.push(retry);
+    return retry ? ok : "Looks fine!";
+  }), ok);
+  assert.deepEqual(attempts, [false, true]);
+  let calls = 0;
+  await assert.rejects(decisionReply("check", async () => { calls++; return '{"accepted":"probably"}'; }), /check/);
+  assert.equal(calls, 2);
+  const plan = '{"parts":[{"bot":"helper"}]}';
+  assert.equal(await decisionReply("assign", async retry => retry ? plan : "{}"), plan);
+  assert.equal(await decisionReply("sum", async () => "All done."), "All done.");
+  await assert.rejects(decisionReply("check", async retry => {
+    assert.equal(retry, false);
+    throw new Error("offline");
+  }), /offline/);
+});
+
 test("weak work goes back twice, then the owner decides", () => {
   const { ws, id } = create("Sort", first.id);
   let next = ws;
@@ -123,6 +211,76 @@ test("a question, an error and a stop each wait for the owner in their own way",
   assert.equal(stage(resumeFlow(stopped, id), id), "ready");
 });
 
+test("a named file read needs recorded access before the reviewer can accept it", () => {
+  const { ws, id } = create("Have the checker read result.txt in this project and return its contents.", first.id);
+  const running = start(ws, id);
+  const text = "Checked The quick brown fox.";
+  const missing = applyReport(running, id, { text });
+  assert.equal(stage(missing, id), "ready");
+  assert.match(workPrompt(missing, flowTask(missing, id)), /no record of reading/);
+  const read = { id: "read-1", kind: "tool" as const, name: "read", state: "complete" as const, summary: "/work/result.txt" };
+  for (const activity of [[read], [{ ...read, name: "bash", summary: "cat result.txt" }]]) {
+    const report = applyReport(running, id, { text: "Checked violet", activity });
+    assert.equal(stage(report, id), "check");
+    assert.equal(stage(applyCheck(report, id, '{"accepted":true}'), id), "done");
+  }
+  const wrong = applyReport(running, id, { text, activity: [{ ...read, summary: "other.txt" }] });
+  assert.equal(stage(wrong, id), "ready");
+  const error = applyReport(running, id, { text, activity: [{ ...read, state: "error" }] });
+  assert.equal(stage(error, id), "ask");
+  const changed = applyReport(running, id, { text, activity: [{ ...read, name: "write" }] });
+  assert.equal(stage(changed, id), "ask", "never replay a possible write");
+  assert.equal(stage(resumeFlow(changed, id), id), "ready", "an explicit retry cannot promote the unverified report to review");
+  const prose = create("Do not read result.txt. Suggest a clear name for this report.", first.id);
+  assert.equal(stage(applyReport(start(prose.ws, prose.id), prose.id, { text: "Summary" }), prose.id), "check");
+});
+
+test("a request for a decision cannot be accepted as completed work", () => {
+  const { ws, id } = create("Ask me for a color, then write it.", first.id);
+  const running = start(ws, id);
+  for (const outcome of [
+    { text: "I need to ask you first: Please choose either **pine** or **plum**.\n\nOnce you tell me your choice, I'll write it." },
+    { text: "**QUESTION:** Which color, pine or plum?" },
+    { text: "The question has been sent.", question: "Which color, pine or plum?" },
+  ]) {
+    const waiting = applyReport(running, id, outcome);
+    assert.equal(stage(waiting, id), "ask");
+    assert.match(flowTask(waiting, id).flow.question!, /pine.*plum/);
+    const next = answerFlow(waiting, id, "plum");
+    assert.match(workPrompt(next, flowTask(next, id)), /owner answered: plum/);
+    const finished = applyReport(start(next, id), id, { text: "Wrote plum and verified it. Would you like a copy?" });
+    assert.equal(stage(finished, id), "check");
+    assert.match(checkPrompt(flowTask(finished, id)), /Owner's answer: "plum"/);
+    const incomplete = applyCheck(finished, id, '{"accepted":true,"question":"Which folder?"}');
+    assert.equal(stage(incomplete, id), "ask");
+  }
+});
+
+test("retrying an interrupted check reviews the recorded work without running the bot twice", () => {
+  const { ws, id } = create("Publish once", first.id);
+  const reported = applyReport(start(ws, id), id, { text: "Published." }, "publish · completed × 1");
+  for (const cut of [stopFlow(reported, id), failStep(reported, id, "Model offline."), failStep(reported, id, "", true)]) {
+    const resumed = resumeFlow(structuredClone(cut), id);
+    assert.deepEqual(dueSteps(resumed, none), [{ kind: "check", taskId: id }]);
+    const task = flowTask(resumed, id);
+    assert.equal(task.flow.tries, 1);
+    assert.ok(checkPrompt(task).includes("publish · completed × 1"));
+    assert.equal(stage(applyCheck(resumed, id, '{"accepted":true}'), id), "done");
+    assert.equal(stage(answerFlow(cut, id, "Change the output."), id), "ready");
+    assert.equal(stage(assignFlow(cut, id, second.id), id), "ready");
+  }
+  const returned = applyCheck(reported, id, '{"accepted":false,"feedback":"Missing link"}');
+  assert.equal(stage(resumeFlow(stopFlow(returned, id), id), id), "ready");
+});
+
+test("a paused worker cannot silently strand an assignment", () => {
+  const { ws, id } = create("Sort");
+  const paused = { ...ws, bots: ws.bots.map(bot => bot.id === first.id ? { ...bot, paused: true } : bot) };
+  assert.throws(() => applyAssign(paused, id, choose([part(first.id)])), /paused/);
+  assert.throws(() => createFlow(paused, { text: "Try again", botId: first.id }), /paused/);
+  assert.throws(() => assignFlow(paused, id, first.id), /paused/);
+});
+
 test("the owner can hand it to another bot, ask for changes, and nothing is lost over a restart", () => {
   const { ws, id } = create("Sort", first.id);
   assert.throws(() => assignFlow(start(ws, id), id, second.id));
@@ -132,7 +290,18 @@ test("the owner can hand it to another bot, ask for changes, and nothing is lost
   assert.equal(stage(again, id), "ready");
   assert.match(flowTask(again, id).flow.feedback!, /Newest first/);
   assert.throws(() => answerFlow(start(ws, id), id, "wait"));
-  assert.equal(stage(recoverFlows(start(ws, id))!, id), "ready");
+});
+
+test("after a crash, full-access work waits for an explicit retry instead of repeating side effects", () => {
+  const { ws, id } = create("Save the change", first.id);
+  const interrupted = recoverFlows(start(ws, id))!;
+  const { flow } = flowTask(interrupted, id);
+  assert.equal(flow.stage, "ask");
+  assert.equal(flow.log.at(-1)?.kind, "failed");
+  assert.match(flow.question!, /before retrying/);
+  assert.deepEqual(dueSteps(interrupted, none), []);
+  assert.equal(stage(resumeFlow(interrupted, id), id), "ready");
+  assert.equal(recoverFlows(interrupted), undefined);
   assert.equal(recoverFlows(ws), undefined);
 });
 

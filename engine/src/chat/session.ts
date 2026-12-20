@@ -43,6 +43,7 @@ let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
 let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
+let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
 const publicEntry = (entry: Entry): OmpChat => { const { path: _path, ...chat } = withHarness(entry); return chat; };
 
@@ -69,9 +70,10 @@ function closeSession(session: Session) {
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
 
 export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
-  access: (chatId: string) => ProjectChatAccess | undefined) {
+  access: (chatId: string) => ProjectChatAccess | undefined, initialize: typeof saveInitialAccess) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
+  saveInitialAccess = initialize;
 }
 
 async function syncHostTools(session: Session) {
@@ -668,15 +670,19 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   return getDetail(chatId);
 }
 
-export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness(), model?: OmpChatModel, effort?: string) {
+export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness(), model?: OmpChatModel, effort?: string,
+  permission: ProjectChatAccess | "default" = "full") {
+  if (permission !== "ask" && permission !== "full" && permission !== "default") throw new OmpError("Choose a chat access level.");
+  const access = permission === "default" ? undefined : permission;
   const path = await projectDirectory(cwd);
   if (harness !== "omp") {
     if (harness === "ryoni") await checkRyoniModel(model);
     const entry = await newHarnessEntry(path, title, usableHarness(harness) as Exclude<HarnessId, "omp">, model, effort);
+    if (access) await saveInitialAccess(entry.id, access);
     rememberOmpChat(entry);
     return publicEntry(entry);
   }
-  const client = await openNativeChat(path);
+  const client = await openNativeChat(path, access);
   try {
     await applyStartingModel(client, model, effort);
     if (title) await client.request("set_session_name", { name: title });
@@ -685,6 +691,7 @@ export async function newOmpChat(cwd = homedir(), title?: string, harness = defa
     const entry = { id: state.sessionId, path: state.sessionFile, title: state.sessionName || "New conversation", cwd: path, local: path === homedir(),
       updated: Date.now(), model: nativeModel(state.model) };
     if (model || effort) await updateChatHarness(entry.id, { harness, model: entry.model, effort });
+    if (access) await saveInitialAccess(entry.id, access);
     rememberOmpChat(entry);
     sessions.set(entry.id, makeSession(entry, client));
     return publicEntry(entry);
@@ -731,7 +738,7 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
     const model = nativeModel(request.model);
     if (request.model && !model) throw new OmpError("Choose a provider and model.");
     const harness = request.harness ?? request.model?.harness;
-    return { ompNewChat: await newOmpChat(request.cwd, undefined, harness, model, copy(request.thinkingLevel, 40)) };
+    return { ompNewChat: await newOmpChat(request.cwd, undefined, harness, model, copy(request.thinkingLevel, 40), request.permission) };
   }
   if (request.op === "omp-model-picker") {
     const current = request.chatId ? harnessOf(request.chatId) : "omp", harness = request.harness ?? current;

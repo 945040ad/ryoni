@@ -30,8 +30,13 @@ const fixture = String.raw`
       "\n~~~\n\n| " + columns.join(" | ") + " |\n" + "| --- ".repeat(columns.length) + "|\n| " + columns.join(" | ") + " |\n\n- Keep focus\n  - " + "Tab".repeat(123);
     messages.pop();
   }
+  if (view === "empty-goal") {
+    chat.title = "New conversation";
+    messages.length = 0;
+  }
   const bot = { ...newBot(), memoryUse: undefined, harness: "ryoni", provider: "pool", model: "auto", id: "scout", name: "Scout", character: "rocket", purpose: "Review changes and suggest tests.", jobTitle: "Code reviewer" };
   const thread = { ...newThread(bot.id), id: "bot-thread", title: chat.title, messages };
+  if (view === "bot-project") bot.project = "/workspace/garden";
   if (view === "needs-provider") {
     Object.assign(bot, { provider: "auto", model: "", harness: undefined });
     Object.assign(thread, { messages: [], draft: "Help me plan my first week." });
@@ -128,8 +133,13 @@ const fixture = String.raw`
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
-      ompChats: [chat], ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
-      botModel: window.noDefault && request.selection?.provider === "auto" ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
+      ompChats: view === "empty-goal" && !window.created ? [] : [chat], ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
+      botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
+    if (request.op === "omp-chat-new") {
+      window.created = true;
+      window.state = { ...window.state, ompChatAccess: { [chat.id]: request.permission } };
+      return { ...result, workspace: window.state, ompNewChat: chat };
+    }
     if (request.op === "omp-model-picker") return { ...result, ompModelPicker: { rows: window.disconnected ? [] : [model], total: window.disconnected ? 0 : 1 } };
     if (request.op === "send" && view === "speech") {
       const messages = [{ id: "ask", role: "user", text: request.text, at: Date.now() },
@@ -161,10 +171,21 @@ const fixture = String.raw`
       window.state = { ...window.state, tasks: window.state.tasks.map(row => row.id === request.taskId ? { ...row, flow: { ...row.flow, hiddenFromChat: true } } : row) };
       return { ...result, workspace: window.state };
     }
+    if (["task-answer", "task-stop", "task-resume"].includes(request.op)) {
+      const stage = request.op === "task-stop" ? "held" : request.op === "task-resume" ? "work" : "done";
+      window.state = { ...window.state, tasks: window.state.tasks.map(row => row.id === request.taskId ? { ...row,
+        flow: { ...row.flow, stage, question: undefined, log: request.op === "task-answer" ? [...row.flow.log,
+          { at: Date.now(), kind: "asked", botId: row.botId, text: row.flow.question },
+          { at: Date.now(), kind: "answered", text: request.text }] : row.flow.log } } : row) };
+      return { ...result, workspace: window.state, taskId: request.taskId };
+    }
+    if (request.op === "omp-chat-goal" && request.action === "create") {
+      request = { op: "task-create", text: request.objective, goal: true, botId: request.botId, sourceChat: "ryoni://chat/" + request.chatId };
+    }
     if (request.op === "task-create") {
       if (window.holdTask) await new Promise(resolve => { window.resumeTask = resolve; });
-      const task = { id: "task-from-chat", title: request.text.split("\n")[0], botId: request.botId,
-        status: "review", action: "prompt", detail: request.text, flow: { stage: "done", request: request.text, report: "Next Tab goes to the trigger.",
+      const task = { id: "task-from-chat", title: request.text.split("\n")[0], botId: request.botId || "scout",
+        status: "review", action: "prompt", detail: request.text, flow: { stage: request.goal ? "ask" : "done", goal: request.goal, question: request.goal ? "Which screen should I check?" : undefined, request: request.text, report: "Next Tab goes to the trigger.",
           sourceChat: request.sourceChat, tries: 1, fresh: true, log: [{ kind: "created", at: Date.now() }] } };
       window.state = { ...window.state, tasks: [...window.state.tasks, task] };
       return { ...result, workspace: window.state, taskId: task.id };
@@ -195,7 +216,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider"].includes(view) ? "chats" : "omp", chat: chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -214,6 +235,7 @@ const fixture = String.raw`
       return { preferences: { enabled: !window.helperOff, browser: false, configured: !window.helperOff || !!window.helperModel,
         harness: "ryoni", provider: "pool", model: "auto" } };
     },
+    selectOmpDirectory: async () => "/workspace/garden",
     desktopRecovery: (key, ...args) => args.length ? !!recovery.set(key, args[0]) : recovery.get(key),
     watchComputer: respond => { window.computer = respond; respond(null); return () => { window.computer = undefined; }; },
     speechAvailable: async () => true,
@@ -675,6 +697,34 @@ async function check(capture) {
     await wait(300);
   }
 
+  async function customBot() {
+    await load("chats,material-dark");
+    await click(".bot-quick-actions button:first-child");
+    await until(() => document.activeElement?.getAttribute("aria-label") === "Describe your bot");
+    await fill('[aria-label="Describe your bot"]', "Check my pull requests for accessibility.");
+    await click(".bot-description [type=submit]");
+    await find("#new-worker-form");
+    assert.equal(await read(() => document.querySelector('[name="purpose"]').value), "Check my pull requests for accessibility.");
+    assert.equal(await read(() => !!document.querySelector(".character-picker")), false);
+    await click('[aria-label="Change pet"]');
+    await click('.character-option input[value=brain]');
+    await click('[aria-label="Change pet"]');
+    await fill('[name="name"]', "scOUT");
+    await find("#duplicate-bot-name");
+    assert.ok(await read(() => document.querySelector('[form=new-worker-form]').disabled));
+    await fill('[name="name"]', "Iris");
+    await picture("bot-custom");
+    await click('[form=new-worker-form]');
+    await until(() => window.state.bots.at(-1).name === "Iris");
+    const bot = await read(() => window.state.bots.at(-1));
+    assert.equal(bot.permission, "full");
+    assert.equal(bot.character, "brain");
+    assert.equal(bot.provider, "auto");
+    assert.equal(bot.purpose, "Check my pull requests for accessibility.");
+    assert.equal(bot.memoryUse, "chat");
+    assert.ok(await read(() => !window.actions.some(a => ["send","task-create"].includes(a.op))));
+  }
+
   async function createBot() {
     await click('.sidebar [aria-label="New conversation"]');
     await click('.overlay-footer [data-variant="ghost-muted"]');
@@ -698,7 +748,7 @@ async function check(capture) {
     await click('button[form="new-worker-form"]');
     await wait(500);
     await picture("first-job");
-    assert.equal(await read(() => window.state.bots.at(-1).permission), "read-only");
+    assert.equal(await read(() => window.state.bots.at(-1).permission), "full");
     assert.equal(await read(() => window.state.bots.at(-1).memory), "");
     assert.equal(await read(() => window.state.bots.at(-1).memoryUse), "chat");
     assert.notEqual(await read(() => window.state.bots.at(-1).character), "rocket");
@@ -1002,13 +1052,145 @@ async function check(capture) {
     assert.ok(await read(() => !window.actions.some(a => a.op === "send")));
   }
 
+  async function workHistory() {
+    if (!await read(() => !!document.querySelector('[aria-label="Bot tools"]'))) await click('.activity-rail [aria-label="Bots"]');
+    await find('[aria-label="Bot tools"]');
+    await read(() => document.querySelector('[aria-label="Bot tools"]').focus());
+    await key("ArrowDown");
+    await click('[aria-label="Work history"]');
+  }
+
+  async function firstGoal() {
+    win.setContentSize(1240, 800);
+    await load("empty-goal,lithic-dark");
+    await find(".new-chat-intro");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "/goal Verify keyboard navigation");
+    });
+    await until(() => !!document.querySelector('.composer-tools button[type=submit]:enabled'));
+    await click('.composer-tools button[type=submit]');
+    await find(".omp-goal-prompt");
+    await find('[aria-label="Answer bot"]');
+    const actions = await read(() => window.actions.filter(a => ["omp-chat-new", "omp-chat-goal", "omp-send"].includes(a.op)));
+    assert.deepEqual(actions.map(a => a.op), ["omp-chat-new", "omp-chat-goal"]);
+    assert.equal(actions[0].harness, "ryoni");
+    assert.equal(actions[0].permission, "full");
+    assert.equal(actions[1].objective, "Verify keyboard navigation");
+    assert.equal(actions[1].chatId, "sample-chat");
+    assert.ok(await read(() => !document.querySelector(".new-chat-intro") && document.querySelector(".omp-goal-prompt").textContent.includes("Verify keyboard navigation")));
+    const question = '[aria-label="Answer bot"]';
+    await find(".reading-thread .chat-task-question");
+    await find('.omp-thread-row [aria-label="Needs input"]');
+    await find('.omp-active-bots button[data-waiting]');
+    assert.ok(await read(() => !document.querySelector(".composer-group .ProseMirror").getClientRects().length));
+    await picture("first-goal");
+    await fill(question, "Check the inspector");
+    await click('[aria-label="Return to chat"]');
+    await until(() => !document.querySelector('[aria-label="Answer bot"]') && !!document.querySelector(".composer-group .ProseMirror").getClientRects().length);
+    await click('.chat-task [aria-label="Reply to Scout"]');
+    await find(question);
+    assert.equal(await read(s => document.querySelector(s).value, question), "Check the inspector");
+    await click(".omp-active-bots button[data-waiting]");
+    await find(".task-room textarea");
+    assert.equal(await read(() => document.querySelector(".task-room textarea").value), "Check the inspector");
+    await click('[aria-label="Return to source chat"]');
+    await find(question);
+    assert.equal(await read(s => document.querySelector(s).value, question), "Check the inspector");
+    await click('[aria-label="Send answer"]');
+    await find(".reading-thread .chat-task-report");
+    assert.ok(await read(() => !document.querySelector('.omp-active-bots button[data-waiting], .omp-thread-row [aria-label="Needs input"]')));
+    assert.ok(await read(() => document.querySelector(".reading-thread .chat-task-dialogue")?.textContent.includes("Which screen should I check?")));
+    assert.equal(await read(() => document.querySelector(".chat-task-dialogue .user-bubble")?.textContent), "Check the inspector");
+    assert.ok(await read(() => !!document.querySelector(".composer-group .ProseMirror").getClientRects().length));
+    await picture("first-report");
+  }
+
+  async function nativeGoal() {
+    await load("omp");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "A draft for later");
+    });
+    await until(() => window.ryoni.desktopRecovery("draft.omp-sample-chat") === "A draft for later" || window.state.ompDrafts?.["sample-chat"] === "A draft for later");
+    await click('[aria-label="New goal"]');
+    await find('[aria-label="Goal objective"]');
+    assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "", "opening a goal must not copy a chat draft");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Review keyboard focus");
+    });
+    await picture("native-goal");
+    await click('[aria-label="Set goal"]');
+    await find('.chat-task [aria-label="Reply to Scout"]');
+    assert.ok(await read(() => !document.querySelector('[aria-label="Answer bot"]')), "a question cannot interrupt an existing draft");
+    await click('.chat-task [aria-label="Reply to Scout"]');
+    await find('[aria-label="Answer bot"]');
+    const goal = await read(() => window.actions.find(a => a.op === "omp-chat-goal"));
+    assert.equal(goal.action, "create");
+    assert.equal(goal.chatId, "sample-chat");
+    assert.equal(goal.objective, "Review keyboard focus");
+    assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "A draft for later");
+    await fill('[aria-label="Answer bot"]', "The menu");
+    await picture("bot-question");
+    await click('[aria-label="Send answer"]');
+    await click(".chat-task-peek");
+    await find(".chat-task-report");
+    await picture("bot-report");
+    assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "A draft for later");
+    assert.equal(await read(() => window.actions.find(a => a.op === "task-answer").text), "The menu");
+    assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send"].includes(a.op))));
+    await load("chats");
+    assert.ok(await read(() => !document.querySelector('.activity-rail [aria-label="Tasks"], .activity-rail [aria-label="Goals"]')));
+    await click(".bot-quick-actions button:last-child");
+    await until(() => document.activeElement?.getAttribute("aria-label") === "Goal objective");
+    await fill('[aria-label="Goal objective"]', "Test the menu");
+    await click('[aria-label="Choose project folder"]');
+    await picture("bot-goal");
+    await click('.task-composer [type=submit]');
+    await find(".chat-task-question");
+    if (await read(() => !!document.querySelector('.chat-task [aria-label="Reply to Scout"]'))) await click('.chat-task [aria-label="Reply to Scout"]');
+    await find('[aria-label="Answer bot"]');
+    const fromBot = await read(() => window.actions.find(a => a.op === "task-create"));
+    assert.equal(fromBot.botId, "scout");
+    assert.equal(fromBot.project, "/workspace/garden");
+    assert.equal(fromBot.sourceChat, "ryoni://bot/scout/bot-thread");
+    await load("bot-project");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "/goal Inspect the project menu");
+    });
+    await click('.composer-tools [aria-label="Start goal"]');
+    await find(".chat-task-question");
+    const command = await read(() => window.actions.find(a => a.op === "task-create"));
+    assert.equal(command.botId, "scout");
+    assert.equal(command.project, "/workspace/garden");
+    assert.equal(command.sourceChat, "ryoni://bot/scout/bot-thread");
+    assert.equal(command.text, "Inspect the project menu");
+    assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send"].includes(a.op))));
+    await load("chats");
+    await click(".bot-quick-actions button:first-child");
+    await click('.bot-starters [aria-label="Code reviewer"]');
+    await click('.bot-folder button');
+    await fill('[name="first"]', "Compare the two reports.");
+    await click(".bot-start-now input");
+    await click('button[form="new-worker-form"]');
+    await find('[aria-label="Answer bot"]');
+    const hire = await read(() => ({ bot: window.state.bots.at(-1), task: window.actions.find(a => a.op === "task-create") }));
+    assert.equal(hire.bot.permission, "full");
+    assert.equal(hire.bot.project, "/workspace/garden");
+    assert.equal(hire.task.botId, hire.bot.id);
+    assert.equal(hire.task.text, "Compare the two reports.");
+    assert.ok(hire.task.sourceChat.startsWith("ryoni://bot/" + hire.bot.id + "/"));
+  }
+
   async function taskFromPrompt() {
     await load("lithic-dark");
     const board = ".task-composer textarea";
     const open = '[aria-label="Create task from message"]';
     const draft = "Prepare the next release";
     const brief = "Review keyboard focus, then report back.";
-    await click('.activity-rail [aria-label="Tasks"]');
+    await workHistory();
     await fill(board, "Prepare");
     await fill(board, "r".repeat(24001));
     await find(".task-composer [role=alert]");
@@ -1038,7 +1220,7 @@ async function check(capture) {
     assert.equal(task.botId, "scout");
     assert.match(task.sourceChat, /^ryoni:\/\/bot\/scout\//);
     assert.equal(task.project, undefined);
-    await click('.activity-rail [aria-label="Tasks"]');
+    await workHistory();
     await find(board);
     assert.equal(await read(s => document.querySelector(s).value, board), draft);
   }
@@ -1143,6 +1325,36 @@ async function check(capture) {
     await picture("access-off");
   }
 
+  async function selectionMotion() {
+    win.setContentSize(1260, 840);
+    for (const style of ["lithic-dark", "fluent-dark", "material-dark", "adwaita-dark", "lithic-light"]) {
+      await load("chats," + style);
+      const travels = await read(async () => {
+        const rail = document.querySelector(".activity-sections");
+        const marker = rail.querySelector(".selection-marker");
+        const select = async name => {
+          rail.querySelector('[aria-label="' + name + '"]').click();
+          await new Promise(resolve => requestAnimationFrame(() => resolve()));
+          return { animations: marker.getAnimations().length, travel: rail.dataset.travel ?? "", width: marker.style.width, origin: marker.style.transformOrigin };
+        };
+        const outward = await select("Chats");
+        // Interrupt after the first painted frame. Reversing at t=0 has no distance to travel.
+        await new Promise(resolve => setTimeout(resolve, 55));
+        return [outward, await select("Bots")];
+      });
+      for (const state of travels) {
+        const local = style === "material-dark";
+        const edge = style === "fluent-dark";
+        const animated = local || edge || style === "lithic-dark";
+        assert.equal(state.animations, animated ? 1 : 0, style + " interrupted selection " + JSON.stringify(state));
+        assert.equal(state.travel, animated ? edge ? "bar" : "fill" : "", style);
+        if (edge) assert.equal(state.width, "3px");
+        if (local) assert.ok(state.origin.startsWith("center"), state.origin);
+      }
+      await until(() => !document.querySelector(".activity-sections[data-travel]") && document.querySelector(".activity-sections .selection-marker").hidden);
+    }
+  }
+
   async function nativeStyles() {
     for (const [i, name] of (await read(() => Object.keys(window.looks))).entries()) {
       const compact = i % 2 === 1;
@@ -1172,6 +1384,10 @@ async function check(capture) {
     }
   }
 
+  await customBot();
+  await firstGoal();
+  await selectionMotion();
+  await nativeGoal();
   await firstProvider();
   await taskFromPrompt();
   await assignWork();

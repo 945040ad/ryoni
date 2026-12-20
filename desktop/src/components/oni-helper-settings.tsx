@@ -1,6 +1,7 @@
 import { ArrowUpRightIcon, ArrowsClockwiseIcon, ChatTeardropTextIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
-import type { OniChange, OniPreferences } from "../../electron/oni-helper.mjs";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { OniConnections } from "./oni-connections";
+import type { OniAction, OniChange, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
 import { harnessNames } from "../harness/harness-api";
 import { modelLabel } from "../harness/pool-api";
@@ -27,6 +28,26 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [setup, setSetup] = useState<"missing" | "stopped" | "outdated">();
   const [installing, setInstalling] = useState(false);
   const [notice, setNotice] = useState("");
+  const [integration, setIntegration] = useState<OniReply>();
+  const [checking, setChecking] = useState(false);
+  const revision = useRef(0);
+  const check = useCallback(async (action: OniAction = "integrations", browser?: string) => {
+    const checkId = ++revision.current;
+    setChecking(true);
+    const reply = await window.ryoni?.oniHelper(action, browser).catch(() => undefined);
+    if (revision.current !== checkId) return;
+    setChecking(false);
+    setIntegration(reply);
+    if (action !== "integrations") setNotice(reply?.notice || "");
+  }, []);
+
+  useEffect(() => {
+    if (remote || !prefs) return;
+    void check();
+    const refresh = () => { if (document.hasFocus()) void check(); };
+    window.addEventListener("focus", refresh);
+    return () => { revision.current++; window.removeEventListener("focus", refresh); };
+  }, [remote, prefs, check]);
 
   useEffect(() => {
     let live = true;
@@ -54,7 +75,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   }, [call, refresh, remote]);
 
   async function update(patch?: OniChange) {
-    if (pending) return false;
+    if (pending || installing) return false;
+    if (integration?.outdated && patch && (("enabled" in patch && patch.enabled) || ("browser" in patch && patch.browser))) {
+      if (!await install("install")) return false;
+    }
     if (patch && "harness" in patch && !oniChoice(catalog, patch.harness).accepts?.(patch.provider, patch.model)) {
       setOpen(undefined);
       setError("This model is unavailable. Refresh the list and choose another.");
@@ -86,7 +110,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     setNotice("");
     const reply = await window.ryoni?.oniHelper(action).catch(() => undefined);
     setInstalling(false);
-    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply.notice ?? ""); retry(); }
+    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply.notice ?? ""); retry(); return true; }
     else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply?.notice ?? ""); }
   }
 
@@ -96,7 +120,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       <h2 id="oni-setup-title">{setup === "stopped" ? "Oni Helper is installed" : setup === "outdated" ? "Update Oni Helper" : "Add Oni Helper to this computer"}</h2>
       <p>{setup === "stopped" ? "Start it to ask about any text you select, in any app."
         : setup === "outdated" ? "This copy is older than Ryoni. Ryoni carries a newer one."
-        : "Select text in any app or browser and ask about it, translate it or rewrite it in place. Press Super + / to open it."}</p>
+        : "Select text in any app or browser and ask about it, translate it or rewrite it in place. Press Super + Alt + Space to open it."}</p>
       {error && !installing && setup && <p className="oni-setup-note" role="status">{error}</p>}
       {notice && !installing && <p className="oni-setup-note" role="status">{notice}</p>}
     </div>
@@ -111,13 +135,18 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     {error && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
   </div></SettingsGroup>;
 
+  const shortcut = integration?.shortcut;
+  const chord = (shortcut?.keys || "Super + Alt + Space").split(/\s*\+\s*/).map(key => key.length > 1 ? key[0] + key.slice(1).toLowerCase() : key);
+  const busy = !!pending || installing || checking;
   const choices = oniHarnesses.filter(id => oniChoice(catalog, id).accepts);
   const current = prefs.configured ? { harness: prefs.harness, provider: prefs.provider, id: prefs.model } : undefined;
   return <>
     <section className="oni-setup oni-shortcut" aria-label="Try Oni Helper">
       <span className="oni-setup-mark" aria-hidden="true"><ChatTeardropTextIcon size={26} weight="duotone" /></span>
       <div>
-        <h2>{prefs.enabled ? "Select text and press" : "Oni Helper is off"} {prefs.enabled && <span aria-label="Super plus slash"><kbd>Super</kbd> + <kbd>/</kbd></span>}</h2>
+        <h2>{!prefs.enabled ? "Oni Helper is off" : integration?.outdated ? "Update Oni Helper" : shortcut && !shortcut.ready ? "Shortcut unavailable" : "Select text and press"}
+          {prefs.enabled && !integration?.outdated && <span aria-label={chord.join(" plus ")}>{chord.map((key, index) =>
+            <span key={index}>{index > 0 && " + "}<kbd>{key}</kbd></span>)}</span>}</h2>
         <p>{prefs.enabled ? "Translate, explain or rewrite text. Inside a Ryoni chat, highlight a passage in a reply and choose Oni to ask about just that excerpt."
           : "Turn it on to work with a selection without switching apps."}</p>
       </div>
@@ -133,13 +162,22 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
           onCheckedChange={enabled => void update({ enabled })} />
       </div>
       <div className="field settings-row">
-        <label htmlFor="oni-browser">Show on browser selections<small>Open the Oni bubble automatically when you highlight text. Requires the browser extension.</small></label>
+        <label htmlFor="oni-browser">Show on browser selections<small>Highlight text to open Oni. Turning this on sets up Ryoku in your default browser.</small></label>
         <Switch id="oni-browser" checked={prefs.browser} disabled={!prefs.enabled} aria-disabled={!!pending || !prefs.enabled}
           pending={pending === "browser" ? "saving" : undefined} onCheckedChange={browser => void update({ browser })} />
       </div>
     </SettingsGroup>
+    {integration?.outdated ? <SettingsGroup><div className="field settings-row">
+      <span>New desktop integrations<small>Update to use Super + Alt + Space and the combined Ryoku extension.</small></span>
+      <Button size="sm" disabled={busy} onClick={() => void install("install")}>{installing ? "Updating…" : "Update Helper"}</Button>
+    </div></SettingsGroup> : prefs.enabled && shortcut && !shortcut.ready && <SettingsGroup><div className="field settings-row">
+      <span>Repair shortcut<small>{shortcut.available ? "If another action uses these keys, free them in Ryoku Settings first." : "The desktop shortcut service is unavailable. Try again when it’s running."}</small></span>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void check("repair")}>Repair</Button>
+    </div></SettingsGroup>}
+    {integration?.error && !integration.outdated && <p role="alert" className="harness-error">{integration.error}</p>}
     {error && <p role="alert" className="harness-error">{error}</p>}
     {notice && <p role="status" className="oni-setup-note">{notice}</p>}
+    {integration?.browsers && !integration.outdated && <OniConnections browsers={integration.browsers} pending={busy} run={check} />}
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">
         <div><h2 id="oni-default">Default harness and model</h2>

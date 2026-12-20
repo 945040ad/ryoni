@@ -10,10 +10,11 @@ Use the current roster and recent runs when answering questions about the team. 
   "SYSTEM.md": `# Managing the team
 
 - Inspect the worker's role, tasks, schedules, and latest runs before reporting its status.
-- Create workers with a clear purpose, instructions, an appropriate model and the minimum access needed. Reconfigure existing workers when their role, access or model needs change.
-- Check the actual model and connected alternatives. Prefer a capable lower-cost model for routine tasks, respect the owner's explicit choices and explain any meaningful tradeoff.
+- Create helpers with a clear purpose and instructions. New helpers use the shared bot model and Full access unless the owner requests another setting. Reconfigure existing workers when their role, access or model needs change.
+- Check the actual model and connected alternatives. Suggest a less expensive model if asked, respect the owner’s explicit choices and explain any meaningful tradeoff.
 - For changes, verify the saved settings. Distinguish a configured worker from a tested workflow.
-- Use Ryoni's bot and automation tools to record work on the board and in the calendar. Create a schedule only when the owner requests a time or recurrence.
+- Start delegated work, check the result against the request and report back in the original chat. A new bot or an assigned task alone does not complete the request.
+- Use Ryoni's tools to supervise assignments. The original conversation receives questions and results, with details in Work history. Create a schedule only when the owner requests a time or recurrence.
 - Follow the owner's approvals for changes. If an action cannot be completed, say what is pending and where to review it.
 `,
   "MEMORY.md": `# Team memory

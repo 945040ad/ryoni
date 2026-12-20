@@ -106,7 +106,15 @@ async function item(path: string, updated: number): Promise<ScannedChat | undefi
 export async function ompSessionRoots() {
   let config: string;
   try { config = (await exec("omp", ["config", "path"], { env: ompEnvironment(), timeout: 4500, maxBuffer: 32_768 })).stdout.trim(); }
-  catch { throw new OmpError("Ryoni could not find OMP’s session directory. Check that OMP is on your PATH."); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new OmpError("Ryoni could not open the configured chat profile.");
+    // A native-only installation reads the same profile that its writer uses.
+    const profile = (process.env.OMP_PROFILE ?? process.env.PI_PROFILE)?.trim();
+    if (profile && !/^[a-z0-9_-][a-z0-9._-]*$/i.test(profile)) throw new OmpError("Choose a valid chat profile.");
+    const root = process.env.PI_CONFIG_DIR || process.env.OMP_CONFIG_DIR || ".omp";
+    config = process.env.PI_CODING_AGENT_DIR || join(isAbsolute(root) ? root : join(homedir(), root),
+      ...(profile && profile !== "default" ? ["profiles", profile] : []), "agent");
+  }
   if (!isAbsolute(config)) throw new OmpError("OMP returned an unavailable session directory.");
   const xdgRoot = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "omp");
   const profile = /\/profiles\/([a-z0-9._-]+)\/agent\/?$/i.exec(config)?.[1];

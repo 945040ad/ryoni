@@ -55,8 +55,11 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full ? [...options.skills, builtInSkills] : [] });
   const catalog = small ? { ...skills, skills: skills.skills.map(skill => ({ ...skill, disableModelInvocation: true })) } : skills;
   const host = owner?.tools() ?? [];
-  const deferred = small && full && !options.persona && host.length > 4
-    ? host.map(tool => tool.name).filter(name => !["ryoni_prowl", "ryoni_secret"].includes(name)) : [];
+  // Keep enough room for a reply on 4K models. They can request the same tools by name.
+  const tiny = model.contextWindow < 8192;
+  const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"] : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks"];
+  const deferred = (tiny || small && full && !options.persona) && host.length > 4
+    ? host.map(tool => tool.name).filter(name => !pinned.includes(name)) : [];
   const prompt = options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport"));
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
@@ -85,11 +88,12 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   if (full) {
     if (small) customTools.push(skillTool(skills.skills));
     if (subagents) customTools.push(subagents.tool);
-    if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name])));
     customTools.push(sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
       spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) }) as ToolDefinition);
     if (!options.persona) customTools.push(...interactiveTools(events));
   }
+
+  if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name])));
 
   const sessions = join(agentDir, "sessions");
   if (!options.ephemeral) await mkdir(sessions, { mode: 0o700, recursive: true });
@@ -111,7 +115,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   session.agent.beforeToolCall = async (context, signal) => {
     const { toolCall: { name }, args } = context;
     if (name === "bash") rewriteShell(args);
-    if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl"].includes(name)) {
+    if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });

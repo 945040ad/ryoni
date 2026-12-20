@@ -152,9 +152,9 @@ export type OmpChatRequest =
   | { op: "omp-chat-thinking"; chatId: string; level: string }
   | { op: "omp-dialog-answer"; chatId: string; dialogId: string; answer: OmpAnswer }
   | { op: "omp-dialog-link"; chatId: string; dialogId: string }
-  | { op: "omp-chat-new"; cwd?: string; harness?: HarnessId; model?: OmpChatModel; thinkingLevel?: string }
+  | { op: "omp-chat-new"; cwd?: string; permission?: "ask" | "full" | "default"; harness?: HarnessId; model?: OmpChatModel; thinkingLevel?: string }
   | { op: "omp-chat-question"; chatId: string; action: "ask" | "history" | "stop"; question?: string; recordId?: string }
-  | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number }
+  | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number; botId?: string }
   | { op: "omp-chat-subagents"; chatId: string; agentId?: string; action?: "steer" | "cancel"; text?: string; before?: string }
   | { op: "omp-chat-export"; chatId: string; outputPath: string }
   | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume"; value?: string }

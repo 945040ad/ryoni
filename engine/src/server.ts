@@ -8,8 +8,12 @@ import { access, mkdir, rm, stat } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { openTeamRuntime, toolReceipt } from "./team-runtime";
-import { openTaskFlow, taskTool } from "./task-flow-runtime";
-import { moveFlow } from "./task-flow";
+import { openTaskFlow, questionTool, taskTool } from "./task-flow-runtime";
+import { ryoniChatLink } from "../../desktop/src/chat-links-api";
+import { assignmentSource, moveFlow, taskContext } from "./task-flow";
+import { withBotActivity } from "../../desktop/src/lib/task-view";
+import { chatGoal } from "../../desktop/src/task-flow-api";
+import { harnessOf } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { openBotConnectors } from "./bot-connectors";
@@ -44,7 +48,7 @@ import type { OmpChatRequest } from "../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../desktop/src/chat/transcript-api";
 import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/chat/thread-state";
 import { answerConversationApproval, pendingConversationApprovals } from "./conversation-approvals";
-import { conversationToolContext, conversationTools, sharedChatTool } from "./conversation-tools";
+import { productContext, ryoniContext, conversationToolContext, conversationTools, sharedChatTool, workerWorkspaceTool } from "./conversation-tools";
 import { composerMentions, describeComposerMentions, shareChats } from "./composer-mentions";
 import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
@@ -71,11 +75,11 @@ process.umask(0o077);
 clearSecretFiles();
 const store = await openStore();
 const active = new Set<string>();
-const teams = openTeamRuntime(store, active);
-await teams.recover();
 const activeRoutines = new Set<string>();
 let handingOff = false;
 const flows = openTaskFlow(store, active, startFlowTurn);
+const teams = openTeamRuntime(store, active, flows.tick);
+await teams.recover();
 await flows.recover();
 const botApps = await openBotApps(botId => store.read().workspace.bots.some(bot => bot.id === botId));
 const id = /^[a-z0-9:-]{1,90}$/i;
@@ -128,7 +132,7 @@ trackOmpAttention(id => { void wakeThread(id, true).catch(error => console.error
 async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-organize" }>) {
   const { chatId, action, until } = request;
   await findOmpChat(chatId);
-  const activity = (await ompChatActivity())[chatId];
+  const activity = withBotActivity(await ompChatActivity(), store.read().workspace, pendingConversationApprovals())[chatId];
   const now = Date.now();
   if (action === "settle" && (activity?.working || activity?.attention)) throw new OmpError("Wait for this conversation before settling it.");
   if (action === "snooze") {
@@ -156,13 +160,45 @@ async function shareMentions(mentions: ComposerMentionRef[], scope: ComposerMent
   return described;
 }
 
+/** Harnesses without a native goal loop use Ryoni's monitored assignments. */
+async function monitoredGoal(request: Extract<OmpChatRequest, { op: "omp-chat-goal" }>) {
+  const { chatId, action } = request;
+  const chat = await findOmpChat(chatId);
+  const workspace = store.read().workspace;
+  const source = assignmentSource(workspace, localOrigin(chat));
+  if (action === "create") {
+    if (request.budget !== undefined) throw new OmpError("Token budgets are only available for OMP goals.");
+    const text = request.objective?.trim() ?? "";
+    const taskId = await flows.handle({ op: "task-create", text, botId: request.botId, goal: true, ...source });
+    // Naming the chat is optional. Never invite a second submission after the job has started.
+    const renamed = chat.title === "New conversation" ? await ompChatRequest({
+      op: "omp-chat-action", chatId, action: "rename", value: text.split("\n")[0].slice(0, 92),
+    }).catch(() => undefined) : undefined;
+    await wakeThread(chatId);
+    return result({ taskId, ompNewChat: renamed?.ompNewChat });
+  }
+  const goal = chatGoal(workspace.tasks, source.sourceChat);
+  if (action === "get") return result({ taskId: goal?.id });
+  if (!goal) throw new OmpError("This conversation has no active goal.");
+  if (action === "work" && ["done", "held", "ask"].includes(goal.flow.stage)) throw new OmpError("Resume the goal before working on it.");
+  if (action === "pause" || action === "drop" || action === "resume") {
+    await flows.handle({ op: action === "drop" ? "task-archive" : action === "pause" ? "task-stop" : "task-resume", taskId: goal.id });
+    if (action === "resume") await wakeThread(chatId);
+  } else if (action !== "work") throw new OmpError("Choose a goal action.");
+  return result({ taskId: goal.id });
+}
+
 async function nativeChat(request: Exclude<OmpChatRequest, { op: "omp-chat-organize" }>) {
+  if (request.op === "omp-chat-goal" && harnessOf(request.chatId) !== "omp") return monitoredGoal(request);
   if (request.op === "omp-send" && (typeof request.text !== "string" || request.text.length > chatMessageLimit)) {
     throw new OmpError("Enter a message of up to 24,000 characters.");
   }
   const modelContext = request.op === "omp-send" && request.mentions?.length
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
-  const reply = await ompChatRequest(request, request.op === "omp-send" ? await attachmentContext(modelContext, request.images) : undefined);
+  const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
+    ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
+  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text)].filter(Boolean).join("\n\n") : undefined;
+  const reply = await ompChatRequest(request, context);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);
   }
@@ -235,6 +271,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   void (async () => {
     let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
     let error = "";
+    let question: string | undefined;
     const workers = new Set<string>();
     try {
       const manager = bot.id === controllerBotId;
@@ -266,8 +303,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         showTool(() => ({ ...turnOrigin, cwd })),
         ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
-        ...(handed ? [] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, manager ? taskId => runTask(taskId, { quiet: true }) : undefined)),
+        ...(handed ? [questionTool(text => { question ??= text; })] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, flows.tick)),
         ...(direct && !handed ? [taskTool(store, flows, () => turnOrigin)] : []),
+        ...(ownerChat && !manager ? [workerWorkspaceTool(store)] : []),
         ...(manager && direct ? [teamTool(store, turnOrigin)] : []),
         ...(direct && !manager ? botApps.tools(connectorTarget, () => turnOrigin) : []),
         ...(direct && bot.id === controllerBotId ? botApps.controllerTools(turnOrigin, id => store.read().workspace.bots.find(item => item.id === id)?.name) : []),
@@ -278,12 +316,12 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
-        direct ? { ownerChat, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : ownTools.length ? { context: desktop ? ryokuAgentContext : "Use ryoni_doctor to check this desktop.", interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
-    answered = !!reply;
+    answered = !!reply && !question;
     const activity = live.completedActivity();
     await store.write(({ workspace }) => {
       const thread = workspace.threads.find(item => item.id === origin.id);
@@ -299,10 +337,10 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       } : undefined);
       const at = Date.now();
       const response: OmpTranscriptMessage = {
-        id: messageId, role: reply ? "bot" : "event", text: reply?.text ?? error, at,
+        id: messageId, role: reply || question ? "bot" : "event", text: question ?? reply?.text ?? error, at,
         taskId: reply?.reviewedStorage ? task?.id : undefined, tool: reply?.reviewedStorage ? "storage-review" : undefined,
         workerIds: reply && workers.size ? [...workers] : undefined,
-        model: reply?.model, activity, run: work && (work.inbound ? "connector" : scheduled ? "scheduled" : "manual"), failed: !reply || undefined,
+        model: reply?.model, activity, run: work && (work.inbound ? "connector" : scheduled ? "scheduled" : "manual"), failed: !reply && !question || undefined,
       };
       const next = updateThread(workspace, { ...thread, messages: [...thread.messages, response] }, false);
       const stopped = live.signal.aborted;
@@ -313,7 +351,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
           next.routines = replaceById(next.routines, { ...schedule, nextAt, completed: !nextAt });
         }
         if (!stopped) next.runs = [run, ...next.runs];
-        if (handed) return { result: undefined, workspace: flows.report(next, task.id, { text: response.text, failed: response.failed, stopped }, toolReceipt(activity)) };
+        if (handed) return { result: undefined, workspace: flows.report(next, task.id, { text: response.text, activity, question, failed: response.failed, stopped }, toolReceipt(activity)) };
         next.tasks = replaceById(next.tasks, settleRun(next, task, { failed: response.failed, stopped, inbound: work.inbound }));
       } else if (task && reply?.reviewedStorage) {
         next.tasks = replaceById(next.tasks, task);
@@ -333,6 +371,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
 
 /** Gives a bot one handed-over task. Each task keeps one conversation, so a second attempt remembers the first. */
 async function startFlowTurn({ id: taskId }: Task, prompt: string) {
+  let reserved: string | undefined;
   const setup = await store.write<{ bot: Bot; thread: Thread; task: Task } | undefined>(({ workspace }) => {
     const task = workspace.tasks.find(item => item.id === taskId);
     const bot = workspace.bots.find(item => item.id === task?.botId);
@@ -340,9 +379,13 @@ async function startFlowTurn({ id: taskId }: Task, prompt: string) {
     const thread = workspace.threads.find(item => item.id === task.threadId && item.botId === bot.id) ?? { ...newThread(bot.id), title: task.title };
     if (active.has(thread.id)) return { result: undefined };
     active.add(thread.id);
+    reserved = thread.id;
     const asked = { ...thread, messages: [...thread.messages, { id: crypto.randomUUID(), role: "user" as const, text: prompt, at: Date.now(), source: "agent" as const }] };
     const started = moveFlow({ ...task, flow: task.flow, threadId: thread.id, running: { at: Date.now(), threadId: thread.id } }, "work", {}, { kind: "started", botId: bot.id });
     return { result: { bot, thread, task: started }, workspace: { ...updateThread(workspace, asked, false), tasks: replaceById(workspace.tasks, started) } };
+  }).catch(error => {
+    if (reserved) active.delete(reserved);
+    throw error;
   });
   if (!setup) return false;
   startTurn(setup.bot, setup.thread, prompt, { task: setup.task });
@@ -375,7 +418,6 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
   const shared = request.op === "send" && request.mentions?.length
     ? await shareMentions(request.mentions, { botId: request.botId }, currentThread(store.read().workspace, request.botId, request.threadId).id) : undefined;
   const found = request.op === "send" ? await attachmentContext(shared?.context, request.images, files) : undefined;
-  const context = [found, extraContext].filter(Boolean).join("\n\n") || undefined;
   let reserved: string | undefined;
   try {
     const setup = await store.write<{ bot: Bot; thread: Thread; busy?: never } | { threadId: string; busy: true }>(({ workspace }) => {
@@ -403,11 +445,18 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
       if (!focus) throw new OmpError("The destination conversation is already waiting for a reply.");
       return result({ threadId: setup.threadId, botTurnBusy: "conversation" });
     }
-    return reserved ? startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block)) : result({ threadId: setup.thread.id });
+    if (!reserved) return result({ threadId: setup.thread.id });
+    const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
+    const context = [found, extraContext, linked, focus && productContext(text)].filter(Boolean).join("\n\n") || undefined;
+    return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
     if (reserved) active.delete(reserved);
     throw error;
   }
+}
+
+function localOrigin(chat: { id: string; title: string; cwd: string }) {
+  return { ...chat, kind: "project" as const, fullAccess: store.read().workspace.ompChatAccess?.[chat.id] === "full" };
 }
 
 const conversationEnvironment = {
@@ -416,13 +465,14 @@ const conversationEnvironment = {
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
 exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
-  ? `${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use ryoni_tasks to assign work to existing bots and task for temporary reviewers.`
-  : `${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+  ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt.`
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
-  ...botAutomationTools(store, () => ({ ...getChat(), kind: "project" })),
-  taskTool(store, flows, () => ({ id: getChat().id, title: getChat().title, kind: "project" })),
+  ...botAutomationTools(store, () => localOrigin(getChat()), undefined, flows.tick),
+  teamTool(store, localOrigin(getChat())),
+  taskTool(store, flows, () => localOrigin(getChat())),
   ...conversationTools(conversationEnvironment, () => {
     const chat = getChat();
     return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };
@@ -435,7 +485,10 @@ exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
 ], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
   connectors: true, ryoport: ryoportEnabled() && await ryoportAvailable(),
   ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable() }),
-chatId => store.read().workspace.ompChatAccess?.[chatId]);
+chatId => store.read().workspace.ompChatAccess?.[chatId],
+(chatId, permission) => store.write(({ workspace }) => ({
+  workspace: { ...workspace, ompChatAccess: { ...workspace.ompChatAccess, [chatId]: permission } }, result: undefined,
+})));
 
 async function runTask(taskId: string, { routine, timed = false, quiet = timed, note }: { routine?: Routine; timed?: boolean; quiet?: boolean; note?: string } = {}) {
   const feedback = typeof note === "string" ? note.trim().slice(0, 12_000) : "";
@@ -520,7 +573,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
   switch (request?.op) {
     case "get": return result();
     case "team-save": case "team-delete": case "team-keep": case "team-send": case "team-goal": case "team-control": return result(await teams.handle(request));
-    case "task-create": case "task-answer": case "task-stop": case "task-resume": case "task-seen": case "task-done": case "task-delete": case "task-assign":
+    case "task-create": case "task-answer": case "task-stop": case "task-archive": case "task-resume": case "task-seen": case "task-done": case "task-delete": case "task-assign":
       return result({ taskId: await flows.handle(request) });
     case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
     case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });

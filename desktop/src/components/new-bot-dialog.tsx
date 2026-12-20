@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, CalendarDotsIcon, CaretRightIcon, ChatTeardropTextIcon, CpuIcon, PlusIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CalendarDotsIcon, CaretRightIcon, ChatTeardropTextIcon, CpuIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
 import { useRef, useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
 import { permissionLabels, type Bot, type ModelSelection, type Permission } from "../model";
@@ -6,8 +6,9 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { BotPortrait, CharacterPicker, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
+import { BotFolder } from "./bot-folder";
 import { BotMemoryScope } from "./bot-memory";
-import { nextCharacters } from "../bot-characters";
+import { botCharacters, nextCharacters } from "../bot-characters";
 import { modelLabel } from "../harness/pool-api";
 import { ModelFields, OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
 import "./bot-editor.css";
@@ -40,8 +41,8 @@ const starters: Starter[] = [
     first: "Help me plan a release check. Ask about the biggest change and who it affects." },
 ];
 
-type Setup = { profile: Bot; first: string };
-type Props = { bot: Bot; roster: Bot[]; inherited: ModelSelection; call: EngineCall; firstDraft?: string; scheduling?: boolean; close: () => void; save: (bot: Bot, first: string) => void };
+type Setup = { profile: Bot; first: string; start?: boolean };
+type Props = { bot: Bot; roster: Bot[]; inherited: ModelSelection; call: EngineCall; firstDraft?: string; scheduling?: boolean; close: () => void; save: (bot: Bot, first: string, start?: boolean) => void };
 
 export function NewBotDialog({ bot, roster, inherited, call, firstDraft, scheduling, close, save }: Props) {
   const [roles] = useState(() => {
@@ -56,30 +57,37 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
   const [confirm, setConfirm] = useState(false);
   const leave = () => edited.current ? setConfirm(true) : close();
   const [showModel, setShowModel] = useState(false);
+  const [showPets, setShowPets] = useState(false);
+  const [purpose, setPurpose] = useState("");
   const name = useRef<HTMLInputElement>(null);
   const setup = drafts[selected];
   const draft = setup?.profile ?? bot;
   const character = characterOf(draft);
+  const duplicate = roster.some(item => item.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
   const resolved = useResolvedBotModel(call, draft, inherited, undefined, !!setup && !showModel);
   function choose({ first, ...role }: Starter) {
     const key = role.jobTitle || "custom";
     const names = new Set(roster.map(item => item.name.trim().toLowerCase()));
     let name = role.name;
     for (let n = 2; name && names.has(name.toLowerCase()); n++) name = role.name + " " + n;
-    if (!drafts[key]) setDrafts({ ...drafts, [key]: { profile: { ...bot, ...role, name }, first: firstDraft ?? first } });
+    const prior = drafts[key];
+    const entry = prior ?? { profile: { ...bot, ...role, name }, first: firstDraft ?? first };
+    setDrafts({ ...drafts, [key]: key === "custom" ? { ...entry, profile: { ...entry.profile, purpose: purpose.trim() } } : entry });
     setSelected(key);
     setShowModel(false);
+    setShowPets(false);
   }
 
-  function patch(value: Partial<Bot>, first = setup.first) {
+  function patch(value: Partial<Bot>, first = setup.first, start = setup.start) {
     edited.current = true;
-    setDrafts({ ...drafts, [selected]: { profile: { ...draft, ...value }, first } });
+    if (selected === "custom" && value.purpose !== undefined) setPurpose(value.purpose);
+    setDrafts({ ...drafts, [selected]: { profile: { ...draft, ...value }, first, start } });
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!draft.name.trim()) { name.current?.focus(); return; }
+    if (!draft.name.trim() || duplicate || (setup.start && !setup.first.trim())) { name.current?.focus(); return; }
     save({ ...draft, name: draft.name.trim(), jobTitle: draft.jobTitle?.trim(), purpose: draft.purpose.trim(),
-      instructions: draft.instructions.trim(), character }, setup.first.trim());
+      instructions: draft.instructions.trim(), character }, setup.first.trim(), setup.start);
   }
 
   if (confirm) return <Overlay open title="Discard this bot setup?" close={() => setConfirm(false)}
@@ -90,61 +98,75 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
     <p>Closing now will clear the changes you made to these roles.</p>
   </Overlay>;
 
-  if (!setup) return <Overlay open title={scheduling ? "Create a bot for this schedule" : "What could a bot do for you?"} close={leave}
+  if (!setup) return <Overlay open title={scheduling ? "Create a bot for this schedule" : "Create a bot"} close={leave}
     description={scheduling ? "Choose a role for this task. You’ll review the prompt and timing before anything runs." : firstDraft ? "Choose a role for this discussion. Your excerpt will open as an editable draft." :
-      "Start with a role or create your own. Each bot gets its own workspace and memory."}>
+      "Describe what you want help with or pick a role. Each bot has its own chats, files and memory."}>
+    <form className="bot-description" onSubmit={event => {
+      event.preventDefault();
+      choose({ ...bot, name: botCharacters[characterOf(bot)].name, first: "" });
+    }}>
+      <textarea data-initial-focus="" aria-label="Describe your bot" rows={2} maxLength={600} value={purpose}
+        onChange={event => { setPurpose(event.target.value); edited.current = true; }}
+        onKeyDown={event => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+        }} placeholder="Check my pull requests for accessibility issues and suggest fixes…" />
+      <Button size="sm" type="submit" variant={purpose.trim() ? "default" : "outline"}>{purpose.trim() ? <>Continue <CaretRightIcon /></> : <><PlusIcon /> Start from scratch</>}</Button>
+    </form>
     <div className="bot-starters">
       {roles.map(starter => <button type="button" key={starter.name} onClick={() => choose(starter)} aria-label={starter.jobTitle}>
         <BotPortrait character={starter.character!} />
         <span><strong>{starter.jobTitle}</strong><small>{starter.purpose}</small></span><CaretRightIcon />
       </button>)}
-      <button className="bot-blank" type="button" onClick={() => choose({ ...bot, first: "" })}><PlusIcon /> Start from scratch</button>
     </div>
   </Overlay>;
 
-  return <Overlay open title="Make this bot yours" close={leave}
-    description="You can change these settings at any time." footer={<>
+  return <Overlay open title="Set up your bot" close={leave} footer={<>
       <Button size="sm" variant="ghost-muted" onClick={() => setSelected("")}><ArrowLeftIcon /> Roles</Button>
-      <Button size="sm" type="submit" form="new-worker-form" disabled={!draft.name.trim()}>
-        {scheduling ? <><CalendarDotsIcon /> Create bot and continue</> : <><ChatTeardropTextIcon /> Create and open chat</>}
+      <Button size="sm" type="submit" form="new-worker-form" disabled={!draft.name.trim() || duplicate || setup.start && !setup.first.trim()}>
+        {scheduling ? <><CalendarDotsIcon /> Create bot and continue</> : <><ChatTeardropTextIcon /> {setup.start ? "Create and start" : "Create and open chat"}</>}
       </Button>
     </>}>
     <form id="new-worker-form" className="create-bot-form" onSubmit={submit}>
       <div className="create-bot-layout">
-        <div className="create-bot-details">
-          <div className="field-pair">
-            <label className="field"><span>Name</span><input ref={name} name="name" autoFocus required maxLength={80}
-              value={draft.name} onChange={event => patch({ name: event.target.value })} placeholder="Rin" /></label>
-            <label className="field"><span>Role</span><input name="jobTitle" maxLength={60}
-              value={draft.jobTitle ?? ""} onChange={event => patch({ jobTitle: event.target.value })} placeholder="Release reviewer" /></label>
-          </div>
-          <label className="field"><span>Purpose</span><textarea name="purpose" rows={2} maxLength={600}
-            value={draft.purpose} onChange={event => patch({ purpose: event.target.value })} placeholder="What should this bot help with?" /></label>
-          <label className="field"><span>Instructions</span><textarea name="instructions" rows={4} maxLength={12000}
-            value={draft.instructions} onChange={event => patch({ instructions: event.target.value })} placeholder="How should this bot approach its work?" /></label>
-          <div className="field"><span>Access</span>
-            <ChoiceSelect compact aria-label="Worker access" value={draft.permission} onValueChange={permission => patch({ permission: permission as Permission })}>
-              {Object.entries(permissionLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </ChoiceSelect>
-            <small data-warning={draft.permission === "full" || undefined}>{draft.permission === "full" ? "Can change files and run commands without asking."
-              : draft.permission === "ask" ? "Asks before changing files or running commands." : "Starts with read-only tools. No shell commands or file changes."}</small>
-          </div>
-        </div>
-        <div className="create-bot-look">
-          <div className="create-bot-preview"><BotPortrait character={character} animate /><span>{draft.name || "New bot"}</span></div>
-          <CharacterPicker value={character} choose={choice => patch({ character: choice })} />
-        </div>
+        <button className="create-bot-preview" type="button" aria-label="Change pet" title="Change pet" aria-expanded={showPets}
+          onClick={() => setShowPets(value => !value)}>
+          <BotPortrait character={character} animate /><PencilSimpleIcon size={13} />
+        </button>
+        <label className="field"><span>Name</span><input ref={name} name="name" autoFocus required maxLength={80} aria-invalid={duplicate || undefined}
+          aria-describedby={duplicate ? "duplicate-bot-name" : undefined} value={draft.name} onChange={event => patch({ name: event.target.value })} placeholder="Rin" /></label>
+        <label className="field"><span>Role <small>Optional</small></span><input name="jobTitle" maxLength={60}
+          value={draft.jobTitle ?? ""} onChange={event => patch({ jobTitle: event.target.value })} placeholder="Release reviewer" /></label>
       </div>
-      {!scheduling && <label className="field"><span>First message <small>Optional</small></span><textarea name="first" rows={firstDraft ? 4 : 2} maxLength={12000}
+      {duplicate && <small id="duplicate-bot-name" role="alert">A bot already uses that name. Choose another so it’s easy to find.</small>}
+      {showPets && <CharacterPicker value={character} choose={choice => patch({ character: choice })} />}
+      <label className="field"><span>What should this bot do?</span><textarea name="purpose" rows={2} maxLength={600}
+        value={draft.purpose} onChange={event => patch({ purpose: event.target.value })} placeholder="Describe its job in a sentence or two." /></label>
+      <BotFolder project={draft.project} change={project => patch({ project })} />
+      {!scheduling && <div className="field"><label className="field"><span>{setup.start ? "First goal" : "First message"} <small>{setup.start ? "Required" : "Optional"}</small></span><textarea name="first" rows={firstDraft ? 4 : 2} maxLength={12000}
         value={setup.first} onChange={event => patch({}, event.target.value)} placeholder="What would you like to do first?" />
-        <small>Opens as a draft. You decide when to send it.</small></label>}
+      </label>
+        <label className="bot-start-now"><input type="checkbox" checked={!!setup.start}
+          onChange={event => patch({}, setup.first, event.target.checked)} />
+          <span>Start work immediately<small>{setup.start ? "Ryoni will monitor this goal and bring the result back here." : "Leave off to review the draft in chat first."}</small></span></label></div>}
       <div className="create-bot-model">
-        <div><CpuIcon size={15} /><span>Model</span><small>{resolved.model?.name || modelLabel(draft.provider, resolved.model?.id ?? draft.model) ||
+        <div><CpuIcon size={15} /><span>Model</span><small>{resolved.model?.name || (draft.provider === "auto" ? modelLabel(inherited.provider, inherited.model) : modelLabel(draft.provider, resolved.model?.id ?? draft.model)) ||
           (resolved.loading ? "Checking available models…" : "Choose a model before sending")}</small>
           <Button size="xs" variant="ghost-muted" aria-expanded={showModel} onClick={() => setShowModel(value => !value)}>{showModel ? "Done" : "Change"}</Button></div>
-        <BotMemoryScope value={draft.memoryUse} change={memoryUse => patch({ memoryUse })} />
         {!showModel && draft.provider === "auto" && !resolved.loading && !resolved.model && <OfferRyoniAuto call={call} choose={patch} />}
         {showModel && <ModelFields value={draft} change={patch} call={call} inherited={inherited} />}
+        <div className="create-bot-access">
+          <span>Access<small data-warning={draft.permission === "full" || undefined}>{draft.permission === "full" ? "Can change files and run commands without asking."
+            : draft.permission === "ask" ? "Asks before changing files or running commands." : "No commands or file changes."}</small></span>
+          <ChoiceSelect compact aria-label="Worker access" value={draft.permission} onValueChange={permission => patch({ permission: permission as Permission })}>
+            {Object.entries(permissionLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </ChoiceSelect>
+        </div>
+        <details className="bot-behavior" key={selected}>
+          <summary>Instructions and memory</summary>
+          <label className="field"><textarea name="instructions" aria-label="Bot instructions" rows={4} maxLength={12000}
+            value={draft.instructions} onChange={event => patch({ instructions: event.target.value })} placeholder="How should this bot approach its work?" /></label>
+          <BotMemoryScope value={draft.memoryUse} change={memoryUse => patch({ memoryUse })} />
+        </details>
       </div>
     </form>
   </Overlay>;

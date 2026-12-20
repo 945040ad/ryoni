@@ -1,9 +1,8 @@
 import {
-  CaretDownIcon as ChevronDown, CaretRightIcon as ChevronRight, HouseIcon as House, PlusIcon as Plus,
-  MagnifyingGlassIcon as Search, ChatTeardropTextIcon, RobotIcon, NotePencilIcon as SquarePen,
+  CaretRightIcon as ChevronRight, HouseIcon as House,
+  MagnifyingGlassIcon as Search, ChatTeardropTextIcon, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { useState, type ReactElement } from "react";
-import { Popover } from "@base-ui/react/popover";
 import { ContextMenu } from "radix-ui";
 import type { ComposerMentionOption } from "../composer-mentions-api";
 import { addContext, startContextDrag } from "../lib/context-drag";
@@ -17,6 +16,7 @@ import { Button } from "../ui/button";
 export interface BotSidebarActions {
   workspace: Workspace;
   working: string[];
+  live?: Record<string, import("../task-flow-api").TaskLive>;
   approvals: ConversationApproval[];
   openMap: () => void;
   openTask: (task: Workspace["tasks"][number]) => void;
@@ -26,7 +26,9 @@ export interface BotSidebarActions {
   openTeam: (id: string, goalId?: string) => void;
   newChat: (bot: Bot) => void;
   discuss: (reply: string, sourceChat: string, project?: string) => void;
-  newBot: () => void;
+  newGoal: () => void;
+  openWork: () => void;
+  openTeams: () => void;
   createBot: () => void;
   search: () => void;
 }
@@ -57,7 +59,7 @@ function AddToChat({ item, children }: { item: ComposerMentionOption; children: 
   </ContextMenu.Root>;
 }
 
-export function BotSidebarGroup({ workspace, working, approvals, thread, openTask, openBot, openThread, openTeam, newChat, newBot, createBot, search }: BotSidebarActions) {
+export function BotSidebarGroup({ workspace, working, approvals, thread, openTask, openBot, openThread, openTeam, newChat, search }: BotSidebarActions) {
   const [expanded, setExpanded] = useState<string[]>([]);
   const bots = workspace.bots.map(bot => {
     const threads = workspace.threads.filter(item => item.botId === bot.id)
@@ -71,10 +73,11 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
     const draft = current && draftForPreview("bot-" + current.id, current.draft);
     const snippet = plain((draft || recent?.text || "").slice(0, 300).split(/^(?:`{3,}|~{3,})/m)[0]);
     const status = approval ? "Needs you" : running ? "Working" : bot.paused ? "Paused" : draft ? "Draft" : "";
-    const preview = approval?.action === "remember" ? "Review a memory note" : approval?.target && approval.target !== bot.name ? approval.target : snippet || bot.jobTitle || (bot.id === controllerBotId ? "Team manager" : bot.purpose || "New bot");
+    const preview = approval?.action === "remember" ? "Review a memory note" : approval?.target && approval.target !== bot.name ? approval.target : snippet || bot.jobTitle || (bot.id === controllerBotId ? "Coordinate work across bots" : bot.purpose || "New bot");
     return { bot, threads, current, recent, status, preview, running, review: !approval && review };
-  }).sort((a, b) => Number(b.bot.id === controllerBotId) - Number(a.bot.id === controllerBotId)
-    || Number(!!b.review || b.status === "Needs you") - Number(!!a.review || a.status === "Needs you") || (b.recent?.at ?? 0) - (a.recent?.at ?? 0));
+  }).sort((a, b) => Number(!!b.review || b.status === "Needs you") - Number(!!a.review || a.status === "Needs you") || Number(!!b.running) - Number(!!a.running)
+    || Number(a.bot.id === controllerBotId) - Number(b.bot.id === controllerBotId)
+    || (b.recent?.at ?? 0) - (a.recent?.at ?? 0));
   return <section className="bot-sidebar-group" aria-label="Bots">
     {!!workspace.teams?.length && <>
       <header className="sidebar-section-heading"><h2>Team chats</h2></header>
@@ -83,18 +86,9 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
       </button>)}
     </>}
     <header className="sidebar-section-heading">
-      <h2>Bots</h2>
+      <h2>Conversations</h2>
       <div>
         <Button size="icon-xs" variant="ghost-muted" title="Search bots and chats" aria-label="Search bots and chats" onClick={search}><Search /></Button>
-        <Popover.Root>
-          <Popover.Trigger render={<Button size="icon-xs" variant="ghost-muted" title="New bot" aria-label="New bot" />}><Plus /></Popover.Trigger>
-          <Popover.Portal><Popover.Positioner align="end" sideOffset={5} className="forge-popover-position">
-            <Popover.Popup className="forge-popover forge-action-menu">
-              <Popover.Close render={<Button size="sm" variant="ghost-muted" />} onClick={newBot}><ChatTeardropTextIcon /> Create with Controller</Popover.Close>
-              <Popover.Close render={<Button size="sm" variant="ghost-muted" />} onClick={createBot}><RobotIcon /> Choose a role or start blank</Popover.Close>
-            </Popover.Popup>
-          </Popover.Positioner></Popover.Portal>
-        </Popover.Root>
       </div>
     </header>
     <div className="bot-sidebar-rows">
@@ -120,7 +114,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
           {threads.length > 1 && <div className="bot-sidebar-threads">
             <button className="bot-sidebar-more" type="button" aria-expanded={all}
               onClick={() => setExpanded(items => all ? items.filter(id => id !== bot.id) : [...items, bot.id])}>
-              {all ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{threads.length} chats
+              <ChevronRight size={12} />{threads.length} chats
             </button>
             {all && threads.map(item => {
               const chat: ComposerMentionOption = { kind: "chat", id: item.id, botId: bot.id, label: item.title === "Home Chat" ? `${bot.name} Home Chat` : item.title, detail: bot.name };

@@ -1,0 +1,61 @@
+import { ArrowsClockwiseIcon, ArrowUpRightIcon, CaretRightIcon, GlobeHemisphereWestIcon, PlugsConnectedIcon } from "@phosphor-icons/react";
+import { useState } from "react";
+import type { OniAction, OniBrowser } from "../../electron/oni-helper.mjs";
+import { Button } from "../ui/button";
+import { SettingsGroup } from "../ui/settings-group";
+
+function instruction(row: OniBrowser) {
+  if (row.connected) return row.gecko ? "Connected. Choose “Help with selections” in the Ryoku menu to allow page access." : "Connected to Oni Helper.";
+  if (!row.registered) return "Connect this browser to the desktop.";
+  if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
+  if (row.installed) return `Open or restart ${row.name} to reconnect.`;
+  if (row.signed && row.gecko) return "Open the signed extension to approve installation.";
+  return row.gecko ? "Choose Load Temporary Add-on, then select this manifest." : "Enable Developer mode, then choose Load unpacked.";
+}
+
+export function OniConnections({ browsers, pending, run }: {
+  browsers: OniBrowser[]; pending: boolean; run: (action: OniAction, id?: string) => void;
+}) {
+  const [confirm, setConfirm] = useState("");
+  const primary = browsers.filter(row => row.default || row.connected || row.pending || row.registered && row.installed);
+  const others = browsers.filter(row => !primary.includes(row));
+  function render(row: OniBrowser) {
+    const manual = row.registered && !row.connected && !row.installed;
+    return <div key={row.id} className="field settings-row oni-browser" data-live={row.connected || undefined}>
+      {row.connected ? <PlugsConnectedIcon weight="duotone" size={21} /> : <GlobeHemisphereWestIcon size={21} />}
+      <div className="oni-browser-label">
+        <strong>{row.name}</strong>{row.default && <span>Default</span>}
+        <small>{confirm === row.id ? row.gecko ? "Disconnect Firefox, Zen and LibreWolf? They share the desktop connection."
+          : `Disconnect ${row.name} from Oni Helper?` : instruction(row)}</small>
+        {manual && row.unpacked && <code>{row.unpacked}</code>}
+      </div>
+      <div className="oni-browser-actions">
+        {confirm === row.id ? <>
+          <Button variant="ghost-muted" size="xs" disabled={pending} onClick={() => setConfirm("")}>Cancel</Button>
+          <Button variant="outline" size="xs" disabled={pending} onClick={() => { setConfirm(""); run("browser-remove", row.id); }}>Disconnect</Button>
+        </> : <>
+          {row.registered && <Button size="xs" variant="ghost-muted" aria-label={`Disconnect ${row.name}`}
+            disabled={pending} onClick={() => setConfirm(row.id)}>Disconnect</Button>}
+          {(!row.registered || manual) && <Button size="xs" variant="outline" disabled={pending}
+            aria-label={`${manual ? "Open" : "Connect"} ${row.name}`} onClick={() => run(manual ? "browser-open" : "browser-install", row.id)}>
+            {manual ? <>Open <ArrowUpRightIcon /></> : "Connect"}</Button>}
+        </>}
+      </div>
+    </div>;
+  }
+  return <section className="settings-subsection" aria-labelledby="oni-extension">
+    <div className="settings-section-heading oni-heading">
+      <div><h2 id="oni-extension">Ryoku browser extension</h2>
+        <p>One toolbar menu for the desktop palette and Oni Helper. The default browser connects automatically where supported.</p>
+      </div>
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Refresh browser connections" title="Refresh browser connections"
+        disabled={pending} onClick={() => run("integrations")}><ArrowsClockwiseIcon /></Button>
+    </div>
+    {!!primary.length && <SettingsGroup>{primary.map(render)}</SettingsGroup>}
+    {!!others.length && <details className="oni-more-browsers" open={!primary.length || undefined}>
+      <summary><CaretRightIcon size={13} />{primary.length ? "Other browsers" : "Connect a browser"}</summary>
+      <SettingsGroup>{others.map(render)}</SettingsGroup>
+    </details>}
+    {!browsers.length && <p className="oni-setup-note">No supported browsers found on this computer.</p>}
+  </section>;
+}

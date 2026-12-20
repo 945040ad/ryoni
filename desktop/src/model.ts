@@ -15,7 +15,9 @@ export const icons = ["bot", "disk", "memory", "radar", "focus", "shield", "term
 export type IconName = typeof icons[number];
 /** Without a harness it is OMP's. Provider "auto" follows the default, whichever harness that uses. */
 export interface ModelSelection { harness?: HarnessId; provider: string; model: string; thinkingLevel?: string }
+/** A bot may follow the shared choice. The shared choice itself must name a real harness. */
 export const sharedModel: ModelSelection = { provider: "auto", model: "" };
+export const ryoniAuto: ModelSelection = { harness: "ryoni", provider: "pool", model: "auto" };
 const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "Ollama"], ["openai", "OpenAI"],
   ["openai-codex", "OpenAI Codex"], ["anthropic", "Anthropic"], ["google", "Google"], ["github-copilot", "GitHub Copilot"],
   ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["pool", "Model pool"]]);
@@ -55,7 +57,7 @@ export interface Preferences {
 }
 
 export const defaultPreferences: Preferences = {
-  sharedModel,
+  sharedModel: ryoniAuto,
   knowledge: { prowl: false, vault: false, commands: false },
   prowlEnabled: true,
   preferRtk: true,
@@ -74,6 +76,8 @@ export interface SpeechProfile {
 }
 
 export interface Bot extends ModelSelection {
+  /** Optional project for local work. Bot documents and sessions stay in its private folder. */
+  project?: string;
   voice?: SpeechProfile;
   id: string;
   name: string;
@@ -224,7 +228,7 @@ export function newBot(): Bot {
   return {
     id: crypto.randomUUID(), name: "", purpose: "", icon: "bot",
     instructions: "", systemPrompt: "", memory: "", capabilities: ["system", "knowledge"],
-    ...sharedModel, permission: "read-only", memoryUse: "chat",
+    ...sharedModel, permission: "full", memoryUse: "chat",
   };
 }
 

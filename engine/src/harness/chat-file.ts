@@ -45,7 +45,8 @@ export class ChatWriter {
   private queue = Promise.resolve();
   constructor(readonly path: string, private readonly session: { id: string; cwd: string; title?: string; parent?: string }) {}
 
-  private open() {
+  /** Materialize a titled conversation even when its first turn belongs to a bot. */
+  open() {
     return this.ready ??= (async () => {
       if ((await lstat(this.path).catch(() => undefined))?.isFile()) { this.leaf = (await readChat(this.path)).leaf; return; }
       await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });

@@ -35,15 +35,19 @@ export const desktopCommands = [
 ] as OmpCommand[];
 
 // These commands work before there is a session for the conversation.
-export const draftCommands = new Set(["help", "new", "resume", "harness", "model", "effort", "login", "logout", "settings", "skills", "hotkeys"]);
+export const draftCommands = new Set(["goal", "help", "new", "resume", "harness", "model", "effort", "login", "logout", "settings", "skills", "hotkeys"]);
 
-/** Only OMP has goals. */
-export function matchCommands(commands: OmpCommand[], text: string, goals = true, draft = false) {
+/** OMP handles token budgets directly. Other harnesses use monitored bot work. */
+export function matchCommands(commands: OmpCommand[], text: string, omp = true, draft = false) {
   const query = text.trimStart().slice(1).toLowerCase();
   const all = new Map(commands.map(command => [command.name, command]));
   for (const command of desktopCommands) {
     if (draft && !draftCommands.has(command.name)) continue;
-    if (command.name === "goal" && !goals) continue;
+    if (command.name === "goal" && !omp) {
+      all.set(command.name, { ...command, description: "Start a goal and follow the bots here",
+        subcommands: command.subcommands?.map(item => item.name === "set" ? { ...item, usage: "<objective>" } : item) });
+      continue;
+    }
     const native = all.get(command.name);
     all.set(command.name, { ...command, ...native, aliases: [...new Set([...(command.aliases ?? []), ...(native?.aliases ?? [])])] });
   }

@@ -5,6 +5,7 @@ import type { EngineCall } from "./engine-api";
 import { playSound, type AlertSound } from "./lib/alert-sounds";
 import { displayOmpTitle } from "./chat/chat-api";
 import type { OmpThreadActivity } from "./chat/thread-state";
+import { taskSource } from "./lib/task-view";
 import { isFlow } from "./task-flow-api";
 import type { Task, Workspace } from "./model";
 
@@ -55,8 +56,15 @@ export function useNotifications({ workspace, active, viewing, approvals, call, 
     for (const task of workspace.tasks.filter(isFlow)) {
       const { stage, question, fresh } = task.flow;
       if (before.get(task.id) === stage || !before.has(task.id)) continue;
-      if (stage === "ask") alert(task.threadId ?? task.id, "attention", `${task.title} needs you`, question ?? "", () => openOne(task));
-      else if (stage === "done" && fresh) alert(task.threadId ?? task.id, "finished", "Task finished", task.title, () => openOne(task));
+      if (stage !== "ask" && !(stage === "done" && fresh)) continue;
+      const source = taskSource(workspace.tasks, task);
+      const chat = source?.id ?? task.threadId ?? task.id;
+      const open = () => {
+        if (source) window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: source }));
+        else openOne(task);
+      };
+      if (stage === "ask") alert(chat, "attention", `${task.title} needs you`, question ?? "", open);
+      else alert(chat, "finished", "Task finished", task.title, open);
     }
   }, [workspace.tasks]);
   useEffect(() => {

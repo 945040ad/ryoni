@@ -3,7 +3,7 @@ import type { OmpModelRow } from "../../desktop/src/chat/chat-api";
 import { OmpError, openOmp, ompModels, type OmpModel } from "./harness/omp/client";
 import { botModelSelection, modelEffort } from "./harness/omp/models/connections";
 import { engineHome } from "./paths";
-import { knownHarnesses } from "./harness/registry";
+import { knownHarnesses, readyModels } from "./harness/registry";
 import { harnessNames, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
 
 interface ModelInfo extends OmpModel {
@@ -49,7 +49,7 @@ function otherModels(rows: HarnessStatus[]) {
     : models.map(({ provider, id, name, efforts, effort }) => ({ ...modelInfo({ harness, provider, id, name } as ModelInfo), thinkingLevels: efforts, defaultEffort: effort })));
 }
 
-export async function workerModels(shared: ModelSelection, cwd = engineHome, query = "") {
+async function ompCatalog(cwd: string, query: string) {
   const client = await openOmp(cwd, ["--no-session"]);
   try {
     const all = await ompModels(client);
@@ -57,19 +57,30 @@ export async function workerModels(shared: ModelSelection, cwd = engineHome, que
     const picker = await client.request<{ rows?: OmpModelRow[] }>("get_model_picker", { query: all.length > 100 ? query : "", limit: 100 })
       .catch(() => undefined);
     const rows = picker?.rows?.filter(row => !row.role) ?? [];
-    const models = [...all.map(model => modelInfo(model, rows.find(row => row.id === model.id && row.provider === model.provider))), ...otherModels(knownHarnesses())];
-    const resolve = (selection: ModelSelection) => {
-      const choice = botModelSelection(selection, shared);
-      const provider = choice.provider === "auto" ? current?.provider : choice.provider;
-      const id = choice.provider === "auto" ? current?.id : choice.model;
-      const row = models.find(m => m.harness === choice.harness && m.provider === provider && (!id || m.id === id))
-        ?? (choice.provider === "auto" && current ? modelInfo(current) : undefined);
-      return row && { ...row, thinkingLevel: choice.thinkingLevel ?? row.defaultEffort };
-    };
-    const defaultModel = resolve(shared);
-    const routine = routineModel(models, defaultModel);
-    return { models, resolve, defaultModel, routine };
+    return { current, models: all.map(model => modelInfo(model, rows.find(row => row.id === model.id && row.provider === model.provider))) };
   } finally { await client.close(); }
+}
+
+export async function workerModels(shared: ModelSelection, cwd = engineHome, query = "", requested?: unknown) {
+  // Native model discovery works on a fresh start, including machines without OMP.
+  const preferred = shared.harness ?? "omp";
+  const desired = requested === "omp" || preferred === "omp";
+  await Promise.all([...new Set(["ryoni" as const, preferred])].filter(id => id !== "omp")
+    .map(id => readyModels(id).catch(() => [])));
+  const omp = desired ? await ompCatalog(cwd, query).catch(() => undefined) : undefined;
+  const current = omp?.current;
+  const models = [...otherModels(knownHarnesses()), ...omp?.models ?? []];
+  models.sort((a, b) => Number((b.harness ?? "omp") === preferred) - Number((a.harness ?? "omp") === preferred));
+  const resolve = (selection: ModelSelection) => {
+    const choice = botModelSelection(selection, shared);
+    const provider = choice.provider === "auto" ? current?.provider : choice.provider;
+    const id = choice.provider === "auto" ? current?.id : choice.model;
+    const row = models.find(m => (m.harness ?? "omp") === (choice.harness ?? "omp") && m.provider === provider && (!id || m.id === id))
+      ?? (choice.provider === "auto" && current ? modelInfo(current) : undefined);
+    return row && { ...row, thinkingLevel: choice.thinkingLevel ?? row.defaultEffort };
+  };
+  const defaultModel = resolve(shared);
+  return { models, resolve, defaultModel, routine: routineModel(models, defaultModel) };
 }
 
 export type WorkerModels = Awaited<ReturnType<typeof workerModels>>;
@@ -109,7 +120,9 @@ export async function workerSelection(prior: ModelSelection, input: Record<strin
       next.provider = "auto";
       next.model = "";
     } else {
-      const matches = catalog.models.filter(m => m.id === model && (!provider || m.provider === provider) && (m.harness ?? "omp") === (input.harness ?? "omp"));
+      const candidates = catalog.models.filter(m => m.id === model && (!provider || m.provider === provider));
+      const harness = input.harness ?? (candidates.length === 1 ? candidates[0].harness : catalog.defaultModel?.harness);
+      const matches = candidates.filter(m => (m.harness ?? "omp") === (harness ?? "omp"));
       if (!model || matches.length !== 1 || (input.provider !== undefined && !provider)) {
         throw new OmpError("Choose the exact harness, provider and model IDs from ryoni_bots models, or provider auto to follow the bot default.");
       }

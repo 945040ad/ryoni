@@ -9,6 +9,7 @@ import { iconSet } from "../ui/avatar";
 import { Button } from "../ui/button";
 import type { BotDocumentName } from "../bot-files-api";
 import { SettingsDialog } from "../ui/settings-dialog";
+import { BotFolder } from "./bot-folder";
 import { BotMemoryScope } from "./bot-memory";
 import { SettingsGroup } from "../ui/settings-group";
 import { TabsContent } from "../ui/tabs";
@@ -110,7 +111,7 @@ export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "p
       }>
       <TabsContent value="profile" className="settings-fields">
         <div className="bot-profile-overview"><BotPortrait character={characterOf(draft)} icon={draft.icon} animate />
-          <span><strong>{draft.name || bot.name}</strong><small>{draft.id === controllerBotId ? "Manager · reports to you" : draft.jobTitle || "Worker · reports to Controller"}</small></span>
+          <span><strong>{draft.name || bot.name}</strong><small>{draft.id === controllerBotId ? "Manager · reports to you" : draft.jobTitle || "Personal assistant"}</small></span>
           <Button type="button" variant="ghost-muted" size="xs" onClick={() => setTab("appearance")}><PaletteIcon /> Appearance</Button>
         </div>
         <div className="bot-profile-grid">
@@ -127,6 +128,7 @@ export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "p
           <Textarea rows={3} maxLength={600} aria-label="Purpose" value={draft.purpose}
             onChange={event => update({ purpose: event.target.value })} />
         </label>
+        {bot.id !== controllerBotId && <BotFolder project={draft.project} change={project => update({ project })} />}
         <div className="settings-row profile-controls">
           <Button type="button" variant="outline" size="sm" onClick={() => setTab("access")}><ShieldCheck />{permissionLabels[botAccess(draft)]}</Button>
           <Button type="button" variant="outline" size="sm" title="Copy settings and instructions with an empty memory" onClick={() => leave(duplicate)}><Copy /> Duplicate bot</Button>

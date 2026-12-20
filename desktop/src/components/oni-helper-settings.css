@@ -22,3 +22,13 @@
 .oni-setup p { margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.5; max-width: 58ch; }
 .oni-setup-note { color: var(--warning); }
 @media (max-width: 640px) { .oni-setup { grid-template-columns: auto minmax(0, 1fr); } .oni-setup > button { grid-column: 1 / -1; } }
+.oni-browser { flex-wrap: wrap; }
+.oni-browser > svg { flex: none; color: var(--muted); }
+.oni-browser[data-live] > svg { color: var(--signal); }
+.oni-browser-label { flex: 1 1 190px; min-width: 0; }
+.oni-browser-label > span { margin-inline-start: 8px; font-size: 11px; color: var(--muted); }
+.oni-browser-label code { display: block; font-size: 11px; overflow-wrap: anywhere; user-select: text; }
+.oni-browser-actions { display: flex; margin-inline-start: auto; gap: 6px; align-items: center; }
+.oni-more-browsers summary { display: flex; align-items: center; gap: 6px; padding: 8px 2px; cursor: pointer; color: var(--muted); font-size: 12px; }
+.oni-more-browsers summary:hover { color: var(--ink); }
+.oni-more-browsers[open] summary > svg { transform: rotate(90deg); }

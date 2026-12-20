@@ -122,6 +122,30 @@ test("one chat file goes from harness to harness and each reads only what it mis
   assert.equal(Buffer.byteLength(first), Buffer.byteLength(JSON.stringify(slot)));
 });
 
+test("a goal-only chat survives reopening without OMP or a fabricated user message", async t => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { ompChats, ompSessionRoots, readOmpMessages } = await import("./src/chat/saved-chats");
+  const original = { ...process.env };
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  Object.assign(process.env, { HOME: root, RYONI_ENGINE_HOME: root, PATH: root, OMP_PROFILE: "ryoni" });
+  t.after(() => {
+    delete process.env.OMP_PROFILE;
+    Object.assign(process.env, original);
+  });
+  const folder = join(root, ".omp/profiles/ryoni/agent/sessions");
+  assert.deepEqual(await ompSessionRoots(), [folder, join(root, ".local/share/omp/profiles/ryoni/sessions")]);
+  const chat = { id: "chat-monitor-001", path: join(folder, "garden", "monitor.jsonl"), cwd: root };
+  const harness = scripted("codex");
+  const client = await openChatClient(harness.adapter, { chat, instructions: "", models: () => [], remember: () => {} });
+  await client.request("set_session_name", { name: "Review the menu" });
+  await client.close();
+  assert.deepEqual(harness.told, []);
+  assert.equal((await ompChats(true)).find(row => row.id === chat.id)?.title, "Review the menu");
+  assert.deepEqual(await readOmpMessages(chat.path), []);
+  process.env.OMP_PROFILE = "work";
+  assert.ok(!(await ompChats(true)).some(row => row.id === chat.id), "profiles stay separate");
+});
+
 test("a model picked in the middle of a chat is the one it opens with next time", async () => {
   const { chatHarness, rememberNative, updateChatHarness } = await import("./src/harness/chat-state");
   const first = { provider: "a", id: "first" }, picked = { provider: "a", id: "picked" };

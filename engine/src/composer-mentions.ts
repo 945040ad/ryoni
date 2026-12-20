@@ -18,7 +18,11 @@ const indexes = new Map<string, { expires: number; entries: Promise<ComposerMent
 
 async function root(scope: ComposerMentionScope, workspace: Workspace) {
   if (!scope || typeof scope !== "object") return;
-  if ("botId" in scope && workspace.bots.some(bot => bot.id === scope.botId)) return openBotHome(scope.botId);
+  if ("botId" in scope) {
+    const bot = workspace.bots.find(bot => bot.id === scope.botId);
+    if (bot) return bot.project ? projectDirectory(bot.project).catch(() => undefined) : openBotHome(bot.id);
+    return;
+  }
   if ("cwd" in scope) return projectDirectory(scope.cwd ?? homedir()).catch(() => undefined);
   if ("chatId" in scope) return findOmpChat(scope.chatId).then(chat => projectDirectory(chat.cwd)).catch(() => undefined);
 }
@@ -91,7 +95,8 @@ export async function composerMentions(request: ComposerMentionRequest, workspac
   const filter = pathFragment.toLowerCase();
   const cwd = await root(request.scope, workspace);
   if (!cwd) return { mentionOptions: [] };
-  const bot = "botId" in request.scope;
+  const scope = request.scope;
+  const bot = "botId" in scope && !workspace.bots.find(item => item.id === scope.botId)?.project;
   const typedPath = pathFragment.includes("/") ? resolve(cwd, pathFragment.slice(0, pathFragment.lastIndexOf("/") + 1)) : undefined;
   const nearby = typedPath && inside(cwd, typedPath, bot) ? await realpath(typedPath).catch(() => undefined) : undefined;
   const [direct, nested, tracked, chats] = await Promise.all([

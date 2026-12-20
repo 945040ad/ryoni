@@ -1,6 +1,7 @@
 import { MagnifyingGlassIcon as Search, XIcon as X, type Icon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Tooltip } from "../ui/tooltip";
+import { SelectionMotion } from "../ui/selection-motion";
 import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { WorkspaceModal, WorkspaceModalClose } from "../ui/workspace-modal";
@@ -108,7 +109,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
               onClick={() => { setExpanded(false); setQuery(""); setCursor(-1); }}><X /></Button>
           </div>
           <span className="sr-only" role="status">{navigating && found ? `${found.label}, ${matches.indexOf(found) + 1} of ${matches.length}. Press Enter to open.` : ""}</span>
-          <TabsList ref={results} className="settings-navigation-list" aria-label={title}>
+          <TabsList ref={results} className="settings-navigation-list selection-track" aria-label={title}>
             {matches.map(({ id, label, icon: Icon, group }, index) => {
               const tab = <TabsTrigger value={id} data-found={navigating && id === found?.id || undefined} aria-label={label} onClick={() => {
                 if (id === active.id && (query || expanded)) changeSection(id);
@@ -119,6 +120,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
               </Fragment>;
             })}
             {!matches.length && <p className="settings-search-empty" role="status">No matching settings. Try a shorter search.</p>}
+            <SelectionMotion selector="[data-slot=tabs-trigger][data-state=active]" />
           </TabsList>
         </nav>
         <main className="settings-page" aria-label={title}>

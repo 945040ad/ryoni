@@ -185,3 +185,8 @@
 @media (hover: none) { .bot-sidebar-new { opacity: 1; } }
 
 .rail-end .rail-ssh { margin-bottom: 4px; color: var(--signal); }
+
+.bot-quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px 12px 10px; }
+.bot-quick-actions button { min-width: 0; padding-inline: 6px; }
+.bot-sidebar-more[aria-expanded=true] > svg { transform: rotate(90deg); }
+.omp-composer-intent .choice-select { max-width: min(210px, 46%); font-size: 12px; min-height: 25px; }

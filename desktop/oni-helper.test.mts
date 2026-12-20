@@ -80,14 +80,14 @@ test("a missing helper installs from the copy Ryoni carries, then answers", asyn
   await mkdir(bundle);
   const prefs = { enabled: true, browser: false, configured: false, harness: "ryoni", provider: "", model: "" };
   await writeFile(join(bundle, "oni-helper"), `#!/bin/sh\necho '${JSON.stringify(prefs)}'\n`, { mode: 0o700 });
-  await writeFile(join(bundle, "install.sh"), `#!/bin/sh\necho "$@" > "${join(bundle, "args")}"\necho "Oni Helper did not add these shortcuts: SUPER + slash." >&2\n/usr/bin/cp "${join(bundle, "oni-helper")}" "${helper}"\n`);
+  await writeFile(join(bundle, "install.sh"), `#!/bin/sh\necho "$@" > "${join(bundle, "args")}"\necho "Oni Helper did not add these shortcuts: SUPER + ALT + Space." >&2\n/usr/bin/cp "${join(bundle, "oni-helper")}" "${helper}"\n`);
   process.env.RYONI_ONI_HELPER = bundle;
   try {
     const reply = await oniHelper("install");
     assert.deepEqual(reply.preferences, prefs);
-    // Super+/ must be bound by the install, and a taken key reported, not fatal
+    // Super+Alt+Space must be bound by the install, and a taken key reported, not fatal
     assert.match(await readFile(join(bundle, "args"), "utf8"), /--shortcuts/);
-    assert.match(reply.notice ?? "", /did not add these shortcuts: SUPER \+ slash/);
+    assert.match(reply.notice ?? "", /did not add these shortcuts: SUPER \+ ALT \+ Space/);
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(helper); }
   await assert.rejects(oniHelper("install", { enabled: true }));
 });
@@ -118,6 +118,32 @@ test("reject non-settings actions, incomplete selections and unintended fields b
     { harness: "omp", provider: "local", model: "fast\nother" }]) {
     await assert.rejects(oniHelper("configure", patch));
   }
+});
+
+test("shortcuts and extension state distinguish a live connection, pending install and old helper", async () => {
+  assert.equal((await oniHelper("integrations")).outdated, true);
+  await writeFile(helper, `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args.startsWith("shortcuts ")) console.log(JSON.stringify({ available: true, ready: args.endsWith("repair"), keys: "SUPER + ALT + Space" }));
+else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, preferences: { exclusions: ["private"] } }));
+else if (["browser list", "browser install zen", "browser open zen", "browser remove zen"].includes(args)) console.log(JSON.stringify({
+  browsers: [{ id: "zen", name: "Zen", family: "firefox", registered: true, pending: true, default: true, available: true, signed: true, path: "/private/file.xpi" },
+    { id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true },
+    { id: "unknown", available: true }, { id: "brave", available: false }], message: args, history: "private" }));
+else process.exit(1);
+`);
+  const result = await oniHelper("integrations");
+  assert.equal(result.shortcut?.ready, false);
+  assert.equal(result.shortcut?.keys, "SUPER + ALT + Space");
+  assert.deepEqual(result.browsers?.map(row => [row.id, row.connected, row.pending]), [["zen", false, true], ["chromium", true, false]]);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  assert.equal((await oniHelper("repair")).shortcut?.ready, true);
+  for (const verb of ["install", "open", "remove"])
+    assert.equal((await oniHelper("browser-" + verb, "zen")).notice, "browser " + verb + " zen");
+  for (const value of [undefined, "unknown", "../zen", "--help", { id: "zen" }])
+    await assert.rejects(oniHelper("browser-install", value));
+  await assert.rejects(oniHelper("browser-host", "zen"));
+  await assert.rejects(oniHelper("repair", "zen"));
 });
 
 test("toggles leave the selection alone, choices are atomic, and only preferences cross IPC", async () => {

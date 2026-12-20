@@ -1,4 +1,4 @@
-import { ArrowUpIcon, CircleNotchIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CircleNotchIcon, FolderOpenIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { chatMessageLimit, controllerBotId, type Workspace } from "../model";
@@ -15,33 +15,33 @@ const drafts = new Map<string, Draft>();
 export function TaskComposer({ workspace, call, made, focus, botId: chosen, source }: {
   workspace: Workspace; call: EngineCall; made: (taskId: string) => void; focus?: boolean;
   botId?: string;
-  source?: { chat: string; id: string; text: string; close: () => void };
+  source?: { chat: string; id: string; text: string; goal?: boolean; project?: string; close: () => void };
 }) {
   const key = environmentStorageKey(source ? `message:${source.chat}:${source.id}` : chosen === undefined ? "board" : `map:${chosen}`);
   const [value, setValue] = useState(() => drafts.get(key) ?? {
-    text: source?.text ?? "", botId: chosen && chosen !== controllerBotId ? chosen : "", project: "",
+    text: source?.text ?? "", botId: chosen && chosen !== controllerBotId ? chosen : "", project: source?.project ?? "",
   });
   const [pending, setPending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const bots = workspace.bots.filter(bot => bot.id !== controllerBotId);
   const projects = workspace.ompProjects?.filter(path => !workspace.hiddenOmpProjects?.includes(path)) ?? [];
+  if (value.project && !projects.includes(value.project)) projects.unshift(value.project);
   const owner = bots.find(bot => bot.id === value.botId);
   const missingBot = !!value.botId && !owner;
-  const missingProject = !!value.project && !projects.includes(value.project);
-  const ready = !!value.text.trim() && value.text.length <= chatMessageLimit && !pending && !missingBot && !missingProject;
+  const ready = !!value.text.trim() && value.text.length <= chatMessageLimit && !pending && !missingBot && !owner?.paused;
   function set(change: Partial<Draft>) {
     const next = { ...value, ...change };
     drafts.set(key, next);
     setValue(next);
   }
-  useEffect(() => { if (focus) input.current?.focus(); }, [focus]);
+  useEffect(() => { if (focus && !source) input.current?.focus(); }, [focus, !!source]);
 
   async function submit() {
     if (!ready) return;
     setPending(true);
     try {
       const reply = await call({ op: "task-create", text: value.text, botId: value.botId || undefined,
-        project: value.project || undefined, sourceChat: source?.chat });
+        project: value.project || undefined, sourceChat: source?.chat, goal: source?.goal });
       if (!reply?.taskId) return;
       if (drafts.get(key) === value) drafts.delete(key);
       setValue({ ...value, text: "" });
@@ -50,30 +50,30 @@ export function TaskComposer({ workspace, call, made, focus, botId: chosen, sour
   }
 
   const form = <form className="task-composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <textarea ref={input} rows={source ? 4 : 1} aria-label="New task" disabled={pending} placeholder="Describe a task" value={value.text} onChange={event => set({ text: event.target.value })}
+    <textarea ref={input} data-initial-focus={source ? "" : undefined} rows={source ? 4 : 1} aria-label={source?.goal ? "Goal objective" : "New task"} disabled={pending} placeholder={source?.goal ? "What should the finished result look like?" : "Describe a task"} value={value.text} onChange={event => set({ text: event.target.value })}
       onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} />
     <DraftWarning text={value.text} />
     {missingBot && <p role="alert">This bot is unavailable. Choose who should take the task.</p>}
-    {owner?.paused && <p role="status">This task will wait until you resume {owner.name}.</p>}
-    {missingProject && <p role="alert">Choose another project or select No project.</p>}
+    {owner?.paused && <p role="status">{owner.name} is paused. Resume this bot or choose another.</p>}
     <div>
       <ChoiceSelect compact disabled={pending} aria-label="Who does it" value={value.botId} onValueChange={id => set({ botId: id })}>
         {missingBot && <option value={value.botId} disabled>Unavailable bot</option>}
-        <option value="">Controller decides</option>
-        {bots.map(bot => <option key={bot.id} value={bot.id} data-detail={bot.paused ? "Paused" : bot.jobTitle}>{bot.name}</option>)}
+        <option value="">Choose automatically</option>
+        {bots.map(bot => <option key={bot.id} value={bot.id} disabled={bot.paused} data-detail={bot.paused ? "Paused" : bot.jobTitle}>{bot.name}</option>)}
       </ChoiceSelect>
-      {(!!projects.length || missingProject) && <ChoiceSelect compact disabled={pending} aria-label="Project" value={value.project} onValueChange={project => set({ project })}>
-        {missingProject && <option value={value.project} disabled>Unavailable project</option>}
-        <option value="">No project</option>
+      {!!projects.length && <ChoiceSelect compact disabled={pending} aria-label="Project" value={value.project} onValueChange={project => set({ project })}>
+        <option value="">{owner?.project ? "Bot’s project" : "Bot’s folder"}</option>
         {projects.map(path => <option key={path} value={path}>{path.split("/").at(-1)}</option>)}
       </ChoiceSelect>}
-      {source ? <Button type="submit" size="sm" disabled={!ready}>{pending ? "Assigning…" : "Assign task"}</Button>
+      <Button disabled={pending} type="button" variant="ghost-muted" size="icon-xs" title="Choose project folder" aria-label="Choose project folder"
+        onClick={async () => { const project = await window.ryoni?.selectOmpDirectory(); if (project) set({ project }); }}><FolderOpenIcon /></Button>
+      {source ? <Button type="submit" size="sm" disabled={!ready}>{pending ? "Starting…" : source.goal ? "Start goal" : "Assign task"}</Button>
         : <Button type="submit" size="icon-sm-pill" aria-label="Hand over" title="Hand over" disabled={!ready}>{pending ? <CircleNotchIcon className="animate-spin" /> : <ArrowUpIcon weight="bold" />}</Button>}
     </div>
   </form>;
   if (!source) return form;
-  return <Overlay title="Create task from message" open close={() => { if (!pending) source.close(); }}
-    description="Review the brief and choose who will do it. Attachments stay in this chat. Controller checks the result.">
+  return <Overlay title={source.goal ? "New goal" : "Create task from message"} open close={() => { if (!pending) source.close(); }}
+    description={source.goal ? "Pick a bot or let Ryoni choose. Progress, questions and the reviewed result will appear in this chat." : "Review the brief and choose a bot. Attachments stay in this chat. Ryoni checks the result."}>
     {form}
   </Overlay>;
 }

@@ -1,3 +1,5 @@
+import { parseRyoniChatLink } from "../chat-links-api";
+import type { OmpThreadActivity } from "../chat/thread-state";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { controllerBotId, type Task, type Workspace } from "../model";
 import { partsOf, stageLabels, type TaskLive } from "../task-flow-api";
@@ -28,6 +30,49 @@ export function taskGroup(ws: Workspace, task: Task, approvals: ConversationAppr
   if (task.status === "review") return task.assignment ? "work" : "ask";
   // Planned runs of an automation belong to the schedule.
   return ws.routines.some(row => row.taskId === task.id) ? undefined : "next";
+}
+
+/** Counts for the bot directory. No task titles, questions or transcripts leave the workspace. */
+export function assignmentCounts(ws: Workspace, approvals: ConversationApproval[]) {
+  const empty = () => ({ queued: 0, working: 0, paused: 0, needsYou: 0 });
+  const counts = new Map<string, ReturnType<typeof empty>>();
+  for (const task of ws.tasks) {
+    const flow = task.flow;
+    if (!flow || flow.hiddenFromChat || flow.stage === "done" || flow.stage === "parts" || task.status === "canceled") continue;
+    const row = counts.get(task.botId) ?? empty();
+    if (taskGroup(ws, task, approvals) === "ask") row.needsYou++;
+    else if (flow.stage === "held") row.paused++;
+    else if (flow.stage === "ready") row.queued++;
+    else row.working++;
+    counts.set(task.botId, row);
+  }
+  return (id: string) => counts.get(id) ?? empty();
+}
+
+/** Open a child decision where the assignment began, including when the worker has its own chat. */
+export function taskSource(tasks: Task[], task: Task) {
+  const parentId = task.flow?.parentId;
+  const flow = parentId ? tasks.find(row => row.id === parentId)?.flow : task.flow;
+  if (flow?.sourceChat && !flow.hiddenFromChat) return parseRyoniChatLink(flow.sourceChat);
+}
+
+/** Include delegated work even after the initiating assistant has stopped streaming. */
+export function withBotActivity(activity: Record<string, OmpThreadActivity>, workspace: Workspace, approvals: ConversationApproval[]) {
+  const merged = { ...activity };
+  for (const task of workspace.tasks) {
+    const flow = task.flow;
+    if (!flow?.sourceChat || flow.hiddenFromChat || flow.stage === "held" || task.status === "canceled") continue;
+    const chat = parseRyoniChatLink(flow.sourceChat);
+    if (chat?.kind !== "omp") continue;
+    const current = merged[chat.id];
+    const group = taskGroup(workspace, task, approvals);
+    merged[chat.id] = {
+      working: !!current?.working || group === "work" || group === "next",
+      attention: !!current?.attention || group === "ask",
+      changedAt: Math.max(current?.changedAt ?? 0, taskAt(task)),
+    };
+  }
+  return merged;
 }
 
 /** One line about where a task is right now. */

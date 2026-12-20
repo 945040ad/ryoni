@@ -2,7 +2,8 @@ import { MessageTimeline } from "../message-timeline";
 import { chatMediaAccept, isChatMedia, SentChatImages, useChatImages } from "../chat-images";
 import { PromptActions, PromptText, ReplyActions } from "../prompt-actions";
 import { ryoniChatLink, type RyoniLaunchTarget } from "../../chat-links-api";
-import { ChatTasks } from "../chat-tasks";
+import { withBotActivity } from "../../lib/task-view";
+import { useChatTasks } from "../chat-tasks";
 import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-input";
 import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
 import { maxChatImages } from "../../chat-images-api";
@@ -15,7 +16,9 @@ import {
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
-import { chatMessageLimit, formatTime, providerName } from "../../model";
+import { ChoiceSelect } from "../../ui/choice-select";
+import { chatGoal } from "../../task-flow-api";
+import { chatMessageLimit, controllerBotId, formatTime, providerName } from "../../model";
 import { displayOmpTitle, type OmpChat, type OmpChatDetail, type OmpCommand, type OmpHistoryEntry, type OmpLiveState, type OmpModelRow } from "../../chat/chat-api";
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
@@ -100,9 +103,9 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, activeBots, waitingForApproval, secretsAsked, approvedGuestView }: {
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, secretsAsked, approvedGuestView }: {
   call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
-  schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; activeBots: string[]; waitingForApproval: boolean; secretsAsked: ConversationApproval[];
+  schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; secretsAsked: ConversationApproval[];
   approvedGuestView?: ConversationApproval;
 }) {
   const [chats, setChats] = useState<OmpChat[]>();
@@ -110,7 +113,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [linkedPrompt, setLinkedPrompt] = useState<{ chatId: string; id: string }>();
   const [promptHistory, setPromptHistory] = useState<{ chatId: string; rows: NonNullable<Awaited<ReturnType<EngineCall>>>["ompPromptHistory"] }>();
   const [workspaceSnapshot, setWorkspaceSnapshot] = useState<{ path: string; chatId?: string; status?: OmpWorkspaceStatus }>();
-  const [threadActivity, setThreadActivity] = useState<Record<string, OmpThreadActivity>>({});
+  const [activity, setThreadActivity] = useState<Record<string, OmpThreadActivity>>({});
+  const threadActivity = useMemo(() => withBotActivity(activity, bots.workspace, bots.approvals), [activity, bots.workspace, bots.approvals]);
   const [chatDetail, setChatDetail] = useState<{ chatId: string; value: OmpChatDetail }>();
   const [wire, setWire] = useState<OmpLiveState>();
   const [query, setQuery] = useState("");
@@ -140,10 +144,11 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [name, setName] = useState("");
   const [notice, setNotice] = useState("");
   const [sideDraft, setSideDraft] = useState<{ chat: string; value?: GoalDraft }>();
-  const goalDraft = sideDraft?.chat === selected ? sideDraft.value : readSideDraft(selected);
+  const draftId = selected || "new";
+  const goalDraft = sideDraft?.chat === selected ? sideDraft.value : readSideDraft(draftId);
   const intent = goalDraft?.hidden ? undefined : goalDraft;
   const setIntent = useCallback((value?: GoalDraft) => {
-    saveSideDraft(selected, value);
+    saveSideDraft(draftId, value);
     setSideDraft({ chat: selected, value });
   }, [selected]);
   const returnToChat = useCallback(() => {
@@ -666,11 +671,16 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     input.current?.focus();
   }
 
-  function draftGoal() {
-    setIntent({ kind: "goal", text: goalDraft?.text ?? "" });
+  const draftGoal = useCallback(() => {
+    setIntent({ kind: "goal", text: goalDraft?.text ?? "", botId: goalDraft?.botId });
     setCommandsOpen(false);
-    input.current?.focus();
-  }
+    requestAnimationFrame(() => input.current?.focus());
+  }, [setIntent, goalDraft?.text, goalDraft?.botId]);
+
+  useEffect(() => {
+    window.addEventListener("ryoni:new-goal", draftGoal);
+    return () => window.removeEventListener("ryoni:new-goal", draftGoal);
+  }, [draftGoal]);
 
   async function submitCommand(action: Parameters<EngineCall>[0], message: string) {
     if (commandLock.current) return false;
@@ -689,15 +699,52 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     }
   }
 
-  function setGoal(action: GoalAction, objective?: string, budget?: number) {
-    return submitCommand({ op: "omp-chat-goal", chatId: selected, action, objective, budget }, "OMP could not update the goal. Check the message in the app status.").then(ok => {
-      if (ok && action === "create" && objective) {
-        setChats(list => list?.map(chat => chat.id === selected && chat.title === "New conversation" ?
-          { ...chat, title: objective.split("\n")[0].slice(0, 92) } : chat));
-        follow.current = true;
+  const currentGoal = chatGoal(bots.workspace.tasks, handoffChat);
+  const goalPrompt = detail?.goal?.objective ?? currentGoal?.flow.request;
+  async function startGoal(objective: string, budget?: number) {
+    if (commandLock.current || composing && (!nextChat.ready || !chats || creatingChat.current)) return false;
+    if (harness !== "omp" && budget !== undefined) {
+      setError("Token budgets are available for OMP goals. Remove --budget to start a monitored bot goal.");
+      return false;
+    }
+    commandLock.current = true;
+    setCommandPending(true);
+    setError("");
+    try {
+      const chat = composing ? (await nextChat.start(activeProject))?.ompNewChat : current;
+      if (!chat) { setError("Could not open the goal’s conversation. Your draft is still here."); return false; }
+      const response = await call({ op: "omp-chat-goal", chatId: chat.id, action: "create", objective, budget, botId: intent?.botId || undefined });
+      const started = !!(response?.taskId || response?.ompChat);
+      if (!started) {
+        setError("Could not start the goal. Check the selected bot and project, then try again.");
+        return false;
       }
-      return ok;
-    });
+      const title = objective.split("\n")[0].trim().slice(0, 92);
+      const entry = response?.ompNewChat ?? (chat.title === "New conversation" ? { ...chat, title } : chat);
+      if (composing) {
+        nextChat.reset();
+        if (!selectedId.current) show(entry);
+        else setChats(list => [entry, ...(list ?? []).filter(item => item.id !== entry.id)]);
+      } else if (selectedId.current === selected) {
+        if (response?.ompChat) setDetail(response.ompChat);
+        setChats(list => list?.map(item => item.id === entry.id ? entry : item));
+      }
+      follow.current = true;
+      return true;
+    } finally {
+      commandLock.current = false;
+      setCommandPending(false);
+    }
+  }
+
+  async function setGoal(action: GoalAction, objective?: string, budget?: number) {
+    if (action === "create") return !!objective && startGoal(objective, budget);
+    if (harness !== "omp") {
+      if (!currentGoal) { setNotice("This conversation has no active goal."); return true; }
+      if (action === "get") { bots.openTask(currentGoal); return true; }
+      return !!await call({ op: action === "drop" ? "task-archive" : action === "pause" ? "task-stop" : "task-resume", taskId: currentGoal.id });
+    }
+    return submitCommand({ op: "omp-chat-goal", chatId: selected, action, objective, budget }, "OMP could not update the goal. Check the message in the app status.");
   }
 
   const browse = (port: OmpWorkspacePort) => browseUrl("http://" + (port.ipv6 ? "[::1]" : "127.0.0.1") + ":" + port.port + "/");
@@ -755,16 +802,16 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }
 
   async function goalCommand(argument: string, value: string) {
-    if (harness !== "omp") { setError(`${harnessName} has no goals. Switch this chat to OMP to work on one.`); return; }
     const keyword = argument.toLowerCase() === "clear" ? "drop" : argument.toLowerCase();
     if (!argument || keyword === "show" || keyword === "status") {
-      if (!argument && !detail?.goal) draftGoal();
+      if (!argument && !detail?.goal && !currentGoal) draftGoal();
+      else if (harness !== "omp") await setGoal("get");
       else {
         await setGoal("get");
         setDetailsChoice(true);
         requestAnimationFrame(() => goalAnchor.current?.focus());
       }
-      if (!detail?.goal && argument) setNotice("This conversation has no active goal.");
+      if (harness === "omp" && !detail?.goal && argument) setNotice("This conversation has no active goal.");
     } else if (keyword === "pause" || keyword === "resume" || keyword === "drop") {
       if (!await setGoal(keyword)) return;
     } else {
@@ -871,6 +918,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
 
   async function send(event?: { preventDefault: () => void }, queueAction = resumeQueueMode.current) {
     event?.preventDefault();
+    if (replyBox) return;
     resumeQueueMode.current = undefined;
     if (tooLong || (composing && creatingChat.current) || commandPending || changingAccess || stopping || (!intent && imageDraft.busy)) return;
     if (voice.current?.finalize(() => {
@@ -882,9 +930,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     if (intent && draft.trim()) {
       follow.current = true;
       const success = await setGoal("create", draft.trim());
-      if (success && selectedId.current === selected) {
-        setIntent(undefined);
-      }
+      if (success) setIntent(undefined);
       return;
     }
     if ((!busy || /^\s*\/(?:btw|goal|queue|hub|subagents)(?:\s|$)/i.test(draft)) && await localCommand(draft)) return;
@@ -921,7 +967,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }
 
   async function changeAccess(permission: ChatAccessChoice) {
-    if (!selected || changingAccess || permission === "read-only") return;
+    if (changingAccess || permission === "read-only") return;
+    if (composing) { nextChat.setPermission(permission); return; }
     setChangingAccess(true);
     try { await call({ op: "omp-chat-access", chatId: selected, permission }); }
     finally { setChangingAccess(false); }
@@ -1023,7 +1070,14 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }, [messages, origin]);
   const showLive = !!liveOutput && ((liveOutput.busy && !activeDialog) || !!liveOutput.stream ||
     !!liveOutput.streamThinking || !!liveOutput.streamActivity?.length || !!liveOutput.streamParts?.length);
-  const welcome = composing || (!!detail?.connected && !messages.length && !detail.goal && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
+  const welcome = composing || (!!detail?.connected && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
+  const showAssignment = !!currentGoal && !detail?.goal && !messages.length && !historyRows && !showLive && !queuedUser && !busy;
+  const { assignments, replyBox } = useChatTasks({
+    call, sourceChat: composing || intent ? undefined : handoffChat, tasks: bots.workspace.tasks, inline: showAssignment,
+    roster: bots.workspace.bots, live: bots.live, approvals: bots.approvals, open: bots.openTask, draft, quote: appendToDraft,
+    autoReply: !hasMessage && !waiting && !dictating && !imageDraft.busy && !commandsOpen && !busy,
+    returnToChat: () => input.current?.focus(),
+  });
   const tracked = workspaceStatus?.git?.changes;
   const changes = tracked?.count ? tracked : undefined;
   const editedLast = !!messages.slice(messages.map(message => message.role).lastIndexOf("user") + 1)
@@ -1078,7 +1132,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
       }} />}
       refresh={() => void refresh(true)} loading={loading} creating={creating} create={() => void openDraft()}
       addFolder={() => void addFolder()} clone={source => setProjectSetup(source ?? "clone")} createProject={() => setProjectSetup("create")} hide={cwd => void hideProject(cwd)} open={navOpen} close={() => toggleSidebar(open => setNavOpen(!!open), false)}>
-      <ActiveBotSidebar workspace={bots.workspace} active={activeBots} open={bots.openThread} openTeam={bots.openTeam} />
+      <ActiveBotSidebar actions={bots} />
     </OmpProjectSidebar>
     {projectSetup && <OmpProjectSetup mode={projectSetup} call={call} complete={addFolder} close={() => setProjectSetup(undefined)} />}
     <div className="workspace">
@@ -1132,9 +1186,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             setAtBottom(follow.current);
           }}>
             <div className="reading-thread" ref={readingThread}>
-              {detail?.goal && !historyRows && !messages.some(message => message.role === "user") &&
+              {showAssignment ? assignments : goalPrompt && !historyRows && !messages.some(message => message.role === "user") &&
                 <div className="user-message"><div className="user-bubble omp-goal-prompt">
-                  <span><Target size={13} /> Goal</span><PromptText text={detail.goal.objective} />
+                  <span><Target size={13} /> Goal</span><PromptText text={goalPrompt} />
                 </div></div>}
               {turns.map(function renderRow(row): React.ReactNode {
                 if ("worked" in row) return <WorkedFor key={row.key} ms={row.ms}
@@ -1168,7 +1222,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}
               {!historyRows && !busy && !!changes && editedLast && <button type="button" className="changes-card" onClick={() => panel.show("diff")}>
                 <GitDiffIcon size={15} /><strong>{changes.count} {changes.count === 1 ? "file" : "files"} changed</strong><DiffNumbers {...changes} /><span>View diff</span></button>}
-              {!welcome && !messages.length && !detail?.goal && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
+              {!welcome && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
                 <h2>{detail?.error ? "Connection unavailable" : "Opening conversation…"}</h2>
               </div>}
             </div>
@@ -1206,10 +1260,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           {secretsAsked[0] && <div className="omp-active-dialog"><SecretCard key={secretsAsked[0].id} approval={secretsAsked[0]} count={secretsAsked.length} placement="chat" call={call} /></div>}
           {(current || composing) && <form className="composer composer-footer omp-composer" ref={composerForm} onSubmit={send}>
 
-            {handoffChat && !composing && !intent && <ChatTasks call={call} sourceChat={handoffChat} tasks={bots.workspace.tasks}
-              roster={bots.workspace.bots} approvals={bots.approvals} open={bots.openTask} draft={draft} quote={appendToDraft} />}
+            {!showAssignment && !intent && assignments}
             {commandsOpen && <OmpCommands commands={commands} pick={selectCommand} cursor={cursor} setCursor={setCursor} />}
-            <InputGroup className="composer-group" aria-label="Message composer">
+            {replyBox}
+            <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
               {!!detail?.queuedMessages?.length && <OmpQueueList messages={detail.queuedMessages} pending={queuePending || stopping}
                 force={busy && detail.connected ? () => void queue("force_queue") : undefined}
                 remove={(text, type) => void queue("remove", text, type)} />}
@@ -1219,13 +1273,20 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               {mentions.chips}
               {intent && <div className="omp-composer-intent">
                 <Target size={14} /><span>New goal</span>
+                {harness !== "omp" && <ChoiceSelect compact aria-label="Bot for this goal" value={intent.botId ?? ""}
+                  onValueChange={botId => setIntent({ ...intent, botId })}>
+                  <option value="">Choose automatically</option>
+                  {bots.workspace.bots.filter(bot => bot.id !== controllerBotId).map(bot =>
+                    <option key={bot.id} value={bot.id} disabled={bot.paused}>{bot.name}{bot.paused ? " · Paused" : ""}</option>)}
+                </ChoiceSelect>}
                 <Button size="icon-xs" type="button" variant="ghost-muted" aria-label="Return to chat" title="Return to chat" onClick={returnToChat}><X /></Button>
               </div>}
               {!intent && imageDraft.busy && <small className="chat-image-preparing" role="status">Preparing attachment…</small>}
               {imageDraft.error && <p className="chat-image-error" role="alert">{imageDraft.error}</p>}
-              <ChatComposerInput ref={input} readOnly={starting} identity={intent ? `${selected}:${intent.kind}` : identity} recoveryKey={intent ? undefined : `omp-${identity}`} value={draft} aria={mentions.inputAria}
+              {/* A goal must have its own contenteditable and native undo stack. */}
+              <ChatComposerInput key={intent ? "goal" : "message"} ref={input} readOnly={starting || !!intent && commandPending} identity={intent ? `${selected}:${intent.kind}` : identity} recoveryKey={intent ? undefined : `omp-${identity}`} value={draft} aria={mentions.inputAria}
                 onImages={intent ? undefined : imageDraft.update} label={intent ? "Goal objective" : `Message ${harnessName}`}
-                placeholder={intent ? "What should OMP work toward?" : composing ? "Describe a task, @ for context, / for commands" : "Ask for changes, or type / for commands"}
+                placeholder={intent ? "What should the finished result look like?" : composing ? "Describe a task, @ for context, / for commands" : "Ask for changes, or type / for commands"}
                 onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret}
                 onChange={value => {
                   updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value, harness === "omp", composing).length > 0)); setCursor(0); setModelOpen(false);
@@ -1239,6 +1300,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 <Button size="icon-sm" type="button" variant="ghost-muted" aria-label="Attach image or video" title="Attach image or video" disabled={starting || !!intent || attachments.length >= maxChatImages} onClick={() => files.current?.click()}><ImagePlus /></Button>
                 <Button size="icon-sm" type="button" variant="ghost-muted" disabled={starting || !!intent} aria-label="Browse commands" title="Browse commands" aria-expanded={commandsOpen}
                   onClick={() => { setCommandsOpen(!commandsOpen); setModelOpen(false); setCursor(0); input.current?.focus(); }}><span aria-hidden="true" className="omp-command-symbol">/</span></Button>
+                {!intent && <Button size="icon-sm" type="button" variant="ghost-muted" disabled={starting}
+                  aria-label="New goal" title="New goal" onClick={draftGoal}><Target /></Button>}
                 <span className="omp-composer-divider" />
                 {composing && <HarnessMenu open={harnessOpen} setOpen={open => { if (open) setCommandsOpen(false); setHarnessOpen(open); }} harness={harness} harnesses={nextChat.harnesses} disabled={creating}
                   choose={id => { nextChat.choose(id); setError(""); }} manage={() => onSettings("harnesses")} />}
@@ -1253,7 +1316,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                       if (response?.ompChat && selectedId.current === selected) { setDetail(response.ompChat); setError(""); }
                       return !!response;
                     } } : undefined} />
-                {current && <ChatAccessMenu value={bots.workspace.ompChatAccess?.[selected]} disabled={busy || !!waiting || changingAccess || commandPending}
+                {(composing || current) && <ChatAccessMenu value={composing
+                  ? nextChat.permission === "default" ? undefined : nextChat.permission
+                  : bots.workspace.ompChatAccess?.[selected]} disabled={creating || busy || !!waiting || changingAccess || commandPending}
                   change={permission => void changeAccess(permission)} />}
                 <div className="omp-composer-end">
                   <VoiceComposerControl key={`${selected}:${intent?.kind ?? "chat"}`} ref={voice} composer={input}
@@ -1298,7 +1363,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           follow={id => openSide(id, questions.find(question => question.id === id)?.question)}
           parent={sourceChat} forks={chats?.filter(chat => chat.forkedFrom?.id === selected) ?? []} show={show}
           busy={busy || commandPending} close={closeDetails} goalAnchor={goalAnchor} agentsAnchor={agentsAnchor}
-          setGoal={action => { void setGoal(action); }} newGoal={harness === "omp" ? draftGoal : undefined} />}
+          setGoal={action => { void setGoal(action); }} newGoal={draftGoal} />}
         </AgentContext.Provider></ShownContext>
       </main>
     </div>

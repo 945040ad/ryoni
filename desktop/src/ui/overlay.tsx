@@ -29,7 +29,11 @@ export function Overlay({ title, description, open, close, children, footer, sid
           data-side={side || undefined}
           className="overlay-content"
           {...(!description && { "aria-describedby": undefined })}
-          onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
+          onOpenAutoFocus={event => {
+            opener.current = document.activeElement as HTMLElement | null;
+            const input = content.current?.querySelector<HTMLElement>("[data-initial-focus]");
+            if (input) { event.preventDefault(); input.focus(); }
+          }}
           onCloseAutoFocus={event => {
             if (opener.current?.isConnected) {
               event.preventDefault();

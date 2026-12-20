@@ -26,6 +26,11 @@ const fixture = `
   const preferences = { enabled: true, browser: true, configured: true, harness: "omp", provider: "openai", model: "gpt-5.4" };
   window.ryoni = { currentEnvironment: () => null, oniHelper: async (action, patch) => {
     if (action === "configure") Object.assign(preferences, patch, { configured: true });
+    if (action === "integrations" || action === "repair") return {
+      shortcut: { keys: "SUPER + ALT + Space", ready: action === "repair", available: true },
+      browsers: [{ id: "zen", default: true, name: "Zen", registered: true, installed: true, gecko: true, pending: true },
+        { id: "brave", name: "Brave", registered: false }, { id: "chromium", name: "Chromium", connected: true, registered: true, installed: true }],
+    };
     return { preferences: { ...preferences } };
   }};
   const call = async ({ query = "" }) => {
@@ -77,6 +82,15 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         };
         await getElement('[aria-label="Choose model for Pi"]');
         await document.fonts.ready;
+        const shortcut = await getElement('[aria-label="Super plus Alt plus Space"]');
+        if (shortcut.querySelectorAll("kbd").length !== 3) throw Error("Missing keys");
+        const row = await getElement(".oni-browser");
+        if (!row.textContent.includes("Restart Zen") || !document.querySelector(".oni-browser[data-live]")) throw Error("Connection states");
+        const repair = [...document.querySelectorAll("button")].find(el => el.textContent === "Repair");
+        repair.click();
+        await wait(60);
+        if (document.querySelector(".oni-shortcut h2").textContent.includes("unavailable")) throw Error("Repair failed");
+        if (!document.querySelector('[aria-label="Connect Brave"]')) throw Error("Manual connection missing");
       });
 
       const sizes = [];
@@ -204,7 +218,7 @@ const installFixture = `
         await new Promise(r => { release = r; });
         if (window.__installs === 1) return { error: "Refusing to overwrite an unrecognized file" };
         state = { preferences: prefs };
-        return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + slash." };
+        return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + ALT + Space." };
       }
       return {};
     }
@@ -266,5 +280,5 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
   assert.match(errorText, /Refusing to overwrite/);
-  assert.match(notice, /did not add these shortcuts: SUPER \+ slash/);
+  assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
 });

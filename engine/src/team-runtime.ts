@@ -40,7 +40,7 @@ export function measure(frame: OmpFrame, usage: TeamGoal["usage"]) {
   usage.dollars += value.cost;
 }
 
-export function openTeamRuntime(store: TeamStore, active: Set<string>) {
+export function openTeamRuntime(store: TeamStore, active: Set<string>, startTasks?: () => void) {
   async function run(turn: TeamTurn) {
     const live = startBotLive(turn.id);
     active.add(turn.id);
@@ -61,7 +61,8 @@ export function openTeamRuntime(store: TeamStore, active: Set<string>) {
       const bot = ws.bots.find(b => b.id === turn.botId);
       if (!bot || !team) throw new OmpError("A worker is missing from this team.");
       live.phase("Checking usage");
-      const allowances = goal ? await ompUsageAllowances() : [];
+      const harness = bot.provider === "auto" ? ws.preferences.sharedModel.harness : bot.harness;
+      const allowances = goal && (!harness || harness === "omp") ? await ompUsageAllowances() : [];
       const beforePrompt = async (provider: string) => {
         if (!goal) return;
         const current = store.read().workspace.goals?.find(g => g.id === goal.id);
@@ -82,7 +83,7 @@ export function openTeamRuntime(store: TeamStore, active: Set<string>) {
       const thread = { ...newThread(bot.id), id: turn.id, title: goal?.title ?? team.name };
       const ownerChat = turn.kind === "chat" && turn.botId === controllerBotId;
       const origin = { kind: "bot" as const, botId: bot.id, title: team.name, id: turn.id, fullAccess: ownerChat && bot.permission === "full" };
-      const roomTool = ownerChat ? () => [teamTool(store, origin), ...botAutomationTools(store, () => origin, id => workers.add(id))] : undefined;
+      const roomTool = ownerChat ? () => [teamTool(store, origin), ...botAutomationTools(store, () => origin, id => workers.add(id), startTasks)] : undefined;
       const response = await agentReply(bot, ws.preferences.sharedModel, thread, teamPrompt(ws, team, turn, allowances), false, roomTool, undefined,
         { ...live, signal, frame }, false, turn.kind === "work", undefined,
         { context: "This is a shared Ryoni team turn. Follow the assignment contract. Never initiate unrelated work.", desktop: false, interactiveHost: false,

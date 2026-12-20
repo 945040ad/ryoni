@@ -1,12 +1,12 @@
 import { controllerBotId, newThread, type Workspace } from "../../desktop/src/model";
 import { isFlow, partsOf, stageLabels, type FlowTask, type TaskFlowRequest, type WorkspacePulse } from "../../desktop/src/task-flow-api";
-import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { agentReply } from "./agent";
 import { openBotHome } from "./bot-home";
 import { botLiveStep, cancelBotLive, onBotLive, startBotLive } from "./bot-live";
 import { approveConversationAction, onApprovalChange, pendingConversationApprovals } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
+import { maskSecrets } from "./secret-mask";
 import type { openStore } from "./store";
 import * as flow from "./task-flow";
 
@@ -16,25 +16,32 @@ const controllerTurn = (taskId: string) => `flow-${taskId}`;
 
 export function openTaskFlow(store: Store, active: Set<string>, work: (task: FlowTask, prompt: string) => Promise<boolean>) {
   const going = new Set<string>();
-  const receipts = new Map<string, string>();
   const read = () => store.read().workspace;
   const save = (change: (ws: Workspace) => Workspace | undefined) => store.write(({ workspace }) => {
     const next = change(workspace);
     return { workspace: next === workspace ? undefined : next, result: undefined };
   });
 
-  async function decide({ kind, taskId }: flow.FlowStep) {
+  async function decide(kind: Exclude<flow.FlowStep["kind"], "work">, taskId: string) {
     const ws = read(), task = flow.flowTask(ws, taskId);
     const manager = ws.bots.find(bot => bot.id === controllerBotId);
-    if (!manager) throw new OmpError("Controller is missing from this workspace.");
     const id = controllerTurn(taskId);
     const live = startBotLive(id);
     active.add(id);
     try {
+      if (!manager) throw new OmpError("Controller is missing from this workspace.");
       const prompt = kind === "assign" ? flow.assignPrompt(ws, task) : kind === "sum" ? flow.sumPrompt(ws, task)
-        : flow.checkPrompt(task, receipts.get(taskId) ?? "");
-      const { text } = await agentReply(manager, ws.preferences.sharedModel, { ...newThread(manager.id), id }, prompt, false, undefined, undefined, live,
-        false, false, undefined, { context: "This is one decision about one task. Answer only with what is asked for.", interactiveHost: false, desktop: false });
+        : flow.checkPrompt(task);
+      const thread = { ...newThread(manager.id), id };
+      const text = await flow.decisionReply(kind, async retry => {
+        live.signal.throwIfAborted();
+        const context = kind === "sum" ? "Give the owner the final result."
+          : "Return one JSON object matching the requested schema. No commentary, links, or markdown outside the object.";
+        const input = retry ? `The previous reply did not match the required JSON format. Return only the corrected decision.\n\n${prompt}` : prompt;
+        const reply = await agentReply(manager, ws.preferences.sharedModel, thread, input, false, undefined, undefined, live,
+          false, false, undefined, { context, interactiveHost: false, desktop: false });
+        return reply.text;
+      });
       live.signal.throwIfAborted();
       if (kind === "check") await save(next => flow.applyCheck(next, taskId, text));
       else if (kind === "sum") await save(next => flow.applySum(next, taskId, text));
@@ -55,13 +62,33 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
     }
   }
 
+  async function launch(step: flow.FlowStep) {
+    const { taskId, kind } = step;
+    if (kind !== "work") {
+      await decide(kind, taskId);
+      going.delete(taskId);
+      queueMicrotask(tick);
+      return;
+    }
+    const ws = read(), task = flow.flowTask(ws, taskId);
+    try {
+      if (await work(task, flow.workPrompt(ws, task))) return; // ended() releases a running turn.
+    } catch {
+      const question = "The bot could not start. Check its project folder and model, then try again.";
+      await save(next => {
+        const row = next.tasks.find(item => item.id === taskId);
+        if (!row || !isFlow(row) || row.flow.stage !== "ready" || row.botId !== task.botId) return;
+        const failed = flow.moveFlow(row, "ask", { question, answer: undefined }, { kind: "failed", botId: row.botId, text: question });
+        return { ...next, tasks: next.tasks.map(item => item === row ? failed : item) };
+      });
+    }
+    going.delete(taskId);
+  }
+
   function tick() {
     for (const step of flow.dueSteps(read(), going)) {
       going.add(step.taskId);
-      const run = step.kind === "work"
-        ? work(flow.flowTask(read(), step.taskId), flow.workPrompt(read(), flow.flowTask(read(), step.taskId))).then(started => { if (!started) going.delete(step.taskId); })
-        : decide(step).finally(() => { going.delete(step.taskId); queueMicrotask(tick); });
-      void run.catch(() => { going.delete(step.taskId); console.error("A task step could not start."); });
+      void launch(step).catch(() => { going.delete(step.taskId); console.error("Ryoni could not save a task step."); });
     }
   }
 
@@ -72,10 +99,7 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
       return flow.recoverFlows(adopted) ?? adopted;
     }),
     /** The bot's turn ended. Returns the workspace with the result filed. */
-    report(ws: Workspace, taskId: string, outcome: Parameters<typeof flow.applyReport>[2], receipt: string) {
-      receipts.set(taskId, receipt);
-      return flow.applyReport(ws, taskId, outcome);
-    },
+    report: flow.applyReport,
     ended(taskId: string) { going.delete(taskId); tick(); },
     async handle(request: TaskFlowRequest) {
       let taskId = "taskId" in request ? request.taskId : undefined;
@@ -94,11 +118,12 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
           const updated = { ...task, flow: { ...task.flow, fresh: undefined, ...(hide && { hiddenFromChat: true }) } };
           return { ...ws, tasks: ws.tasks.map(row => row === task ? updated : row) };
         }); break;
-        case "task-stop": case "task-delete": {
+        case "task-stop": case "task-archive": case "task-delete": {
           for (const task of read().tasks) if (task.id === request.taskId || task.flow?.parentId === request.taskId) {
             stopping.push(controllerTurn(task.id), ...task.running ? [task.running.threadId] : []);
           }
-          await save(ws => request.op === "task-stop" ? flow.stopFlow(ws, request.taskId) : flow.deleteFlow(ws, request.taskId));
+          await save(ws => request.op === "task-stop" ? flow.stopFlow(ws, request.taskId)
+            : request.op === "task-archive" ? flow.archiveGoal(ws, request.taskId) : flow.deleteFlow(ws, request.taskId));
           stopping.forEach(cancelBotLive);
         }
       }
@@ -120,35 +145,61 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
 }
 
 /** Lets a chat hand work to the bots and read how it went. */
-export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, origin: () => ConversationApproval["origin"]): HostTool {
+/** A worker can return control without relying on the final message having a particular format. */
+export function questionTool(ask: (question: string) => void): HostTool {
+  return {
+    name: "ryoni_ask_owner", label: "Ask the owner", loadMode: "essential",
+    description: "Pause this assignment for one decision you need from the owner. Never ask for credentials here. After calling, end this turn and wait for the reply.",
+    parameters: { type: "object", additionalProperties: false, required: ["question"],
+      properties: { question: { type: "string", maxLength: 1200 } } },
+    run: async (input, signal) => {
+      signal.throwIfAborted();
+      const text = typeof input.question === "string" ? input.question.trim() : "";
+      if (!text || text.length > 1200) throw new OmpError("Ask one short question.");
+      ask(maskSecrets(text));
+      return "Ryoni will ask the owner. End this turn now without doing more work.";
+    },
+  };
+}
+
+export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, origin: () => flow.TaskOrigin): HostTool {
   const word = (description: string, maxLength: number) => ({ type: "string", description, maxLength });
   return {
     name: "ryoni_tasks", label: "Hand work to the bots", loadMode: "essential",
-    description: "Hand a task to Ryoni's bots and follow it. Use create for work that can run on its own beside this chat. Leave botId out and Controller picks the best bot or hires one. It keeps running after this reply ends, so do not wait or poll. Read a task for its result or its question.",
+    description: "Hand a task to Ryoni's bots and follow it. Use create for work that can run on its own beside this chat. Leave botId out and Controller picks the best bot or hires one. Ryoni monitors the work, checks the result and posts progress in this conversation. Read the task for questions or the verified result. Avoid polling.",
     parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
-      action: { type: "string", enum: ["create", "list", "read", "answer", "stop"] }, taskId: word("Exact task ID", 90),
+      action: { type: "string", enum: ["create", "list", "read", "answer", "stop", "resume"] },
+      scope: { type: "string", enum: ["chat", "all"], description: "Use chat to find assignments started in this conversation." },
+      taskId: word("Exact task ID", 90),
       text: word("With create, the whole task in plain words. The bot has not read this chat, so include paths and what a good result is. With answer, the reply to its question or the change you want.", 24_000),
       botId: word("Exact bot ID, only when the owner named a bot", 90), project: word("Absolute folder the work is in", 4096),
     } },
     run: async (input, signal) => {
       const ws = store.read().workspace;
       const name = (id: string) => ws.bots.find(bot => bot.id === id)?.name ?? "Former bot";
-      const row = (task: FlowTask) => ({ taskId: task.id, title: task.title, bot: task.botId === controllerBotId ? undefined : name(task.botId), stage: stageLabels[task.flow.stage], question: task.flow.question });
-      if (input.action === "list") return JSON.stringify(ws.tasks.filter(isFlow).filter(task => !task.flow.parentId).slice(-40).map(row));
+      const source = flow.assignmentSource(ws, origin());
+      const row = (task: FlowTask) => ({ inThisChat: !!source.sourceChat && task.flow.sourceChat === source.sourceChat, taskId: task.id, title: task.title, bot: task.botId === controllerBotId ? undefined : name(task.botId), stage: stageLabels[task.flow.stage], question: task.flow.stage === "ask" ? task.flow.question : undefined });
+      if (input.action === "list") return JSON.stringify(ws.tasks.filter(isFlow).filter(task =>
+        !task.flow.parentId && (input.scope !== "chat" || !!source.sourceChat && task.flow.sourceChat === source.sourceChat)).slice(-40).reverse().map(row));
       const approve = (target: string, detail: string) => approveConversationAction({ action: "assign", target, detail, origin: origin() }, signal);
       if (input.action === "create") {
-        const request = { text: input.text, botId: input.botId || undefined, project: input.project || undefined };
+        const request = { text: input.text, botId: input.botId || undefined,
+          project: input.project || source.project, sourceChat: source.sourceChat };
         // Checked once before asking, so the owner never allows a task that cannot be made.
         flow.createFlow(ws, request);
         await approve(request.botId ? name(String(request.botId)) : "Controller", `${String(input.text).trim()}${request.project ? `\n\nIn ${String(request.project)}` : ""}`);
         const taskId = await flows.handle({ op: "task-create", ...request } as TaskFlowRequest);
-        return JSON.stringify({ taskId, status: "handed over", next: "It runs on its own. Tell the owner they can follow it in Tasks." });
+        return JSON.stringify({ taskId, status: "handed over", next: "Work is monitored in this conversation. Report it as started. Use read to check the result before claiming completion." });
       }
       const task = flow.flowTask(ws, String(input.taskId));
-      if (input.action === "read") return JSON.stringify({ ...row(task), request: task.flow.request, report: task.flow.report?.slice(0, 24_000), feedback: task.flow.feedback, parts: partsOf(ws, task.id).map(row) });
+      if (input.action === "read") return JSON.stringify({ ...row(task), request: task.flow.request, step: flows.pulse().live[task.id]?.step, attempts: task.flow.tries,
+        report: task.flow.report?.slice(0, 24_000), reviewed: task.flow.stage === "done" && task.flow.log.at(-1)?.botId === controllerBotId && task.flow.log.at(-1)?.kind === "accepted", feedback: task.flow.feedback, parts: partsOf(ws, task.id).map(row) });
       if (input.action === "answer") {
         await approve(task.title, String(input.text ?? ""));
         await flows.handle({ op: "task-answer", taskId: task.id, text: String(input.text ?? "") });
+      } else if (input.action === "resume") {
+        await approve(task.title, "Resume this task.");
+        await flows.handle({ op: "task-resume", taskId: task.id });
       } else if (input.action === "stop") {
         await approve(task.title, "Stop this task.");
         await flows.handle({ op: "task-stop", taskId: task.id });

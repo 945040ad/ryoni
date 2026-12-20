@@ -441,7 +441,12 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       const title = string(data.name);
       if (!title) return {};
       chat = { ...chat, title };
-      if (await writer.exists()) { await writer.settled(); await renameChat(chat.path, title); } else writer = new ChatWriter(chat.path, chat);
+      await writer.settled();
+      if (await writer.exists()) await renameChat(chat.path, title);
+      else {
+        writer = new ChatWriter(chat.path, chat);
+        await writer.open();
+      }
       return {};
     },
     steer: data => steer(String(data.message)),
@@ -485,7 +490,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       emit({ type: "btw_record", record: structuredClone(entry) });
       return {};
     },
-    goal: () => { throw new OmpError(`${name} has no goals. Switch this chat to OMP to work on one.`); },
+    goal: () => { throw new OmpError("Start a monitored goal from the chat composer."); },
     get_tree: tree,
     navigate_tree: async data => {
       const { target, editorText } = await place(string(data.entryId));

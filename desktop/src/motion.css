@@ -1,0 +1,73 @@
+/* Keep transparent hit targets fixed around the moving selection. */
+.selection-track { position: relative; isolation: isolate; }
+.selection-marker { position: absolute; pointer-events: none; z-index: -1; }
+.selection-marker[hidden] { display: none; }
+.selection-track[data-travel=fill] :is(.rail-action[aria-current=page], .omp-thread-row[data-current], .bot-sidebar-card[data-active], [data-slot=tabs-trigger][data-state=active]) {
+  background: transparent !important;
+  transition: none !important;
+}
+:root[data-ryoku-look=fluent] .selection-track:not([data-travel]) :is(.rail-action[aria-current=page], .omp-thread-row[data-current], .bot-sidebar-card[data-active], [data-slot=tabs-trigger][data-state=active]) {
+  background-image: linear-gradient(var(--signal), var(--signal));
+  background-size: 3px 19px;
+  background-repeat: no-repeat;
+  background-position: 1px center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ryoku-reduced-motion]) {
+    --ease-response: var(--lithic-motion-curve-tint, cubic-bezier(.2, 0, 0, 1));
+    --ease-move: var(--lithic-motion-curve-mark, cubic-bezier(.18, .8, .25, 1));
+    --response-in: var(--lithic-motion-hover-in, 105ms);
+    --response-out: var(--lithic-motion-hover-out, 155ms);
+    --control-press: var(--lithic-motion-press, 80ms);
+  }
+  :root:not([data-ryoku-reduced-motion], [data-context-drag]) {
+    & :is(.omp-thread-row, .bot-sidebar-card, .bot-sidebar-thread, .bot-sidebar-more, .omp-thread-shelf-toggle,
+          .settings-navigation-list [data-slot=tabs-trigger], .chat-task-summary, .chat-task-peek, .omp-active-bots button) {
+      transition: background-color var(--response-out) var(--ease-response), color var(--response-out) var(--ease-response);
+      &:hover { transition-duration: var(--response-in); }
+    }
+    & :is(.activity-rail .rail-action, .bot-quick-actions button, .bot-starters button, .bot-starter-actions button, .composer-tools button,
+          .omp-thread-menu-trigger, .reply-meta button, .sidebar-heading button, .omp-project-toolbar button, .chat-task-controls button) {
+      transition: background-color var(--response-out) var(--ease-response), color var(--response-out) var(--ease-response),
+        border-color var(--response-out) var(--ease-response), opacity var(--response-out) var(--ease-response), scale 140ms var(--ease-move);
+      &:enabled:active { scale: .965; transition-duration: var(--control-press); }
+    }
+    & :is(.rail-action, .bot-starters button, .bot-quick-actions button, .home-profile button, .composer-tools button,
+          .bot-sidebar-more, .chat-task-peek, .oni-more-browsers summary, .sidebar-section-heading button) > svg:not(.animate-spin) {
+      transition: transform 180ms var(--ease-move), translate 155ms var(--ease-move), color var(--response-in) var(--ease-response);
+    }
+    & .rail-action:enabled:is(:hover,:focus-visible) > svg { translate: 0 -1px; }
+    & .bot-quick-actions button:enabled:is(:hover,:focus-visible) > svg { transform: scale(1.10); }
+    & :is(.bot-starters, .home-profile) button:hover > svg:last-child { translate: 2px 0; }
+    & .composer-tools button:enabled[type=submit]:hover > svg { translate: 0 -1.5px; }
+    & .bot-sidebar-new { transition: opacity var(--response-in) var(--ease-response), background-color var(--response-in) var(--ease-response); }
+    & .composer-group[data-slot=input-group] { transition: border-color 130ms var(--ease-response), box-shadow 180ms var(--ease-response); }
+    & :is(.bot-sidebar-threads > .bot-sidebar-thread, .omp-thread-shelf-toggle + .omp-thread-list, .chat-task-question, .chat-task-report, .omp-composer-intent, .bot-behavior[open] > label) {
+      animation: ryoni-reveal 165ms var(--ease-move);
+    }
+    & .chat-task[data-stage] { animation: ryoni-reveal 180ms var(--ease-move); }
+    & .settings-page .settings-fields[data-state=active] { animation: ryoni-reveal 150ms var(--ease-move); }
+    & .bot-message.omp-live-response { animation: ryoni-reveal 140ms var(--ease-move); }
+    & .sidebar[data-expanded] { animation: ryoni-sidebar-in 185ms var(--ease-move); }
+  }
+  :root:not([data-ryoku-reduced-motion], [data-ryoku-look=adwaita], [data-context-drag]) {
+    & .bot-sidebar-open .bot-portrait, & .bot-starters .bot-portrait { transition: scale 200ms var(--ease-move); }
+    & .bot-sidebar-open:hover .bot-portrait, & .bot-starters button:hover .bot-portrait { scale: 1.045; }
+  }
+}
+@keyframes ryoni-reveal { from { opacity: .5; translate: 0 3px; } }
+@keyframes ryoni-sidebar-in { from { opacity: .6; translate: -10px 0; } }
+@media (prefers-reduced-motion: reduce) {
+  :root *, :root *::before, :root *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .selection-marker { display: none; }
+}
+:root[data-ryoku-reduced-motion] .selection-marker { display: none; }
+:root[data-ryoku-reduced-motion] *, :root[data-ryoku-reduced-motion] *::before, :root[data-ryoku-reduced-motion] *::after {
+  animation-iteration-count: 1 !important;
+}

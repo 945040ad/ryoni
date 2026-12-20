@@ -63,8 +63,14 @@ try {
   assert.equal(catalog.defaultHarness, "ryoni");
   const [model] = catalog.harnesses.find(row => row.id === "ryoni").models;
   assert.equal(model.context, 4096);
-  const { ompNewChat } = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model });
-  const chatId = ompNewChat.id;
+  const fresh = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model });
+  const goalChat = fresh.ompNewChat.id;
+  assert.equal(fresh.workspace.ompChatAccess[goalChat], "full");
+  assert.equal(fresh.workspace.bots.find(bot => bot.id === "controller").permission, "full");
+  assert.equal(fresh.workspace.preferences.sharedModel.harness, "ryoni");
+  const review = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model, permission: "ask" });
+  const chatId = review.ompNewChat.id;
+  assert.equal(review.workspace.ompChatAccess[chatId], "ask");
   let { ompChat: chat } = await rpc({ op: "omp-send", chatId, text: "Check this project." });
   let approvals = 0;
   for (let i = 0; i < 100 && (chat.busy || chat.queued || !requests.length); i++) {
@@ -86,6 +92,8 @@ try {
   assert.match(JSON.stringify(first.messages), /fixture rules/);
   assert.match(JSON.stringify(first.messages), /RTK/);
   assert.ok(first.tools.some(t => t.function.name === "ryoni_prowl"));
+  const optional = first.tools.find(t => t.function.name === "load_tool").function.parameters.properties.name.enum;
+  for (const tool of ["ryoni_workspace", "ryoni_bots", "ryoni_tasks"]) assert.ok(optional.includes(tool), tool);
   for (const request of rest.slice(0, 2))
     assert.deepEqual(request.tools.map(t => t.function.name).sort(), ["ls", "read", "ryoni_prowl"]);
   assert.match(JSON.stringify(rest[2].messages), /Evidence from the reviewer/);
@@ -124,8 +132,16 @@ try {
     throw new Error("No bot response for " + action.op);
   }
   assert.ok((await promptFor({ op: "send", text: "Hello", threadId, botId })).includes(note));
-  const handoff = { op: "task-create", botId, text: "Check the handoff" };
+  const handoff = { op: "omp-chat-goal", chatId: goalChat, action: "create", botId, objective: "Check the handoff" };
   assert.ok(!(await promptFor(handoff)).includes(note), "direct chat notes reached a delegated task");
+  const linked = await rpc({ op: "omp-chat-goal", chatId: goalChat, action: "get" });
+  const flow = linked.workspace.tasks.find(task => task.id === linked.taskId).flow;
+  assert.equal(flow.sourceChat, "ryoni://chat/" + goalChat);
+  assert.equal(flow.goal, true);
+  assert.equal(flow.project, project);
+  assert.equal(flow.question, "Which document?");
+  await rpc({ op: "omp-chat-goal", chatId: goalChat, action: "drop" });
+  assert.equal((await rpc({ op: "omp-chat-goal", chatId: goalChat, action: "get" })).taskId, undefined);
   const updated = await rpc({ op: "get" });
   updated.workspace.bots.find(bot => bot.id === botId).memoryUse = "all";
   assert.ok(!(await rpc({ op: "update", workspace: updated.workspace, revision: updated.revision })).conflict);

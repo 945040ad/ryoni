@@ -25,12 +25,16 @@ export interface TaskFlow {
   project?: string;
   /** Return link for Ryoni only. Kept out of the worker and Controller prompts. */
   sourceChat?: string;
+  /** Set from the chat’s goal composer. Other assignments can coexist. */
+  goal?: boolean;
   hiddenFromChat?: boolean;
   parentId?: string;
   /** Parts that must finish first. */
   after?: string[];
   tries: number;
   report?: string;
+  /** Tool names and outcomes for the pending review. No arguments or output. */
+  reviewReceipt?: string;
   feedback?: string;
   question?: string;
   answer?: string;
@@ -42,10 +46,10 @@ export interface TaskFlow {
 }
 
 export type TaskFlowRequest =
-  | { op: "task-create"; text: string; botId?: string; project?: string; sourceChat?: string }
+  | { op: "task-create"; text: string; botId?: string; project?: string; sourceChat?: string; goal?: boolean }
   | { op: "task-answer"; taskId: string; text: string }
   | { op: "task-seen"; taskId: string; hideFromChat?: boolean }
-  | { op: "task-stop" | "task-resume" | "task-done" | "task-delete"; taskId: string }
+  | { op: "task-stop" | "task-archive" | "task-resume" | "task-done" | "task-delete"; taskId: string }
   | { op: "task-assign"; taskId: string; botId: string };
 
 /** What a bot is doing right now, pushed while it works. */
@@ -54,4 +58,10 @@ export interface WorkspacePulse { revision: number; active: string[]; approvals:
 
 export type FlowTask = Task & { flow: TaskFlow };
 export const isFlow = (task: Task): task is FlowTask => !!task.flow;
+/** A finished result stays available until the owner dismisses it. */
+export function chatGoal(tasks: Task[], sourceChat?: string) {
+  if (!sourceChat) return;
+  const goals = tasks.filter(isFlow).filter(task => task.flow.goal && !task.flow.hiddenFromChat && task.flow.sourceChat === sourceChat);
+  return goals.filter(task => task.flow.stage !== "done").at(-1) ?? goals.at(-1);
+}
 export const partsOf = (ws: Workspace, id: string) => ws.tasks.filter((task): task is FlowTask => task.flow?.parentId === id);

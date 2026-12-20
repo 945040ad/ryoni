@@ -1,6 +1,6 @@
 # Conversations in Ryoni
 
-Press **Ctrl+N** to start a conversation. Choose **Ryoni** and a connected model. To work on code, select a project under the composer. Ask a question like “Where does this menu return focus after Escape?” and follow the file links in the reply.
+Press **Ctrl+N** to start a conversation. New chats start with **Full access**. This allows local file edits and commands without asking. Choose **Ask for approval** in the composer before sending if you want to review each action. Choose **Ryoni** and a connected model. To work on code, select a project under the composer. Ask a question like “Where does this menu return focus after Escape?” and follow the file links in the reply.
 
 **Ctrl+K** finds chats, bots and actions. Try a phrase from an unfinished draft to find the conversation you left open. Inside **Settings**, press **/** to search, use the arrow keys to move through matches, and press **Enter** to open one.
 
@@ -15,20 +15,30 @@ Press **Ctrl+N** to start a conversation. Choose **Ryoni** and a connected model
 
 ## Give a bot a job
 
-1. Choose **Create a bot** at welcome or use the plus beside **Bots** in the bot list. Start with a role or a blank profile. You can change its pet, purpose, instructions, access, model and memory.
-2. Open its chat. The first message is a draft. Add details, change the question or clear it. New workers start with read-only tools. If the bot needs a model, **Add provider** opens Ryoni providers. Return to the draft and choose a model or **Use Ryoni Auto** when available.
+1. Choose **Create a bot** at welcome or **Bots → New bot**. Pick a role or start from scratch. Ryoni gives your bot a private folder and its own chat memory. Choose a project if you want it to work in that directory. Conversations and notes stay in the bot’s folder.
+2. New bots inherit the shared model, initially **Ryoni Auto**, and start with **Full access**. You can choose a different model and access when creating a bot. Leave **Start work immediately** off to open the first message as a draft. Turn it on to give the bot a goal as soon as you create it.
 3. Open **Bot home** to change the model or access, edit memory, schedule work or look through the bot’s files. Check **Inbox** for decisions that need your attention.
 4. Bookmark a useful reply. **Bot home → Library** searches that bot’s conversations and filters saved replies and outputs. Pick a result to reopen the original conversation. A bookmark points to that reply and stays out of the bot’s prompts.
 
 ![Reviewing a menu with Scout in Ryoni](bot-chat.png)
 
+### Start a goal in chat
+
+Click **New goal** in a Ryoni chat or type `/goal` followed by the outcome. In **Bots**, open a bot’s chat and choose **New goal** to work with that bot. Leave the choice automatic if you want Ryoni to find or create a suitable helper. A goal in a project chat uses that project. The goal editor keeps the regular chat draft separate.
+
+Ryoni assigns the work, checks the report against the request, and can return incomplete work for another pass. Answer questions in the original chat, pause or resume work, or open the card for a detailed timeline. **Inbox** also shows pending decisions. For a previous result, choose **Bots → Bot tools → Work history**. **Teams and plans** has shared conversations, deadlines and spending limits.
+
+When a bot asks a question, the composer switches to **Replying to** that bot. If you’re already writing a message, choose **Reply** when ready. Press **Esc** to return to your draft. If the engine stops during work, check what the bot changed before retrying. A retry during review checks the saved result again.
+
+You can also ask the chat about the app, your bots and current work. For example, “Which bots are waiting for me?” or “What did the reviewer finish here?”
+
 ### Hand work to a bot
 
 Select a passage in a reply and choose **Discuss with a bot → Assign a task**. Edit the excerpt, describe the result you want and choose a worker. To include the current project folder, check its path before you assign the task. The worker gets the brief and excerpt. Controller reviews the result.
 
-To start from your own message in a bot chat, choose **Create task from message** and check the text, worker and project. This leaves a separate draft on the Tasks board alone. For recurring work, **Schedule this prompt** opens an editable schedule. You can set a time and create a worker from **Schedule** even on a new workspace.
+To start from your own message in a bot chat, choose **Create task from message** and check the text, worker and project. Your draft in Work history stays separate. For recurring work, **Schedule this prompt** opens an editable schedule. You can set a time and create a worker from **Schedule** even on a new workspace.
 
-Follow the task in the original chat. Open it for details, answer a question or request a change. **Quote result** adds the report to the current draft for review. Dismissing the result leaves it in **Tasks**.
+Follow the task in the original chat. Open it for details, answer a question or request a change. **Quote result** adds the report to the current draft for review. Dismissing the result keeps it in **Work history**.
 
 ### Teach just this bot
 
@@ -66,4 +76,4 @@ Closing the panel leaves a task running. Use its icon in the left rail to pause,
 
 ## Ask Oni about a passage
 
-On a local desktop with [Oni Helper](https://github.com/Ryoku-dev/oni-helper) installed, choose its model and enable it in **Settings → Oni Helper**. Select text in a reply, choose **Ask Oni**, review the selection and question, then submit. Copy the answer or add it to your draft. You can also press **Ctrl+K** and search for **Open Oni Helper**. Outside Ryoni, use **Super + /** with the Ryoku shortcuts installed.
+On a local desktop with [Oni Helper](https://github.com/Ryoku-dev/oni-helper) installed, choose its model and enable it in **Settings → Oni Helper**. Select text in a reply, choose **Ask Oni**, review the selection and question, then submit. Copy the answer or add it to your draft. You can also press **Ctrl+K** and search for **Open Oni Helper**. Outside Ryoni, use **Super + Alt + Space** with the Ryoku shortcuts installed.

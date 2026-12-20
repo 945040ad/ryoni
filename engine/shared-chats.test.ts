@@ -49,6 +49,18 @@ test("a new draft searches its chosen project for mentions without creating a ch
   assert.deepEqual((await find(join(cwd, "missing"))).mentionOptions, []);
 });
 
+test("bot file mentions follow the selected project and never fall back to a missing one", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "ryoni-bot-project-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "project-guide.md"), "Local project guide");
+  const workspace = workspaceWithChats(), bot = workspace.bots[0];
+  const find = () => composerMentions({ op: "mention-search", scope: { botId: bot.id }, query: "file:project-guide" }, workspace);
+  bot.project = cwd;
+  assert.deepEqual((await find()).mentionOptions.map(row => row.id), [join(cwd, "project-guide.md")]);
+  bot.project = join(cwd, "missing");
+  assert.deepEqual((await find()).mentionOptions, []);
+});
+
 test("files and folders outside the workspace are kept when the user picked them", async t => {
   const root = await mkdtemp(join(tmpdir(), "ryoni-mentions-"));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -11,6 +11,7 @@ import type { OmpProjectInfo } from "../../projects/project-api";
 import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity,
   type OmpThreadSection, type OmpThreadState } from "../../chat/thread-state";
 import { addContext, startContextDrag } from "../../lib/context-drag";
+import { SelectionMotion } from "../../ui/selection-motion";
 import { SidebarResizer } from "../../lib/sidebar-frame";
 import { Button } from "../../ui/button";
 import { HarnessMark } from "../../ui/harness-mark";
@@ -192,7 +193,8 @@ export function OmpProjectSidebar({ chats, registered, hidden, states, activity,
           aria-label="New conversation" disabled={creating} onClick={create}><SquarePen /></Button>
         <Button className="close-nav" size="icon-sm" variant="ghost-muted" aria-label="Close sidebar" title="Close sidebar" aria-keyshortcuts="Control+B" onClick={close}><PanelLeftClose /></Button>
       </div>
-      <div className="sidebar-scroll omp-sidebar-scroll">
+      <div className="sidebar-scroll omp-sidebar-scroll selection-track">
+        <SelectionMotion selector=".omp-thread-row[data-current]" />
         <section aria-label="Project conversations" className="omp-project-shelves">
           {!!groups.active.length && <section aria-label="Active" className="omp-thread-shelf">
             {list("active", groups.active)}

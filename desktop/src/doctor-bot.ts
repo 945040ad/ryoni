@@ -2,7 +2,7 @@ import { doctorBotId, newBot, type Bot } from "./model";
 
 /** Ships with Ryoni on a Ryoku desktop. It uses whichever model the owner signed in to. */
 export function newDoctor(): Bot {
-  return { ...newBot(), id: doctorBotId, name: "Doctor", jobTitle: "Ryoku repair", icon: "wrench", character: "shield", permission: "ask",
+  return { ...newBot(), id: doctorBotId, name: "Doctor", jobTitle: "Ryoku repair", icon: "wrench", character: "shield",
     purpose: "Find out why something on this Ryoku desktop is broken, and repair it with the owner.",
     instructions: `# Doctor
 

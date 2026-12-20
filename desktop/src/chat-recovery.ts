@@ -42,7 +42,7 @@ export function saveLastView(activity: Activity, chat: string) {
   writeRecovery(viewKey, JSON.stringify({ activity, chat }));
 }
 
-export type GoalDraft = { kind: "goal"; text: string; hidden?: boolean };
+export type GoalDraft = { kind: "goal"; text: string; botId?: string; hidden?: boolean };
 
 export function readSideDraft(chat: string): GoalDraft | undefined {
   if (!chat) return;

@@ -26,6 +26,7 @@ function savedChoice(): Choice | undefined {
 export function useNewChat(call: EngineCall, active: boolean) {
   const { harnesses, defaultHarness } = useHarnesses(call, active);
   const [choice, updateChoice] = useState(savedChoice);
+  const [permission, setPermission] = useState<"ask" | "full" | "default">("full");
   function setChoice(next?: Choice) {
     updateChoice(next);
     try {
@@ -61,12 +62,12 @@ export function useNewChat(call: EngineCall, active: boolean) {
   const missingModel = harness === "ryoni" && status?.enabled && !status.models.some(row => row.provider === model?.provider && row.id === model.id);
   const target = harness === "ryoni" ? model : choice?.model;
   const start = (cwd?: string) => call({
-    op: "omp-chat-new", cwd, harness,
+    op: "omp-chat-new", cwd, harness, permission,
     model: target && { provider: target.provider, id: target.id, name: target.name },
     thinkingLevel: choice?.effort,
   });
   return {
-    harnesses, harness, model, start,
+    harnesses, harness, model, start, permission, setPermission,
     ready: !!status?.installed && status.enabled && !missingModel,
     missingModel,
     custom: !!choice?.model,
@@ -76,7 +77,7 @@ export function useNewChat(call: EngineCall, active: boolean) {
       levels: model.thinking, value: choice?.effort ?? model.thinkingLevel,
       change: async (effort: string) => { setChoice({ harness, model, effort }); return true; },
     } : undefined,
-    reset: () => setChoice(undefined),
+    reset: () => { setChoice(undefined); setPermission("full"); },
   };
 }
 

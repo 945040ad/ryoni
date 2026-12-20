@@ -3,7 +3,7 @@ import { useVoicePreferences } from "../voice-input";
 import { useSpeech } from "./read-aloud";
 import { MessageTimeline } from "./message-timeline";
 import { ryoniChatLink } from "../chat-links-api";
-import { ChatTasks } from "./chat-tasks";
+import { useChatTasks } from "./chat-tasks";
 import { PromptActions, PromptText, ReplyActions } from "./prompt-actions";
 import { isChatMedia, SentChatImages, useChatImages } from "./chat-images";
 import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-input";
@@ -70,6 +70,7 @@ interface Props {
   thread?: Thread;
   tasks: Task[];
   taskApprovals: ConversationApproval[];
+  taskLive?: Record<string, import("../task-flow-api").TaskLive>;
   target?: string;
   busy: boolean;
   sending: boolean;
@@ -80,8 +81,9 @@ interface Props {
   approvedGuestView?: ConversationApproval;
   onNew: () => void;
   createBot: () => void;
+  newGoal: () => void;
   onFiles: (files: Attachment[]) => void;
-  onSend: (text: string, mentions: ComposerMentionRef[], images: OmpImage[]) => Promise<boolean | string>;
+  onSend: (text: string, mentions: ComposerMentionRef[], images: OmpImage[], goal: boolean) => Promise<boolean | string>;
   onCreateTask: (message: Message) => void;
   bookmark: (message: Message) => void;
   schedulePrompt: (text: string) => void;
@@ -174,12 +176,12 @@ export function Conversation(props: Props) {
   const [home, setHome] = useState<{ bot: string; path?: string }>();
   const panelOpen = panel.state.open;
   useEffect(() => {
-    if ((!panelOpen && !messages?.length) || home?.bot === bot.id) return;
+    if (bot.project || (!panelOpen && !messages?.length) || home?.bot === bot.id) return;
     let mounted = true;
     void call({ op: "bot-home", botId: bot.id }).then(reply => { if (mounted && reply?.botHome) setHome({ bot: bot.id, path: reply.botHome }); });
     return () => { mounted = false; };
-  }, [call, bot.id, home?.bot, panelOpen, messages?.length]);
-  const homePath = home?.bot === bot.id ? home.path : undefined;
+  }, [call, bot.id, bot.project, home?.bot, panelOpen, messages?.length]);
+  const homePath = bot.project ?? (home?.bot === bot.id ? home.path : undefined);
   const panelChoices: PanelChoice[] = [{ kind: "browser" }, { kind: "terminal", unavailable: homePath ? undefined : "Opening workspace" },
     { kind: "files", unavailable: homePath ? undefined : "Opening workspace" }, { kind: "computer" }, ...(machines ? [{ kind: "machine" } as const] : [])];
 
@@ -241,7 +243,8 @@ export function Conversation(props: Props) {
       panel.show("files");
     } } : undefined,
   }), [call, threadId, browse, panel.show, homePath]);
-  const canQueue = !tooLong && !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
+  const goalCommand = /^\/goal(?:\s+([\s\S]+))?$/i.exec(draft.value.trim());
+  const canQueue = !goalCommand && !tooLong && !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
   const queue = (action: "add" | "remove" | "send", fields: { id?: string; text?: string } = {}) => thread && call({ op: "bot-queue", botId: bot.id, threadId: thread.id, action, ...fields });
 
   async function changeAccess(permission: ChatAccessChoice) {
@@ -302,6 +305,8 @@ export function Conversation(props: Props) {
 
   async function submit(event: { preventDefault: () => void }) {
     event.preventDefault();
+    if (replyBox) return;
+    if (goalCommand && busy) { props.notice("Wait for this reply to finish or use New goal."); return; }
     if (canQueue) {
       const text = draft.value;
       if (await queue("add", { text })) draft.clear(text);
@@ -311,7 +316,16 @@ export function Conversation(props: Props) {
     followBottom.current = true;
     const outgoing = imageDraft.images;
     speech.stop();
-    const sent = await props.onSend(draft.value, mentions.selected, outgoing);
+    if (goalCommand && (thread?.files.length || outgoing.length || mentions.selected.length)) {
+      props.notice("A goal takes text and a project folder. Remove attachments and mentions or send a regular message.");
+      return;
+    }
+    if (goalCommand && !goalCommand[1]) {
+      props.newGoal();
+      draft.clear(draft.value);
+      return;
+    }
+    const sent = await props.onSend(goalCommand?.[1] ?? draft.value, mentions.selected, outgoing, !!goalCommand);
     if (sent) {
       if (spoken && typeof sent === "string" && currentThread.current === threadId) setAwaitingReply(sent);
       draft.clear(draft.value);
@@ -383,6 +397,14 @@ export function Conversation(props: Props) {
     );
   }
 
+  const sourceChat = thread && ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id });
+  const showAssignment = !messages?.length && !waiting && !!sourceChat && tasks.some(task => task.flow?.sourceChat === sourceChat && !task.flow.hiddenFromChat);
+  const { assignments, replyBox } = useChatTasks({
+    call, sourceChat, tasks, roster: props.roster, inline: showAssignment, approvals: props.taskApprovals,
+    live: props.taskLive, open: props.onTask, draft: draft.value, quote: appendToDraft,
+    autoReply: !hasDraft && !waiting && !asked && !dictating && !imageDraft.busy,
+    returnToChat: () => composer.current?.focus(),
+  });
   return (
     <ShownContext value={shownIn}><div className="visual-chat-layout">
     <div className="conversation bot-conversation" data-context-drop={props.sending ? undefined : thread?.id}
@@ -408,19 +430,18 @@ export function Conversation(props: Props) {
                 </Fragment>;
               })}
             </>
-          ) : !waiting && (
+          ) : showAssignment ? assignments : !waiting && (
             <div className="empty-chat bot-chat-intro">
               <BotPortrait character={character} animate />
-              <h2>{bot.name}</h2>
-              {bot.purpose && <p>{bot.purpose}</p>}
+              <h2>{bot.id === controllerBotId && bot.name === "Controller" ? "What would you like to get done?" : bot.name}</h2>
+              {bot.id === controllerBotId ? <p>Describe an outcome and Ryoni will find the right bot, follow its work and bring the result back here.</p>
+                : bot.purpose && <p>{bot.purpose}</p>}
               {!thread ? <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button> :
                 <div className="bot-starter-actions">
                   {bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
                     : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>}
-                  {!hasDraft && <Button size="sm" variant="outline" onClick={() => appendToDraft(bot.id === controllerBotId
-                    ? "Help me put together a team. Ask me about my goal and what I need from each bot."
-                    : "What can we work on together? Suggest three useful first tasks for your role.")}><ChatTeardropTextIcon /> {bot.id === controllerBotId ? "Plan my team" : "Suggest a task"}</Button>}
-                  <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>
+                  {!hasDraft && <Button size="sm" variant="outline" onClick={props.newGoal}><ChatTeardropTextIcon /> Start a goal</Button>}
+                  {bot.id !== controllerBotId && <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>}
                 </div>}
             </div>
           )}
@@ -441,8 +462,7 @@ export function Conversation(props: Props) {
         !message.text.startsWith("Configured workflow:\n"))} viewport={viewport} jump={() => { followBottom.current = false; }} />
       </div>
       <div className="composer-footer">
-        {thread && <ChatTasks call={props.call} sourceChat={ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id })} tasks={tasks} roster={props.roster}
-          approvals={props.taskApprovals} open={props.onTask} draft={draft.value} quote={appendToDraft} />}
+        {!showAssignment && assignments}
         {spoken && <div className="spoken-replies">
           <HeadphonesIcon weight="fill" /><span role="status">{speech.active ? "Reading aloud" : dictating ? "Dictating a message"
             : microphone.enabled ? `Replies play aloud · ${microphone.shortcut === "hold" ? "Hold" : "Press"} Ctrl+Shift+D to dictate`
@@ -461,7 +481,8 @@ export function Conversation(props: Props) {
               choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} />}
         </div>}
         <form className="composer" ref={composerForm} onSubmit={submit}>
-          <InputGroup className="composer-group" aria-label="Message composer">
+          {replyBox}
+          <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
             {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
               <QueueIcon size={14} /><span>{item.text}</span>
               {!busy && !index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} onClick={() => void queue("send")}>Send now</Button>}
@@ -519,12 +540,12 @@ export function Conversation(props: Props) {
               {canQueue && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
               {busy && thread ? <Button type="button" size="icon-sm" aria-label="Stop response" title="Stop response"
                 onClick={() => void props.call({ op: "bot-cancel", threadId: thread.id })}><SquareIcon weight="fill" /></Button>
-                : <Button type="submit" size="icon-sm" aria-label={props.sending ? "Sending message" : "Send message"} title={props.sending ? "Sending…" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
+                : <Button type="submit" size="icon-sm" aria-label={props.sending ? "Sending message" : goalCommand ? "Start goal" : "Send message"} title={props.sending ? "Sending…" : goalCommand ? "Start goal" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
                   {props.sending ? <CircleNotchIcon className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}</Button>}
             </InputGroupAddon>
           </InputGroup>
           <div className="composer-context">
-            <span>{busy && hasDraft && !tooLong && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
+            <span>{goalCommand ? "Start a monitored goal in this chat" : busy && hasDraft && !tooLong && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
           </div>
         </form>
       </div>

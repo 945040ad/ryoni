@@ -121,7 +121,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
     {heading(<>
       {face(taskHolder(task, now))}
       {task.botId === controllerBotId ? "Controller" : <ChoiceSelect compact aria-label="Who does it" disabled={busy} value={task.botId} onValueChange={botId => void act({ op: "task-assign", taskId: task.id, botId })}>
-        {ws.bots.filter(row => row.id !== controllerBotId).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</ChoiceSelect>}
+        {ws.bots.filter(row => row.id !== controllerBotId).map(row => <option key={row.id} value={row.id} disabled={row.paused}>{row.name}{row.paused ? " · Paused" : ""}</option>)}</ChoiceSelect>}
       <span>{stageLabels[stage]}</span>
       {parent && <span><button type="button" className="text-link" onClick={() => select(parent.id)}>Part of {parent.title}</button></span>}
       {flow.project && <span title={flow.project}>{flow.project.split("/").at(-1)}</span>}
