@@ -66,7 +66,9 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
     await mkdir(dirname(extension), { recursive: true, mode: 0o700 });
     await writeFile(extension, toolsExtension, { mode: 0o600 });
     const sessions = join(engineHome, "harness", id, "sessions"), bare = options.builtins !== "all";
-    const args = ["--session-dir", sessions, ...(options.resume ? ["--session", options.resume] : []), "--extension", extension,
+    const session = options.ephemeral ? ["--no-session", "--no-mcp", "--no-prompt-templates"]
+      : ["--session-dir", sessions, ...(options.resume ? ["--session", options.resume] : [])];
+    const args = [...session, "--extension", extension,
       options.persona ? "--system-prompt" : "--append-system-prompt", options.instructions,
       ...(options.model ? ["--provider", options.model.provider, "--model", options.model.id] : []), ...(options.effort ? ["--thinking", options.effort] : []),
       ...(bare ? ["--no-builtin-tools", "--no-extensions", "--no-skills", "--no-context-files"] : options.skills.flatMap(path => ["--skill", path]))];
@@ -94,15 +96,29 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
     }
 
     const client = connect(options.cwd, args, { RYONI_TOOLS_URL: options.tools.url, RYONI_TOOLS_TOKEN: options.tools.token, RYONI_ACCESS: options.access ?? "", ...(bare ? { RYONI_ONLY: "1" } : {}) }, receive, events.closed);
+    let textOnly = false;
     try {
       const state = await client.request("get_state", {}, 45_000);
-      if (typeof state.sessionId === "string") events.native(state.sessionId, string(state.sessionFile));
+      if (options.ephemeral) {
+        const model = record(state.model);
+        if (state.sessionFile || options.model && (model.provider !== options.model.provider || model.id !== options.model.id))
+          throw new OmpError("Pi did not open the requested model without a session.");
+        textOnly = Array.isArray(model.input) && !model.input.includes("image");
+      }
+      if (!options.ephemeral && typeof state.sessionId === "string") events.native(state.sessionId, string(state.sessionFile));
       void client.request("get_commands").then(({ commands }) => events.commands(list(commands).map(record).flatMap(row => string(row.name) ? [{ name: String(row.name), source: string(row.source), description: string(row.description)?.slice(0, 250) }] : [])))
         .catch(() => undefined);
-    } catch (error) { await client.close(); throw new OmpError(readableFailure(name, error instanceof Error ? error.message : "")); }
+    } catch (error) {
+      await client.close();
+      if (options.ephemeral) throw error;
+      throw new OmpError(readableFailure(name, error instanceof Error ? error.message : ""));
+    }
     return {
       pid: client.pid,
-      async send(said: string, images: ToolContent[]) { await client.request("prompt", { message: said, ...(images.length ? { images } : {}) }, 60_000); },
+      async send(said: string, images: ToolContent[]) {
+        if (textOnly && images.length) throw new OmpError("Choose a model with image support for this attachment.");
+        await client.request("prompt", { message: said, ...(images.length ? { images } : {}) }, 60_000);
+      },
       async steer(said: string) { await client.request("steer", { message: said }); },
       async interrupt() { await client.request("abort"); },
       close: () => client.close(),

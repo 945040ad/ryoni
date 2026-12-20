@@ -72,7 +72,8 @@ async function skillPlugin(folders: string[]) {
 
 async function start(options: HarnessStart, events: HarnessEvents) {
   const bare = options.builtins !== "all", id = options.resume ?? randomUUID();
-  const flags = [options.resume ? "--resume" : "--session-id", id, "--include-partial-messages", "--replay-user-messages",
+  const session = options.ephemeral ? ["--no-session-persistence"] : [options.resume ? "--resume" : "--session-id", id];
+  const flags = [...session, "--include-partial-messages", "--replay-user-messages",
     options.persona ? "--system-prompt-file" : "--append-system-prompt-file", options.instructions,
     "--mcp-config", JSON.stringify({ mcpServers: { ryoni: { type: "http", alwaysLoad: true, url: options.tools.url, headers: { Authorization: "Bearer ${RYONI_TOOLS_TOKEN}" } } } }),
     ...(options.model && options.model.id !== "default" ? ["--model", options.model.id] : []), ...(options.effort ? ["--effort", options.effort] : []),
@@ -140,7 +141,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     const content = record(value.message);
     switch (value.type) {
       case "system":
-        if (value.subtype === "init" && typeof value.session_id === "string") {
+        if (!options.ephemeral && value.subtype === "init" && typeof value.session_id === "string") {
           const folder = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects", options.cwd.replace(/[^a-zA-Z0-9]/g, "-"));
           events.native(value.session_id, join(folder, `${value.session_id}.jsonl`));
         }
@@ -148,6 +149,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
         return;
       case "stream_event": partial(record(value.event)); return;
       case "assistant":
+        if (options.ephemeral && value.error) return;
         list(content.content).map(record).forEach((block, index) => {
           if (block.type === "tool_use") {
             const tool = String(block.name), input = record(block.input);
@@ -190,7 +192,11 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     const hello = await client.request("initialize", {}, 45_000);
     events.commands(list(hello.commands).map(record).flatMap(row => string(row.name) ? [{ name: String(row.name), description: string(row.description)?.slice(0, 250), source: name,
       input: { hint: string(row.argumentHint) || undefined } }] : []));
-  } catch (error) { await client.close(); throw new OmpError(readableFailure(name, error instanceof Error ? error.message : "")); }
+  } catch (error) {
+    await client.close();
+    if (options.ephemeral) throw error;
+    throw new OmpError(readableFailure(name, error instanceof Error ? error.message : ""));
+  }
   const write = (said: string, images: { mimeType: string; data: string }[] = []) => {
     const uuid = randomUUID();
     if (live) waiting.add(uuid);

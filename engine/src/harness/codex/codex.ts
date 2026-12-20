@@ -166,7 +166,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
   }
 
   const client = connect(options.cwd, [], env, receive, events.closed);
-  const params = { cwd: options.cwd, model: options.model?.id, ...(options.model && options.model.provider !== "openai" ? { modelProvider: options.model.provider } : {}), config,
+  const params = { cwd: options.cwd, ephemeral: options.ephemeral, model: options.model?.id, ...(options.model && options.model.provider !== "openai" ? { modelProvider: options.model.provider } : {}), config,
     developerInstructions: options.instructions, ...(options.persona ? { baseInstructions: options.instructions, developerInstructions: null } : {}),
     ...(bare ? { sandbox: "read-only", approvalPolicy: "never" }
       : options.access === "full" ? { sandbox: "danger-full-access", approvalPolicy: "never" } : options.access ? { sandbox: "workspace-write", approvalPolicy: "untrusted" } : {}) };
@@ -179,8 +179,12 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     const thread = record(opened.thread);
     threadId = string(thread.id) ?? "";
     if (!threadId) throw new OmpError("Codex did not open a thread.");
-    events.native(threadId, string(thread.path));
-  } catch (error) { await client.close(); throw new OmpError(readableFailure(name, error instanceof Error ? error.message : "")); }
+    if (!options.ephemeral) events.native(threadId, string(thread.path));
+  } catch (error) {
+    await client.close();
+    if (options.ephemeral) throw error;
+    throw new OmpError(readableFailure(name, error instanceof Error ? error.message : ""));
+  }
 
   const input = (said: string, images: { mimeType: string; data: string }[] = []) => [...(said ? [{ type: "text", text: said, text_elements: [] }] : []),
     ...images.map(image => ({ type: "image", url: `data:${image.mimeType};base64,${image.data}` }))];

@@ -24,6 +24,7 @@ export interface ChatClientOptions {
   instructions: string;
   builtins?: HarnessStart["builtins"];
   persona?: boolean;
+  ephemeral?: boolean;
   skills?: string[];
   models: () => HarnessModel[];
   native?: NativeSession;
@@ -175,7 +176,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     turn = undefined;
     emit({ type: "session_settled" });
     if (result.aborted) waiting?.reject(new OmpError(`${name} stopped this turn.`));
-    else if (result.error !== undefined) waiting?.reject(new OmpError(readableFailure(name, result.error)));
+    else if (result.error !== undefined) waiting?.reject(options.ephemeral ? new Error(result.error) : new OmpError(readableFailure(name, result.error)));
     else waiting?.resolve();
   }
 
@@ -254,7 +255,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   };
 
   const launch = (resume?: string, spent?: number) => adapter.start({ cwd: chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
-    builtins: options.builtins ?? "all", persona: options.persona, tools: toolServer, skills: options.skills ?? [] }, events);
+    builtins: options.builtins ?? "all", persona: options.persona, ephemeral: options.ephemeral, tools: toolServer, skills: options.skills ?? [] }, events);
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {
