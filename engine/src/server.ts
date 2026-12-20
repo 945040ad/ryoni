@@ -17,6 +17,7 @@ import { harnessOf } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { openBotConnectors } from "./bot-connectors";
+import { githubOpenTool, withGitHubAttachments } from "./bot-connector-sources";
 import { openBotApps } from "./bot-apps";
 import { openBotHome } from "./bot-home";
 import { handleBotFiles, readBotDocuments } from "./bot-files";
@@ -43,7 +44,7 @@ import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
-import { connectorProviders } from "../../desktop/src/bot-connectors-api";
+import { connectorProviders, githubWatchFor } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
 import type { OmpChatRequest } from "../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../desktop/src/chat/transcript-api";
@@ -265,7 +266,7 @@ function normalizeForWrite(input: unknown, prior: Workspace) {
   return { ...next, routines: syncSchedule(next, prior) };
 }
 
-function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; routine?: Routine; timed?: boolean; inbound?: boolean }, modelContext?: string, direct = false, images?: ChatImageBlock[]) {
+function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; routine?: Routine; timed?: boolean; inbound?: boolean; githubItems?: Record<string, unknown> }, modelContext?: string, direct = false, images?: ChatImageBlock[]) {
   const messageId = crypto.randomUUID();
   const initial = store.read();
   const live = startBotLive(origin.id);
@@ -276,6 +277,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   if (handed) direct = true;
   void (async () => {
     let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
+    let githubItems = work?.githubItems;
     let error = "";
     let question: string | undefined;
     // A question ends the worker's turn without marking the assignment as canceled.
@@ -308,8 +310,10 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         return !!work && !handed || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
+      const watch = turnOrigin.fullAccess && !manager && githubWatchFor(bot.purpose);
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...ownTools,
+        ...(watch ? [githubOpenTool(watch, data => { githubItems = data; })] : []),
         showTool(() => ({ ...turnOrigin, cwd })),
         ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
@@ -352,7 +356,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       } : undefined);
       const at = Date.now();
       const response: OmpTranscriptMessage = {
-        id: messageId, role: reply || question ? "bot" : "event", text: question ?? reply?.text ?? error, at,
+        id: messageId, role: reply || question ? "bot" : "event", text: question ?? (reply ? withGitHubAttachments(reply.text, githubItems) : error), at,
         taskId: reply?.reviewedStorage ? task?.id : undefined, tool: reply?.reviewedStorage ? "storage-review" : undefined,
         workerIds: reply && workers.size ? [...workers] : undefined,
         model: reply?.model, activity, run: work && (work.inbound ? "connector" : scheduled ? "scheduled" : "manual"), failed: !reply && !question || undefined,
@@ -561,6 +565,7 @@ const connectors = await openBotConnectors(
     const setup = await store.write(({ workspace }) => {
       const bot = workspace.bots.find(item => item.id === source.botId);
       if (!bot) throw new Error("This bot is no longer available.");
+      if (bot.paused) return { result: undefined };
       const prior = workspace.tasks.find(item => item.id === taskId);
       const existing = workspace.threads.find(item => item.id === prior?.threadId);
       if (prior && existing) return { result: { bot, thread: existing, task: prior } };
@@ -573,14 +578,18 @@ const connectors = await openBotConnectors(
       const next = updateThread(workspace, thread, false);
       return { workspace: { ...next, tasks: [...next.tasks, task] }, result: { bot, thread, task } };
     });
+    if (!setup) return;
     if (!active.has(setup.thread.id) && !setup.thread.messages.some(message => message.role !== "user")) {
       active.add(setup.thread.id);
-      startTurn(setup.bot, setup.thread, setup.thread.messages[0]?.text ?? prompt, { task: setup.task, inbound: true });
+      startTurn(setup.bot, setup.thread, setup.thread.messages[0]?.text ?? prompt, {
+        task: setup.task, inbound: true, githubItems: source.watchMinutes ? event.body : undefined,
+      });
     }
     return setup.thread.id;
   },
   threadId => active.has(threadId),
   botApps.googleAccess,
+  botId => store.read().workspace.bots.some(bot => bot.id === botId && !bot.paused),
 );
 
 async function handle(request: EngineRequest & { vaultOwner?: string }): Promise<EngineResponse> {

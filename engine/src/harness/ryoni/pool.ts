@@ -244,6 +244,7 @@ const firstTimeout = 60_000;
 type Outcome = { ok: true; response: Response; spent?: NonNullable<PoolMemberStatus["left"]>[number]; text?: string; held?: Uint8Array[]; reader?: ReadableStreamDefaultReader<Uint8Array> } | { ok: false; status: PoolAttempt["status"]; error: string; headers?: Headers };
 
 async function attempt(route: Route, body: Record<string, unknown>, signal: AbortSignal, strict: boolean): Promise<Outcome> {
+  signal.throwIfAborted();
   const abort = new AbortController(), stop = () => abort.abort();
   signal.addEventListener("abort", stop, { once: true });
   const timer = setTimeout(stop, firstTimeout);
@@ -271,17 +272,23 @@ async function attempt(route: Route, body: Record<string, unknown>, signal: Abor
       kept = true;
       return { ok: true, response, text, spent };
     }
-    // Hold the stream until real text, reasoning or a tool call arrives: up to there a switch goes unseen
+    // A provider can stream reasoning and then reject its own tool call. Keep the
+    // request eligible for fallback until the first answer or action.
     const reader = response.body!.getReader(), decoder = new TextDecoder(), held: Uint8Array[] = [];
-    let text = "";
+    let pending = "", bytes = 0;
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) return { ok: false, status: 502, error: /\[DONE\]/.test(text) ? "The provider sent an empty reply." : "The provider closed the reply before it began." };
-      held.push(value);
-      text += decoder.decode(value, { stream: true });
+      if (!done) { held.push(value); bytes += value.byteLength; }
+      pending += decoder.decode(value, { stream: !done });
+      const end = done ? pending.length : pending.lastIndexOf("\n") + 1;
+      const text = pending.slice(0, end);
+      pending = pending.slice(end);
       const verdict = opened(text);
-      if (verdict === "error") return { ok: false, status: 502, error: errorText(text.split(/^data:\s*/m).find(part => part.includes('"error"')) ?? text) };
+      if (typeof verdict === "object") return { ok: false, status: 502, error: verdict.error };
       if (verdict === "content") { kept = true; return { ok: true, response, held, reader, spent }; }
+      if (done) return { ok: false, status: 502, error: "The provider closed the reply before it began." };
+      if (verdict === "thinking") timer.refresh();
+      if (bytes > 4 * 1024 * 1024) return { ok: false, status: 502, error: "The provider sent too much data without an answer." };
     }
   } catch (error) {
     if (signal.aborted) throw error;
@@ -289,22 +296,25 @@ async function attempt(route: Route, body: Record<string, unknown>, signal: Abor
   } finally {
     clearTimeout(timer);
     // a reply that is being passed on stops with the chat; a failed one needs no listener
-    if (!kept) signal.removeEventListener("abort", stop);
+    if (!kept) { signal.removeEventListener("abort", stop); stop(); }
   }
 }
 
 /** Whether a stream has begun answering, failed, or not said yet. */
-export function opened(text: string): "content" | "error" | undefined {
+export function opened(text: string): "content" | "thinking" | { error: string } | undefined {
+  let thinking = false;
   for (const line of text.split("\n")) {
+    if (/^data:\s*\[DONE\]\s*$/.test(line)) return { error: "The provider sent an empty reply." };
     const data = /^data:\s*(\{.*\})\s*$/.exec(line)?.[1];
     if (!data) continue;
-    let event: { error?: unknown; choices?: { delta?: { content?: string | null; reasoning?: string | null; reasoning_content?: string | null; tool_calls?: unknown[] }; finish_reason?: string | null }[] };
+    let event: { error?: unknown; choices?: { delta?: { content?: string | null; tool_calls?: unknown[]; reasoning?: string; reasoning_content?: string } }[] };
     try { event = JSON.parse(data); } catch { continue; }
-    if (event.error) return "error";
+    if (event.error) return { error: errorText(data) };
     const delta = event.choices?.[0]?.delta;
-    if (delta && (delta.content || delta.reasoning || delta.reasoning_content || delta.tool_calls?.length)) return "content";
+    if (delta && (delta.content || delta.tool_calls?.length)) return "content";
+    if (delta?.reasoning || delta?.reasoning_content) thinking = true;
   }
-  return undefined;
+  return thinking ? "thinking" : undefined;
 }
 
 function errorText(text: string) {
@@ -489,14 +499,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   // an empty first chunk names the route; pi keeps it as the reply's responseModel
   response.write(`data: ${JSON.stringify({ id: "ryoni-route", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: `pool:${served.route.provider.id}/${served.route.model}`, choices: [] })}\n\n`);
   // the usage chunk comes last; keep the tail of the stream to read it
-  const held = [...outcome.held ?? []];
-  let tail = "", chunk: Uint8Array | undefined = held.shift();
+  const held = outcome.held ?? [];
+  let tail = "", index = 0, chunk: Uint8Array | undefined = held[index++];
   const decoder = new TextDecoder();
   try {
     while (chunk) {
       response.write(chunk);
       tail = (tail + decoder.decode(chunk, { stream: true })).slice(-8192);
-      if (held.length) { chunk = held.shift(); continue; }
+      if (index < held.length) { chunk = held[index++]; continue; }
       const next = await outcome.reader.read();
       chunk = next.done ? undefined : next.value;
     }
@@ -524,10 +534,10 @@ async function messages(request: AnthropicRequest, response: ServerResponse) {
   }
   response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...told });
   const stream = streamToAnthropic(name, (event, data) => response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-  const decoder = new TextDecoder(), held = [...outcome.held ?? []];
+  const decoder = new TextDecoder(), held = outcome.held ?? [];
   try {
-    for (;;) {
-      const chunk = held.shift() ?? await outcome.reader.read().then(next => next.done ? undefined : next.value);
+    for (let index = 0;; index++) {
+      const chunk = held[index] ?? await outcome.reader.read().then(next => next.done ? undefined : next.value);
       if (!chunk) break;
       stream.push(decoder.decode(chunk, { stream: true }));
     }

@@ -1,11 +1,12 @@
-import { ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckCircleIcon, PauseIcon, PlayIcon, QuotesIcon, TargetIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckCircleIcon, PauseIcon, PlayIcon, QuotesIcon, TargetIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useRecoverableDraft } from "../chat-recovery";
 import { PromptText } from "./prompt-actions";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { controllerBotId, type Bot, type Task } from "../model";
-import { isFlow, stageLabels, type FlowTask, type TaskFlowRequest, type TaskLive } from "../task-flow-api";
+import { flowFailed, flowStatus, isFlow, type FlowTask, type TaskFlowRequest, type TaskLive } from "../task-flow-api";
+import { RunFailure } from "./run-failure";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { quoted, quoteLimit } from "./chat-reading";
@@ -15,6 +16,7 @@ import "./chat-tasks.css";
 
 type Props = {
   inline?: boolean; sourceChat?: string; call: EngineCall; tasks: Task[]; roster: Bot[]; approvals: ConversationApproval[];
+  configure?: (bot: Bot) => void;
   live?: Record<string, TaskLive>; open: (task: Task) => void; draft: string; quote: (text: string) => void;
 };
 
@@ -34,10 +36,10 @@ export function useChatTasks(props: Props & { autoReply: boolean; returnToChat: 
   const cards = tasks.filter(task => task.flow.sourceChat === props.sourceChat && !task.flow.hiddenFromChat)
     .map(task => cardFor(task, tasks, props.approvals));
   if (!props.inline) cards.reverse();
-  const questions = cards.filter(row => !row.approval && row.focus.flow.stage === "ask" && row.focus.flow.question);
-  const selected = questions.find(row => row.key === choice?.key);
-  const active = selected ? choice?.open && selected : props.autoReply && questions.length === 1 &&
-    questions[0].focus.flow.log.at(-1)?.kind !== "failed" && questions[0];
+  const waiting = cards.filter(row => !row.approval && row.focus.flow.stage === "ask" && (row.focus.flow.question || flowFailed(row.focus.flow)));
+  const selected = waiting.find(row => row.key === choice?.key);
+  const questions = waiting.filter(row => !flowFailed(row.focus.flow));
+  const active = selected ? choice?.open && selected : props.autoReply && questions.length === 1 && questions[0];
   const assignments = !!cards.length && <section className="chat-tasks" data-inline={props.inline || undefined} aria-label="Assigned work">
     {cards.map(card => <TaskCard key={card.task.id} {...props} card={card} replying={active === card}
       reply={() => choose({ key: card.key, open: true })} />)}
@@ -52,7 +54,7 @@ function TaskReply({ task, roster, call, close }: Pick<Props, "roster" | "call">
   const answer = useRecoverableDraft("task-" + task.id, "");
   const [pending, setPending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const failed = task.flow.log.at(-1)?.kind === "failed";
+  const failed = flowFailed(task.flow);
   const text = answer.value;
   async function submit() {
     if (!text.trim() || pending) return;
@@ -97,7 +99,7 @@ function TaskDialogue({ tasks, roster }: { tasks: FlowTask[]; roster: Bot[] }) {
   ));
 }
 
-function TaskCard({ inline, card, roster, live, approvals, call, open, draft, quote, reply, replying }: Props & {
+function TaskCard({ inline, card, roster, live, approvals, call, open, configure, draft, quote, reply, replying }: Props & {
   card: ReturnType<typeof cardFor>; reply: () => void; replying: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -106,16 +108,16 @@ function TaskCard({ inline, card, roster, live, approvals, call, open, draft, qu
   const stage = approval ? "ask" : focus.flow.stage;
   const paused = stage === "held";
   const done = stage === "done";
-  const bot = roster.find(row => row.id === focus.botId);
+  const failed = flowFailed(focus.flow);
+  const bot = roster.find(row => row.id === (failed && focus.flow.log.at(-1)?.botId || focus.botId));
   const report = done && task.flow.report?.trim();
   const excerpt = report && quoted(report);
   const included = !!excerpt && draft.includes(excerpt);
   const progress = live?.[focus.id];
-  const question = !approval && stage === "ask" && focus.flow.question;
-  const failed = focus.flow.log.at(-1)?.kind === "failed";
+  const question = !approval && stage === "ask" && (focus.flow.question || (failed && "The bot couldn’t finish this step."));
   const status = approval ? "Waiting for approval" : stage === "assign" ? "Finding a bot" :
     stage === "parts" ? "Preparing the report" : stage === "check" ? "Reviewing the result" :
-    stage === "ready" && bot?.paused ? "Bot paused" : progress?.step || stageLabels[stage];
+    stage === "ready" && bot?.paused ? "Bot paused" : progress?.step || flowStatus(focus.flow);
   const label = [!inline && bot && bot.id !== controllerBotId && bot.name, status, parts.length > 0 &&
     `${parts.filter(row => row.flow.stage === "done").length}/${parts.length} finished`].filter(Boolean).join(" · ");
   async function submit(request: TaskFlowRequest) {
@@ -140,8 +142,8 @@ function TaskCard({ inline, card, roster, live, approvals, call, open, draft, qu
         </button>
         <div className="chat-task-controls">
           {approval ? <Button type="button" size="xs" onClick={() => open(focus)}>Review</Button>
-            : (paused || stage === "ask" && failed) ? <Button type="button" size="xs" variant="outline" disabled={pending}
-              onClick={() => void submit({ op: "task-resume", taskId: focus.id })}><PlayIcon />{paused ? "Resume" : "Retry"}</Button>
+            : paused ? <Button type="button" size="xs" variant="outline" disabled={pending}
+              onClick={() => void submit({ op: "task-resume", taskId: focus.id })}><PlayIcon />Resume</Button>
             : !done && stage !== "ask" && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Pause assignment" title="Pause assignment" disabled={pending}
               onClick={() => void submit({ op: "task-stop", taskId: task.id })}><PauseIcon /></Button>}
           {excerpt && <Button type="button" size="xs" variant="outline" aria-label="Quote task result" disabled={included}
@@ -157,13 +159,18 @@ function TaskCard({ inline, card, roster, live, approvals, call, open, draft, qu
       {!inline && expanded && <TaskDialogue tasks={[task, ...parts]} roster={roster} />}
       {report && (inline || expanded) && <div className="chat-task-report"><OmpAnswerBody text={report} /></div>}
       {question && <div className="chat-task-question">
-        <p>{question}</p>
-        {!replying && <Button type="button" size="xs" variant="outline" onClick={reply}
-          aria-label={`Reply to ${bot?.name ?? "Ryoni"}`}>{failed ? "Add instructions" : "Reply"}</Button>}
+        {failed ? <RunFailure text={question} /> : <p>{question}</p>}
+        {!replying && (failed ? <div className="chat-task-controls">
+          <Button type="button" size="compact" disabled={pending} onClick={() => void submit({ op: "task-resume", taskId: focus.id })}>
+            <ArrowClockwiseIcon />Retry
+          </Button>
+          <Button type="button" size="compact" variant="outline" disabled={pending} onClick={reply}>Add instructions</Button>
+          {configure && bot && <Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={() => configure(bot)}>Change model</Button>}
+        </div> : <Button type="button" size="xs" variant="outline" onClick={reply} aria-label={`Reply to ${bot?.name ?? "Ryoni"}`}>Reply</Button>)}
       </div>}
       {!done && !question && !approval && !!parts.length && <div className="chat-task-parts">
         {parts.map(part => <button type="button" key={part.id} onClick={() => open(part)} title={part.title}>
-          {roster.find(bot => bot.id === part.botId)?.name} · {part.running && approvals.some(row => row.origin.id === part.running?.threadId) ? "Approval" : stageLabels[part.flow.stage]}</button>)}
+          {roster.find(bot => bot.id === part.botId)?.name} · {part.running && approvals.some(row => row.origin.id === part.running?.threadId) ? "Approval" : flowStatus(part.flow)}</button>)}
       </div>}
     </article>
   </>;

@@ -8,9 +8,9 @@ import { logDirect, noteDirect, type ChainStep } from "./pool";
 
 type Stream = (model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions) => AssistantMessageEventStream;
 
-/** Real output: from here on a switch would be seen, so the reply is passed on as it comes. */
+/** Hold provisional reasoning until an answer or tool starts. Never replay a visible step. */
 export const opens = (event: AssistantMessageEvent) =>
-  (event.type === "text_delta" || event.type === "thinking_delta") && !!event.delta || event.type === "toolcall_start" || event.type === "done";
+  event.type === "text_delta" && !!event.delta || event.type === "toolcall_start" || event.type === "done";
 
 export function failover({ target, context, options, stream, steps, model, create }: {
   target: Model<Api>; context: Context; options?: ModelsSimpleStreamOptions; stream: Stream; steps: ChainStep[];
@@ -27,26 +27,32 @@ export function failover({ target, context, options, stream, steps, model, creat
 
   void (async () => {
     const attempts: PoolAttempt[] = [];
+    const failure = (errorMessage: string, stopReason: "error" | "aborted" = "error"): AssistantMessage => ({
+      role: "assistant", content: [], api: target.api, provider: "pool", model: target.id, stopReason, timestamp: Date.now(),
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      errorMessage,
+    });
     let last: { error: AssistantMessage; step: ChainStep } | undefined;
     for (const [index, step] of steps.entries()) {
+      if (options?.signal?.aborted) break;
       const direct = step.kind === "direct";
       const physical = direct ? model(step.provider, step.model) : { ...target, id: step.only.length ? `${target.id}~${step.only.join(",")}` : target.id };
       if (!physical) continue;
       let status = "network" as PoolAttempt["status"], headers = undefined as Headers | undefined;
       const started = Date.now(), more = index < steps.length - 1;
-      const inner = stream(physical, context, {
-        ...options,
-        // the member's own key or sign-in, never the pool's
-        ...(direct ? { apiKey: undefined } : {}),
-        // a later step is the retry; the last one keeps the client's own
-        ...(more ? { maxRetries: 0 } : {}),
-        onResponse: (response, used) => { status = response.status; headers = new Headers(response.headers); return options?.onResponse?.(response, used); },
-      });
       const held: AssistantMessageEvent[] = [];
       let live = false, failed: AssistantMessage | undefined, done: AssistantMessage | undefined;
       try {
+        const inner = stream(physical, context, {
+          ...options,
+          // the member's own key or sign-in, never the pool's
+          ...(direct ? { apiKey: undefined } : {}),
+          // a later step is the retry; the last one keeps the client's own
+          ...(more ? { maxRetries: 0 } : {}),
+          onResponse: (response, used) => { status = response.status; headers = new Headers(response.headers); return options?.onResponse?.(response, used); },
+        });
         for await (const event of inner) {
-          if (event.type === "error" && (!live || event.reason === "aborted")) {
+          if (event.type === "error") {
             if (event.reason === "aborted") { out.push(relabel(event, step)); out.end(); return; }
             failed = event.error;
             break;
@@ -56,7 +62,9 @@ export function failover({ target, context, options, stream, steps, model, creat
           held.push(event);
           if (opens(event)) { live = true; for (const item of held.splice(0)) out.push(relabel(item, step)); }
         }
-      } catch (error) { failed ??= { ...target, role: "assistant", content: [], stopReason: "error", errorMessage: String((error as Error)?.message ?? error) } as unknown as AssistantMessage; }
+        if (!done && !failed) failed = failure("The provider closed the connection without finishing.");
+      } catch (error) { failed ??= failure(String((error as Error)?.message ?? error)); }
+      if (options?.signal?.aborted && !done) break;
       const ms = Date.now() - started;
       if (direct) {
         const attempt = noteDirect(step.provider, step.model, failed ? status === 200 ? 502 : status : status, headers, ms, failed ? failed.errorMessage ?? "No reply." : undefined,
@@ -64,18 +72,18 @@ export function failover({ target, context, options, stream, steps, model, creat
         if (attempt) attempts.push(attempt);
       }
       if (live || !failed) {
-        if (attempts.length && direct) logDirect(poolId(target.id), attempts, true, done?.usage?.input, done?.usage?.output);
+        if (failed) out.push({ type: "error", reason: "error", error: label(failed, step) });
+        if (attempts.length && direct) logDirect(poolId(target.id), attempts, !failed, done?.usage?.input, done?.usage?.output);
         out.end();
         return;
       }
       last = { error: failed, step };
     }
     if (attempts.length) logDirect(poolId(target.id), attempts, false);
-    const error = last ? label(last.error, last.step)
-      : { role: "assistant", content: [], api: target.api, provider: "pool", model: target.id, stopReason: "error", timestamp: Date.now(),
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-        errorMessage: "No provider in the Ryoni pool is ready. Add one in Settings › Providers." } as unknown as AssistantMessage;
-    out.push({ type: "error", reason: "error", error });
+    const reason = options?.signal?.aborted ? "aborted" : "error";
+    const error = reason === "aborted" ? failure("Cancelled.", reason) : last ? label(last.error, last.step)
+      : failure("No provider in the Ryoni pool is ready. Add one in Settings › Providers.");
+    out.push({ type: "error", reason, error });
     out.end();
   })();
   return out;

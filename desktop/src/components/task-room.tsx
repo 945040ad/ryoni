@@ -9,7 +9,8 @@ import { clock } from "../lib/relative-time";
 import { useBotLive } from "../lib/use-bot-live";
 import { controllerBotId, formatTime, type Task, type Workspace } from "../model";
 import type { OmpTranscriptMessage } from "../chat/transcript-api";
-import { partsOf, stageLabels, type FlowTask, type TaskFlowRequest, type TaskLive, type TaskNote } from "../task-flow-api";
+import { flowFailed, flowStatus, partsOf, type FlowTask, type TaskFlowRequest, type TaskLive, type TaskNote } from "../task-flow-api";
+import { RunFailure } from "./run-failure";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -78,7 +79,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
   // A split task also answers for its parts, so nobody has to open each one.
   const threads = new Set([task, ...parts].map(row => row.running?.threadId));
   const asked = approvals.filter(row => row.origin.kind === "bot" && threads.has(row.origin.id));
-  const failed = stage === "ask" && flow.log.at(-1)?.kind === "failed";
+  const failed = flowFailed(flow);
   // Each attempt is a message in the bot's own conversation. The notes say what happened between them.
   const messages = ws.threads.find(thread => thread.id === task.threadId)?.messages.filter(row => row.role !== "user") ?? [];
   const created = flow.log.find(note => note.kind === "created");
@@ -94,7 +95,8 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
   function line(note: TaskNote, key: number) {
     if (note.kind === "answered") return <div key={key} className="user-message"><div className="user-bubble"><PromptText text={note.text ?? ""} /></div></div>;
     if (note.kind === "asked") return spoken(note.botId, note.at, <OmpAnswerBody text={note.text ?? ""} />, key);
-    if (note.kind === "failed") return <p key={key} className="task-note" data-failed>{note.text}</p>;
+    if (note.kind === "resumed") return <p key={key} className="task-note">Resumed</p>;
+    if (note.kind === "failed") return <div key={key} className="task-note" data-failed><RunFailure text={note.text} /></div>;
     const mine = !note.botId && note.kind === "accepted" || note.text === "You chose this bot.";
     return <Fragment key={key}>
       <p className="task-note">
@@ -104,7 +106,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
       </p>
       {note.kind === "split" && <ul className="task-parts">{parts.map(part => <li key={part.id}><button type="button" onClick={() => select(part.id)}>
         {face(part.botId, !!part.running)}<span><strong>{part.title}</strong><small>{bot(part.botId)?.name} · {taskLine(ws, part, live[part.id], approvals)}</small></span>
-        {part.running ? <Elapsed since={part.running.at} /> : <small>{stageLabels[part.flow.stage]}</small>}</button></li>)}</ul>}
+        {part.running ? <Elapsed since={part.running.at} /> : <small>{flowStatus(part.flow)}</small>}</button></li>)}</ul>}
     </Fragment>;
   }
 
@@ -122,7 +124,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
       {face(taskHolder(task, now))}
       {task.botId === controllerBotId ? "Controller" : <ChoiceSelect compact aria-label="Who does it" disabled={busy || flow.log.at(-1)?.kind === "asked"} value={task.botId} onValueChange={botId => void act({ op: "task-assign", taskId: task.id, botId })}>
         {ws.bots.filter(row => row.id !== controllerBotId).map(row => <option key={row.id} value={row.id} disabled={row.paused}>{row.name}{row.paused ? " · Paused" : ""}</option>)}</ChoiceSelect>}
-      <span>{stageLabels[stage]}</span>
+      <span>{flowStatus(flow)}</span>
       {parent && <span><button type="button" className="text-link" onClick={() => select(parent.id)}>Part of {parent.title}</button></span>}
       {flow.project && <span title={flow.project}>{flow.project.split("/").at(-1)}</span>}
     </>, <>
@@ -136,7 +138,9 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
       <div className="user-message"><div className="user-bubble"><PromptText text={created?.text ?? flow.request} /></div></div>
       {timeline.map((item, index) => "note" in item ? line(item.note, index)
         : item.message.text === "Bot turn stopped." ? null
-        : item.message.failed ? <p key={index} className="task-note" data-failed>{item.message.text}</p>
+        : item.message.failed ? <div key={index} className="task-note" data-failed>
+            <OmpActivityGroup items={item.message.activity} /><RunFailure text={item.message.text} />
+          </div>
           : spoken(task.botId, item.at, <><OmpActivityGroup items={item.message.activity} /><OmpAnswerBody text={item.message.text.replace(/^\s*QUESTION:\s*/, "")} /></>, index))}
       {stage === "done" && !!parts.length && flow.report && spoken(controllerBotId, flow.log.at(-1)?.at ?? 0, <OmpAnswerBody text={flow.report} />)}
       {turn && <OmpLiveResponse output={turn} name={owner?.name} mark={face(task.botId, true)} />}

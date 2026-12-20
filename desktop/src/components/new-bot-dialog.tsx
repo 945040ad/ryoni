@@ -1,6 +1,7 @@
 import { ArrowLeftIcon, CalendarDotsIcon, CaretRightIcon, ChatTeardropTextIcon, CpuIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
 import { useRef, useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
+import { githubWatchFor } from "../bot-connectors-api";
 import { permissionLabels, type Bot, type ModelSelection, type Permission } from "../model";
 import { ChoiceSelect } from "../ui/choice-select";
 import { BotPortrait, CharacterPicker, characterOf } from "../ui/bot-portrait";
@@ -68,6 +69,7 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
   const name = useRef<HTMLInputElement>(null);
   const setup = drafts[selected];
   const draft = setup?.profile ?? bot;
+  const watch = !scheduling && githubWatchFor(draft.purpose);
   const character = characterOf(draft);
   const duplicate = roster.some(item => item.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
   const resolved = useResolvedBotModel(call, draft, inherited, undefined, !!setup && !showModel);
@@ -146,7 +148,8 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
       {duplicate && <small id="duplicate-bot-name" role="alert">A bot already uses that name. Choose another so it’s easy to find.</small>}
       {showPets && <CharacterPicker value={character} choose={choice => patch({ character: choice })} />}
       <label className="field"><span>What should this bot do?</span><textarea name="purpose" rows={2} maxLength={600}
-        value={draft.purpose} onChange={event => patch({ purpose: event.target.value })} placeholder="Describe its job in a sentence or two." /></label>
+        value={draft.purpose} onChange={event => patch({ purpose: event.target.value })} placeholder="Describe its job in a sentence or two." />
+        {watch && <small>Review the {watch.watchMinutes}-minute watch for {watch.target} in Home Chat after creation. The first goal runs once.</small>}</label>
       <BotFolder project={draft.project} change={project => patch({ project })} />
       {!scheduling && <div className="field"><label className="field"><span>{setup.start ? "First goal" : "First message"} <small>{setup.start ? "Required" : "Optional"}</small></span><textarea name="first" rows={firstDraft ? 4 : 2} maxLength={12000}
         value={setup.first} onChange={event => patch({}, event.target.value)} placeholder="What would you like to do first?" />

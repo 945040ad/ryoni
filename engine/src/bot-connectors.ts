@@ -22,8 +22,8 @@ const maxPayload = 64 * 1024;
 const connectionError = (error: unknown) => error instanceof Error ? error.message : "Ryoni could not access this connector.";
 
 export async function openBotConnectors(botExists: (botId: string) => boolean,
-  deliver: (source: Connection, event: ConnectorEvent) => Promise<string>, running: (threadId: string) => boolean,
-  googleAccess: (botId: string, service: GoogleEventService) => Promise<string>) {
+  deliver: (source: Connection, event: ConnectorEvent) => Promise<string | undefined>, running: (threadId: string) => boolean,
+  googleAccess: (botId: string, service: GoogleEventService) => Promise<string>, canRun = botExists) {
   let data = { connections: [] as Connection[], port: 0 };
   try { data = JSON.parse(await readFile(file, "utf8")) as typeof data; }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -124,28 +124,43 @@ export async function openBotConnectors(botExists: (botId: string) => boolean,
 
   async function drain(id: string) {
     const source = data.connections.find(item => item.id === id);
-    if (!source || source.paused || draining.has(source.botId) || !botExists(source.botId)) return;
+    if (!source || source.paused || draining.has(source.botId) || !canRun(source.botId)) return;
     if (data.connections.some(item => item.botId === source.botId && item.receipts.some(receipt => receipt.threadId && running(receipt.threadId)))) return;
-    const event = source.receipts.find(item => !item.threadId && !item.error);
+    const queued = source.receipts.filter(item => !item.threadId && !item.error);
+    const event = queued[0];
     if (!event) return;
+    const batch = [event];
+    // Keep each item’s receipt for deduplication, but group a burst of new
+    // GitHub items into one conversation within the inbound prompt limit.
+    if (source.watchMinutes) {
+      let length = JSON.stringify(event.body).length;
+      for (const item of queued.slice(1)) {
+        length += JSON.stringify(item.body).length + 1;
+        if (length > 7900) break;
+        batch.push(item);
+      }
+    }
+    const delivery = batch.length === 1 ? event : { ...event, title: `${batch.length} new items in ${source.target}`, body: { items: batch.map(item => item.body) } };
+    const ids = new Set(batch.map(item => item.id));
     draining.add(source.botId);
     try {
-      const threadId = await deliver(source, event);
+      const threadId = await deliver(source, delivery);
+      if (!threadId) return;
       await transact(next => {
-        const receipt = next.connections.find(item => item.id === id)?.receipts.find(item => item.id === event.id);
-        if (receipt) { receipt.threadId = threadId; receipt.body = {}; }
+        const receipts = next.connections.find(item => item.id === id)?.receipts ?? [];
+        for (const receipt of receipts) if (ids.has(receipt.id)) { receipt.threadId = threadId; receipt.body = {}; }
       });
     } catch {
       await transact(next => {
-        const receipt = next.connections.find(item => item.id === id)?.receipts.find(item => item.id === event.id);
-        if (receipt) receipt.error = "Could not start the bot conversation.";
+        const receipts = next.connections.find(item => item.id === id)?.receipts ?? [];
+        for (const receipt of receipts) if (ids.has(receipt.id)) receipt.error = "Could not start the bot conversation.";
       });
     } finally { draining.delete(source.botId); }
   }
 
   async function check(id: string) {
     const source = data.connections.find(item => item.id === id);
-    if (!source || checking.has(id) || source.paused || !botExists(source.botId)) return;
+    if (!source || checking.has(id) || source.paused || !canRun(source.botId)) return;
     if (source.provider === "webhook") { await ensureListener(); return; }
     checking.add(id);
     let error: string | undefined;
@@ -167,7 +182,7 @@ export async function openBotConnectors(botExists: (botId: string) => boolean,
   function list(botId: string): BotConnector[] {
     return data.connections.filter(item => item.botId === botId).map(item => ({
       id: item.id, provider: item.provider, target: item.target, events: item.events, prompt: item.prompt, account: item.account,
-      paused: item.paused, checkedAt: item.checkedAt, error: item.error,
+      paused: item.paused, checkedAt: item.checkedAt, error: item.error, watchMinutes: item.watchMinutes,
       endpoint: item.provider === "webhook" && server.listening ? `http://127.0.0.1:${data.port}/events/${item.id}` : undefined,
       deliveries: item.receipts.slice(-8).reverse().map(({ id, title, at, threadId, error }) => ({ id, title, at, threadId, error })),
     }));
@@ -219,7 +234,8 @@ export async function openBotConnectors(botExists: (botId: string) => boolean,
           if (request.op === "bot-connector-remove") next.connections = next.connections.filter(value => value.id !== source.id);
           if (request.op === "bot-connector-update") {
             item.prompt = prompt(request.prompt);
-            item.events = connectorEvents({ provider: item.provider, events: request.events });
+            item.watchMinutes = request.watchMinutes ?? item.watchMinutes;
+            item.events = connectorEvents({ provider: item.provider, events: request.events, watchMinutes: item.watchMinutes });
           }
           if (request.op === "bot-connector-pause") {
             item.paused = request.paused === true;
@@ -236,8 +252,9 @@ export async function openBotConnectors(botExists: (botId: string) => boolean,
   }
   const timer = setInterval(() => {
     for (const item of data.connections) {
-      if (item.paused || !botExists(item.botId)) continue;
-      if (item.provider !== "webhook" && Date.now() - (item.checkedAt ?? item.since) >= cadence) {
+      if (item.paused || !canRun(item.botId)) continue;
+      const interval = item.watchMinutes ? item.watchMinutes * 60_000 : cadence;
+      if (item.provider !== "webhook" && Date.now() - (item.checkedAt ?? item.since) >= interval) {
         void check(item.id).catch(() => console.error("Ryoni could not update a connector."));
       }
       void drain(item.id).catch(() => console.error("Ryoni could not save a connector delivery."));

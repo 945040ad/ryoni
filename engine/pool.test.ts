@@ -76,6 +76,9 @@ assert.ok(served.ok);
 assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["gemini", 502], ["cerebras", 200]]);
 assert.equal(opened('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'), undefined, "a role-only chunk is not an answer yet");
 assert.equal(opened('data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n'), "content");
+assert.deepEqual(opened('data: {"choices":[{"delta":{"reasoning":"error"}}]}\n\ndata: {"error":{"message":"Invalid tool"}}\n'), { error: "Invalid tool" });
+assert.deepEqual(opened('data: {"choices":[{"delta":{"reasoning_content":"wait"}}]}\n\ndata: [DONE]\n'), { error: "The provider sent an empty reply." });
+assert.equal(opened('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: {"error":{"message":"late"}}\n'), "content");
 
 // 3. a provider that refuses an unknown field is asked again with only the basics
 const picky = await fake((body, response) => body.frequency_penalty !== undefined
@@ -231,6 +234,46 @@ assert.ok(served.ok && served.route.provider.id === "groq", "the chat stays on i
 served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, undefined, "chat-2");
 assert.ok(served.ok && served.route.provider.id === "cerebras", "another chat starts at the top of the order");
 
+// A provider can return HTTP 200, stream reasoning and then reject its own tool call.
+// Continue the same model request, including the tool result the bot already obtained.
+const delayed = await fake((_, res) => {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.write('data: {"choices":[{"delta":{"reasoning":"first"}}]}\r\n\r\ndata: {"choices":[{"delta":{"cont');
+  setTimeout(() => res.end('ent":"second"}}]}\r\n\r\ndata: [DONE]\r\n\r\n'), 15);
+});
+cerebras.baseUrl = delayed.url;
+const streamed = await fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${token}` },
+  body: JSON.stringify({ model: "auto~cerebras,groq", messages: [], stream: true }) });
+assert.equal(streamed.headers.get("x-ryoni-provider"), "cerebras");
+assert.match(await streamed.text(), /first[\s\S]*second/);
+const cancelled = AbortSignal.abort();
+await assert.rejects(serve("auto", { model: "auto", stream: true, messages: [] }, cancelled, ["cerebras"]), { name: "AbortError" });
+assert.equal(delayed.hits.length, 1);
+delayed.close();
+
+const malformed = await fake((_, res) => {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.write('data: {"choices":[{"delta":{"reasoning":"discard me"}}]}\n\ndata: {"cho');
+  setTimeout(() => res.end('ices":[{"delta":{"reasoning_content":"still thinking"}}]}\n\ndata: {"error":{"message":"Tool call validation failed: invalid tool name"}}\n\ndata: [DONE]\n\n'), 15);
+});
+cerebras.baseUrl = malformed.url;
+const messages = [{ role: "user", content: "Check the list" }, { role: "assistant", tool_calls: [{ id: "read-1", type: "function",
+  function: { name: "read", arguments: "{}" } }] }, { role: "tool", tool_call_id: "read-1", content: "[]" }];
+const recovered = await fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${token}` },
+  body: JSON.stringify({ model: "auto~cerebras,groq", messages, stream: true }) });
+const recoveredText = await recovered.text();
+assert.equal(recovered.headers.get("x-ryoni-provider"), "groq", "reasoning alone must not commit the response");
+assert.doesNotMatch(recoveredText, /discard me|still thinking|validation failed/);
+assert.match(recoveredText, /hello from/);
+assert.deepEqual(good.hits.at(-1)?.messages, messages);
+const rescued = (await poolRequest({ op: "pool" })).pool!.log[0];
+assert.deepEqual(rescued.attempts.map(item => [item.provider, item.status]), [["cerebras", 502], ["groq", 200]]);
+assert.equal(rescued.ok, true);
+assert.equal(rescued.output, 3);
+malformed.close();
+cerebras.baseUrl = good.url;
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
+
 // 7. subscriptions are called directly: the chain hands them to their own client, never the gateway
 setPaid([{ id: "anthropic", name: "Anthropic", subscription: true, models: [{ id: "claude-sonnet-5-5", name: "Sonnet", context: 200_000 }] },
   { id: "deepseek", name: "DeepSeek", subscription: false, gateway: good.url, models: [{ id: "deepseek-flash", name: "Flash", context: 128_000 }] }]);
@@ -263,6 +306,7 @@ const stream = (model: { id: string; provider: string }, _: unknown, options?: {
   queueMicrotask(() => {
     if (model.provider === "anthropic") {
       options?.onResponse?.({ status: 429, headers: { "anthropic-ratelimit-unified-5h-utilization": "1", "anthropic-ratelimit-unified-5h-reset": "4102444800" } });
+      out.push({ type: "thinking_delta", contentIndex: 0, delta: "discard me", partial: answer("") } as never);
       out.push({ type: "error", reason: "error", error: { ...answer(""), stopReason: "error", errorMessage: "rate limited" } });
     } else {
       out.push({ type: "text_delta", contentIndex: 0, delta: "hi", partial: answer("hi") } as never);
@@ -281,6 +325,41 @@ assert.deepEqual(seen.map(event => event.type), ["text_delta", "done"], "the fai
 const usage = (await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "anthropic")!;
 assert.equal(usage.left?.[0]?.label, "% of the 5-hour window");
 assert.equal(usage.left?.[0]?.remaining, 0);
+
+// An abort or a failure after text or a tool has reached the caller must never replay the step.
+for (const kind of ["aborted", "text_delta", "toolcall_start", "done"] as const) {
+  let count = 0;
+  const result = [];
+  const once = () => {
+    count++;
+    const out = createAssistantMessageEventStream();
+    out.push({ type: "thinking_delta", contentIndex: 0, delta: "progress", partial: answer("") } as never);
+    if (kind === "text_delta" || kind === "toolcall_start") out.push({ type: kind, contentIndex: 1, delta: "hi", partial: answer("hi") } as never);
+    if (kind === "done") out.push({ type: "done", reason: "stop", message: answer("ok") });
+    else out.push({ type: "error", reason: kind === "aborted" ? "aborted" : "error", error: { ...answer(""), stopReason: "error", errorMessage: "interrupted" } });
+    out.end();
+    return out;
+  };
+  for await (const event of failover({ target, context: { messages: [] }, stream: once, steps: chain,
+    model: () => target, create: createAssistantMessageEventStream })) result.push(event.type);
+  assert.equal(count, 1);
+  assert.deepEqual(result, kind === "aborted" ? ["error"] : kind === "done" ? ["thinking_delta", "done"] : ["thinking_delta", kind, "error"]);
+}
+
+// Cancellation also wins if the provider reports a generic connection error.
+const cancel = new AbortController();
+let contacts = 0;
+const cancelledStream = failover({ target, context: { messages: [] }, steps: chain, model: () => target,
+  options: { signal: cancel.signal }, create: createAssistantMessageEventStream, stream: () => {
+    contacts++;
+    const out = createAssistantMessageEventStream();
+    cancel.abort();
+    out.push({ type: "error", reason: "error", error: { ...answer(""), stopReason: "error", errorMessage: "Connection closed" } });
+    out.end();
+    return out;
+  } });
+assert.equal((await cancelledStream.result()).stopReason, "aborted");
+assert.equal(contacts, 1);
 
 // 7b. subscription windows read from Claude and ChatGPT headers
 const windows = leftFromHeaders(new Headers({ "anthropic-ratelimit-unified-7d-utilization": "0.25", "x-codex-primary-used-percent": "40", "x-codex-primary-reset-after-seconds": "60" }));

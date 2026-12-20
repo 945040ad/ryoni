@@ -7,6 +7,7 @@ import { inboxItems, type InboxItem } from "../lib/inbox";
 import { ago, clock } from "../lib/relative-time";
 import { plain } from "../lib/task-view";
 import type { Bot, Run, Task, Workspace } from "../model";
+import { failureSummary, flowStatus } from "../task-flow-api";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
@@ -16,7 +17,7 @@ import "./inbox.css";
 
 const groups = [
   { title: "Waiting for your answer", kinds: ["approval", "question"] },
-  { title: "Needs attention", kinds: ["failed", "goal"] },
+  { title: "Needs attention", kinds: ["failed", "interrupted", "goal"] },
   { title: "New results", kinds: ["review"] },
 ] as const;
 
@@ -84,6 +85,18 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
     </Row>;
     if (item.kind === "question") return <Row key={item.id} icon={face(bot(item.task.botId))} title={item.task.title} detail={plain(item.task.flow.question)} open={() => openTask(item.task)}
       meta={[bot(item.task.botId)?.name, ago(item.at, now)].filter(Boolean).join(" · ")}><Button size="compact" variant="outline" onClick={() => openTask(item.task)}>Answer</Button></Row>;
+    if (item.kind === "interrupted") {
+      const { task } = item;
+      return <Row key={item.id} icon={face(bot(task.botId))} title={task.title} open={() => openTask(task)}
+        meta={[bot(task.botId)?.name, flowStatus(task.flow), ago(item.at, now)].filter(Boolean).join(" · ")} detail={failureSummary(task.flow.question)}>
+        <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Open</Button>
+        <Button size="compact" variant="outline" disabled={!!answering} onClick={async () => {
+          setAnswering(task.id);
+          try { await call({ op: "task-resume", taskId: task.id }); }
+          finally { setAnswering(""); }
+        }}><ArrowClockwiseIcon /> Retry</Button>
+      </Row>;
+    }
     const { task, run } = item, owner = bot(task.botId), failed = item.kind === "failed";
     return <Row key={item.id} icon={face(owner)} title={task.title} meta={[owner?.name, failed ? "Run failed" : "Finished", item.at ? ago(item.at, now) : ""].filter(Boolean).join(" · ")}
       detail={task.flow ? plain(task.flow.report).slice(0, 260) : lastReply(workspace, run)} open={() => openTask(task)}>

@@ -2,7 +2,7 @@ import { parseRyoniChatLink } from "../chat-links-api";
 import type { OmpThreadActivity } from "../chat/thread-state";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { controllerBotId, type Task, type Workspace } from "../model";
-import { partsOf, stageLabels, type TaskLive } from "../task-flow-api";
+import { failureSummary, flowFailed, partsOf, stageLabels, type TaskLive } from "../task-flow-api";
 
 export const taskGroups = [["ask", "Needs you"], ["work", "Working"], ["next", "Next"], ["done", "Done"]] as const;
 export type TaskGroup = typeof taskGroups[number][0];
@@ -88,6 +88,7 @@ export function taskLine(ws: Workspace, task: Task, live?: TaskLive, approvals: 
     if (assignment?.feedback) return plain(assignment.feedback);
     return plain(assignment?.report) || plain(task.detail);
   }
+  if (flowFailed(flow)) return failureSummary(flow.question);
   if (flow.stage === "ask") return plain(flow.question) || "Needs your answer";
   if (flow.stage === "assign") return live?.step ?? "Controller is finding a bot";
   if (flow.stage === "check") return "Controller is checking the result";

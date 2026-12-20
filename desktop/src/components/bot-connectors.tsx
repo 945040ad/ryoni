@@ -5,7 +5,7 @@ import {
 import { Popover } from "@base-ui/react/popover";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { BotAppConnection } from "../connector-app-api";
-import { connectorProviders, type BotConnector, type BotConnectorRequest, type ConnectorProvider } from "../bot-connectors-api";
+import { connectorProviders, type BotConnector, type BotConnectorRequest, type ConnectorConfig, type ConnectorProvider } from "../bot-connectors-api";
 import { controllerBotId } from "../model";
 import type { EngineCall } from "../engine-api";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -26,12 +26,15 @@ const tokenFields: Partial<Record<ConnectorProvider, { label: string; detail: st
   linear: { label: "Linear API key", detail: "Use a read-only key that can see this team." },
 };
 
-function ConnectorEditor({ botId, call, source, provider, close, back, onSave }: {
+function ConnectorEditor({ botId, call, source, suggestion, provider, close, back, onSave }: {
   botId: string; call: EngineCall; source?: BotConnector; provider: ConnectorProvider; close: () => void; back: () => void;
+  suggestion?: ConnectorConfig;
   onSave: (values: BotConnector[], connectorId?: string) => void;
 }) {
   const descriptor = connectorProviders[provider];
-  const [events, setEvents] = useState<string[]>(source?.events ?? [descriptor.events[0][0]]);
+  const initial = source ?? suggestion;
+  const [events, setEvents] = useState<string[]>(initial?.events ?? [descriptor.events[0][0]]);
+  const [watch, setWatch] = useState(!!initial?.watchMinutes);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const tokenField = tokenFields[provider];
@@ -41,23 +44,24 @@ function ConnectorEditor({ botId, call, source, provider, close, back, onSave }:
     if (busy) return;
     const values = new FormData(event.currentTarget);
     const field = (name: string) => String(values.get(name) ?? "");
+    const watchMinutes = watch ? Number(field("minutes")) : undefined;
     const request: BotConnectorRequest = source
-      ? { op: "bot-connector-update", botId, connectorId: source.id, events, prompt: field("prompt") }
-      : { op: "bot-connector-connect", botId, config: { provider, events, target: field("target"), prompt: field("prompt") }, token: field("token"), clientId: field("clientId"), region: field("region") };
+      ? { op: "bot-connector-update", botId, connectorId: source.id, events, prompt: field("prompt"), watchMinutes }
+      : { op: "bot-connector-connect", botId, config: { provider, events, target: field("target"), prompt: field("prompt"), watchMinutes }, token: field("token"), clientId: field("clientId"), region: field("region") };
     setBusy(true);
     setError("");
     try {
       const result = await call(request);
-      if (result?.botConnectors) { onSave(result.botConnectors, result.botConnectorId); close(); }
+      if (result?.botConnectors) { onSave(result.botConnectors, result.botConnectorId); window.dispatchEvent(new Event("ryoni:connectors-changed")); close(); }
       else setError(result?.connectorError ?? "Could not save the connector.");
     } finally { setBusy(false); }
   }
 
-  return <SettingsDialog open close={() => { if (!busy) close(); }} title={`${source ? "Configure" : "Connect"} ${descriptor.name}`}>
+  return <SettingsDialog open close={() => { if (!busy) close(); }} title={watch ? "GitHub watch" : `${source ? "Configure" : "Connect"} ${descriptor.name}`}>
     <form className="connector-form" onSubmit={save}>
       {source ? <p className="connector-note">{source.target}</p> : <>
-        <label>{descriptor.target}<input name="target" autoComplete="off" required maxLength={130} placeholder={example[provider]} /></label>
-        {provider === "github" && <p className="connector-note">Uses the GitHub account signed in on this device. Repository events can arrive after GitHub’s event feed updates.</p>}
+        <label>{descriptor.target}<input name="target" autoComplete="off" required maxLength={130} placeholder={example[provider]} defaultValue={suggestion?.target} readOnly={!!suggestion} /></label>
+        {provider === "github" && !watch && <p className="connector-note">Uses the GitHub account signed in on this device. Repository events can arrive after GitHub’s event feed updates.</p>}
         {provider === "gmail-inbox" && <p className="connector-note">Connect Gmail for this bot first. Only new mail matching this search starts a run.</p>}
         {provider === "calendar-events" && <p className="connector-note">Connect Google Calendar for this bot first. Runs start within 15 minutes of an event.</p>}
         {provider === "lark" && <>
@@ -69,21 +73,56 @@ function ConnectorEditor({ botId, call, source, provider, close, back, onSave }:
           <small>{tokenField.detail}</small>
         </label>}
       </>}
-      <fieldset><legend>Events</legend>{descriptor.events.map(([value, label]) => <label key={value}>
+      {provider === "github" && !initial && <label className="connector-watch-option">
+        <input type="checkbox" checked={watch} onChange={event => {
+          setWatch(event.target.checked);
+          if (event.target.checked) setEvents(["IssuesEvent", "PullRequestEvent"]);
+        }} />Only check newly opened items
+      </label>}
+      {watch && <label>Check every (minutes)<input name="minutes" type="number" min={1} max={1440} required defaultValue={initial?.watchMinutes ?? 10} /></label>}
+      <fieldset><legend>{watch ? "New items" : "Events"}</legend>{descriptor.events.filter(([value]) => !watch || value === "IssuesEvent" || value === "PullRequestEvent").map(([value, label]) => <label key={value}>
         <input type="checkbox" checked={events.includes(value)} onChange={event => {
           setEvents(previous => event.target.checked ? [...previous, value] : previous.filter(item => item !== value));
         }} />{label}</label>)}</fieldset>
-      <label>Bot instructions<textarea name="prompt" rows={3} maxLength={4500} defaultValue={source?.prompt}
+      <label>Bot instructions<textarea name="prompt" rows={3} maxLength={4500} defaultValue={initial?.prompt}
         placeholder="Summarize the change and flag anything that needs my attention" required /></label>
-      <p className="connector-note">Each delivery opens a bot conversation and adds a task with its run history.</p>
+      {watch ? <p className="connector-note">Ryoni checks this repository on this device using your GitHub sign-in. Only new items go to the bot’s model for a summary in chat. Edits and comments won’t repeat an item. Pause the watch in Bot home → Connectors.</p>
+        : <p className="connector-note">Each delivery opens a bot conversation and adds a task with its run history.</p>}
       {error && <p role="alert" className="connector-error">{error}</p>}
       <div className="connector-form-actions">
         <Button variant="ghost-muted" type="button" size="sm" disabled={busy}
-          onClick={source ? close : back}>{source ? "Cancel" : "Back"}</Button>
-        <Button size="sm" type="submit" disabled={busy || !events.length}>{busy ? "Connecting…" : source ? "Save changes" : "Connect"}</Button>
+          onClick={initial ? close : back}>{initial ? "Cancel" : "Back"}</Button>
+        <Button size="sm" type="submit" disabled={busy || !events.length}>{busy ? "Saving…" : source ? "Save changes" : watch ? "Start watch" : "Connect"}</Button>
       </div>
     </form>
   </SettingsDialog>;
+}
+
+export function GitHubWatch({ botId, call, suggestion, paused }: { botId: string; call: EngineCall; suggestion: ConnectorConfig; paused?: boolean }) {
+  const [sources, setSources] = useState<BotConnector[]>();
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    const refresh = () => void call({ op: "bot-connectors", botId }).then(result => {
+      if (mounted && result?.botConnectors) setSources(result.botConnectors);
+    });
+    refresh();
+    window.addEventListener("ryoni:connectors-changed", refresh);
+    return () => { mounted = false; window.removeEventListener("ryoni:connectors-changed", refresh); };
+  }, [botId, call]);
+  const source = sources?.find(row => row.provider === "github" && row.target.toLowerCase() === suggestion.target.toLowerCase());
+  if (!sources || source && !source.watchMinutes) return null;
+  const status = !source ? "Watch is off" : paused ? "Bot paused" : source.paused ? "Watch paused" : source.error ? "Check failed" : "Watching";
+  return <aside className="github-watch" aria-label="GitHub watch">
+    <ConnectorMark id="github" />
+    <div><strong>{suggestion.target}</strong>
+      <small role="status">{status} · Every {source?.watchMinutes ?? suggestion.watchMinutes} min</small>
+      {source?.error && <small>{source.error}</small>}
+    </div>
+    <Button type="button" size="compact" variant="outline" onClick={() => setEditing(true)}>{source ? "Edit watch" : "Review watch"}</Button>
+    {editing && <ConnectorEditor botId={botId} provider="github" call={call} source={source} suggestion={suggestion}
+      close={() => setEditing(false)} back={() => setEditing(false)} onSave={setSources} />}
+  </aside>;
 }
 
 export function BotConnectors({ botId, call, openThread, workspaceConnectors }: {
@@ -112,8 +151,9 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
       void call({ op: "bot-apps-list" }).then(reply => { if (mounted && reply?.botApps) setApps(reply.botApps); });
     };
     refresh();
+    window.addEventListener("ryoni:connectors-changed", refresh);
     const timer = window.setInterval(() => { if (!document.hidden) refresh(); }, 5000);
-    return () => { mounted = false; window.clearInterval(timer); };
+    return () => { mounted = false; window.clearInterval(timer); window.removeEventListener("ryoni:connectors-changed", refresh); };
   }, [botId, call]);
   const appConnected = useCallback((value: BotAppConnection[], id?: string) => {
     setApps(previous => [...previous.filter(item => !value.some(connected => connected.id === item.id)), ...value]);
@@ -135,7 +175,7 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
     setError("");
     try {
       const result = await call(request);
-      if (result?.botConnectors) { setSources(result.botConnectors); setRemoving(undefined); }
+      if (result?.botConnectors) { setSources(result.botConnectors); setRemoving(undefined); window.dispatchEvent(new Event("ryoni:connectors-changed")); }
       else setError(result?.connectorError ?? "Could not update the connector.");
     } finally { setPending(false); }
   }
@@ -185,7 +225,7 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
         {!!sources.length && <div className="connector-list-header"><strong>Event triggers</strong></div>}
         {sources.map(source => <article className="connector-entry" key={source.id}>
           <div className="connector-entry-header"><ConnectorMark id={source.provider} /><span><strong>{connectorProviders[source.provider].name}</strong>
-            <small title={source.target}>{source.target}{source.paused ? " · Paused" : ""}</small></span>
+            <small title={source.target}>{source.target}{source.watchMinutes ? ` · Every ${source.watchMinutes} min` : ""}{source.paused ? " · Paused" : ""}</small></span>
             <Popover.Root><Popover.Trigger render={<Button variant="ghost-muted" size="icon-sm" aria-label={`${source.target} connector actions`} />}><DotsThreeIcon weight="bold" /></Popover.Trigger>
               <Popover.Portal><Popover.Positioner className="forge-popover-position" align="end" sideOffset={5}><Popover.Popup className="forge-popover forge-action-menu">
                 <Popover.Close render={<Button size="sm" variant="ghost-muted" />} onClick={() => setEditing(source)}>Configure events</Popover.Close>

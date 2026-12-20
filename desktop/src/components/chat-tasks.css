@@ -22,7 +22,13 @@
 .chat-task-peek[aria-expanded=true] svg { transform: rotate(180deg); }
 .chat-task-report { padding: 6px 9px 10px; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
 .chat-task-question { display: grid; gap: 7px; padding: 3px 5px 6px; }
+.chat-task-question .chat-task-controls { flex-wrap: wrap; }
 .chat-task-question p { font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.run-failure { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.run-failure details { margin-top: 5px; font-size: 12px; color: var(--muted); }
+.run-failure summary { width: fit-content; cursor: pointer; }
+.run-failure summary:hover { color: var(--ink); }
+.run-failure code { display: block; padding-block: 6px; white-space: pre-wrap; }
 .chat-task-dialogue { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
 .chat-task-dialogue > div:first-child { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 .chat-task-dialogue .bot-portrait { --portrait-size: 30px; }

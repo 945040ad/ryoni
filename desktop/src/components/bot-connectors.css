@@ -50,6 +50,10 @@
 .connector-form legend { color: var(--muted); font-size: 11px; padding-inline: 4px; }
 .connector-form fieldset label { display: flex; align-items: center; }
 .connector-form-actions { justify-content: end; }
+.connector-form .connector-watch-option { display: flex; align-items: center; gap: 7px; }
+.github-watch { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-block: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.github-watch > div { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.github-watch small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .overlay-content:has(.connector-catalog) { width: min(820px, calc(100% - 36px)); }
 .connector-catalog { display: grid; min-width: 0; gap: 9px; }
 .connector-search { display: flex; align-items: center; gap: 7px; padding: 6px 9px; background: var(--paper); border: 1px solid var(--edge); color: var(--muted); border-radius: var(--control-radius); }

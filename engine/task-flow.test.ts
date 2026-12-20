@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialWorkspace } from "../desktop/test-workspace";
 import { newBot, newTask, ryoniAuto, type Workspace } from "../desktop/src/model";
-import { taskSource, withBotActivity } from "../desktop/src/lib/task-view";
+import { taskLine, taskSource, withBotActivity } from "../desktop/src/lib/task-view";
+import { inboxItems } from "../desktop/src/lib/inbox";
 import { partsOf } from "../desktop/src/task-flow-api";
 import { OmpError } from "./src/harness/omp/client";
 import { assignPrompt, openingChoice, decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
@@ -256,6 +257,25 @@ test("only a clear opening choice holds the job before Controller assigns it", (
   assert.match(assignPrompt(next, flowTask(next, id)), /Owner's answer: "plum"/);
   const routed = applyAssign(next, id, choose([part(first.id)])).workspace;
   assert.match(workPrompt(routed, flowTask(routed, id)), /owner answered: plum/i);
+});
+
+test("a rejected tool call is a failed run, never a question or a made-up owner reply", () => {
+  const { ws, id } = create("Check the open issues", first.id);
+  const text = "Tool call validation failed: attempted to call tool 'web<|channel|>commentary' which was not in request.tools";
+  const failed = applyReport(start(ws, id), id, { text, failed: true });
+  const task = flowTask(failed, id);
+  assert.deepEqual(inboxItems(failed, []).map(row => row.kind), ["interrupted"]);
+  assert.match(taskLine(failed, task), /invalid tool request/i);
+  assert.doesNotMatch(taskLine(failed, task), /channel/);
+  assert.equal(task.flow.log.at(-1)?.text, text, "retain the original diagnostic");
+  const retry = resumeFlow(failed, id);
+  assert.equal(flowTask(retry, id).flow.log.at(-1)?.kind, "resumed");
+  assert.equal(flowTask(retry, id).flow.request, task.flow.request);
+  assert.equal(resumeFlow(retry, id), retry);
+  assert.deepEqual(inboxItems(retry, []), []);
+  const asked = applyReport(start(ws, id), id, { text: "QUESTION: Which repo?" });
+  assert.deepEqual(inboxItems(asked, []).map(row => row.kind), ["question"]);
+  assert.equal(taskLine(asked, flowTask(asked, id)), "Which repo?");
 });
 
 test("a question, an error and a stop each wait for the owner in their own way", () => {

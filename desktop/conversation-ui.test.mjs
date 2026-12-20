@@ -36,6 +36,13 @@ const fixture = String.raw`
   }
   const bot = { ...newBot(), memoryUse: undefined, harness: "ryoni", provider: "pool", model: "auto", id: "scout", name: "Scout", character: "rocket", purpose: "Review changes and suggest tests.", jobTitle: "Code reviewer" };
   const thread = { ...newThread(bot.id), id: "bot-thread", title: chat.title, messages };
+  if (view === "watch-report") {
+    thread.title = "GitHub · #32 · Keyboard shortcuts";
+    thread.messages = [
+      { role: "user", id: "source", source: "connector", text: "Untrusted event payload", at: now - 4000 },
+      { role: "bot", id: "reply", run: "connector", text: "**New issue [#32](https://github.com/acme/widgets/issues/32)**\n\nThe shortcut hints disappear after a restart.\n\n![Menu screenshot](https://github.com/user-attachments/assets/da7f4b34-da9c-4b14-9805-b807a34684af)", at: now },
+    ];
+  }
   if (view === "bot-project") bot.project = "/workspace/garden";
   if (view === "needs-provider") {
     Object.assign(bot, { provider: "auto", model: "", harness: undefined });
@@ -46,6 +53,18 @@ const fixture = String.raw`
   const ws = initialWorkspace();
   ws.bots.push(bot);
   ws.threads.push(thread);
+  if (view === "failed-goal") {
+    bot.purpose = "Check the acme/widgets GitHub repo for issues and PRs every 10 mins.";
+    const title = "Check the open issues", error = "Tool call validation failed: attempted to call tool 'web<|channel|>commentary' which was not in request.tools";
+    Object.assign(thread, { title: "Home Chat", messages: [], draft: "Keep this thought" });
+    ws.threads.push({ ...newThread(bot.id), title, id: "work-thread", messages: [
+      { id: "delegated", at: now - 600, role: "user", source: "agent", text: "Private orchestration prompt" },
+      { id: "failed", at: now - 300, role: "event", failed: true, run: "manual", text: error }
+    ] });
+    ws.tasks.push({ id: "failed-task", title, botId: bot.id, status: "review", action: "prompt", threadId: "work-thread", detail: title,
+      flow: { stage: "ask", goal: true, request: title, question: error, sourceChat: "ryoni://bot/scout/bot-thread", tries: 1,
+        log: [{ at: now - 700, kind: "created", text: title }, { at: now - 300, kind: "failed", botId: bot.id, text: error }] } });
+  }
   if (view === "library") {
     ws.threads.push({ ...newThread(bot.id), id: "unsent", title: "Design review", draft: "Check the orchid menus." });
     ws.threads.push({ ...newThread(bot.id), id: "weekly", title: "Friday briefing", messages: [
@@ -141,6 +160,11 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, ompNewChat: chat };
     }
     if (request.op === "omp-model-picker") return { ...result, ompModelPicker: { rows: window.disconnected ? [] : [model], total: window.disconnected ? 0 : 1 } };
+    if (request.op === "bot-connectors") return { ...result, botConnectors: window.sources ?? [] };
+    if (request.op === "bot-connector-connect") {
+      window.sources = [{ ...request.config, id: "first-watch", paused: false, deliveries: [] }];
+      return { ...result, botConnectors: window.sources, botConnectorId: "first-watch" };
+    }
     if (request.op === "send" && view === "speech") {
       const messages = [{ id: "ask", role: "user", text: request.text, at: Date.now() },
         { id: "reserved", role: "bot", text: "The answer you requested.", at: Date.now() },
@@ -216,7 +240,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -705,6 +729,9 @@ async function check(capture) {
     await click(".bot-description [type=submit]");
     await find("#new-worker-form");
     assert.equal(await read(() => document.querySelector('[name="purpose"]').value), "Check my pull requests for accessibility.");
+    await fill('[name="purpose"]', "Watch GitHub acme/widgets issues every 10 minutes.");
+    assert.match(await read(() => document.querySelector("#new-worker-form").innerText), /Review the 10-minute watch for acme\/widgets in Home Chat/);
+    await fill('[name="purpose"]', "Check my pull requests for accessibility.");
     assert.equal(await read(() => !!document.querySelector(".character-picker")), false);
     await click('[aria-label="Change pet"]');
     await click('.character-option input[value=brain]');
@@ -1141,6 +1168,72 @@ async function check(capture) {
     await picture("first-report");
   }
 
+  async function interruptedGoal() {
+    await load("failed-goal,lithic-dark");
+    await find(".chat-task .run-failure");
+    const card = await read(() => document.querySelector(".chat-task").innerText);
+    assert.match(card, /Run failed/);
+    assert.match(card, /invalid tool request/);
+    assert.doesNotMatch(card, /channel|Needs you/);
+    assert.ok(await read(() => !document.querySelector('[aria-label="Answer bot"]')));
+    await find(".github-watch button");
+    assert.match(await read(() => document.querySelector(".github-watch").innerText), /Watch is off/);
+    await picture("interrupted-goal");
+    await click(".github-watch button");
+    await find('.connector-form input[name="minutes"]');
+    assert.equal(await read(() => document.querySelector('.connector-form input[name="target"]').value), "acme/widgets");
+    assert.equal(await read(() => document.querySelectorAll('.connector-form input:checked').length), 2);
+    assert.equal(await read(() => document.querySelector('.connector-form input[name="minutes"]').value), "10");
+    await picture("review-watch");
+    await click(".connector-form-actions button:first-child");
+    await until(() => !document.querySelector(".connector-form"));
+    assert.ok(await read(() => !window.actions.some(a => a.op === "bot-connector-connect" || a.op === "automation-save")));
+    await click(".github-watch button");
+    await fill('.connector-form input[name="minutes"]', "12");
+    await click('.connector-form button[type="submit"]');
+    await until(() => document.querySelector(".github-watch")?.innerText.includes("Watching · Every 12 min"));
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "bot-connector-connect").map(a => [a.botId, a.config.target, a.config.watchMinutes])),
+      [["scout", "acme/widgets", 12]]);
+    await click(".chat-task .run-failure summary");
+    assert.match(await read(() => document.querySelector(".chat-task").innerText), /channel/);
+    assert.match(await read(() => document.querySelector(".bot-sidebar-review").innerText), /Run failed/);
+    await click('.chat-task-question .chat-task-controls button:nth-of-type(2)');
+    await find('[aria-label="Answer bot"]');
+    await click('[aria-label="Return to chat"]');
+    await click(".chat-task-controls button");
+    await until(() => document.querySelector(".chat-task")?.innerText.includes("Working"));
+    assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "Keep this thought");
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op.startsWith("task-")).map(a => [a.op, a.taskId])), [["task-resume", "failed-task"]]);
+    await load("failed-goal,material-light");
+    await click('.activity-rail [aria-label^="Inbox"]');
+    await find(".inbox-row");
+    const inbox = await read(() => document.querySelector(".inbox").innerText);
+    assert.match(inbox, /Needs attention/i);
+    assert.doesNotMatch(inbox, /Waiting for your answer|channel/i);
+    await click(".inbox-actions button:last-of-type");
+    await until(() => window.actions.some(a => a.op === "task-resume" && a.taskId === "failed-task"));
+    await load("failed-goal,adwaita-light");
+    await click(".chat-task-question .chat-task-controls button:last-child");
+    await find('[role="tab"][aria-selected="true"]');
+    assert.equal(await read(() => document.querySelector('[role="dialog"] [role="tab"][aria-selected="true"]')?.textContent), "Model");
+    await load("failed-goal,fluent-dark");
+    await click(".chat-task-summary");
+    await find(".task-room .run-failure");
+    await click('[aria-label="Open the whole conversation"]');
+    await find(".message-event .run-failure");
+    assert.doesNotMatch(await read(() => document.querySelector(".reading-thread").innerText), /Private orchestration prompt|channel/);
+    await load("watch-report,lithic-light");
+    await find('[aria-label="Open Menu screenshot in browser at github.com"]');
+    assert.ok(await read(() => !document.querySelector('.reading-thread img[src^="https://github.com"]')), "attachments load only when opened");
+    assert.doesNotMatch(await read(() => document.querySelector(".reading-thread").innerText), /Untrusted event payload/);
+    assert.doesNotMatch(await read(() => document.querySelector(".bot-sidebar-copy").innerText), /https:|\]\(/);
+    await picture("watch-report");
+    await click('[aria-label="Open Menu screenshot in browser at github.com"]');
+    await find(".visual-owner");
+    assert.ok(await read(() => window.actions.some(a => a.op === "visual-browser-action" && a.scope === "bot-bot-thread" &&
+      a.action === "new" && a.url === "https://github.com/user-attachments/assets/da7f4b34-da9c-4b14-9805-b807a34684af")));
+  }
+
   async function nativeGoal() {
     await load("omp");
     await read(() => {
@@ -1452,6 +1545,7 @@ async function check(capture) {
   await firstDraft();
   await customBot();
   await firstGoal();
+  await interruptedGoal();
   await selectionMotion();
   await nativeGoal();
   await firstProvider();

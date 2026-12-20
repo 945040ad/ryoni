@@ -1,5 +1,6 @@
 import { connectorProviders, type ConnectorConfig } from "../../desktop/src/bot-connectors-api";
 import { githubRequest } from "./source-control";
+import type { HostTool } from "./chat/host-tools";
 import { connectChannel, readChannelEvents } from "./bot-channel-sources";
 
 type Row = Record<string, unknown>;
@@ -13,10 +14,16 @@ export interface ConnectorEvent {
   body: Record<string, unknown>;
 }
 
-export function connectorEvents(config: Pick<ConnectorConfig, "provider" | "events">) {
+export function connectorEvents(config: Pick<ConnectorConfig, "provider" | "events" | "watchMinutes">) {
   const allowed = connectorProviders[config.provider].events.map(([value]) => value) as readonly string[];
   if (!Array.isArray(config.events) || !config.events.length || config.events.some(event => !allowed.includes(event))) {
     throw new Error("Select at least one event to handle.");
+  }
+  if (config.watchMinutes !== undefined) {
+    if (config.provider !== "github" || config.events.some(event => !["IssuesEvent", "PullRequestEvent"].includes(event)))
+      throw new Error("A GitHub watch can check issues and pull requests only.");
+    if (!Number.isInteger(config.watchMinutes) || config.watchMinutes < 1 || config.watchMinutes > 1440)
+      throw new Error("Choose an interval from 1 to 1,440 minutes.");
   }
   return [...new Set(config.events)];
 }
@@ -88,11 +95,79 @@ export async function connectSource(config: ConnectorConfig, token: string) {
   }
 }
 
+const attachmentUrl = /https:\/\/(?:github\.com\/user-attachments\/assets\/|user-images\.githubusercontent\.com\/)[\w./-]+/gi;
+
+// The provider may leave out an attachment in a summary. Preserve links from
+// this lookup only, without repeating those the model already included.
+export function withGitHubAttachments(answer: string, evidence?: Row) {
+  if (!evidence || !answer.trim() || /^(?:\*\*)?QUESTION\s*:/i.test(answer.trimStart())) return answer;
+  const linked = new Set(answer.match(attachmentUrl));
+  const lines = [];
+  for (const item of evidence.items ? rows(evidence.items) : [evidence]) {
+    if (!Number.isSafeInteger(item.number) || !Array.isArray(item.attachments)) continue;
+    const links = item.attachments.flatMap((url, index) => {
+      if (typeof url !== "string" || url.match(attachmentUrl)?.[0] !== url || linked.has(url)) return [];
+      linked.add(url);
+      return [`[Screenshot ${index + 1}](${url})`];
+    });
+    if (links.length) lines.push(`#${item.number} · ${links.join(" · ")}`);
+  }
+  return [answer, ...lines].join("\n\n");
+}
+
+// Use creation time and the repository's item numbers. Comments, edits and
+// reopens must not re-deliver work that has already been reported.
+async function readGitHubWatch(config: ConnectorConfig, since: number, signal?: AbortSignal) {
+  const events: ConnectorEvent[] = [];
+  for (let page = 1; page <= 10; page++) {
+    signal?.throwIfAborted();
+    const data = await githubRequest(`repos/${config.target}/issues?state=open&sort=created&direction=desc&per_page=100&page=${page}`);
+    signal?.throwIfAborted();
+    if (!Array.isArray(data)) throw new Error("GitHub returned an incomplete list of open items.");
+    for (const item of rows(data)) {
+      const at = Date.parse(text(item.created_at));
+      if (at < since) return events;
+      const pull = !!item.pull_request;
+      if (!config.events.includes(pull ? "PullRequestEvent" : "IssuesEvent")) continue;
+      if (!Number.isSafeInteger(item.number) || !Number.isFinite(at)) throw new Error("GitHub returned an incomplete item.");
+      const id = String(item.number), title = text(item.title, 240), body = text(item.body, 65_536);
+      const attachments = [...new Set(body.match(attachmentUrl))]
+        .slice(0, 5).filter(url => url.length <= 300);
+      events.push({ id, at, title: `#${id} · ${title}`, body: {
+        type: pull ? "pull request" : "issue", number: item.number, title, author: text(row(item.user).login, 80),
+        url: `https://github.com/${config.target}/${pull ? "pull" : "issues"}/${id}`, attachments, description: body.slice(0, 2500),
+      } });
+    }
+    if (data.length < 100) return events;
+  }
+  throw new Error("More than 1,000 items may be new. Review the repository before restarting this watch.");
+}
+
+/** A one-time, read-only snapshot. The owner chose the repository in the bot's
+ * purpose. Neither the model nor repository text can redirect this tool. */
+export function githubOpenTool(config: ConnectorConfig, onRead: (data: Row) => void): HostTool {
+  const repository = connectorTarget(config);
+  return {
+    name: "ryoni_github_open", label: "Check open issues and pull requests",
+    description: `Read current open counts and recent items for ${repository} from GitHub. This does not start a watch.`,
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    async run(_, signal) {
+      const events = await readGitHubWatch({ ...config, target: repository, events: ["IssuesEvent", "PullRequestEvent"] }, 0, signal);
+      const issues = events.filter(event => event.body.type === "issue").length;
+      const items = events.slice(0, 10).map(event => ({ ...event.body, description: text(event.body.description, 700) }));
+      onRead({ items });
+      return JSON.stringify({ repository, checkedAt: new Date().toISOString(), counts: { issues, pullRequests: events.length - issues },
+        omitted: events.length - items.length, items });
+    },
+  };
+}
+
 export async function readConnectorEvents(config: ConnectorConfig, token: string, identity: string, since: number): Promise<ConnectorEvent[]> {
   switch (config.provider) {
     case "webhook": case "gmail-inbox": case "calendar-events": return [];
     case "discord": case "telegram": case "lark": return readChannelEvents(config.provider, config.target, token, identity, config.events.includes("message"), since);
     case "github": {
+      if (config.watchMinutes) return readGitHubWatch(config, since);
       const data = await githubRequest(`repos/${config.target}/events?per_page=100`);
       return rows(data).filter(event => config.events.includes(text(event.type))).map(event => {
         const payload = row(event.payload), issue = row(payload.issue ?? payload.pull_request), comment = row(payload.comment ?? payload.review);

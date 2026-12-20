@@ -8,7 +8,7 @@ import { deskHeights, deskKey, layoutCanvas, routePath, type DeskSize, type Poin
 import { askedFor, plain, taskAt, taskGroup, taskHolder, taskLine } from "../lib/task-view";
 import { useCamera } from "../lib/use-camera";
 import { controllerBotId, type Bot, type Task, type Workspace } from "../model";
-import { isFlow, partsOf, type FlowTask, type TaskLive } from "../task-flow-api";
+import { flowFailed, isFlow, partsOf, type FlowTask, type TaskLive } from "../task-flow-api";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { useSettled } from "./conversation-approval";
@@ -40,7 +40,8 @@ function readDesk(ws: Workspace, bot: Bot, active: string[], live: Record<string
   const fresh = groups.filter(row => row.task.flow?.fresh).map(row => row.task).sort((a, b) => taskAt(b) - taskAt(a))[0];
   const waiting = groups.filter(row => row.group === "next").length;
   const job = approval ? tasks.find(task => task.running?.threadId === approval.origin.id) : asking ?? working;
-  if (approval || asking) return { bot, size: "ask", job, approval, waiting, live: job && live[job.id], line: job ? taskLine(ws, job, live[job.id], approvals) : "", state: "Needs you" };
+  if (approval || asking) return { bot, size: "ask", job, approval, waiting, live: job && live[job.id], line: job ? taskLine(ws, job, live[job.id], approvals) : "",
+    state: !approval && job?.flow && flowFailed(job.flow) ? "Run failed" : "Needs you" };
   if (working) return { bot, size: "open", job: working, waiting, since: live[working.id]?.startedAt ?? working.running?.at, live: live[working.id], line: taskLine(ws, working, live[working.id]), state: "Working" };
   if (threads.some(thread => active.includes(thread.id)) || ws.teams?.some(team => team.current?.botId === bot.id)) return { bot, size: "idle", waiting, line: "Replying in a chat", state: "Working" };
   if (fresh) return { bot, size: "open", job: fresh, waiting, line: taskLine(ws, fresh), state: "Finished" };

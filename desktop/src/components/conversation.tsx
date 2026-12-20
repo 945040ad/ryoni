@@ -4,6 +4,9 @@ import { useSpeech } from "./read-aloud";
 import { MessageTimeline } from "./message-timeline";
 import { ryoniChatLink } from "../chat-links-api";
 import { useChatTasks } from "./chat-tasks";
+import { RunFailure } from "./run-failure";
+import { githubWatchFor } from "../bot-connectors-api";
+import { GitHubWatch } from "./bot-connectors";
 import { PromptActions, PromptText, ReplyActions } from "./prompt-actions";
 import { isChatMedia, SentChatImages, useChatImages } from "./chat-images";
 import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-input";
@@ -146,6 +149,8 @@ export function Conversation(props: Props) {
   const currentThread = useRef("");
   const [atBottom, setAtBottom] = useState(true);
   const messages = thread?.messages;
+  const assignment = thread && tasks.find(item => item.flow && item.threadId === thread.id);
+  const watch = thread?.title === "Home Chat" && bot.id !== controllerBotId && githubWatchFor(bot.purpose);
   const last = messages?.at(-1);
   const speech = useSpeech();
   const microphone = useVoicePreferences();
@@ -340,14 +345,27 @@ export function Conversation(props: Props) {
   }
 
   function renderMessage(message: OmpTranscriptMessage, asked?: OmpTranscriptMessage) {
-    const task = tasks.find(item => item.id === message.taskId);
+    const task = message.taskId ? tasks.find(item => item.id === message.taskId) : message.role === "event" ? assignment : undefined;
     const madeTask = tasks.some(item => item.messageId === message.id);
+    if (message.role === "user" && message.source === "connector") return (
+      <details className="connector-source" id={`message-${message.id}`}>
+        <summary>{thread?.title || "Connector"} · View source</summary>
+        <code>{message.text}</code>
+      </details>
+    );
+    if (message.role === "user" && message.source === "agent" && assignment) return (
+      <div className="message-event" id={`message-${message.id}`}>
+        <span>{assignment.flow?.goal ? "Goal" : "Assignment"} · {assignment.title}</span>
+        <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(assignment)}>View task</Button>
+      </div>
+    );
     if (message.role === "event") return (
       <div id={`message-${message.id}`}>
         {!!message.activity?.length && <div className="message-event-activity"><OmpActivityGroup items={message.activity} /></div>}
         <div className="message-event" data-failed={message.failed || undefined}>
           {message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
-          <span>{message.failed && message.run && <strong>{message.run === "connector" ? "Connector run failed. " : message.run === "scheduled" ? "Scheduled run failed. " : "Task run failed. "}</strong>}{message.text}</span>
+          {message.failed ? <div>{message.run && <strong>{message.run === "connector" ? "Connector run failed" : message.run === "scheduled" ? "Scheduled run failed" : "Task run failed"}</strong>}
+            <RunFailure text={message.text} /></div> : <span>{message.text}</span>}
           {task && <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(task)}>View task</Button>}
         </div>
       </div>
@@ -401,7 +419,7 @@ export function Conversation(props: Props) {
   const showAssignment = !messages?.length && !waiting && !!sourceChat && tasks.some(task => task.flow?.sourceChat === sourceChat && !task.flow.hiddenFromChat);
   const { assignments, replyBox } = useChatTasks({
     call, sourceChat, tasks, roster: props.roster, inline: showAssignment, approvals: props.taskApprovals,
-    live: props.taskLive, open: props.onTask, draft: draft.value, quote: appendToDraft,
+    live: props.taskLive, open: props.onTask, configure: profile => props.configureWorker(profile, "model"), draft: draft.value, quote: appendToDraft,
     autoReply: !hasDraft && !waiting && !asked && !dictating && !imageDraft.busy,
     returnToChat: () => composer.current?.focus(),
   });
@@ -445,6 +463,7 @@ export function Conversation(props: Props) {
                 </div>}
             </div>
           )}
+          {watch && <GitHubWatch key={bot.id + watch.target} botId={bot.id} paused={bot.paused} call={call} suggestion={watch} />}
           {waiting && (hasLiveOutput
             ? <OmpLiveResponse output={waiting} name={bot.name} mark={<BotPortrait character={character} working />} />
             : <article className="bot-message bot-reply-pending" aria-label={`${bot.name} is preparing a reply`}>

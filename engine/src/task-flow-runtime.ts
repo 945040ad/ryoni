@@ -1,5 +1,5 @@
 import { controllerBotId, newThread, type Workspace } from "../../desktop/src/model";
-import { isFlow, partsOf, stageLabels, type FlowTask, type TaskFlowRequest, type WorkspacePulse } from "../../desktop/src/task-flow-api";
+import { failureSummary, flowFailed, flowStatus, isFlow, partsOf, type FlowTask, type TaskFlowRequest, type WorkspacePulse } from "../../desktop/src/task-flow-api";
 import { assignmentFields, assignWorker } from "./bot-automation";
 import { agentReply } from "./agent";
 import { openBotHome } from "./bot-home";
@@ -180,7 +180,12 @@ export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, o
       const name = (id: string) => ws.bots.find(bot => bot.id === id)?.name ?? "Former bot";
       const { ownerQuestion, ...from } = origin();
       const source = flow.assignmentSource(ws, from);
-      const row = (task: FlowTask) => ({ inThisChat: !!source.sourceChat && task.flow.sourceChat === source.sourceChat, taskId: task.id, title: task.title, bot: task.botId === controllerBotId ? undefined : name(task.botId), stage: stageLabels[task.flow.stage], question: task.flow.stage === "ask" ? task.flow.question : undefined });
+      const row = (task: FlowTask) => ({
+        inThisChat: !!source.sourceChat && task.flow.sourceChat === source.sourceChat, taskId: task.id, title: task.title,
+        bot: task.botId === controllerBotId ? undefined : name(task.botId), stage: flowStatus(task.flow),
+        question: task.flow.stage === "ask" && flow.needsAnswer(task) ? task.flow.question : undefined,
+        failure: flowFailed(task.flow) ? failureSummary(task.flow.question) : undefined,
+      });
       if (input.action === "list") return JSON.stringify(ws.tasks.filter(isFlow).filter(task =>
         !task.flow.parentId && (input.scope !== "chat" || !!source.sourceChat && task.flow.sourceChat === source.sourceChat)).slice(-40).reverse().map(row));
       const approve = (target: string, detail: string) => approveConversationAction({ action: "assign", target, detail, origin: from }, signal);

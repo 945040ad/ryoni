@@ -9,7 +9,7 @@ export type TaskStage = keyof typeof stageLabels;
 
 export interface TaskNote {
   at: number;
-  kind: "created" | "assigned" | "hired" | "split" | "started" | "reported" | "returned" | "accepted" | "asked" | "answered" | "stopped" | "failed";
+  kind: "created" | "assigned" | "hired" | "split" | "started" | "reported" | "returned" | "accepted" | "asked" | "answered" | "resumed" | "stopped" | "failed";
   botId?: string;
   text?: string;
 }
@@ -58,6 +58,18 @@ export interface WorkspacePulse { revision: number; active: string[]; approvals:
 
 export type FlowTask = Task & { flow: TaskFlow };
 export const isFlow = (task: Task): task is FlowTask => !!task.flow;
+
+// Older workspaces also store failures in the question field. The last event
+// tells us whether the owner actually owes the bot an answer.
+export const flowFailed = (flow: TaskFlow) => flow.stage === "ask" && flow.log.at(-1)?.kind === "failed";
+export const flowStatus = (flow: TaskFlow) => flowFailed(flow) ? "Run failed" : stageLabels[flow.stage];
+
+export function failureSummary(text = "") {
+  if (/tool call validation failed|tool_use_failed|which was not in request\.tools/i.test(text))
+    return "The model sent an invalid tool request. Try again or choose another model.";
+  return text.trim() || "The bot couldn’t finish this step. Try again.";
+}
+
 /** A finished result stays available until the owner dismisses it. */
 export function chatGoal(tasks: Task[], sourceChat?: string) {
   if (!sourceChat) return;

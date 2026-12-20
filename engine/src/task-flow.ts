@@ -5,7 +5,7 @@ import type { ConversationApproval } from "../../desktop/src/conversation-tools-
 import { nextCharacters } from "../../desktop/src/bot-characters";
 import { parseRyoniChatLink, ryoniChatLink } from "../../desktop/src/chat-links-api";
 import { chatMessageLimit, controllerBotId, newBot, newTask, newThread, replaceById, type Bot, type Task, type TaskStatus, type Workspace } from "../../desktop/src/model";
-import { isFlow, partsOf, type FlowTask, type TaskFlow, type TaskNote, type TaskStage } from "../../desktop/src/task-flow-api";
+import { flowFailed, isFlow, partsOf, type FlowTask, type TaskFlow, type TaskNote, type TaskStage } from "../../desktop/src/task-flow-api";
 import { OmpError } from "./harness/omp/client";
 import { maskSecrets, secretLike } from "./secret-mask";
 import { structured } from "./team-goals";
@@ -67,7 +67,7 @@ export function taskContext(ws: Workspace, sourceChat: string) {
   const tasks = ws.tasks.filter(isFlow).filter(task => task.flow.sourceChat === sourceChat &&
     !task.flow.hiddenFromChat && /^[a-z0-9_-]{1,90}$/i.test(task.id)).slice(-5).reverse();
   if (!tasks.length) return;
-  const rows = tasks.map(task => `${task.flow.goal ? "goal" : "task"} ${task.id} (${task.flow.stage})`);
+  const rows = tasks.map(task => `${task.flow.goal ? "goal" : "task"} ${task.id} (${flowFailed(task.flow) ? "failed" : task.flow.stage})`);
   return `Ryoni work linked to this conversation, newest first: ${rows.join(", ")}. For a follow-up use ryoni_tasks action read with the relevant taskId. If asked what the bot found, answer from that report alone. Only inspect files, unrelated chats or run tools for independent verification if asked. Keep IDs private unless requested.`;
 }
 
@@ -388,7 +388,7 @@ export function resumeFlow(ws: Workspace, taskId: string): Workspace {
   if (parent && isFlow(parent) && parent.flow.stage === "held") parts.push(parent);
   return put(ws, ...[task, ...parts].map(row => needsAnswer(row) ? moveFlow(row, "ask")
     : moveFlow(row, resumeStage(ws, row), { ...settledDecision(row), tries: row.flow.reviewReceipt !== undefined ? row.flow.tries : 0, fresh: undefined },
-      { kind: "answered", text: "Carry on." })));
+      { kind: "resumed" })));
 }
 
 /** The owner hands it to another bot, by dragging it there or from the task page. */

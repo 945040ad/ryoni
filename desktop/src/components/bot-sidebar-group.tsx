@@ -8,6 +8,7 @@ import type { ComposerMentionOption } from "../composer-mentions-api";
 import { addContext, startContextDrag } from "../lib/context-drag";
 import { draftForPreview } from "../chat-recovery";
 import { plain, taskGroup } from "../lib/task-view";
+import { flowFailed } from "../task-flow-api";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { controllerBotId, type Bot, type Thread, type Workspace } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -37,7 +38,7 @@ function recentMessage(thread?: Thread) {
   if (!thread) return;
   for (let i = thread.messages.length - 1; i >= 0; i--) {
     const message = thread.messages[i];
-    if (message.role !== "event" && !message.preview) return message;
+    if (message.role !== "event" && !message.source && !message.preview) return message;
   }
 }
 
@@ -71,7 +72,8 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
       ?? threads.find(item => item.id === workspace.selectedThreads[bot.id]) ?? threads[0];
     const recent = recentMessage(current);
     const draft = current && draftForPreview("bot-" + current.id, current.draft);
-    const snippet = plain((draft || recent?.text || "").slice(0, 300).split(/^(?:`{3,}|~{3,})/m)[0]);
+    const first = (draft || recent?.text || "").slice(0, 300).split(/^(?:`{3,}|~{3,})/m)[0];
+    const snippet = plain(first.replace(/!?\[([^\]]*)\]\(https?:\/\/[^)]*(?:\)|$)/g, "$1"));
     const status = approval ? "Needs you" : running ? "Working" : bot.paused ? "Paused" : draft ? "Draft" : "";
     const preview = approval?.action === "remember" ? "Review a memory note" : approval?.target && approval.target !== bot.name ? approval.target : snippet || bot.jobTitle || (bot.id === controllerBotId ? "Coordinate work across bots" : bot.purpose || "New bot");
     return { bot, threads, current, recent, status, preview, running, review: !approval && review };
@@ -109,7 +111,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
               aria-label={`New chat with ${bot.name}`} onClick={() => newChat(bot)}><SquarePen /></Button>
           </div>
           {review && <button className="bot-sidebar-review" type="button" onClick={() => openTask(review)}>
-            Needs you <span>{review.title}</span><ChevronRight size={12} />
+            {review.flow && flowFailed(review.flow) ? "Run failed" : "Needs you"} <span>{review.title}</span><ChevronRight size={12} />
           </button>}
           {threads.length > 1 && <div className="bot-sidebar-threads">
             <button className="bot-sidebar-more" type="button" aria-expanded={all}

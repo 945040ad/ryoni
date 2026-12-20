@@ -6,7 +6,7 @@ import { playSound, type AlertSound } from "./lib/alert-sounds";
 import { displayOmpTitle } from "./chat/chat-api";
 import type { OmpThreadActivity } from "./chat/thread-state";
 import { taskSource } from "./lib/task-view";
-import { isFlow } from "./task-flow-api";
+import { failureSummary, flowFailed, isFlow } from "./task-flow-api";
 import type { Task, Workspace } from "./model";
 
 export type AlertMode = "off" | "notifications" | "sound" | "both";
@@ -63,7 +63,8 @@ export function useNotifications({ workspace, active, viewing, approvals, call, 
         if (source) window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: source }));
         else openOne(task);
       };
-      if (stage === "ask") alert(chat, "attention", `${task.title} needs you`, question ?? "", open);
+      if (flowFailed(task.flow)) alert(chat, "attention", `Run failed · ${task.title}`, failureSummary(question), open);
+      else if (stage === "ask") alert(chat, "attention", `${task.title} needs you`, question ?? "", open);
       else alert(chat, "finished", "Task finished", task.title, open);
     }
   }, [workspace.tasks]);

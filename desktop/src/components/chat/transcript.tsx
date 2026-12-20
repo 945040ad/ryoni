@@ -286,11 +286,19 @@ const markdownComponents: Components = {
   },
 };
 
+// GitHub descriptions often use image syntax. Keep attachments available
+// without fetching third-party content just because the owner opened a chat.
+function ChatMedia({ src, alt }: { src?: string; alt?: string }) {
+  if (src && /^https:\/\/(?:github\.com\/user-attachments\/assets\/|user-images\.githubusercontent\.com\/)/i.test(src))
+    return <MessageLink href={src}>{alt || "GitHub attachment"}</MessageLink>;
+  return <AnswerMedia src={src} alt={alt} />;
+}
+
 export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink }: { text: string; image?: Components["img"];
   documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void } }) {
   const context = useContext(ShownContext);
   const media = !image && !!context;
-  if (media) image = AnswerMedia;
+  if (media) image = ChatMedia;
   if (!text.trim()) return null;
   const components: Components = { ...markdownComponents, ...(image && { img: image }), ...(documentLink && {
     a: (props: { href?: string; children?: ReactNode }) => {
