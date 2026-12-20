@@ -6,7 +6,7 @@ export interface ConversationApproval {
   id: string;
   vault?: boolean;
   projectTool?: ProjectTool & { method: string; endpoint: string; header: string; arguments?: string };
-  action: "vault" | "team" | "configure" | "read" | "create" | "rename" | "draft" | "send" | "settle" | "snooze" | "wake" | "schedule" | "hire" | "assign" | "tool" | "connector-access" | "ryoport" | "ryoport-view" | "ryoku-desktop" | "doctor" | "show" | "secret" | "remember";
+  action: "vault" | "team" | "configure" | "read" | "create" | "rename" | "draft" | "send" | "settle" | "snooze" | "wake" | "schedule" | "hire" | "assign" | "answer" | "tool" | "connector-access" | "ryoport" | "ryoport-view" | "ryoku-desktop" | "doctor" | "show" | "secret" | "remember";
   directOnly?: boolean;
   origin: { id: string; title: string; kind: "project" | "bot"; fullAccess?: boolean };
   target: string;

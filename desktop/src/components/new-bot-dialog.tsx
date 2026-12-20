@@ -13,36 +13,42 @@ import { modelLabel } from "../harness/pool-api";
 import { ModelFields, OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
 import "./bot-editor.css";
 
-type Starter = Pick<Bot, "name" | "character" | "jobTitle" | "purpose" | "instructions"> & { first: string };
+type Starter = Pick<Bot, "name" | "character" | "jobTitle" | "purpose" | "instructions"> & { first: string; question?: string };
 const starters: Starter[] = [
   { name: "Sora", character: "rocket", jobTitle: "Code reviewer",
     purpose: "Catch regressions and suggest focused tests for a change.",
     instructions: "Ask for the diff or relevant code. Start with reproducible problems, cite the file and line when known and give a regression test. Distinguish review from tests you actually ran.",
-    first: "Review a change with me. Ask for the diff and what I expect it to do." },
+    first: "Review a change with me. Ask for the diff and what I expect it to do.",
+    question: "Which change should I review, and what should it do? Paste the diff or point me to the files." },
   { name: "Kiko", character: "sprout", jobTitle: "Daily planner",
     purpose: "Turn a busy day into a short, realistic plan.",
     instructions: "Ask about hard deadlines, time available and energy. Pick three priorities, make room for breaks and call out what can wait. Confirm before scheduling anything.",
-    first: "Help me plan today. Ask me about my priorities and how much time I have." },
+    first: "Help me plan today. Ask me about my priorities and how much time I have.",
+    question: "What are your priorities today, and how much time do you have?" },
   { name: "Haru", character: "magnifier", jobTitle: "Research partner",
     purpose: "Compare options and trace claims back to their sources.",
     instructions: "Clarify the decision and criteria. Use sources supplied or available tools, attribute claims, flag gaps and give a recommendation with tradeoffs. Never invent citations.",
-    first: "I need to compare two options. Ask me what they are and what matters most." },
+    first: "I need to compare two options. Ask me what they are and what matters most.",
+    question: "Which two options are you considering, and what matters most to you?" },
   { name: "Momo", character: "chat", jobTitle: "Writing editor",
     purpose: "Polish a draft while keeping it in your voice.",
     instructions: "Ask for the audience, intent and draft. Preserve the author’s tone and facts. Return one clean revision and briefly explain the most important edit.",
-    first: "Help me rewrite a message. Ask who it’s for and what I want them to do." },
+    first: "Help me rewrite a message. Ask who it’s for and what I want them to do.",
+    question: "Paste the message you’d like to revise. Who’s it for, and what do you want them to do?" },
   { name: "Ren", character: "book", jobTitle: "Learning coach",
     purpose: "Explain a tricky subject and check what clicked.",
     instructions: "Start from the learner’s current knowledge. Use one worked example and one short exercise at a time. Wait for their attempt before explaining the solution.",
-    first: "Let’s learn something together. Ask what I’m studying and what’s confusing me." },
+    first: "Let’s learn something together. Ask what I’m studying and what’s confusing me.",
+    question: "What are you studying, and which part is giving you trouble?" },
   { name: "Yuki", character: "shield", jobTitle: "Release tester",
     purpose: "Build a test plan around the paths users care about.",
     instructions: "Ask for the release scope and supported environments. Prioritize common journeys and risky changes. Give steps, expected results and stop conditions. Label untested cases.",
-    first: "Help me plan a release check. Ask about the biggest change and who it affects." },
+    first: "Help me plan a release check. Ask about the biggest change and who it affects.",
+    question: "What’s the biggest change in this release, and who will it affect?" },
 ];
 
-type Setup = { profile: Bot; first: string; start?: boolean };
-type Props = { bot: Bot; roster: Bot[]; inherited: ModelSelection; call: EngineCall; firstDraft?: string; scheduling?: boolean; close: () => void; save: (bot: Bot, first: string, start?: boolean) => void };
+type Setup = { profile: Bot; first: string; start?: boolean; question?: string };
+type Props = { bot: Bot; roster: Bot[]; inherited: ModelSelection; call: EngineCall; firstDraft?: string; scheduling?: boolean; close: () => void; save: (bot: Bot, first: string, start?: boolean, question?: string) => void };
 
 export function NewBotDialog({ bot, roster, inherited, call, firstDraft, scheduling, close, save }: Props) {
   const [roles] = useState(() => {
@@ -65,13 +71,13 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
   const character = characterOf(draft);
   const duplicate = roster.some(item => item.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
   const resolved = useResolvedBotModel(call, draft, inherited, undefined, !!setup && !showModel);
-  function choose({ first, ...role }: Starter) {
+  function choose({ first, question, ...role }: Starter) {
     const key = role.jobTitle || "custom";
     const names = new Set(roster.map(item => item.name.trim().toLowerCase()));
     let name = role.name;
     for (let n = 2; name && names.has(name.toLowerCase()); n++) name = role.name + " " + n;
     const prior = drafts[key];
-    const entry = prior ?? { profile: { ...bot, ...role, name }, first: firstDraft ?? first };
+    const entry = prior ?? { profile: { ...bot, ...role, name }, first: firstDraft ?? first, question: firstDraft === undefined ? question : undefined };
     setDrafts({ ...drafts, [key]: key === "custom" ? { ...entry, profile: { ...entry.profile, purpose: purpose.trim() } } : entry });
     setSelected(key);
     setShowModel(false);
@@ -81,13 +87,13 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
   function patch(value: Partial<Bot>, first = setup.first, start = setup.start) {
     edited.current = true;
     if (selected === "custom" && value.purpose !== undefined) setPurpose(value.purpose);
-    setDrafts({ ...drafts, [selected]: { profile: { ...draft, ...value }, first, start } });
+    setDrafts({ ...drafts, [selected]: { profile: { ...draft, ...value }, first, start, question: first === setup.first ? setup.question : undefined } });
   }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!draft.name.trim() || duplicate || (setup.start && !setup.first.trim())) { name.current?.focus(); return; }
     save({ ...draft, name: draft.name.trim(), jobTitle: draft.jobTitle?.trim(), purpose: draft.purpose.trim(),
-      instructions: draft.instructions.trim(), character }, setup.first.trim(), setup.start);
+      instructions: draft.instructions.trim(), character }, setup.first.trim(), setup.start, setup.start ? setup.question : undefined);
   }
 
   if (confirm) return <Overlay open title="Discard this bot setup?" close={() => setConfirm(false)}
@@ -147,7 +153,7 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
       </label>
         <label className="bot-start-now"><input type="checkbox" checked={!!setup.start}
           onChange={event => patch({}, setup.first, event.target.checked)} />
-          <span>Start work immediately<small>{setup.start ? "Ryoni will monitor this goal and bring the result back here." : "Leave off to review the draft in chat first."}</small></span></label></div>}
+          <span>Start work immediately<small>{setup.start ? setup.question ? "Your bot will ask for the details in chat before it starts." : "Follow progress and get the reviewed result in chat." : "Leave off to review the draft in chat first."}</small></span></label></div>}
       <div className="create-bot-model">
         <div><CpuIcon size={15} /><span>Model</span><small>{resolved.model?.name || (draft.provider === "auto" ? modelLabel(inherited.provider, inherited.model) : modelLabel(draft.provider, resolved.model?.id ?? draft.model)) ||
           (resolved.loading ? "Checking available models…" : "Choose a model before sending")}</small>

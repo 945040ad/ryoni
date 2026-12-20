@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { openTeamRuntime, toolReceipt } from "./team-runtime";
 import { openTaskFlow, questionTool, taskTool } from "./task-flow-runtime";
 import { ryoniChatLink } from "../../desktop/src/chat-links-api";
-import { assignmentSource, moveFlow, taskContext } from "./task-flow";
+import { assignmentSource, moveFlow, openingChoice, taskContext } from "./task-flow";
 import { withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatGoal } from "../../desktop/src/task-flow-api";
 import { harnessOf } from "./harness/chat-state";
@@ -287,6 +287,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const secrets = direct && !manager && profile.permission !== "read-only";
       const turnOrigin = { kind: "bot" as const, id: origin.id, botId: bot.id, title: `${bot.name} › ${origin.title}`,
         fullAccess: direct && (!work || handed) && (origin.permission ?? bot.permission) === "full" };
+      const assignmentOrigin = () => ({ ...turnOrigin, ownerQuestion: ownerChat ? openingChoice(text) : undefined });
       const connectorTarget = { kind: "bot" as const, id: bot.id };
       const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
         const { workspace } = store.read();
@@ -306,8 +307,8 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         showTool(() => ({ ...turnOrigin, cwd })),
         ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
-        ...(pause ? [questionTool(text => { question ??= text; pause.abort(); })] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, flows.tick)),
-        ...(direct && !handed ? [taskTool(store, flows, () => turnOrigin)] : []),
+        ...(pause ? [questionTool(text => { question ??= text; pause.abort(); })] : botAutomationTools(store, assignmentOrigin, manager ? id => workers.add(id) : undefined, flows.tick)),
+        ...(direct && !handed ? [taskTool(store, flows, assignmentOrigin)] : []),
         ...(ownerChat && !manager ? [workerWorkspaceTool(store)] : []),
         ...(manager && direct ? [teamTool(store, turnOrigin)] : []),
         ...(direct && !manager ? botApps.tools(connectorTarget, () => turnOrigin) : []),
@@ -473,14 +474,14 @@ const conversationEnvironment = {
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
 exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
-  ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt.`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }) => [
+  ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt. Put an owner decision needed before work in question.`
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
-  ...botAutomationTools(store, () => localOrigin(getChat()), undefined, flows.tick),
+  ...botAutomationTools(store, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()) }), undefined, flows.tick),
   teamTool(store, localOrigin(getChat())),
-  taskTool(store, flows, () => localOrigin(getChat())),
+  taskTool(store, flows, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()) })),
   ...conversationTools(conversationEnvironment, () => {
     const chat = getChat();
     return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };

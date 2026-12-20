@@ -5,7 +5,7 @@ import { newBot, newTask, ryoniAuto, type Workspace } from "../desktop/src/model
 import { taskSource, withBotActivity } from "../desktop/src/lib/task-view";
 import { partsOf } from "../desktop/src/task-flow-api";
 import { OmpError } from "./src/harness/omp/client";
-import { decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
+import { assignPrompt, openingChoice, decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
 
 import { initialWorkspace as freshWorkspace, normalizeWorkspace } from "../desktop/src/fixtures";
 
@@ -215,6 +215,47 @@ test("weak work goes back twice, then the owner decides", () => {
   assert.equal(flowTask(next, id).status, "review");
   next = answerFlow(next, id, "Leave it unsorted.");
   assert.deepEqual([stage(next, id), flowTask(next, id).flow.tries, flowTask(next, id).flow.answer], ["ready", 0, "Leave it unsorted."]);
+});
+
+test("a decision requested before work survives a stop, reload and resume, even with Full access", () => {
+  const { workspace, result } = createFlow(base, { text: "Save my selection.", botId: first.id, question: "Which folder should I use?" });
+  const waiting = flowTask(workspace, result);
+  assert.equal(waiting.flow.stage, "ask");
+  assert.equal(waiting.flow.log.at(-1)?.kind, "asked");
+  assert.deepEqual(dueSteps(workspace, none), []);
+  assert.equal(stage(resumeFlow(workspace, result), result), "ask");
+  const stopped = stopFlow(workspace, result);
+  assert.equal(stage(stopped, result), "held");
+  const restored = resumeFlow(structuredClone(stopped), result);
+  assert.equal(stage(restored, result), "ask");
+  assert.deepEqual(dueSteps(restored, none), []);
+  assert.throws(() => assignFlow(restored, result, second.id), /answer/i);
+  const next = answerFlow(restored, result, "Use the docs folder.");
+  assert.deepEqual(dueSteps(next, none), [{ taskId: result, kind: "work" }]);
+  assert.match(workPrompt(next, flowTask(next, result)), /Which folder.*\n.*docs folder/);
+  assert.match(checkPrompt(flowTask(next, result)), /Which folder.*\n.*docs folder/);
+  for (const stopped of [stopFlow(next, result), applyReport(start(next, result), result, { failed: true, text: "Connection lost." })]) {
+    const retry = resumeFlow(stopped, result);
+    assert.match(workPrompt(retry, flowTask(retry, result)), /Which folder.*\n.*docs folder/, "retry keeps the settled answer");
+  }
+});
+
+test("only a clear opening choice holds the job before Controller assigns it", () => {
+  const request = "Start the first job. The job is to ask me to choose either pine or plum, then write my choice to a file.";
+  assert.equal(openingChoice(request), "Please choose either pine or plum.");
+  for (const other of ["Choose a bot.", "Please choose pine or plum.", "Don't ask me to choose pine or plum.",
+    "Do not ask me to choose pine or plum.", "Ask me to choose pine or plum if the config is missing.",
+    "If you get stuck, ask me to choose pine or plum.", 'Translate "ask me to choose red or blue" into Japanese.']) {
+    assert.equal(openingChoice(other), undefined, other);
+  }
+  const { ws, id } = create(request);
+  assert.deepEqual(dueSteps(ws, none), []);
+  const next = answerFlow(ws, id, "plum");
+  assert.equal(stage(next, id), "assign");
+  assert.equal(flowTask(next, id).flow.request, request, "the original goal bubble stays unchanged");
+  assert.match(assignPrompt(next, flowTask(next, id)), /Owner's answer: "plum"/);
+  const routed = applyAssign(next, id, choose([part(first.id)])).workspace;
+  assert.match(workPrompt(routed, flowTask(routed, id)), /owner answered: plum/i);
 });
 
 test("a question, an error and a stop each wait for the owner in their own way", () => {

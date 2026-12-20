@@ -328,7 +328,7 @@ export function App() {
     setWorkspace(state => ({ ...state, bots: state.bots.map(bot => bot.id === id ? { ...bot, ...changes } : bot) }));
   }
 
-  function saveBot(next: Bot, first = "", start = false) {
+  function saveBot(next: Bot, first = "", start = false, question?: string) {
     const home = { ...newThread(next.id), title: "Home Chat", draft: start ? "" : first };
     setWorkspace(state => ({ ...state, selectedBot: next.id, bots: replaceById(state.bots, next),
       threads: [...state.threads, home], selectedThreads: { ...state.selectedThreads, [next.id]: home.id } }));
@@ -343,7 +343,7 @@ export function App() {
     setNavOpen(false);
     if (start && first) {
       const sourceChat = ryoniChatLink({ kind: "bot", botId: next.id, id: home.id });
-      void call({ op: "task-create", text: first, botId: next.id, project: next.project, sourceChat, goal: true }).then(response => {
+      void call({ op: "task-create", text: first, question, botId: next.id, project: next.project, sourceChat, goal: true }).then(response => {
         if (response?.taskId) return;
         setWorkspace(state => ({ ...state, threads: state.threads.map(row => row.id === home.id && !row.draft ? { ...row, draft: first } : row) }));
         setNotice("Could not start the goal. Check the bot and project, then try again.");

@@ -175,7 +175,6 @@ const fixture = String.raw`
       const stage = request.op === "task-stop" ? "held" : request.op === "task-resume" ? "work" : "done";
       window.state = { ...window.state, tasks: window.state.tasks.map(row => row.id === request.taskId ? { ...row,
         flow: { ...row.flow, stage, question: undefined, log: request.op === "task-answer" ? [...row.flow.log,
-          { at: Date.now(), kind: "asked", botId: row.botId, text: row.flow.question },
           { at: Date.now(), kind: "answered", text: request.text }] : row.flow.log } } : row) };
       return { ...result, workspace: window.state, taskId: request.taskId };
     }
@@ -185,8 +184,9 @@ const fixture = String.raw`
     if (request.op === "task-create") {
       if (window.holdTask) await new Promise(resolve => { window.resumeTask = resolve; });
       const task = { id: "task-from-chat", title: request.text.split("\n")[0], botId: request.botId || "scout",
-        status: "review", action: "prompt", detail: request.text, flow: { stage: request.goal ? "ask" : "done", goal: request.goal, question: request.goal ? "Which screen should I check?" : undefined, request: request.text, report: "Next Tab goes to the trigger.",
-          sourceChat: request.sourceChat, tries: 1, fresh: true, log: [{ kind: "created", at: Date.now() }] } };
+        status: "review", action: "prompt", detail: request.text, flow: { stage: request.goal ? "ask" : "done", goal: request.goal, question: request.goal ? request.question ?? "Which screen should I check?" : undefined, request: request.text, report: "Next Tab goes to the trigger.",
+          sourceChat: request.sourceChat, tries: 0, fresh: true, log: [{ kind: "created", at: Date.now() }] } };
+      if (task.flow.question) task.flow.log.push({ at: Date.now(), kind: "asked", botId: task.botId, text: task.flow.question });
       window.state = { ...window.state, tasks: [...window.state.tasks, task] };
       return { ...result, workspace: window.state, taskId: task.id };
     }
@@ -1094,6 +1094,8 @@ async function check(capture) {
     await click(".omp-active-bots button[data-waiting]");
     await find(".task-room textarea");
     assert.equal(await read(() => document.querySelector(".task-room textarea").value), "Check the inspector");
+    assert.equal(await read(() => document.querySelector(".task-room .task-log").textContent.split("Which screen should I check?").length), 2, "show an opening question exactly once before any worker message");
+    assert.ok(await read(() => document.querySelector('.task-room [aria-label="Who does it"]').matches(':disabled, [aria-disabled="true"], [data-disabled]')));
     await click('[aria-label="Return to source chat"]');
     await find(question);
     assert.equal(await read(s => document.querySelector(s).value, question), "Check the inspector");
@@ -1103,6 +1105,9 @@ async function check(capture) {
     assert.ok(await read(() => document.querySelector(".reading-thread .chat-task-dialogue")?.textContent.includes("Which screen should I check?")));
     assert.equal(await read(() => document.querySelector(".chat-task-dialogue .user-bubble")?.textContent), "Check the inspector");
     assert.ok(await read(() => !!document.querySelector(".composer-group .ProseMirror").getClientRects().length));
+    assert.ok(await read(() => [...document.querySelectorAll(".reading-thread .chat-tasks .user-bubble")].every(bubble =>
+      Math.abs(bubble.getBoundingClientRect().right - bubble.closest(".chat-tasks").getBoundingClientRect().right) < 2)),
+      "original goals and owner replies must align with the right edge of the conversation");
     await picture("first-report");
   }
 
@@ -1181,7 +1186,25 @@ async function check(capture) {
     assert.equal(hire.bot.project, "/workspace/garden");
     assert.equal(hire.task.botId, hire.bot.id);
     assert.equal(hire.task.text, "Compare the two reports.");
+    assert.equal(hire.task.question, undefined, "an edited goal never asks the preset question");
     assert.ok(hire.task.sourceChat.startsWith("ryoni://bot/" + hire.bot.id + "/"));
+
+    await load("chats");
+    await click(".bot-quick-actions button:first-child");
+    await click('.bot-starters [aria-label="Daily planner"]');
+    await click(".bot-start-now input");
+    await click('button[form="new-worker-form"]');
+    await find('[aria-label="Answer bot"]');
+    const opening = await read(() => window.actions.find(action => action.op === "task-create").question);
+    assert.match(opening ?? "", /priorit.*time/);
+    assert.equal(await read(() => document.querySelector(".chat-task-question p").textContent), opening);
+    assert.ok(await read(() => !("question" in window.state.bots.at(-1)) && !window.actions.some(action => action.op === "send")));
+    await until(() => !document.querySelector(".selection-track[data-travel]"));
+    assert.ok(await read(() => {
+      const goal = document.querySelector(".reading-thread .omp-goal-prompt");
+      return Math.abs(goal.getBoundingClientRect().right - goal.closest(".chat-tasks").getBoundingClientRect().right) < 2;
+    }), "a longer bot goal stays on the user side of the conversation");
+    await picture("planner-opening");
   }
 
   async function taskFromPrompt() {

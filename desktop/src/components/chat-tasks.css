@@ -1,4 +1,5 @@
 .chat-tasks { display: grid; gap: 5px; margin-bottom: 7px; max-height: min(33vh, 310px); overflow-y: auto; overscroll-behavior: contain; min-width: 0; }
+.chat-tasks .user-message { justify-self: end; min-width: 0; }
 .chat-tasks[data-inline] { max-height: none; overflow: visible; gap: 12px; margin: 0; grid-template-columns: minmax(0, 1fr); }
 .chat-tasks[data-inline] .chat-task { border: 0; background: transparent; padding: 0; }
 .chat-tasks[data-inline] .chat-task-summary { padding-inline-start: 0; }

@@ -84,7 +84,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
   const created = flow.log.find(note => note.kind === "created");
   const timeline: ({ at: number; message: OmpTranscriptMessage } | { at: number; note: TaskNote })[] = [
     ...messages.map(message => ({ at: message.at, message })),
-    ...flow.log.filter(note => !["created", "started", "reported"].includes(note.kind) && !(note.kind === "asked" && note.botId !== controllerBotId)
+    ...flow.log.filter(note => !["created", "started", "reported"].includes(note.kind) && !(note.kind === "asked" && note.botId !== controllerBotId && messages.some(row => row.text.replace(/^\s*QUESTION:\s*/, "") === note.text))
       && !(note.kind === "failed" && messages.some(row => row.failed && row.text === note.text))).map(note => ({ at: note.at, note })),
   ].sort((a, b) => a.at - b.at);
 
@@ -120,7 +120,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
   return <ShownContext value={shownIn}><section className="task-room" aria-label={task.title}>
     {heading(<>
       {face(taskHolder(task, now))}
-      {task.botId === controllerBotId ? "Controller" : <ChoiceSelect compact aria-label="Who does it" disabled={busy} value={task.botId} onValueChange={botId => void act({ op: "task-assign", taskId: task.id, botId })}>
+      {task.botId === controllerBotId ? "Controller" : <ChoiceSelect compact aria-label="Who does it" disabled={busy || flow.log.at(-1)?.kind === "asked"} value={task.botId} onValueChange={botId => void act({ op: "task-assign", taskId: task.id, botId })}>
         {ws.bots.filter(row => row.id !== controllerBotId).map(row => <option key={row.id} value={row.id} disabled={row.paused}>{row.name}{row.paused ? " · Paused" : ""}</option>)}</ChoiceSelect>}
       <span>{stageLabels[stage]}</span>
       {parent && <span><button type="button" className="text-link" onClick={() => select(parent.id)}>Part of {parent.title}</button></span>}

@@ -35,7 +35,7 @@ export async function approveConversationAction(request: Omit<ConversationApprov
   if (request.origin.kind === "project" && request.origin.fullAccess &&
       ["assign", "hire", "configure", "team"].includes(request.action)) return;
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
-      !["remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
+      !["answer", "remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
   if (!await askOwner(request, signal)) throw new OmpError("The user did not approve this conversation action. Do not retry it without a new user request.");
   signal.throwIfAborted();
 }

@@ -28,7 +28,7 @@ type State = { sessionId?: string; sessionFile?: string; sessionName?: string; m
 type NativeSubagent = { id?: string; description?: string; parentToolCallId?: string; status?: string; assignment?: string; task?: string;
   progress?: { id?: string; assignment?: string; task?: string; toolCount?: number; tokens?: number; durationMs?: number; stage?: string; currentTool?: string; status?: string; resolvedModel?: string; resolvedModelIdentity?: string } };
 type Session = { entry: Entry; harness: HarnessId; client: OmpClient; detail: OmpChatDetail; events: Message[]; controller?: AbortController;
-  commandOutput?: Message; opening?: Promise<void>; bound: boolean; loaded: boolean; pending: boolean; touched: number; detached: boolean;
+  commandOutput?: Message; ownerPrompt?: string; opening?: Promise<void>; bound: boolean; loaded: boolean; pending: boolean; touched: number; detached: boolean;
   childPaths: Map<string, string>; childLive: Map<string, OmpChatDetail>; owners: Map<string, string>;
   goalStarting?: boolean; recovering?: boolean; stopped?: boolean;
   subagents: Set<string>; roster: Map<string, OmpSubagent>; changedAt?: number; usageChecked?: number; usagePending?: Promise<void>; usageAgain?: boolean; beforeCompaction?: number;
@@ -41,7 +41,8 @@ const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
-let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[] } | undefined;
+type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined) => HostTool[];
+let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
@@ -69,7 +70,7 @@ function closeSession(session: Session) {
 
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
 
-export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: (getChat: () => OmpChat, features: HostFeatures) => HostTool[], features: () => Promise<HostFeatures>,
+export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: ChatTools, features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined, initialize: typeof saveInitialAccess) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
@@ -82,7 +83,7 @@ async function syncHostTools(session: Session) {
   const revision = JSON.stringify(features);
   if (session.hostRevision === revision) return;
   const previous = session.disposeHost;
-  session.disposeHost = await installHostTools(session.client, conversationHost.tools(() => publicEntry(session.entry), features));
+  session.disposeHost = await installHostTools(session.client, conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt));
   previous?.();
   session.hostRevision = revision;
 }
@@ -635,6 +636,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   const interruptions = session.interruptions;
   session.controller = controller;
   session.pending = true;
+  session.ownerPrompt = command ? undefined : text;
   clearOmpLiveOutput(session.detail);
   Object.assign(session.detail, { error: undefined, status: undefined, startedAt: Date.now(),
     queued: command ? undefined : text, queuedImages: !name && attachments.length ? attachments.map(({ ref }) => ref) : undefined });
@@ -657,6 +659,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
     }
     finally {
       session.commandOutput = undefined;
+      session.ownerPrompt = undefined;
       session.controller = undefined;
       session.pending = false;
       session.detail.queued = undefined;

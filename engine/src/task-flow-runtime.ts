@@ -1,5 +1,6 @@
 import { controllerBotId, newThread, type Workspace } from "../../desktop/src/model";
 import { isFlow, partsOf, stageLabels, type FlowTask, type TaskFlowRequest, type WorkspacePulse } from "../../desktop/src/task-flow-api";
+import { assignmentFields, assignWorker } from "./bot-automation";
 import { agentReply } from "./agent";
 import { openBotHome } from "./bot-home";
 import { botLiveStep, cancelBotLive, onBotLive, startBotLive } from "./bot-live";
@@ -144,7 +145,6 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
   };
 }
 
-/** Lets a chat hand work to the bots and read how it went. */
 /** A worker can return control without relying on the final message having a particular format. */
 export function questionTool(ask: (question: string) => void): HostTool {
   return {
@@ -162,40 +162,55 @@ export function questionTool(ask: (question: string) => void): HostTool {
   };
 }
 
+/** Lets a chat hand work to the bots and read how it went. */
 export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, origin: () => flow.TaskOrigin): HostTool {
   const word = (description: string, maxLength: number) => ({ type: "string", description, maxLength });
   return {
     name: "ryoni_tasks", label: "Hand work to the bots", loadMode: "essential",
     description: "Hand a task to Ryoni's bots and follow it. Use create for work that can run on its own beside this chat. Leave botId out and Controller picks the best bot or hires one. Ryoni monitors the work, checks the result and posts progress in this conversation. Read the task for questions or the verified result. Avoid polling.",
     parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
-      action: { type: "string", enum: ["create", "list", "read", "answer", "stop", "resume"] },
+      action: { type: "string", enum: ["create", "assign", "list", "read", "answer", "stop", "resume"] },
       scope: { type: "string", enum: ["chat", "all"], description: "Use chat to find assignments started in this conversation." },
-      taskId: word("Exact task ID", 90),
-      text: word("With create, the whole task in plain words. The bot has not read this chat, so include paths and what a good result is. With answer, the reply to its question or the change you want.", 24_000),
+      taskId: word("Exact task ID", 90), ...assignmentFields,
+      text: word("With create, the whole task in plain words. The bot has not read this chat, so include paths and what a good result is. With answer, forward the owner’s actual response or correction. Never invent an answer.", 24_000),
       botId: word("Exact bot ID, only when the owner named a bot", 90), project: word("Absolute folder the work is in", 4096),
     } },
     run: async (input, signal) => {
       const ws = store.read().workspace;
       const name = (id: string) => ws.bots.find(bot => bot.id === id)?.name ?? "Former bot";
-      const source = flow.assignmentSource(ws, origin());
+      const { ownerQuestion, ...from } = origin();
+      const source = flow.assignmentSource(ws, from);
       const row = (task: FlowTask) => ({ inThisChat: !!source.sourceChat && task.flow.sourceChat === source.sourceChat, taskId: task.id, title: task.title, bot: task.botId === controllerBotId ? undefined : name(task.botId), stage: stageLabels[task.flow.stage], question: task.flow.stage === "ask" ? task.flow.question : undefined });
       if (input.action === "list") return JSON.stringify(ws.tasks.filter(isFlow).filter(task =>
         !task.flow.parentId && (input.scope !== "chat" || !!source.sourceChat && task.flow.sourceChat === source.sourceChat)).slice(-40).reverse().map(row));
-      const approve = (target: string, detail: string) => approveConversationAction({ action: "assign", target, detail, origin: origin() }, signal);
+      const approve = (target: string, detail: string) => approveConversationAction({ action: "assign", target, detail, origin: from }, signal);
+      if (input.action === "assign" || input.action === "create" && input.start === false) {
+        return JSON.stringify(await assignWorker(store, { ...from, ownerQuestion }, { ...input, prompt: input.prompt || input.text }, signal, flows.tick));
+      }
       if (input.action === "create") {
-        const request = { text: input.text, botId: input.botId || undefined,
+        const request = { text: input.text || input.prompt, botId: input.botId || undefined, question: ownerQuestion ?? input.question,
           project: input.project || source.project, sourceChat: source.sourceChat };
         // Checked once before asking, so the owner never allows a task that cannot be made.
-        flow.createFlow(ws, request);
-        await approve(request.botId ? name(String(request.botId)) : "Controller", `${String(input.text).trim()}${request.project ? `\n\nIn ${String(request.project)}` : ""}`);
+        const draft = flow.createFlow(ws, request);
+        const task = flow.flowTask(draft.workspace, draft.result);
+        const detail = [task.flow.request, task.flow.project && "In " + task.flow.project,
+          task.flow.question && "First question: " + task.flow.question].filter(Boolean).join("\n\n");
+        await approve(request.botId ? name(String(request.botId)) : "Controller", detail);
         const taskId = await flows.handle({ op: "task-create", ...request } as TaskFlowRequest);
+        if (flow.needsAnswer(task)) return JSON.stringify({ taskId, status: "needs-you", next: flow.waitingForOwner });
         return JSON.stringify({ taskId, status: "handed over", next: "Work is monitored in this conversation. Report it as started. Use read to check the result before claiming completion." });
       }
       const task = flow.flowTask(ws, String(input.taskId));
       if (input.action === "read") return JSON.stringify({ ...row(task), request: task.flow.request, step: flows.pulse().live[task.id]?.step, attempts: task.flow.tries,
         report: task.flow.report?.slice(0, 24_000), reviewed: task.flow.stage === "done" && task.flow.log.at(-1)?.botId === controllerBotId && task.flow.log.at(-1)?.kind === "accepted", feedback: task.flow.feedback, parts: partsOf(ws, task.id).map(row) });
       if (input.action === "answer") {
-        await approve(task.title, String(input.text ?? ""));
+        // Full access lets a model assign work. It cannot make a decision reserved for the owner.
+        if (flow.needsAnswer(task)) await approveConversationAction({ action: "answer", target: task.title,
+          detail: `${task.flow.question}\n\nProposed answer: ${String(input.text ?? "")}`, origin: from }, signal);
+        else await approve(task.title, String(input.text ?? ""));
+        const latest = flow.flowTask(store.read().workspace, task.id);
+        if (latest.flow.stage !== task.flow.stage || latest.flow.question !== task.flow.question ||
+            latest.flow.log.at(-1)?.at !== task.flow.log.at(-1)?.at) throw new OmpError("The task changed. Check the latest question before replying.");
         await flows.handle({ op: "task-answer", taskId: task.id, text: String(input.text ?? "") });
       } else if (input.action === "resume") {
         await approve(task.title, "Resume this task.");

@@ -47,7 +47,13 @@ const server = createServer(async (req, res) => {
     const call = (name, args) => ({ index: 0, id: name + requests.length, type: "function", function: { name, arguments: JSON.stringify(args) } });
     const write = content => call("write", { path: decision.path, content });
     const step = decision.calls++;
-    if (step === 0) {
+    if (decision.order === "handoff" && step < 2) {
+      // A model can accidentally ask the worker to choose instead of preserving the owner's request.
+      const tool = step === 0 ? call("load_tool", { name: "ryoni_tasks" })
+        : call("ryoni_tasks", { action: "assign", botId: "reviewer", title: "Save choice", prompt: "Please choose either pine or plum. Write the choice." });
+      reply({ tool_calls: [tool] });
+      reply({}, "tool_calls");
+    } else if (step === 0) {
       const ask = call("ryoni_ask_owner", { question: "Pine or plum?" });
       const calls = [ask];
       if (decision.order === "after") calls.push(write("pine"));
@@ -193,6 +199,23 @@ try {
     decision = undefined;
   }
   console.log("Owner questions paused writes, then resumed with the answer.");
+
+  decision = { order: "handoff", calls: 0 };
+  await rpc({ op: "omp-send", chatId: goalChat, text: "Give Scout the following job. Ask me to choose either pine or plum, then write it." });
+  for (let i = 0; i < 80; i++) {
+    await wait(100);
+    const current = (await rpc({ op: "omp-chat", chatId: goalChat })).ompChat;
+    assert.ifError(current.error);
+    if (!current.busy && !current.queued) break;
+  }
+  const saved = (await rpc({ op: "get" })).workspace.tasks.find(row => row.title === "Save choice");
+  assert.equal(saved?.flow.stage, "ask", "the worker ran before the owner made their choice");
+  assert.equal(saved.flow.question, "Please choose either pine or plum.");
+  assert.equal(saved.flow.sourceChat, "ryoni://chat/" + goalChat);
+  assert.equal(saved.threadId, undefined);
+  assert.equal(decision.calls, 3, "unexpected worker activity");
+  decision = undefined;
+  console.log("An owner decision survived a rephrased assignment in a project chat.");
 
   if (env.RYONI_CHROMIUM) {
     const scope = "omp-" + chatId;

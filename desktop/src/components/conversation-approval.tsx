@@ -12,7 +12,7 @@ const actions: Record<ConversationApproval["action"], string> = {
   team: "Change this worker team", configure: "Update this worker", read: "Read this conversation", create: "Create a conversation", rename: "Rename this conversation",
   draft: "Save a draft in this conversation", send: "Send a message to this conversation",
   settle: "Settle this conversation", snooze: "Snooze this conversation", wake: "Wake this conversation",
-  schedule: "Change this bot’s automation", hire: "Create this worker", assign: "Assign this task", tool: "Allow this action?",
+  schedule: "Change this bot’s automation", hire: "Create this worker", assign: "Assign this task", answer: "Send this answer to the bot?", tool: "Allow this action?",
   vault: "Use a saved credential?",
   "connector-access": "Change connector access",
   ryoport: "Approve a Ryoport action?",

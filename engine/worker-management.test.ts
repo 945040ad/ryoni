@@ -386,6 +386,47 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.deepEqual(findWorker(await submit({ action: "list" })), expected);
     assert.doesNotMatch(directory, /changelog|instructions|memoryUse|project-1234/);
 
+    const { openingChoice } = await import("./src/task-flow");
+    const ownerQuestion = openingChoice("First ask me to choose either pine or plum, then write my choice.");
+    const [hireTool] = botAutomationTools(store, () => ({ ...project, ownerQuestion }), undefined, () => starts++);
+    const waiting = JSON.parse(String(await hireTool.run({ ...hire, name: "Sky", prompt: "Please choose pine or plum. When you respond I will write it." }, AbortSignal.timeout(2000))));
+    assert.equal(waiting.assignment, "needs-you");
+    assert.equal(monitor(waiting.taskId)?.question, "Please choose either pine or plum.");
+    assert.equal(starts, 2);
+    const paused = await submit({ ...next, question: "Which release?" });
+    assert.equal(paused.status, "needs-you");
+    assert.equal(monitor(paused.taskId)?.stage, "ask");
+    const task = async (input: Record<string, unknown>) => JSON.parse(String(await tasks.run(input, AbortSignal.timeout(2000))));
+    const asked = await task({ action: "create", text: "Review the docs", question: "Which folder?" });
+    assert.equal(asked.status, "needs-you");
+    assert.equal(monitor(asked.taskId)?.stage, "ask");
+    const guess = task({ action: "answer", taskId: asked.taskId, text: "Guess a folder" });
+    const [proposal] = pendingConversationApprovals();
+    assert.equal(proposal.action, "answer");
+    assert.match(proposal.detail ?? "", /Which folder\?[\s\S]*Guess a folder/);
+    await answerConversationApproval(proposal.id, false);
+    await assert.rejects(guess, /did not approve/);
+    assert.equal(monitor(asked.taskId)?.stage, "ask");
+
+    const direct = taskTool(store, flows, () => ({ ...origin, fullAccess: true }));
+    const stale = direct.run({ action: "answer", taskId: asked.taskId, text: "Another suggestion" }, AbortSignal.timeout(2000));
+    const [pending] = pendingConversationApprovals();
+    assert.equal(pending.action, "answer", "even a Full access controller must ask");
+    await flows.handle({ op: "task-stop", taskId: asked.taskId });
+    await answerConversationApproval(pending.id, true);
+    await assert.rejects(stale, /task changed/);
+    assert.equal(monitor(asked.taskId)?.stage, "held");
+
+    // Providers can send the bot tool's assignment format to the task tool.
+    const fields = (tasks.parameters as { properties: Record<string, { enum?: string[] }> }).properties;
+    assert.ok(fields.action.enum?.includes("assign") && fields.title && fields.prompt);
+    const also = await task({ ...next, title: "Check the guide", question: "Which section?" });
+    const same = store.read().workspace.tasks.find(row => row.id === also.taskId)!;
+    assert.equal(same.botId, created.id);
+    assert.equal(same.flow?.request, "Check the guide\n\nReview formatting");
+    assert.equal(same.flow?.stage, "ask");
+    await assert.rejects(task({ action: "assign", prompt: "Proofread" }), /bot/i);
+
     let attempts = 0;
     const broken = openTaskFlow(store, new Set(), async () => { attempts++; throw new Error("Synthetic startup failure"); });
     broken.tick();

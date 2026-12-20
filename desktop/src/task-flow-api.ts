@@ -46,7 +46,7 @@ export interface TaskFlow {
 }
 
 export type TaskFlowRequest =
-  | { op: "task-create"; text: string; botId?: string; project?: string; sourceChat?: string; goal?: boolean }
+  | { op: "task-create"; text: string; question?: string; botId?: string; project?: string; sourceChat?: string; goal?: boolean }
   | { op: "task-answer"; taskId: string; text: string }
   | { op: "task-seen"; taskId: string; hideFromChat?: boolean }
   | { op: "task-stop" | "task-archive" | "task-resume" | "task-done" | "task-delete"; taskId: string }
