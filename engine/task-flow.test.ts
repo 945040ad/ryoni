@@ -4,6 +4,7 @@ import { initialWorkspace } from "../desktop/test-workspace";
 import { newBot, newTask, ryoniAuto, type Workspace } from "../desktop/src/model";
 import { taskSource, withBotActivity } from "../desktop/src/lib/task-view";
 import { partsOf } from "../desktop/src/task-flow-api";
+import { OmpError } from "./src/harness/omp/client";
 import { decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
 
 import { initialWorkspace as freshWorkspace, normalizeWorkspace } from "../desktop/src/fixtures";
@@ -160,6 +161,26 @@ test("a bot does one task at a time, and a paused one none", () => {
   assert.deepEqual(dueSteps(busy, new Set([one.id])), []);
   assert.equal(two.length, 36);
   assert.deepEqual(dueSteps({ ...ws, bots: ws.bots.map(bot => bot.id === first.id ? { ...bot, paused: true } : bot) }, none), []);
+});
+
+test("an empty Controller reply can recover once before pausing, never on cancellation or authorization failure", async () => {
+  const empty = "Ryoni: No valid response generated. Try updating messages";
+  for (const kind of ["assign", "check", "sum"] as const) {
+    const attempts: boolean[] = [];
+    const decision = kind === "sum" ? "Both values." : kind === "check" ? '{"accepted":true}' : '{"parts":[{"bot":"qa"}]}';
+    const result = await decisionReply(kind, async retry => {
+      attempts.push(retry);
+      if (!retry) throw new OmpError(empty);
+      return decision;
+    });
+    assert.equal(result, decision);
+    assert.deepEqual(attempts, [false, true]);
+  }
+  for (const [message, expected] of [[empty, 2], ["Ryoni: Tool choice is none, but model called a tool", 2], ["Ryoni stopped this turn.", 1], ["Sign in again.", 1]] as const) {
+    let attempts = 0;
+    await assert.rejects(decisionReply("check", async () => { attempts++; throw new OmpError(message); }), { message });
+    assert.equal(attempts, expected);
+  }
 });
 
 test("a malformed review gets one format correction, never another worker turn", async () => {

@@ -37,7 +37,7 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
         live.signal.throwIfAborted();
         const context = kind === "sum" ? "Give the owner the final result."
           : "Return one JSON object matching the requested schema. No commentary, links, or markdown outside the object.";
-        const input = retry ? `The previous reply did not match the required JSON format. Return only the corrected decision.\n\n${prompt}` : prompt;
+        const input = retry ? `The last reply could not be used. Give only the response requested below, without using any tools.\n\n${prompt}` : prompt;
         const reply = await agentReply(manager, ws.preferences.sharedModel, thread, input, false, undefined, undefined, live,
           false, false, undefined, { context, interactiveHost: false, desktop: false });
         return reply.text;

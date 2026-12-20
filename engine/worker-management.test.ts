@@ -53,6 +53,17 @@ test("Controller manages workers through an isolated OMP provider", async t => {
   // This fixture explicitly tests the optional OMP catalog, including its default.
   workspace.preferences = { ...workspace.preferences, sharedModel: { provider: "mock-provider", model: "smart" } };
   store.read().workspace = workspace;
+  await t.test("Controller never requests interactive tools during a background decision", async () => {
+    const { newController } = await import("../desktop/src/fixtures");
+    const { controllerDocuments } = await import("../desktop/src/controller-documents");
+    const { botSystemPrompt } = await import("./src/bot-prompt");
+    const manager = newController();
+    const deciding = botSystemPrompt(manager, controllerDocuments, "automation", false);
+    assert.doesNotMatch(deciding, /ryoni_tasks|ryoni_teams|Inspect the worker/);
+    assert.match(deciding, /No tools are available/);
+    assert.match(botSystemPrompt(manager, controllerDocuments, "chat"), /ryoni_tasks/);
+    assert.match(botSystemPrompt(manager, { ...controllerDocuments, "SYSTEM.md": "Use short sentences." }, "automation", false), /Use short sentences/);
+  });
   await t.test("bot notes stay with the bot, survive a rename and stay out of shared teams and connectors", async () => {
     const { readBotDocuments, handleBotFiles } = await import("./src/bot-files");
     const { botSystemPrompt } = await import("./src/bot-prompt");
