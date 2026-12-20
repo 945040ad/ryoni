@@ -53,6 +53,21 @@ const fixture = String.raw`
   const ws = initialWorkspace();
   ws.bots.push(bot);
   ws.threads.push(thread);
+  if (view === "report-goal" || view === "old-report") {
+    const title = "Check open items", report = "Two issues, no pull requests. See \x60report.md\x60.";
+    const shown = view === "report-goal" ? { title: "Open issues", kind: "markdown", documentPath: "reports/report.md", id: "a".repeat(64) + ".md", size: 44 } : undefined;
+    Object.assign(thread, { title: "Home Chat", messages: [], draft: "Keep this thought" });
+    ws.threads.push({ ...newThread(bot.id), title, id: "report-thread", messages: [
+      { id: "old", at: now - 800, role: "bot", text: "Another report", activity: [
+        { id: "other", name: "ryoni_show", kind: "tool", state: "complete", shown: { title: "Old preview", kind: "text", id: "b".repeat(64) + ".txt", size: 4 } }] },
+      { id: "report", at: now - 200, role: "bot", text: report, activity: [
+        { id: "file", name: "write", kind: "tool", state: "complete", summary: "report.md" },
+        { id: "preview", name: "ryoni_show", kind: "tool", state: "complete", summary: "Open issues", shown }] },
+    ] });
+    ws.tasks.push({ id: "reported", title, botId: bot.id, status: "review", action: "prompt", threadId: "report-thread", detail: title,
+      flow: { stage: "done", goal: true, request: title, report, sourceChat: "ryoni://bot/scout/bot-thread", tries: 1,
+        log: [{ at: now - 900, kind: "created", text: title }, { at: now - 100, kind: "accepted", botId: "controller" }] } });
+  }
   if (view === "failed-goal") {
     bot.purpose = "Check the acme/widgets GitHub repo for issues and PRs every 10 mins.";
     const title = "Check the open issues", error = "Tool call validation failed: attempted to call tool 'web<|channel|>commentary' which was not in request.tools";
@@ -184,6 +199,8 @@ const fixture = String.raw`
     if (request.op === "ryoku-native" && style) return { ...result, ryokuNative: { shell: true, look: window.looks[style] } };
     if (request.op === "omp-settings") return { ...result, ompSettings: {
       settings: ["browser.enabled", "browser.headless", "computer.enabled"].map(key => ({ key, value: true, editable: true })) } };
+    if (request.op === "bot-file-read" && request.path === "report.md") return { ...result, botFile: {
+      path: request.path, revision: "one", text: "## Open issues\n\n![Menu screenshot](images/menu.png)" } };
     if (request.op === "bot-file-read") return { ...result, botFile: { ...memory } };
     if (request.op === "bot-document-save") {
       if (request.revision !== memory.revision) return { ...result, botFileError: "Memory changed" };
@@ -219,7 +236,8 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
-    if (request.op === "shown-text") return { ...result, shownText: "Local output" };
+    if (request.op === "shown-text") return { ...result, shownText: view === "report-goal"
+      ? "## Open issues\n\n![Menu screenshot](images/menu.png)" : "Local output" };
     if (request.op === "workspace-file") return { ...result, workspaceFile: { path: request.path, text: "setOpen(false);\ntrigger.current?.focus();", size: 39 } };
     if (request.op === "visual-browser-action") {
       browser.revision++;
@@ -240,7 +258,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1168,6 +1186,28 @@ async function check(capture) {
     await picture("first-report");
   }
 
+  async function savedReports() {
+    await load("report-goal,lithic-light");
+    await find('.chat-task-report .shown[aria-label="Open issues"] .shown-document');
+    assert.equal(await read(() => document.querySelectorAll(".chat-task-report .shown").length), 1);
+    assert.ok(await read(() => !document.querySelector('[aria-label="Old preview"]')));
+    await until(() => window.actions.some(a => a.op === "bot-file-image" && a.botId === "scout" && a.path === "reports/images/menu.png"));
+    assert.ok(await read(() => !window.actions.some(a => a.op === "bot-file-read" && a.path === "report.md")),
+      "show the saved report without rereading a potentially newer file");
+    await picture("shown-in-goal");
+    await load("old-report,lithic-dark");
+    await find('.chat-task-report [aria-label="Open report.md"]');
+    assert.ok(await read(() => !window.actions.some(a => a.op === "bot-file-read" && a.path === "report.md")));
+    await click('.chat-task-report [aria-label="Open report.md"]');
+    await find('[aria-label="File preview for report.md"] h2');
+    await until(() => window.actions.some(a => a.op === "bot-file-image" && a.botId === "scout" && a.path === "images/menu.png"));
+    await click('[aria-label="Close file preview"]');
+    await find('.chat-task-report [aria-label="Open report.md"]');
+    assert.ok(await read(() => document.querySelector(".composer .ProseMirror").textContent.includes("Keep this thought")));
+    assert.ok(await read(() => !window.actions.some(a => ["send", "task-resume", "task-answer", "task-create"].includes(a.op))));
+    await picture("legacy-report");
+  }
+
   async function interruptedGoal() {
     await load("failed-goal,lithic-dark");
     await find(".chat-task .run-failure");
@@ -1546,6 +1586,7 @@ async function check(capture) {
   await customBot();
   await firstGoal();
   await interruptedGoal();
+  await savedReports();
   await selectionMotion();
   await nativeGoal();
   await firstProvider();

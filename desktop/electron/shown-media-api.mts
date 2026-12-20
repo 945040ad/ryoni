@@ -6,6 +6,8 @@ export interface ShownMedia {
   kind: ShownKind;
   title: string;
   size: number;
+  /** Markdown source relative to the conversation's own folder, for local images. */
+  documentPath?: string;
   /** A fixed page height the agent asked for. Other pages fit their content. */
   height?: number;
 }

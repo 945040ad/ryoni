@@ -71,6 +71,8 @@ interface Props {
   notice: (message: string) => void;
   inherited: ModelSelection;
   thread?: Thread;
+  threads: Thread[];
+  openBotFile: (botId: string, path: string) => void;
   tasks: Task[];
   taskApprovals: ConversationApproval[];
   taskLive?: Record<string, import("../task-flow-api").TaskLive>;
@@ -419,6 +421,7 @@ export function Conversation(props: Props) {
   const showAssignment = !messages?.length && !waiting && !!sourceChat && tasks.some(task => task.flow?.sourceChat === sourceChat && !task.flow.hiddenFromChat);
   const { assignments, replyBox } = useChatTasks({
     call, sourceChat, tasks, roster: props.roster, inline: showAssignment, approvals: props.taskApprovals,
+    threads: props.threads, openBotFile: props.openBotFile,
     live: props.taskLive, open: props.onTask, configure: profile => props.configureWorker(profile, "model"), draft: draft.value, quote: appendToDraft,
     autoReply: !hasDraft && !waiting && !asked && !dictating && !imageDraft.busy,
     returnToChat: () => composer.current?.focus(),

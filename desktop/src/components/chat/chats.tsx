@@ -1073,7 +1073,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const welcome = composing || (!!detail?.connected && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
   const showAssignment = !!currentGoal && !detail?.goal && !messages.length && !historyRows && !showLive && !queuedUser && !busy;
   const { assignments, replyBox } = useChatTasks({
-    call, sourceChat: composing || intent ? undefined : handoffChat, tasks: bots.workspace.tasks, inline: showAssignment,
+    call, sourceChat: composing || intent ? undefined : handoffChat, tasks: bots.workspace.tasks, threads: bots.workspace.threads, inline: showAssignment,
     roster: bots.workspace.bots, live: bots.live, approvals: bots.approvals, open: bots.openTask, draft, quote: appendToDraft,
     autoReply: !hasMessage && !waiting && !dictating && !imageDraft.busy && !commandsOpen && !busy,
     returnToChat: () => input.current?.focus(),

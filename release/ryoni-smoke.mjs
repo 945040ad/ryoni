@@ -97,7 +97,10 @@ try {
   const cleared = (await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model })).ompNewChat.id;
   await rpc({ op: "omp-chat-draft", chatId: cleared, text: "Discard this draft" });
   await rpc({ op: "omp-chat-draft", chatId: cleared, text: "" });
+  const socket = join(home, (await readdir(home)).find(name => name.startsWith("ryoni-")), "engine.sock");
+  await access(socket);
   await rpc();
+  await assert.rejects(access(socket), { code: "ENOENT" }, "stop must retire the old listener before a new request");
   const restored = await rpc({ op: "omp-chats", refresh: true });
   assert.ok(!restored.ompChats.some(row => row.id === cleared), "discarding the only draft must not leave an empty chat");
   const pending = restored.ompChats.filter(row => row.id === chatId);
@@ -288,7 +291,6 @@ try {
   // Ryoku Hub replaces the engine file under a running engine: once idle it steps aside for the new build
   await rpc({ op: "get" });
   const entry = resolve(process.argv[2], "engine/dist/server.mjs");
-  const socket = join(home, (await readdir(home)).find(name => name.startsWith("ryoni-")), "engine.sock");
   const { atime, mtime } = await stat(entry);
   await utimes(entry, atime, new Date(mtime.getTime() + 60_000));
   try {

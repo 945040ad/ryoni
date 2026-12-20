@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { list, record, type ToolContent } from "./adapter";
+import { list, record, type ToolResult } from "./adapter";
 
 export interface OfferedTool { name: string; label: string; description: string; parameters: Record<string, unknown> }
 export interface ToolOwner {
   tools: () => OfferedTool[];
-  call: (name: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<{ content: ToolContent[]; isError?: boolean }>;
+  call: (name: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolResult>;
 }
 
 // Ryoni's own tools for harnesses that take them over MCP. Loopback only, and every chat has its own key.

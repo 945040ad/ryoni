@@ -5,6 +5,7 @@ import type { ToolOwner } from "./tool-server";
 import type { ChatImageBlock } from "../chat-images";
 
 export type ToolContent = { type: "text"; text: string } | ChatImageBlock;
+export interface ToolResult { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }
 export type Choice = { provider: string; id: string };
 
 export interface HarnessStart {
@@ -39,7 +40,7 @@ export interface HarnessEvents {
   block(kind: "text" | "thinking", block: string, text: string): void;
   toolStart(tool: { id: string; name: string; args: Record<string, unknown> }): void;
   toolUpdate(id: string, text: string): void;
-  toolEnd(id: string, result: { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }): void;
+  toolEnd(id: string, result: ToolResult): void;
   usage(usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; context?: number; window?: number; routed?: string }): void;
   subagent(type: "subagent_lifecycle" | "subagent_progress" | "subagent_event", payload: Record<string, unknown>): void;
   commands(commands: OmpCommand[]): void;

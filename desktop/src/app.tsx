@@ -566,6 +566,7 @@ export function App() {
     setCompactHome(false);
     selectThread(id, message);
   };
+  const openBotFile = (botId: string, path: string) => { setCompactHome(false); setFile({ botId, path }); };
   const home = bot && (
     <BotHome key={bot.id} bot={bot} inherited={workspace.preferences.sharedModel} call={call} threads={workspace.threads} openThread={openBotThread} openChats={() => openBotChat(bot)} view={activity} runs={runs} togglePause={() => pauseBot(bot)} tasks={tasks} routines={routines}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
@@ -573,7 +574,7 @@ export function App() {
       addAutomation={() => { setCompactHome(false); addRoutine(); }}
       configure={initialTab => { setCompactHome(false); setEditor({ type: "bot", bot, initialTab }); }}
       currentFile={file?.botId === bot.id ? file.path : undefined}
-      openFile={path => { setCompactHome(false); setFile({ botId: bot.id, path }); }}
+      openFile={path => openBotFile(bot.id, path)}
       openFolder={async () => {
         const result = await call({ op: "bot-home", botId: bot.id });
         if (result?.botHome && !await window.ryoni?.revealWorkspace(result.botHome)) setNotice("Could not open the bot workspace.");
@@ -684,6 +685,7 @@ export function App() {
                 automate={profile => setEditor({ type: "bot", bot: profile, initialTab: "automations" })}
                 chat={openBotChat} openThread={openBotThread} askController={() => askController()} createWorker={createBot} openTask={openTask} />}
               {showingChat && bot && <Conversation bot={bot} onDockChange={setPanelDocked} inherited={workspace.preferences.sharedModel} thread={thread} tasks={workspace.tasks} taskLive={live} taskApprovals={conversationApprovals} target={target}
+                  threads={workspace.threads} openBotFile={openBotFile}
                   roster={workspace.bots} openWorker={openBotChat} notice={setNotice} configureWorker={(profile, initialTab = "access") => setEditor({ type: "bot", bot: profile, initialTab })}
                   visualBrowser={workspace.preferences.visualBrowser} approvedGuestView={approvedGuestView}
                   busy={!!thread && active.includes(thread.id)} sending={!!thread && sending.includes(thread.id)}

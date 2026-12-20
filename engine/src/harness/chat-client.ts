@@ -7,7 +7,7 @@ import { harnessNames, type HarnessModel } from "../../../desktop/src/harness/ha
 import type { ProjectChatAccess } from "../../../desktop/src/model";
 import type { ChatImageBlock } from "../chat-images";
 import { maskSecrets } from "../secret-mask";
-import { count, list, record, string, text as textContent, type Choice, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "./adapter";
+import { count, list, record, string, text as textContent, type Choice, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent, type ToolResult } from "./adapter";
 import { branchTo, ChatWriter, copyChat, newChatId, readChat, renameChat, type ChatEntry } from "./chat-file";
 import type { NativeSession } from "./chat-state";
 import { handover } from "./handover";
@@ -33,7 +33,7 @@ export interface ChatClientOptions {
 
 type Block = { type: "text"; text: string } | { type: "thinking"; thinking: string } | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 type Reply = { id: string; blocks: Block[]; keys: Map<string, number>; at: number };
-type Tool = { name: string; result?: { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> } };
+type Tool = { name: string; result?: ToolResult };
 type Turn = { resolve: () => void; reject: (error: Error) => void };
 type SideQuestion = { id: string; question: string; answer: string; status: string; followUps: { question: string; answer: string; status: string }[] };
 
@@ -50,7 +50,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let writer = new ChatWriter(chat.path, chat);
   const listeners = new Set<(frame: OmpFrame) => void>();
   const asking = new Map<string, (frame?: OmpFrame) => void>();
-  const calls = new Map<string, (result: { content: ToolContent[]; isError?: boolean }) => void>();
+  const calls = new Map<string, (result: ToolResult) => void>();
   const approved = new Set<string>();
   const tools = new Map<string, Tool>();
   const questions: SideQuestion[] = [];

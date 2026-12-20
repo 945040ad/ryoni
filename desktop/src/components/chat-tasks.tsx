@@ -1,22 +1,28 @@
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckCircleIcon, PauseIcon, PlayIcon, QuotesIcon, TargetIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useRecoverableDraft } from "../chat-recovery";
+import { projectCitation } from "../chat/transcript-api";
 import { PromptText } from "./prompt-actions";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
-import { controllerBotId, type Bot, type Task } from "../model";
+import { controllerBotId, type Bot, type Task, type Thread } from "../model";
 import { flowFailed, flowStatus, isFlow, type FlowTask, type TaskFlowRequest, type TaskLive } from "../task-flow-api";
 import { RunFailure } from "./run-failure";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { quoted, quoteLimit } from "./chat-reading";
-import { OmpAnswerBody } from "./chat/transcript";
+import { OmpActivityGroup, OmpAnswerBody } from "./chat/transcript";
+import { isMarkdownFile } from "./bot-file-browser";
+import { DocumentMarkdown } from "./document-markdown";
+import { ShownView } from "./shown-media";
 import { plain } from "../lib/task-view";
 import "./chat-tasks.css";
 
 type Props = {
   inline?: boolean; sourceChat?: string; call: EngineCall; tasks: Task[]; roster: Bot[]; approvals: ConversationApproval[];
   configure?: (bot: Bot) => void;
+  threads: Thread[];
+  openBotFile?: (botId: string, path: string) => void;
   live?: Record<string, TaskLive>; open: (task: Task) => void; draft: string; quote: (text: string) => void;
 };
 
@@ -99,7 +105,31 @@ function TaskDialogue({ tasks, roster }: { tasks: FlowTask[]; roster: Bot[] }) {
   ));
 }
 
-function TaskCard({ inline, card, roster, live, approvals, call, open, configure, draft, quote, reply, replying }: Props & {
+function ReportPreview({ task, threads, openBotFile, call }: Pick<Props, "threads" | "openBotFile" | "call"> & { task: FlowTask }) {
+  const thread = threads.find(item => item.id === task.threadId && item.botId === task.botId);
+  const reply = thread?.messages.slice().reverse().find(message =>
+    message.role === "bot" && !message.failed && message.text.slice(0, 64_000) === task.flow.report);
+  if (!thread || !reply?.activity) return null;
+  const shown = reply.activity.filter(row => row.name === "ryoni_show" && row.state === "complete");
+  if (!shown.length) return null;
+  const previews = shown.filter(row => row.shown);
+  if (!openBotFile || task.flow.project) return <OmpActivityGroup items={previews} />;
+  if (previews.length) return previews.map(({ id, shown: media }) => media && <ShownView key={id} media={media}
+    markdown={body => media.documentPath
+      ? <DocumentMarkdown body={body} path={media.documentPath} botId={thread.botId} call={call} openFile={file => openBotFile(thread.botId, file)} />
+      : <OmpAnswerBody text={body} />} />);
+  // Older native runs lost the preview ID. Offer the current file only if
+  // the bot wrote it in this turn and named it in the accepted report.
+  const files = reply.activity.filter(row => row.name === "write" && row.state === "complete" && row.summary &&
+    isMarkdownFile(row.summary) && projectCitation(row.summary)?.path === row.summary && reply.text.includes(row.summary));
+  const path = files.length === 1 && files[0].summary;
+  return path ? <Button type="button" size="compact" variant="outline" className="chat-task-file" aria-label={`Open ${path}`}
+    title={`Open the current file in this bot’s folder · ${path}`} onClick={() => openBotFile(thread.botId, path)}>
+    <ArrowSquareOutIcon /><span>Open {path.split("/").at(-1)}</span>
+  </Button> : null;
+}
+
+function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals, call, open, configure, draft, quote, reply, replying }: Props & {
   card: ReturnType<typeof cardFor>; reply: () => void; replying: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -157,7 +187,10 @@ function TaskCard({ inline, card, roster, live, approvals, call, open, configure
         <span>{expanded ? "Hide report" : plain(report.slice(0, 500)) || "Read report"}</span><CaretDownIcon size={14} />
       </button>}
       {!inline && expanded && <TaskDialogue tasks={[task, ...parts]} roster={roster} />}
-      {report && (inline || expanded) && <div className="chat-task-report"><OmpAnswerBody text={report} /></div>}
+      {report && (inline || expanded) && <div className="chat-task-report">
+        <ReportPreview task={task} threads={threads} call={call} openBotFile={bot?.project ? undefined : openBotFile} />
+        <OmpAnswerBody text={report} />
+      </div>}
       {question && <div className="chat-task-question">
         {failed ? <RunFailure text={question} /> : <p>{question}</p>}
         {!replying && (failed ? <div className="chat-task-controls">

@@ -11,8 +11,10 @@ import type { EngineRequest } from "../../desktop/src/engine-api";
 const disconnected = (error: unknown) => ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "");
 const serverEntry = fileURLToPath(new URL("./server.mjs", import.meta.url));
 
-async function connect() {
-  try { return await engineRequest({ op: "get" }); }
+// Send the actual request on the first connection. A separate readiness
+// probe can succeed on an engine that retires before the next connection.
+async function connect(action: EngineRequest = { op: "get" }) {
+  try { return await engineRequest(action); }
   catch (error) { if (!disconnected(error)) throw error; }
   if (process.env.RYONI_TUNNEL_SOCKET) throw new Error("The SSH workspace channel is disconnected.");
   await mkdir(runHome, { recursive: true, mode: 0o700 });
@@ -26,7 +28,7 @@ async function connect() {
   for (let attempt = 0; attempt < 45; attempt++) {
     // an engine that just stepped aside for an update holds the lock a moment after its socket goes
     if (attempt % 8 === 0) await start();
-    try { return await engineRequest({ op: "get" }); }
+    try { return await engineRequest(action); }
     catch (error) { if (!disconnected(error)) throw error; }
     await wait(120);
   }
@@ -59,8 +61,7 @@ try {
     let input = "";
     for await (const chunk of process.stdin) input += chunk;
     const action = JSON.parse(input) as EngineRequest;
-    await connect();
-    process.stdout.write(JSON.stringify(await engineRequest(action)));
+    process.stdout.write(JSON.stringify(await connect(action)));
   } else if (command === "watch-workspace") {
     await connect();
     await streamWorkspace();

@@ -43,6 +43,18 @@ test("a page and a file are copied once, under their content hash", async () => 
   assert.equal((await readdir(shown)).filter(name => name.endsWith(".new")).length, 0);
 });
 
+test("relative images use the shown document's own folder, including on a cache hit", async () => {
+  const reports = join(cwd, "reports"), path = join(reports, "summary.md");
+  await mkdir(reports);
+  await writeFile(path, "![Menu](menu.png)");
+  assert.equal((await showMedia({ title: "Report", path }, cwd)).documentPath, "reports/summary.md");
+  assert.equal((await showMedia({ title: "Report", path }, reports)).documentPath, "summary.md");
+  const other = join(cwd, "other");
+  await mkdir(other);
+  const approved = await showMedia({ title: "Report", path }, other, async () => undefined);
+  assert.equal(approved.documentPath, undefined, "approving one external file does not include its neighbours");
+});
+
 test("unsafe, mismatched and missing files are refused", async () => {
   await writeFile(join(cwd, ".env"), "KEY=1");
   await writeFile(join(cwd, ".private/note.txt"), "x");

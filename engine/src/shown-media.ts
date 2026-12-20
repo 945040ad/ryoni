@@ -114,7 +114,8 @@ async function openShownFile(value: string, folder: string, ask?: (path: string)
       if (!ask) throw new OmpError("This file is outside the working folder.");
       await ask(path);
     }
-    return { file, extension, limit: type.limit, name: path.slice(path.lastIndexOf(sep) + 1), version: `${path}:${info.size}:${info.mtimeMs}` };
+    const documentPath = within && type.kind === "markdown" ? relative(base, path) : undefined;
+    return { file, extension, limit: type.limit, documentPath, name: path.slice(path.lastIndexOf(sep) + 1), version: `${path}:${info.size}:${info.mtimeMs}` };
   } catch (error) { await file.close(); throw error; }
 }
 
@@ -122,10 +123,10 @@ async function openShownFile(value: string, folder: string, ask?: (path: string)
 const copies = new Map<string, { id: string; size: number }>();
 
 async function copyShownFile(value: string, folder: string, ask?: (path: string) => Promise<void>) {
-  const { file, extension, limit, name, version } = await openShownFile(value, folder, ask);
+  const { file, extension, limit, name, version, documentPath } = await openShownFile(value, folder, ask);
   try {
     const kept = copies.get(version), now = new Date();
-    if (kept && await utimes(join(root, kept.id), now, now).then(() => true, () => false)) return { ...kept, name };
+    if (kept && await utimes(join(root, kept.id), now, now).then(() => true, () => false)) return { ...kept, name, documentPath };
     const saved = await keepCopy(extension, async copy => {
       let length = 0;
       for await (const part of parts(file)) {
@@ -135,7 +136,7 @@ async function copyShownFile(value: string, folder: string, ask?: (path: string)
       }
     });
     copies.set(version, saved);
-    return { ...saved, name };
+    return { ...saved, name, documentPath };
   } finally { await file.close(); }
 }
 
@@ -147,14 +148,15 @@ export async function showMedia(input: Record<string, unknown>, folder: string, 
   if (!title) throw new OmpError("Give it a short title.");
   if ((typeof html === "string") === (typeof path === "string")) throw new OmpError("Give either html or path, not both.");
   if (height !== undefined && (typeof height !== "number" || !Number.isInteger(height) || height < 80 || height > 2000)) throw new OmpError("Height must be a whole number from 80 to 2000.");
-  let saved: { id: string; size: number };
+  let saved: { id: string; size: number; documentPath?: string };
   if (typeof html === "string") {
     const data = Buffer.from(html);
     if (data.length > shownTypes.html.limit) throw new OmpError("This page is too large to show. The limit is 2 MB.");
     saved = await keepCopy("html", copy => copy.writeFile(data));
   } else saved = await copyShownFile(path as string, folder, ask);
   const { kind } = shownType(saved.id)!;
-  return { id: saved.id, kind, title, size: saved.size, height: kind === "html" ? height as number | undefined : undefined };
+  return { id: saved.id, kind, title, size: saved.size, documentPath: saved.documentPath,
+    height: kind === "html" ? height as number | undefined : undefined };
 }
 
 export async function shownFromAnswer(path: unknown, folder: string): Promise<ShownMedia | undefined> {
@@ -167,7 +169,9 @@ export async function shownFromAnswer(path: unknown, folder: string): Promise<Sh
 export function isShownMedia(value: unknown): value is ShownMedia {
   const row = value as Partial<ShownMedia> | null;
   return !!row && typeof row === "object" && shownType(row.id)?.kind === row.kind && typeof row.title === "string" && row.title.length <= 120 &&
-    typeof row.size === "number" && (row.height === undefined || typeof row.height === "number");
+    typeof row.size === "number" && (row.height === undefined || typeof row.height === "number") &&
+    (row.documentPath === undefined || row.kind === "markdown" && typeof row.documentPath === "string" &&
+      row.documentPath.split("/").every(part => part && !part.startsWith(".")));
 }
 
 async function openShown(id: unknown): Promise<{ file: FileHandle; info: Stats } | undefined> {

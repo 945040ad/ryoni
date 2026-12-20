@@ -261,6 +261,32 @@ test("Ryoni shows plans and questions and delivers host tool results to the mode
   } finally { await client.close(); }
 });
 
+test("a native bot's report opens in the live and saved conversation", { timeout: 20_000 }, async t => {
+  const { installHostTools } = await import("./src/chat/host-tools");
+  const { applyTranscriptEvent, nativeTranscript } = await import("./src/chat/transcript");
+  const { showTool, shownText } = await import("./src/shown-media");
+  const chat = { id: "report", path: join(root, "report.jsonl"), cwd: root };
+  const args = { title: "Open items", path: "report.md" };
+  const { model, requests } = await localModel(t, [{ name: "ryoni_show", args }, "answer"]);
+  await writeFile(join(root, args.path), "## Open issues\n\nTwo issues, no pull requests.");
+  const live: Parameters<typeof applyTranscriptEvent>[0] = {};
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, persona: true, builtins: "none",
+    instructions: "Show the report.", models: () => [model], remember() {} });
+  try {
+    client.subscribe(frame => applyTranscriptEvent(live, frame));
+    await installHostTools(client, [showTool(() => ({ id: chat.id, cwd: root, title: "Watch", kind: "bot" }))]);
+    await client.prompt("Show the open issues.");
+  } finally { await client.close(); }
+  const shown = live.streamActivity?.find(row => row.name === "ryoni_show")?.shown;
+  assert.equal(shown?.kind, "markdown");
+  assert.equal(shown.title, args.title);
+  assert.equal(shown.documentPath, args.path);
+  assert.equal(await shownText(shown.id), await readFile(join(root, args.path), "utf8"));
+  const saved = nativeTranscript((await readChat(chat.path)).branch.map(entry => entry.message), chat.id);
+  assert.deepEqual(saved.flatMap(row => row.activity ?? []).find(row => row.name === "ryoni_show")?.shown, shown);
+  assert.ok(!JSON.stringify(requests).includes(shown.id), "local media IDs should stay out of the model prompt");
+});
+
 test("Stop restores steering that the model has not seen and drops it from the next turn", { timeout: 20_000 }, async t => {
   const { model, requests } = await localModel(t, ["wait", "answer"]);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Be brief.",

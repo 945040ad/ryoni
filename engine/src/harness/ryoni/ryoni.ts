@@ -80,7 +80,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       signal?.throwIfAborted();
       const result = await owner.call(tool.name, record(input), signal ?? new AbortController().signal);
       if (result.isError) throw new Error(result.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n"));
-      return { content: result.content, details: {} };
+      return { content: result.content, details: result.details ?? {} };
     },
   }));
   const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,

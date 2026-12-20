@@ -847,15 +847,18 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-library": case "omp-note": case "omp-save-note": case "omp-library-setting":
     case "omp-skill-access": case "omp-skill-detail": case "omp-skill-save": case "omp-skill-change": case "omp-skill-restore":
     case "omp-skill-search": case "omp-skill-registry-action": return result(await ompLibrary(request));
+    case "stop":
     case "background-check":
     case "background-release": {
-      if (await busy()) throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first. Finish or pause any desktop task.");
+      if (request.op !== "stop" && await busy()) throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first. Finish or pause any desktop task.");
       if (request.op === "background-check") return result();
       handingOff = true;
+      // Stop accepting requests before acknowledging the handoff. Leave the
+      // current response time to flush before closing active connections.
+      server.close();
       setTimeout(() => { void shutdown(); }, 50);
       return result();
     }
-    case "stop": setTimeout(() => { void shutdown(); }, 50); return result();
     default: throw new Error("Unknown Ryoni operation.");
   }
 }
@@ -975,6 +978,7 @@ const server = createServer(async (request, response) => {
 });
 await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
 if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: withDoctor(workspace), result: undefined }));
+const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
 
 async function shutdown(code = 0) {
@@ -989,10 +993,9 @@ async function shutdown(code = 0) {
   stopClones();
   closeOmpAuth();
   await closeVisualBrowsers();
-  await new Promise<void>(resolve => {
-    server.close(() => resolve());
-    server.closeAllConnections();
-  });
+  if (server.listening) server.close();
+  server.closeAllConnections();
+  await serverClosed;
   await rm(socketPath, { force: true });
   process.exit(code);
 }

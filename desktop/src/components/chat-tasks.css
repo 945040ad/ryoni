@@ -21,6 +21,9 @@
 .chat-task-peek { width: 100%; justify-content: space-between; text-align: start; padding: 4px 7px; border-radius: var(--control-radius); color: var(--muted); font-size: 12.5px; }
 .chat-task-peek[aria-expanded=true] svg { transform: rotate(180deg); }
 .chat-task-report { padding: 6px 9px 10px; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+.chat-task-report .chat-task-file { max-width: 100%; margin-block: 3px 10px; }
+.chat-task-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shown-document .document-markdown { padding: 0; }
 .chat-task-question { display: grid; gap: 7px; padding: 3px 5px 6px; }
 .chat-task-question .chat-task-controls { flex-wrap: wrap; }
 .chat-task-question p { font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
