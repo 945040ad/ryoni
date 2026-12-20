@@ -12,6 +12,9 @@
 .bot-conversation .message-task .text-link { font-size: 12px; }
 .bot-conversation .message-event[data-failed] > svg { color: var(--danger); }
 .bot-conversation .bot-chat-intro { padding-top: 12px; }
+.bot-model-start { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 13px; padding: 0 3px 7px; }
+.bot-model-start > span { flex: 1 1 170px; line-height: 1.4; text-wrap: balance; }
+.bot-model-start > div { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .bot-conversation .bot-chat-intro > .bot-portrait { --portrait-size: 108px; isolation: isolate; }
 .bot-chat-intro > .bot-portrait::before {
   content: ""; position: absolute; inset: -48%; z-index: -1; pointer-events: none;

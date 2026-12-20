@@ -23,10 +23,10 @@ const effortLabels: Record<string, string> = {
 type Effort = { value?: string; change: (level: string) => Promise<boolean> };
 
 /** The harnesses on the left, the models of the chosen one on the right. `model.harness` says which one is in use. */
-export function ModelPicker({ call, chatId, model, onPick, credentials, manage, open, setOpen, useDefault, effort, modelEffort,
+export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniProviders, manage, open, setOpen, useDefault, effort, modelEffort,
   defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, useProviderDefault, forHarness, settingsMenu }: {
   call: EngineCall; chatId?: string; model?: OmpChatModel; onPick: (model: OmpModelRow) => Promise<boolean>;
-  credentials?: () => void; manage?: () => void; useDefault?: () => void; open: boolean; setOpen: (open: boolean) => void;
+  credentials?: () => void; ryoniProviders?: () => void; manage?: () => void; useDefault?: () => void; open: boolean; setOpen: (open: boolean) => void;
   useProviderDefault?: (provider: string, harness: HarnessId) => void;
   effort?: Effort & { levels: string[]; disabled: boolean }; modelEffort?: Effort;
   inline?: boolean;
@@ -57,7 +57,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
   const [selectedRow, setSelectedRow] = useState<OmpModelRow>();
   const modelProvider = model?.provider, modelId = model?.id, inUse = forHarness ?? model?.harness ?? "omp";
   const triggerHarness = settingsMenu?.initial ?? forHarness;
-  const initialHarness = triggerHarness ?? inUse;
+  const initialHarness = triggerHarness ?? (!model && ryoniProviders ? "ryoni" : inUse);
   const [browsing, setHarness] = useState<HarnessId>(initialHarness);
   const harness = forHarness ?? browsing;
   const { harnesses } = useHarnesses(call, open);
@@ -261,7 +261,10 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, manage, 
         {manage && setupHarnesses.includes(harness) && shown?.installed && !shown.models.length && <Button size="sm" type="button" onClick={() => { openSetupNext.id = harness; setOpen(false); manage(); }}>
           <KeyRound /> Sign in to {harnessNames[harness]}
         </Button>}
-        {manage && forHarness === "ryoni" && !shown?.models.length && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); manage(); }}>
+        {ryoniProviders && harness === "ryoni" && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); ryoniProviders(); }}>
+          <KeyRound /> Add or manage providers
+        </Button>}
+        {!ryoniProviders && manage && forHarness === "ryoni" && !shown?.models.length && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); manage(); }}>
           <KeyRound /> Manage harnesses
         </Button>}
         {credentials && harness === "omp" && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); credentials(); }}>

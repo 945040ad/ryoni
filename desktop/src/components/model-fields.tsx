@@ -14,7 +14,7 @@ import "./bot-model-access.css";
 export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inherited?: ModelSelection, botId?: string, enabled = true) {
   const choice = value.provider === "auto" && inherited ? inherited : value;
   const { harness, provider, model } = choice;
-  const key = JSON.stringify([harness, provider, model]);
+  const key = JSON.stringify([botId, harness, provider, model]);
   const [result, setResult] = useState<{ key: string; model?: OmpChatModel }>();
   useEffect(() => {
     if (!enabled) return;
@@ -28,16 +28,25 @@ export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inh
 }
 
 /** When the inherited model is missing, let the owner explicitly pick an available route. */
-export function OfferRyoniAuto({ call, choose }: { call: EngineCall; choose: (value: ModelSelection) => void }) {
+export function OfferRyoniAuto({ call, choose, setup }: {
+  call: EngineCall; choose: (value: ModelSelection) => void;
+  setup?: { providers: () => void; models: () => void };
+}) {
   const { harnesses } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni" && row.installed && row.enabled && !row.problem);
-  if (!ryoni?.models.some(item => item.provider === "pool" && item.id === "auto")) return null;
-  return <div className="bot-auto-choice">
-    <Button size="sm" variant="outline" onClick={() => choose({ harness: "ryoni", provider: "pool", model: "auto" })}>
-      <HarnessMark harness="ryoni" />Use Ryoni Auto
-    </Button>
-    <small>Tries free models first, then your paid providers.</small>
-  </div>;
+  const auto = ryoni?.models.some(item => item.provider === "pool" && item.id === "auto");
+  const option = <Button size="sm" variant="outline" aria-label="Use Ryoni Auto" onClick={() => choose({ harness: "ryoni", provider: "pool", model: "auto" })}>
+    <HarnessMark harness="ryoni" />Use Ryoni Auto
+  </Button>;
+  const terms = "Auto tries free models first, then your paid providers.";
+  if (!setup) return auto ? <div className="bot-auto-choice">{option}<small>{terms}</small></div> : null;
+  return <>
+    <span role="status">{auto ? terms : "Choose a model before sending."}</span>
+    <div>
+      <Button size="sm" variant="ghost-muted" onClick={setup.models}>{auto ? "Other models" : "Choose model"}</Button>
+      {auto ? option : <Button size="sm" variant="outline" aria-label="Add Ryoni provider" onClick={setup.providers}><KeyIcon /> Add provider</Button>}
+    </div>
+  </>;
 }
 
 export function ModelFields({ value, inherited, change, call, credentials, inline = false, botId }: {

@@ -32,6 +32,12 @@ const fixture = String.raw`
   }
   const bot = { ...newBot(), memoryUse: undefined, harness: "ryoni", provider: "pool", model: "auto", id: "scout", name: "Scout", character: "rocket", purpose: "Review changes and suggest tests.", jobTitle: "Code reviewer" };
   const thread = { ...newThread(bot.id), id: "bot-thread", title: chat.title, messages };
+  if (view === "needs-provider") {
+    Object.assign(bot, { provider: "auto", model: "", harness: undefined });
+    Object.assign(thread, { messages: [], draft: "Help me plan my first week." });
+    window.noDefault = true;
+    window.disconnected = true;
+  }
   const ws = initialWorkspace();
   ws.bots.push(bot);
   ws.threads.push(thread);
@@ -123,7 +129,8 @@ const fixture = String.raw`
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
       ompChats: [chat], ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
-      botModel: window.noDefault && request.selection?.provider === "auto" ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: [model] }], botHome: "/workspace/scout" };
+      botModel: window.noDefault && request.selection?.provider === "auto" ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
+    if (request.op === "omp-model-picker") return { ...result, ompModelPicker: { rows: window.disconnected ? [] : [model], total: window.disconnected ? 0 : 1 } };
     if (request.op === "send" && view === "speech") {
       const messages = [{ id: "ask", role: "user", text: request.text, at: Date.now() },
         { id: "reserved", role: "bot", text: "The answer you requested.", at: Date.now() },
@@ -188,7 +195,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech"].includes(view) ? "chats" : "omp", chat: chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider"].includes(view) ? "chats" : "omp", chat: chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -954,6 +961,47 @@ async function check(capture) {
     assert.ok(await read(() => !!document.querySelector(".user-bubble .omp-code-block[data-wrap]")));
   }
 
+  async function firstProvider() {
+    await load("needs-provider");
+    const send = '[aria-label="Send message"]';
+    await find(send);
+    assert.equal(await read(s => document.querySelector(s).disabled, send), true);
+    await read(() => document.querySelector(".composer").requestSubmit());
+    await wait(120);
+    assert.ok(await read(() => !window.actions.some(a => a.op === "send")));
+    await picture("needs-provider");
+    await click('.bot-model-start [aria-label="Add Ryoni provider"]');
+    await until(() => document.querySelector(".settings-page-content")?.textContent.includes("Ryoni providers"));
+    await read(() => { window.disconnected = false; });
+    await click('[aria-label="Close settings"]');
+    await until(() => !document.querySelector(".settings-modal-popup"));
+    await click('[aria-label="Choose harness and model"]');
+    await find('.harness-rail [aria-label="Ryoni"][aria-pressed="true"]');
+    await until(() => document.querySelector(".omp-model-options")?.textContent.includes("Ryoni Auto"));
+    await until(() => document.activeElement?.getAttribute("aria-label") === "Search models");
+    web.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    web.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+    await until(() => !document.querySelector(".omp-model-options"));
+    win.setContentSize(510, 690);
+    await wait(240);
+    await find('.bot-model-start [aria-label="Use Ryoni Auto"]');
+    await picture("first-auto-compact");
+    assert.ok(await read(() => {
+      const hint = document.querySelector(".bot-model-start");
+      return hint.innerText.includes("paid providers") && hint.scrollWidth <= hint.clientWidth;
+    }));
+    await click('.bot-model-start [aria-label="Use Ryoni Auto"]');
+    win.setContentSize(1380, 930);
+    await until(() => !document.querySelector(".bot-model-start"));
+    assert.deepEqual(await read(() => {
+      const bot = window.state.bots.find(b => b.id === "scout");
+      return [bot.harness, bot.provider, bot.model];
+    }), ["ryoni", "pool", "auto"]);
+    assert.ok(await read(() => document.querySelector(".ProseMirror").textContent.includes("Help me plan my first week.")));
+    assert.equal(await read(s => document.querySelector(s).disabled, send), false);
+    assert.ok(await read(() => !window.actions.some(a => a.op === "send")));
+  }
+
   async function taskFromPrompt() {
     await load("lithic-dark");
     const board = ".task-composer textarea";
@@ -1124,6 +1172,7 @@ async function check(capture) {
     }
   }
 
+  await firstProvider();
   await taskFromPrompt();
   await assignWork();
   await firstAutomation();

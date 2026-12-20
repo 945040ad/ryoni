@@ -16,7 +16,7 @@ Press **Ctrl+N** to start a conversation. Choose **Ryoni** and a connected model
 ## Give a bot a job
 
 1. Choose **Create a bot** at welcome or use the plus beside **Bots** in the bot list. Start with a role or a blank profile. You can change its pet, purpose, instructions, access, model and memory.
-2. Open its chat. The first message is a draft. Add details, change the question or clear it. New workers start with read-only tools.
+2. Open its chat. The first message is a draft. Add details, change the question or clear it. New workers start with read-only tools. If the bot needs a model, **Add provider** opens Ryoni providers. Return to the draft and choose a model or **Use Ryoni Auto** when available.
 3. Open **Bot home** to change the model or access, edit memory, schedule work or look through the bot’s files. Check **Inbox** for decisions that need your attention.
 4. Bookmark a useful reply. **Bot home → Library** searches that bot’s conversations and filters saved replies and outputs. Pick a result to reopen the original conversation. A bookmark points to that reply and stays out of the bot’s prompts.
 

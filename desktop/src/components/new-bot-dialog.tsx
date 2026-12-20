@@ -140,7 +140,7 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
         <small>Opens as a draft. You decide when to send it.</small></label>}
       <div className="create-bot-model">
         <div><CpuIcon size={15} /><span>Model</span><small>{resolved.model?.name || modelLabel(draft.provider, resolved.model?.id ?? draft.model) ||
-          (resolved.loading ? "Default for bots" : "Choose a model before sending")}</small>
+          (resolved.loading ? "Checking available models…" : "Choose a model before sending")}</small>
           <Button size="xs" variant="ghost-muted" aria-expanded={showModel} onClick={() => setShowModel(value => !value)}>{showModel ? "Done" : "Change"}</Button></div>
         <BotMemoryScope value={draft.memoryUse} change={memoryUse => patch({ memoryUse })} />
         {!showModel && draft.provider === "auto" && !resolved.loading && !resolved.model && <OfferRyoniAuto call={call} choose={patch} />}

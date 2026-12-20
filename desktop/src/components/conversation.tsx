@@ -91,6 +91,8 @@ interface Props {
   onSchedule: (task: Task) => void;
   call: EngineCall;
   onModel: (model?: OmpModelRow) => void;
+  settingsOpen: boolean;
+  providers: () => void;
   credentials: () => void;
   harnesses: () => void;
   voiceSettings?: () => void;
@@ -128,7 +130,8 @@ export function Conversation(props: Props) {
   const [changingAccess, setChangingAccess] = useState(false);
   const { bot, thread, tasks, target } = props;
   const showDefault = bot.provider === "auto" || (bot.id === controllerBotId && props.roster.some(worker => worker.provider === "auto"));
-  const inheritedModel = useResolvedBotModel(props.call, props.inherited, undefined, bot.provider === "auto" ? bot.id : undefined, showDefault);
+  const inheritedModel = useResolvedBotModel(props.call, props.inherited, undefined, bot.provider === "auto" ? bot.id : undefined, showDefault && !props.settingsOpen);
+  const needsModel = bot.provider === "auto" && !inheritedModel.model;
   const viewport = useRef<HTMLDivElement>(null);
   const readingThread = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -224,7 +227,7 @@ export function Conversation(props: Props) {
   const imageDraft = useChatImages(thread?.id ?? "", composer);
   const hasDraft = !!(draft.value.trim() || thread?.files.length || imageDraft.images.length);
   const tooLong = draft.value.length > chatMessageLimit;
-  const sendReady = !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
+  const sendReady = !needsModel && !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
   const asked = props.approvals[0];
   const browse = useCallback(async (url: string) => {
     if (!threadId) return;
@@ -419,9 +422,6 @@ export function Conversation(props: Props) {
                     : "What can we work on together? Suggest three useful first tasks for your role.")}><ChatTeardropTextIcon /> {bot.id === controllerBotId ? "Plan my team" : "Suggest a task"}</Button>}
                   <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>
                 </div>}
-              {bot.provider === "auto" && !inheritedModel.loading && !inheritedModel.model &&
-                <><Button size="sm" variant="secondary" onClick={() => setModelOpen(true)}>Choose a model to start</Button>
-                  <OfferRyoniAuto call={props.call} choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} /></>}
             </div>
           )}
           {waiting && (hasLiveOutput
@@ -455,11 +455,16 @@ export function Conversation(props: Props) {
         {!atBottom && <Button className="jump-to-latest" variant="outline" size="compact" onClick={() => jump()}><ArrowDown /> Latest</Button>}
         {asked ? <ConversationApprovalNotice key={asked.id} inline approval={asked} count={props.approvals.length} call={call} onApproved={props.onApproved} />
           : waiting && <LiveTurnStatus key={thread?.id} output={waiting} />}
+        {needsModel && thread && !busy && !props.settingsOpen && <div className="bot-model-start">
+          {inheritedModel.loading ? <span role="status">Checking available models…</span>
+            : <OfferRyoniAuto call={props.call} setup={{ providers: props.providers, models: () => setModelOpen(true) }}
+              choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} />}
+        </div>}
         <form className="composer" ref={composerForm} onSubmit={submit}>
           <InputGroup className="composer-group" aria-label="Message composer">
             {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
               <QueueIcon size={14} /><span>{item.text}</span>
-              {!busy && !index && <Button type="button" size="xs" variant="ghost-muted" onClick={() => void queue("send")}>Send now</Button>}
+              {!busy && !index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} onClick={() => void queue("send")}>Send now</Button>}
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
             </li>)}</ul>}
             {mentions.popup}
@@ -500,8 +505,8 @@ export function Conversation(props: Props) {
                   if (!model) return false;
                   props.onModel({ harness: model.harness, provider: model.provider, id: model.id, thinkingLevel });
                   return true;
-                } }} credentials={props.credentials} open={modelOpen} setOpen={setModelOpen}
-                modelLocked={busy || props.sending} useDefault={() => props.onModel()} />
+                } }} credentials={props.credentials} ryoniProviders={props.providers} open={modelOpen} setOpen={setModelOpen}
+                modelLocked={busy || props.sending} useDefault={bot.provider === "auto" ? undefined : () => props.onModel()} />
               <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
                 disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}
                 change={permission => void changeAccess(permission)} />
