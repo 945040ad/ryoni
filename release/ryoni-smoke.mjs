@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { access, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,6 +24,7 @@ function rpc(action) {
 }
 
 const requests = [];
+let decision;
 const server = createServer(async (req, res) => {
   if (req.method === "GET") {
     res.setHeader("content-type", "text/html");
@@ -42,7 +43,26 @@ const server = createServer(async (req, res) => {
   const reply = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({
     choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
   }) + "\n\n");
-  if (requests.length === 1) {
+  if (decision) {
+    const call = (name, args) => ({ index: 0, id: name + requests.length, type: "function", function: { name, arguments: JSON.stringify(args) } });
+    const write = content => call("write", { path: decision.path, content });
+    const step = decision.calls++;
+    if (step === 0) {
+      const ask = call("ryoni_ask_owner", { question: "Pine or plum?" });
+      const calls = [ask];
+      if (decision.order === "after") calls.push(write("pine"));
+      if (decision.order === "before") calls.unshift(write("pine"));
+      reply({ tool_calls: calls.map((tool, index) => ({ ...tool, index })) });
+      reply({}, "tool_calls");
+    } else if (step === 1) {
+      // A second model call must only happen once the owner answers.
+      reply({ tool_calls: [write(JSON.stringify(message.messages).includes("Choose plum") ? "plum" : "pine")] });
+      reply({}, "tool_calls");
+    } else {
+      reply({ content: step === 2 ? "Saved plum." : '{"accepted":true}' });
+      reply({}, "stop");
+    }
+  } else if (requests.length === 1) {
     const tasks = ["Code", "Tests"].map(description => ({ description, assignment: "Check " + description }));
     reply({ tool_calls: [{ index: 0, id: "delegation", type: "function", function: { name: "task", arguments: JSON.stringify({ tasks }) } }] });
     reply({}, "tool_calls");
@@ -146,6 +166,33 @@ try {
   updated.workspace.bots.find(bot => bot.id === botId).memoryUse = "all";
   assert.ok(!(await rpc({ op: "update", workspace: updated.workspace, revision: updated.revision })).conflict);
   assert.ok((await promptFor(handoff)).includes(note), "tasks opted in to notes should receive them");
+
+  // A question must pause the entire turn, even with a write in the same tool batch.
+  const setup = await rpc({ op: "get" });
+  setup.workspace.preferences.sharedModel = { harness: "ryoni", provider: model.provider, model: model.id };
+  setup.workspace.bots.find(bot => bot.id === botId).permission = "full";
+  assert.ok(!(await rpc({ op: "update", workspace: setup.workspace, revision: setup.revision })).conflict);
+  for (const order of ["separate", "after", "before"]) {
+    await rpc({ op: "omp-chat-goal", chatId: goalChat, action: "drop" });
+    decision = { order, calls: 0, path: join(project, order + ".txt") };
+    await promptFor({ ...handoff, objective: "Ask which tree to save, then write my answer." });
+    const state = await rpc({ op: "omp-chat-goal", chatId: goalChat, action: "get" });
+    const task = status => status.workspace.tasks.find(task => task.id === state.taskId);
+    assert.equal(task(state).flow.question, "Pine or plum?");
+    await assert.rejects(access(decision.path), { code: "ENOENT" }, "a worker wrote before its owner answered");
+    assert.equal(decision.calls, 1, "the model kept running after asking the owner");
+    const question = state.workspace.threads.find(thread => thread.id === task(state).threadId).messages.at(-1);
+    assert.equal(question.activity.find(row => row.name === "ryoni_ask_owner").state, "complete");
+    let resumed = await rpc({ op: "task-answer", taskId: state.taskId, text: "Choose plum" });
+    for (let i = 0; i < 80 && task(resumed).flow.stage !== "done"; i++) {
+      await wait(100);
+      resumed = await rpc({ op: "get" });
+    }
+    assert.equal(task(resumed).flow.stage, "done");
+    assert.equal(await readFile(decision.path, "utf8"), "plum");
+    decision = undefined;
+  }
+  console.log("Owner questions paused writes, then resumed with the answer.");
 
   if (env.RYONI_CHROMIUM) {
     const scope = "omp-" + chatId;

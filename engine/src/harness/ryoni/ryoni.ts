@@ -111,9 +111,14 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
 
   if (deferred.length) session.setActiveToolsByName(initial);
   setupContext(session, model.contextWindow);
+  const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {
     const { toolCall: { name }, args } = context;
+    // Sibling tools may run in parallel before the question reaches the host.
+    if (questions && name !== "ryoni_ask_owner" && context.assistantMessage.content.some(
+      part => part.type === "toolCall" && part.name === "ryoni_ask_owner",
+    )) return { block: true, reason: "Wait for the owner’s answer before doing more work." };
     if (name === "bash") rewriteShell(args);
     if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);

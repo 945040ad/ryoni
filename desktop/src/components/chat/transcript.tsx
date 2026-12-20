@@ -28,11 +28,11 @@ import "./transcript.css";
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
   "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td"];
 const toolNames = new Map([
-  ["ryoni_prowl", "Prowl"],
+  ["ryoni_prowl", "Prowl"], ["ryoni_ask_owner", "Ask for your input"], ["ryoni_tasks", "Bot assignments"],
   ["ryoni_bots", "Manage bots"], ["ryoni_automations", "Manage bot automations"], ["review_downloads_storage", "Review Downloads"], ["ryoni_connected_apps", "Connected apps"],
   ["web_search", "Web search"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
   ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
-  ["ryoni_workspace", "List chats"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
+  ["ryoni_workspace", "Ryoni workspace"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
   ["todo", "Update tasks"], ["ask", "Ask for input"],
   ["ryoni_remember", "Memory note"], ["ryoni_doctor", "Ryoku doctor"], ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
 ]);

@@ -1,4 +1,5 @@
 const phrases: Record<string, string> = {
+  ryoni_ask_owner: "Asking for your input", ryoni_tasks: "Checking assignments", ryoni_bots: "Managing bots", ryoni_workspace: "Checking Ryoni",
   ryoni_ryoport: "Using Ryoport", ryoni_ryoku: "Using Ryoku desktop controls", ryoni_prowl: "Using Prowl",
   web_search: "Searching the web", web_fetch: "Reading a web page", bash: "Running a command", read: "Reading a file",
   edit: "Editing files", write: "Editing files", grep: "Searching files", find: "Searching files",

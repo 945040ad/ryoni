@@ -272,6 +272,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
     let error = "";
     let question: string | undefined;
+    // A question ends the worker's turn without marking the assignment as canceled.
+    const pause = handed ? new AbortController() : undefined;
+    const turn = pause ? { ...live, signal: AbortSignal.any([live.signal, pause.signal]) } : live;
     const workers = new Set<string>();
     try {
       const manager = bot.id === controllerBotId;
@@ -303,7 +306,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         showTool(() => ({ ...turnOrigin, cwd })),
         ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
-        ...(handed ? [questionTool(text => { question ??= text; })] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, flows.tick)),
+        ...(pause ? [questionTool(text => { question ??= text; pause.abort(); })] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, flows.tick)),
         ...(direct && !handed ? [taskTool(store, flows, () => turnOrigin)] : []),
         ...(ownerChat && !manager ? [workerWorkspaceTool(store)] : []),
         ...(manager && direct ? [teamTool(store, turnOrigin)] : []),
@@ -315,7 +318,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...(direct && !manager && browserPreferences().agent ? [visualBrowserTool(() => `bot-${origin.id}`, browserPreferences)] : []),
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
       ];
-      reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
+      reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
         direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : ownTools.length ? { context: desktop ? ryokuAgentContext : "Use ryoni_doctor to check this desktop.", interactiveHost: false, desktop: false, automation: !!work } : undefined);
@@ -323,6 +326,11 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     answered = !!reply && !question;
     const activity = live.completedActivity();
+    // We received the question before interrupting the model. Other unfinished tools stay interrupted.
+    if (question && !live.signal.aborted) {
+      const asked = activity?.find(row => row.name === "ryoni_ask_owner" && row.state === "cancelled");
+      if (asked) asked.state = "complete";
+    }
     await store.write(({ workspace }) => {
       const thread = workspace.threads.find(item => item.id === origin.id);
       if (!thread) return { result: undefined };
