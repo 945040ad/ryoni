@@ -1,5 +1,5 @@
 import { poolRequest } from "./harness/ryoni/pool";
-import { computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
+import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -773,7 +773,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-skill-search": case "omp-skill-registry-action": return result(await ompLibrary(request));
     case "background-check":
     case "background-release": {
-      if (await busy()) throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first.");
+      if (await busy()) throw new OmpError("Finish active chats, bot runs, approvals, terminal programs and machine operations first. Finish or pause any desktop task.");
       if (request.op === "background-check") return result();
       handingOff = true;
       setTimeout(() => { void shutdown(); }, 50);
@@ -786,7 +786,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
 
 async function busy() {
   const chats = await ompChatActivity();
-  return active.size > 0 || Object.values(chats).some(chat => chat.working || chat.attention) || pendingConversationApprovals().length > 0 || ryoportBusy() || await terminalsBusy();
+  return active.size > 0 || Object.values(chats).some(chat => chat.working || chat.attention) ||
+    pendingConversationApprovals().length > 0 || ryoportBusy() || await terminalsBusy() || await computerBusy();
 }
 
 // An update from Ryoku Hub or a terminal replaces this file but leaves the running engine, and a

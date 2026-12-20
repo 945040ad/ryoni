@@ -238,13 +238,18 @@ async function publish(task: Task, detail?: string, say?: string) {
   const saved = JSON.stringify({ task, earlier });
   // one write at a time, in the order of the changes: two at once shared a temp file, and a
   // finished task's file could end on the "working" it had a moment before
-  writes = writes.then(() => Promise.all([
+  const paused = task.state === "paused";
+  writes = writes.then(() => Promise.allSettled([
     runtime && mkdir(join(runtime, "ryoku-agent"), { recursive: true }).then(() => atomicWrite(join(runtime, "ryoku-agent", "task.json"), shared)),
     atomicWrite(taskFile(), saved),
-  ])).catch(() => undefined);
+  ])).then(([, file]) => {
+    // The shell can be absent. The engine needs its own copy to resume after an update.
+    unsavedPause = paused && file.status === "rejected" ? task.id : undefined;
+  });
   await writes;
 }
-let writes: Promise<unknown> = Promise.resolve();
+let writes = Promise.resolve();
+let unsavedPause: string | undefined;
 
 async function atomicWrite(path: string, text: string) {
   const temp = `${path}.${process.pid}.tmp`;
@@ -650,6 +655,13 @@ export function computerControl(action: "pause" | "resume" | "cancel", options: 
 export function computerStatus(): ComputerResult | undefined {
   restore();
   return current && view(current.task);
+}
+
+/** A pause is safe to hand off only after the last tool returns and the task is saved. */
+export async function computerBusy() {
+  await writes;
+  return !!current && (current.task.state === "working" || (current.driving && !current.wake) ||
+    (current.task.state === "paused" && current.task.id === unsavedPause));
 }
 
 // for tests: forget the task in memory

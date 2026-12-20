@@ -136,7 +136,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
       await run(engine, ["background", "check-update"], { env, timeout: 18000 });
     } catch (error) {
       const busy = String((error as {stderr?: string}).stderr).includes("Finish active chats");
-      change({ phase: retry, error: busy ? "Finish active chats, bot runs, approvals and machine operations first."
+      change({ phase: retry, error: busy ? "Finish or pause desktop tasks. Finish active chats, bot runs, approvals, terminal programs and machine operations."
         : "Couldn’t verify that the local engine is idle. Retry in a moment." });
       return;
     }

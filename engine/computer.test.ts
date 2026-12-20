@@ -1,11 +1,11 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, ryokuStamp, saveComputerModel, taskTitle, watchComputer } from "./src/computer";
+import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, ryokuStamp, saveComputerModel, taskTitle, watchComputer } from "./src/computer";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
@@ -142,6 +142,48 @@ test("the owner's words reach a running task without starting over", async () =>
   await computerSettled();
   assert.equal(heard, true);
   assert.equal(computerStatus()?.reply, "Made it blue.");
+});
+
+test("an update waits for a desktop action and a saved pause, then can hand off the engine", async () => {
+  const options = setup([
+    fauxAssistantMessage([fauxToolCall("click", {})], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("done", { summary: "Finished." })], { stopReason: "toolUse" }),
+  ]);
+  let release!: () => void, started!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const clicking = new Promise<void>(resolve => { started = resolve; });
+  const hands = fakeHands([], { click: () => { started(); return wait; } });
+  await computerTask("Open the menu", { ...options, hands, wait: 0 });
+  await clicking;
+  try {
+    assert.equal(await computerBusy(), true);
+    computerControl("pause");
+    assert.equal(await computerBusy(), true, "the click has yet to return");
+  } finally { release(); }
+  for (let i = 0; i < 100 && await computerBusy(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(await computerBusy(), false);
+  const saved = JSON.parse(readFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-task.json"), "utf8"));
+  assert.equal(saved.task.state, "paused");
+  computerControl("resume", { ...options, hands });
+  await computerSettled();
+  assert.equal(computerStatus()?.state, "done");
+  assert.equal(await computerBusy(), false);
+});
+
+test("a pause that could not be saved still blocks an engine update", async () => {
+  const options = setup([fauxAssistantMessage([fauxToolCall("ask", { question: "Which file?" })], { stopReason: "toolUse" })]);
+  const temp = join(process.env.RYONI_ENGINE_HOME!, `computer-task.json.${process.pid}.tmp`);
+  mkdirSync(temp);
+  try {
+    const paused = await computerTask("Open the file", { ...options, hands: fakeHands([]), wait: 2000 });
+    assert.equal(paused.state, "paused");
+    assert.equal(await computerBusy(), true);
+  } finally {
+    rmdirSync(temp);
+    computerControl("cancel");
+    await computerSettled();
+  }
+  assert.equal(await computerBusy(), false);
 });
 
 test("a paused task resumes from its plan and notes in a fresh context", async () => {
