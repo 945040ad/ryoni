@@ -6,7 +6,7 @@ import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
-import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, readOmpMessages, rememberOmpChat, withHarness, type Entry } from "./saved-chats";
+import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, readOmpMessages, rememberOmpChat, type Entry } from "./saved-chats";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import { ChatWriter } from "../harness/chat-file";
 import { chatHarness, defaultHarness, harnessOf, nativeFiles, updateChatHarness } from "../harness/chat-state";
@@ -46,7 +46,6 @@ let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; 
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
-const publicEntry = (entry: Entry): OmpChat => { const { path: _path, ...chat } = withHarness(entry); return chat; };
 
 function isWorking(session: Session) {
   return !!(session.detail.busy || session.goalStarting || session.subagents.size || session.detail.queuedMessages?.length ||

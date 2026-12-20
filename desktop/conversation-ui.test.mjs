@@ -1060,6 +1060,36 @@ async function check(capture) {
     await click('[aria-label="Work history"]');
   }
 
+  async function firstDraft() {
+    await load("empty-goal,lithic-dark");
+    await find(".new-chat-intro");
+    await read(() => [...document.querySelectorAll(".composer-tools button")].find(button => button.textContent.includes("Start chat")).click());
+    await until(() => window.created && !document.querySelector(".new-chat-intro") && !!document.querySelector(".ProseMirror"));
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Finish this later");
+    });
+    await until(() => window.ryoni.desktopRecovery("draft.omp-sample-chat") === "Finish this later" || window.state.ompDrafts?.["sample-chat"] === "Finish this later");
+    await key("n", true);
+    await find(".new-chat-intro");
+    assert.equal(await read(() => window.state.ompDrafts?.["sample-chat"]), "Finish this later", "switching before autosave must keep the first draft with its chat");
+    assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "");
+    assert.equal(await read(() => document.querySelector(".omp-thread-title").textContent), "Finish this later");
+    assert.equal(await read(() => document.querySelector(".omp-thread-draft").textContent), "Draft");
+    await fill('[aria-label="Find a chat"]', "finish this");
+    await click('.omp-project-chat[aria-label="Draft, Finish this later"]');
+    await until(() => document.querySelector(".ProseMirror").textContent === "Finish this later");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("selectAll");
+      document.execCommand("insertText", false, "A final edit before closing");
+    });
+    await until(() => window.ryoni.desktopRecovery("draft.omp-sample-chat") === "A final edit before closing");
+    await read(() => window.dispatchEvent(new Event("pagehide")));
+    await until(() => window.state.ompDrafts?.["sample-chat"] === "A final edit before closing");
+    assert.ok(await read(() => !window.actions.some(action => action.op === "omp-send")));
+  }
+
   async function firstGoal() {
     win.setContentSize(1240, 800);
     await load("empty-goal,lithic-dark");
@@ -1419,6 +1449,7 @@ async function check(capture) {
   assert.equal(await read(() => window.actions.find(a => a.op === "init")?.workspace.preferences.sharedModel.model), "saved");
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
+  await firstDraft();
   await customBot();
   await firstGoal();
   await selectionMotion();

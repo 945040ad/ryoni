@@ -217,7 +217,7 @@ export function conversationTools(environment: Environment, getOrigin: () => Ori
     await approve("create", `${projectOf(cwd)} › ${title}`, signal, draft);
     if (!visibleProject(workspace(), cwd)) throw new OmpError("This project is no longer available.");
     const chat = await environment.createNativeChat(cwd, title);
-    await updateStagedOmpChat(await findOmpChat(chat.id), true);
+    await updateStagedOmpChat(await findOmpChat(chat.id), "create");
     if (draft) await environment.writeNativeDraft(chat.id, draft);
     return JSON.stringify({ status: "created", kind: "project", id: chat.id, title: titleOf(chat), project: chat.cwd, url: chatUrl(chat.id), savedDraft: !!draft });
   }

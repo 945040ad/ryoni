@@ -24,7 +24,7 @@ type RecordEntry = {
   model?: unknown;
   message?: { role?: string; content?: string | { type: string; text?: string }[]; timestamp?: number; provider?: string; model?: string; stopReason?: string };
 };
-export type Entry = OmpChat & { path: string };
+export type Entry = OmpChat & { path: string; draftOnly?: true };
 type ScannedChat = { entry: Entry; parent?: string; createdAt?: number };
 
 const exec = promisify(execFile);
@@ -172,7 +172,7 @@ export async function ompChats(refresh = false): Promise<OmpChat[]> {
   for (const entry of entries) known.set(entry.id, entry);
   for (const entry of unsaved.values()) known.set(entry.id, entry);
   return [...known.values()].sort((left, right) => right.updated - left.updated).map(entry => {
-    const { path: _path, ...chat } = withHarness(entry);
+    const chat = publicEntry(entry);
     if (!chat.forkedFrom) return chat;
     const title = known.get(chat.forkedFrom.id)?.title ?? chat.forkedFrom.title;
     return title === chat.forkedFrom.title ? chat : { ...chat, forkedFrom: { ...chat.forkedFrom, title } };
@@ -181,13 +181,17 @@ export async function ompChats(refresh = false): Promise<OmpChat[]> {
 
 export async function findOmpChat(id: string) {
   if (typeof id !== "string" || !sessionId.test(id)) throw new OmpError("This chat is unavailable.");
-  const chat = unsaved.get(id) ?? catalog.find(item => item.id === id) ?? (await list()).find(item => item.id === id) ?? (await stagedOmpChats()).get(id);
+  const known = unsaved.get(id) ?? catalog.find(item => item.id === id) ?? (await list()).find(item => item.id === id);
+  if (known) return known;
+  const chat = (await stagedOmpChats()).get(id);
   if (!chat) throw new OmpError("This chat is unavailable. Refresh the chat list.");
+  // Clearing a restored draft must leave its open composer usable until the next launch.
+  rememberOmpChat(chat);
   return chat;
 }
 
 /** The chat file holds what was said. Which harness goes on with it is kept beside it. */
-export function withHarness<T extends OmpChat>(chat: T): T {
+export function publicEntry({ path: _path, draftOnly: _draftOnly, ...chat }: Entry): OmpChat {
   const own = chatHarness(chat.id);
   return own && own.harness !== "omp" ? { ...chat, harness: own.harness, model: own.model } : chat;
 }

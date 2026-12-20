@@ -6,11 +6,13 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { displayOmpTitle, type OmpChat, type OmpChatModel } from "../../chat/chat-api";
+import { draftForPreview } from "../../chat-recovery";
 import { parseRyoniChatLink } from "../../chat-links-api";
 import type { OmpProjectInfo } from "../../projects/project-api";
 import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity,
   type OmpThreadSection, type OmpThreadState } from "../../chat/thread-state";
 import { addContext, startContextDrag } from "../../lib/context-drag";
+import { plain } from "../../lib/task-view";
 import { SelectionMotion } from "../../ui/selection-motion";
 import { SidebarResizer } from "../../lib/sidebar-frame";
 import { Button } from "../../ui/button";
@@ -75,30 +77,35 @@ function ProjectHint({ path, chats, load, disabled, children }: {
   </ProjectTooltip.Root>;
 }
 
-function ThreadRow({ chat, state, activity, selected, section, activeModel, now, choose, organize, custom, copy }: {
+function ThreadRow({ chat, draft, state, activity, selected, section, activeModel, now, choose, organize, custom, copy }: {
   chat: OmpChat; state?: OmpThreadState; activity?: OmpThreadActivity; selected: boolean; section: OmpThreadSection;
-  activeModel?: OmpChatModel;
+  draft: string; activeModel?: OmpChatModel;
   now: number; choose: () => void; organize: (action: OmpThreadAction, until?: number) => void; custom: () => void;
   copy: (value: string, label: string) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const title = displayOmpTitle(chat.title);
+  // Only the local row can preview unsent text. Dragging a chat uses its saved title.
+  const preview = draft && title === "New conversation" ? plain(draft.slice(0, 160)) || "Code snippet" : title;
+  const label = draft ? `Draft, ${preview}` : title;
   const updated = threadActivityTime(chat.updated, state, activity, now);
   const snooze = section === "snoozed" ? state?.snoozedUntil : undefined;
   const project = chat.local ? null : chat.cwd;
   const model = (selected ? activeModel : undefined) ?? { ...chat.model, harness: chat.harness };
   const reference = { kind: "chat" as const, id: chat.id, label: title, detail: project ? projectName(project) : undefined };
   return <li className="omp-thread-row" data-current={selected || undefined} data-menu-open={menu || undefined}>
-    <Tooltip side="right" disabled={menu} label={title} target={<button type="button" className="omp-project-chat"
-      aria-label={title} aria-current={selected ? "page" : undefined} onPointerDown={event => startContextDrag(event, reference)} onClick={choose} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
-      <span className="omp-thread-heading"><span className="omp-thread-title">{title}</span>
+    <Tooltip side="right" disabled={menu} label={label} target={<button type="button" className="omp-project-chat"
+      aria-label={label} aria-current={selected ? "page" : undefined} onPointerDown={event => startContextDrag(event, reference)} onClick={choose} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
+      <span className="omp-thread-heading"><span className="omp-thread-title">{preview}</span>
         {activity?.attention ? <CircleAlert size={13} weight="fill" className="omp-thread-attention" role="img" aria-label="Needs input" />
           : activity?.working && <span className="omp-project-thread-progress" role="img" aria-label="Working" />}
         {snooze && snooze >= indefiniteSnooze ? <small className="omp-thread-age">{wakeLabel(snooze, now)}</small>
           : <time className="omp-thread-age" dateTime={new Date(snooze ?? updated).toISOString()}>
             {snooze ? wakeLabel(snooze, now) : briefAge(updated, now)}</time>}
       </span>
-      <span className="omp-thread-meta"><ProjectIcon path={project} />
+      <span className="omp-thread-meta">
+        {draft && <strong className="omp-thread-draft">Draft</strong>}
+        <ProjectIcon path={project} />
         <span>{project ? projectName(project) : "No project"}</span>
         {model?.harness && model.harness !== "omp" ? <HarnessMark harness={model.harness} size={13} /> : <ProviderMark provider={model?.provider} size={13} />}
       </span>
@@ -128,9 +135,9 @@ export function visibleProjects(chats?: OmpChat[], registered?: string[], hidden
   return [...new Set(paths)].filter(path => !hidden?.includes(path));
 }
 
-export function OmpProjectSidebar({ chats, registered, hidden, states, activity, autoSettleDays, query, setQuery, search, selected, scope, activeModel, copyThread,
+export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, activity, autoSettleDays, query, setQuery, search, selected, scope, activeModel, copyThread,
   chooseScope, chooseChat, organize, refresh, loading, creating, create, addFolder, clone, createProject, hide, open, close, projectInfo, children, footer }: {
-  chats?: OmpChat[]; registered?: string[]; hidden?: string[]; states?: Record<string, OmpThreadState>;
+  chats?: OmpChat[]; drafts?: Record<string, string>; registered?: string[]; hidden?: string[]; states?: Record<string, OmpThreadState>;
   activity: Record<string, OmpThreadActivity>; autoSettleDays: number | null;
   activeModel?: OmpChatModel;
   query: string; setQuery: (query: string) => void; search: RefObject<HTMLInputElement | null>; selected: string; scope: ProjectScope;
@@ -158,7 +165,9 @@ export function OmpProjectSidebar({ chats, registered, hidden, states, activity,
   const available = (chats ?? []).filter(chat => !ignored.has(chat.cwd));
   const projects = visibleProjects(chats, registered, hidden);
   const projectChats = available.filter(chat => chatMatchesProject(chat, scope));
+  const draftFor = (chat: OmpChat) => draftForPreview("omp-" + chat.id, drafts?.[chat.id]);
   const sorted = projectChats.filter(chat => !term || displayOmpTitle(chat.title).toLocaleLowerCase().includes(term) ||
+    draftFor(chat).toLocaleLowerCase().includes(term) ||
     chat.id.toLocaleLowerCase() === (reference?.kind === "omp" ? reference.id.toLocaleLowerCase() : term))
     .sort((left, right) => threadActivityTime(right.updated, states?.[right.id], activity[right.id], now) -
       threadActivityTime(left.updated, states?.[left.id], activity[left.id], now));
@@ -166,7 +175,7 @@ export function OmpProjectSidebar({ chats, registered, hidden, states, activity,
   for (const chat of sorted) groups[threadSection(chat.updated, states?.[chat.id], activity[chat.id], autoSettleDays, now)].push(chat);
   groups.snoozed.sort((a, b) => (states?.[a.id]?.snoozedUntil ?? 0) - (states?.[b.id]?.snoozedUntil ?? 0));
   const list = (section: OmpThreadSection, rows: OmpChat[]) => <ul className="omp-thread-list" aria-label={`${sections[section]} chats`}>
-    {rows.map(chat => <ThreadRow key={chat.id} chat={chat} selected={chat.id === selected} section={section} state={states?.[chat.id]}
+    {rows.map(chat => <ThreadRow key={chat.id} chat={chat} draft={draftFor(chat)} selected={chat.id === selected} section={section} state={states?.[chat.id]}
       activity={activity[chat.id]} activeModel={activeModel} now={now} choose={() => chooseChat(chat)} copy={copyThread}
       organize={(action, until) => { void organize(chat, action, until); }} custom={() => { setCustomError(""); setCustom(chat); }} />)}
   </ul>;

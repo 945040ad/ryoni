@@ -89,15 +89,34 @@ try {
   assert.equal(catalog.defaultHarness, "ryoni");
   const [model] = catalog.harnesses.find(row => row.id === "ryoni").models;
   assert.equal(model.context, 4096);
+  const review = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model, permission: "ask" });
+  const chatId = review.ompNewChat.id;
+  const draft = "Check this project.";
+  await rpc({ op: "omp-chat-draft", chatId, text: "Check this" });
+  await rpc({ op: "omp-chat-draft", chatId, text: draft });
+  const cleared = (await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model })).ompNewChat.id;
+  await rpc({ op: "omp-chat-draft", chatId: cleared, text: "Discard this draft" });
+  await rpc({ op: "omp-chat-draft", chatId: cleared, text: "" });
+  await rpc();
+  const restored = await rpc({ op: "omp-chats", refresh: true });
+  assert.ok(!restored.ompChats.some(row => row.id === cleared), "discarding the only draft must not leave an empty chat");
+  const pending = restored.ompChats.filter(row => row.id === chatId);
+  assert.equal(pending.length, 1, "an unsent first draft must reopen after an engine restart");
+  assert.equal(pending[0].cwd, project);
+  assert.equal(pending[0].harness, "ryoni");
+  assert.equal(pending[0].model.id, model.id);
+  assert.equal(restored.workspace.ompDrafts[chatId], draft);
+  assert.equal(restored.workspace.ompChatAccess[chatId], "ask");
+  assert.deepEqual((await rpc({ op: "omp-chat", chatId })).ompChat.messages, []);
+  await rpc({ op: "omp-chat-draft", chatId, text: "" });
+  await rpc({ op: "omp-chat-draft", chatId, text: draft });
+  assert.equal(requests.length, 0);
   const fresh = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model });
   const goalChat = fresh.ompNewChat.id;
   assert.equal(fresh.workspace.ompChatAccess[goalChat], "full");
   assert.equal(fresh.workspace.bots.find(bot => bot.id === "controller").permission, "full");
   assert.equal(fresh.workspace.preferences.sharedModel.harness, "ryoni");
-  const review = await rpc({ op: "omp-chat-new", harness: "ryoni", cwd: project, model, permission: "ask" });
-  const chatId = review.ompNewChat.id;
-  assert.equal(review.workspace.ompChatAccess[chatId], "ask");
-  let { ompChat: chat } = await rpc({ op: "omp-send", chatId, text: "Check this project." });
+  let { ompChat: chat } = await rpc({ op: "omp-send", chatId, text: draft });
   let approvals = 0;
   for (let i = 0; i < 100 && (chat.busy || chat.queued || !requests.length); i++) {
     if (chat.dialogs?.length) {
@@ -112,6 +131,10 @@ try {
   }
   assert.equal(approvals, 1);
   assert.match(JSON.stringify(chat.messages), /Review complete/);
+  const sent = await rpc({ op: "omp-chats", refresh: true });
+  assert.equal(sent.workspace.ompDrafts?.[chatId], undefined);
+  assert.equal(sent.ompChats.filter(row => row.id === chatId).length, 1);
+  console.log("An unsent first message reopened with its project, model and access and sent once.");
   assert.equal(requests.length, 4);
   const [first, ...rest] = requests;
   assert.equal(first.max_tokens ?? first.max_completion_tokens, 512);

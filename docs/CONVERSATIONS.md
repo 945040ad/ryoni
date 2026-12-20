@@ -2,6 +2,8 @@
 
 Press **Ctrl+N** to start a conversation. New chats start with **Full access**. This allows local file edits and commands without asking. Choose **Ask for approval** in the composer before sending if you want to review each action. Choose **Ryoni** and a connected model. To work on code, select a project under the composer. Ask a question like “Where does this menu return focus after Escape?” and follow the file links in the reply.
 
+Choose **Start chat** to draft your first message without sending it. Look for **Draft** in the sidebar or search for a phrase you typed. You can switch chats or reopen Ryoni and keep writing with the same project, model and access. Clearing the only draft before sending removes the empty conversation on the next engine restart.
+
 **Ctrl+K** finds chats, bots and actions. Try a phrase from an unfinished draft to find the conversation you left open. Inside **Settings**, press **/** to search, use the arrow keys to move through matches, and press **Enter** to open one.
 
 ## Read, review and follow up

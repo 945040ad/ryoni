@@ -25,6 +25,7 @@ import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
+import { updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
@@ -101,7 +102,12 @@ function result(fields: Partial<EngineResponse> = {}): EngineResponse {
   return { revision, workspace, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), ...fields };
 }
 
-function writeNativeDraft(chatId: string, text: string, refuseOverwrite = false, expected?: string) {
+async function writeNativeDraft(chatId: string, text: string, refuseOverwrite = false, expected?: string) {
+  // Before the first send there is no transcript to reconnect the draft to its project.
+  if (expected === undefined) {
+    const chat = await findOmpChat(chatId);
+    await updateStagedOmpChat(chat, text ? "draft" : "discard");
+  }
   return store.write(({ workspace }) => {
     const drafts = { ...workspace.ompDrafts };
     if (expected !== undefined && (drafts[chatId] ?? "") !== expected) return { result: undefined };
@@ -720,7 +726,6 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "prowl-overview": case "prowl-index-details": case "prowl-catalog": case "prowl-run": case "prowl-job": return result(await handleProwl(request));
     case "omp-chat-draft": {
       if (typeof request.text !== "string" || request.text.length > chatMessageLimit) throw new OmpError("A draft must be at most 24,000 characters.");
-      await findOmpChat(request.chatId);
       await writeNativeDraft(request.chatId, request.text);
       return result();
     }

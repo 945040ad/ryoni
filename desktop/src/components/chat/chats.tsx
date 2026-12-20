@@ -1121,7 +1121,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }
 
   return <>
-    <OmpProjectSidebar chats={chats} registered={bots.workspace.ompProjects} hidden={bots.workspace.hiddenOmpProjects}
+    <OmpProjectSidebar chats={chats} drafts={bots.workspace.ompDrafts} registered={bots.workspace.ompProjects} hidden={bots.workspace.hiddenOmpProjects}
       query={query} setQuery={setQuery} search={search} selected={selected} scope={scope} states={threadStates}
       activeModel={model}
       projectInfo={projectInfo} chooseScope={chooseScope} activity={threadActivity} autoSettleDays={autoSettleDays} organize={organize}

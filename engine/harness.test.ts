@@ -211,4 +211,33 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(defaultHarness(), "codex");
 });
 
+test("pending chats retain their identity without blocking drafts in saved chats", async t => {
+  const { stagedOmpChats, updateStagedOmpChat, retireStagedOmpChats } = await import("./src/chat/staged-chats");
+  const { publicEntry } = await import("./src/chat/saved-chats");
+  const entry = (i: number) => ({ id: "draft-" + i, path: join(root, "draft-" + i + ".jsonl"), cwd: root, title: "New conversation", updated: i });
+  const rows = Array.from({ length: 140 }, (_, i) => entry(i));
+  t.after(() => retireStagedOmpChats(rows));
+  const [created, draft] = rows;
+  await updateStagedOmpChat(created, "create");
+  await updateStagedOmpChat(created, "draft");
+  await updateStagedOmpChat(created, "discard");
+  assert.ok((await stagedOmpChats()).has(created.id), "clearing a draft must keep an explicitly created chat");
+  for (const row of rows.slice(1)) await updateStagedOmpChat(row, "draft");
+  await updateStagedOmpChat(draft, "draft");
+  await updateStagedOmpChat({ ...draft, updated: 200 });
+  const pending = (await stagedOmpChats()).get(draft.id)!;
+  assert.equal(pending.updated, 200);
+  assert.deepEqual(Object.keys(publicEntry(pending)).sort(), ["cwd", "id", "title", "updated"]);
+  const other = entry(140);
+  await assert.rejects(updateStagedOmpChat(other, "draft"), /too many unsent conversations/);
+  await writeFile(other.path, "existing transcript");
+  await updateStagedOmpChat(other, "draft");
+  assert.ok(!(await stagedOmpChats()).has(other.id));
+  await updateStagedOmpChat(draft, "discard");
+  assert.ok(!(await stagedOmpChats()).has(draft.id));
+  await writeFile(created.path, "first turn");
+  await updateStagedOmpChat(created);
+  assert.ok(!(await stagedOmpChats()).has(created.id));
+});
+
 await import("./omp-providers.test");

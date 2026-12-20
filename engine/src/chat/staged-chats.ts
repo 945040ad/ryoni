@@ -40,13 +40,21 @@ function changeStaged(update: (current: Map<string, Entry>) => Map<string, Entry
   return task;
 }
 
-export function updateStagedOmpChat(entry: Entry, create = false) {
+export function updateStagedOmpChat(entry: Entry, action: "sync" | "create" | "draft" | "discard" = "sync") {
   return changeStaged(async current => {
-    if (!create && !current.has(entry.id)) return;
-    if (create && current.size >= 140) throw new OmpError("There are too many unsent conversations. Send an existing draft before creating another.");
+    const prior = current.get(entry.id);
+    if (action === "sync" && !prior) return;
+    if (action === "draft" && prior) return;
+    if (action === "discard" && !prior?.draftOnly) return;
     const next = new Map(current);
-    if ((await lstat(entry.path).catch(() => undefined))?.isFile()) next.delete(entry.id);
-    else next.set(entry.id, entry);
+    if (action === "discard" || (await lstat(entry.path).catch(() => undefined))?.isFile()) {
+      if (!prior) return;
+      next.delete(entry.id);
+    } else {
+      if (!prior && current.size >= 140) throw new OmpError("There are too many unsent conversations. Send an existing draft before creating another.");
+      // A deliberately created conversation survives clearing its composer.
+      next.set(entry.id, { ...entry, draftOnly: action === "draft" || prior?.draftOnly });
+    }
     return next;
   });
 }

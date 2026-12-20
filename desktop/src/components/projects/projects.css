@@ -33,6 +33,7 @@
 .omp-project-chat:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
 .omp-thread-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
 .omp-thread-meta > svg, .omp-thread-meta > .omp-project-mark { flex: none; }
+.omp-thread-draft { flex: none; color: var(--ink); font-weight: 600; }
 .omp-thread-meta > span:only-of-type, .omp-thread-meta > .omp-project-mark + span, .omp-thread-location > span:first-of-type,
 .omp-thread-title, .omp-project-option-copy > span, .omp-project-option-copy > small, .omp-project-destination-path > span {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

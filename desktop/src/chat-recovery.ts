@@ -86,15 +86,27 @@ export function useRecoverableDraft(identity: string, saved: string, persist?: (
       });
     }
     let current = true;
-    let timer = window.setTimeout(save, 350);
+    let timer: number | undefined = window.setTimeout(save, 350);
     async function save() {
+      timer = undefined;
       if (local === null || !persist) return;
       const saved = await persist(local);
       if (!current) return;
       if (saved) acknowledge();
       else timer = window.setTimeout(save, 2400);
     }
-    return () => { current = false; window.clearTimeout(timer); };
+    function flush() {
+      window.clearTimeout(timer);
+      // Switching conversations can unmount the composer before its first autosave.
+      // A newer keystroke already replaced this value in desktop recovery.
+      if (timer !== undefined && readRecovery(key) === local) void save();
+    }
+    window.addEventListener("pagehide", flush);
+    return () => {
+      current = false;
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
   }, [identity, key, local, persist]);
 
   function clear(sent: string) {
