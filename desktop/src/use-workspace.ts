@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { initialWorkspace, loadWorkspace } from "./fixtures";
+import { initialWorkspace, loadLegacyWorkspace } from "./fixtures";
 import type { EngineRequest, EngineResponse } from "./engine-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 import type { Workspace } from "./model";
@@ -8,7 +8,8 @@ import type { TaskLive } from "./task-flow-api";
 type Edit = (workspace: Workspace) => Workspace;
 
 export function useWorkspace() {
-  const [initial] = useState(() => window.ryoni?.currentEnvironment() ? initialWorkspace() : loadWorkspace());
+  const [legacy] = useState(() => window.ryoni?.currentEnvironment() ? undefined : loadLegacyWorkspace());
+  const [initial] = useState(() => legacy ?? initialWorkspace());
   const [workspace, showWorkspace] = useState(initial);
   const [active, setActive] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -40,7 +41,9 @@ export function useWorkspace() {
 
     function connect() {
       if (confirmed) return Promise.resolve(confirmed);
-      return connecting ??= request({ op: "init", workspace: initial }).then(receive).finally(() => { connecting = undefined; });
+      // A fresh window has nothing to import. The service may already be running a bot with its own model.
+      return connecting ??= request(legacy ? { op: "init", workspace: legacy } : { op: "get" })
+        .then(receive).finally(() => { connecting = undefined; });
     }
 
     function report(cause: unknown) {
@@ -88,7 +91,7 @@ export function useWorkspace() {
         });
       },
     };
-  }, [initial]);
+  }, [initial, legacy]);
 
   useEffect(() => {
     void backend.refresh();

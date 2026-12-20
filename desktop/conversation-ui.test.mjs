@@ -1384,6 +1384,18 @@ async function check(capture) {
     }
   }
 
+  // Opening a task from the service must not import a blank profile over its model.
+  await load("welcome-link");
+  assert.equal(await read(() => window.actions.find(a => a.op === "init" || a.op === "get")?.op), "get");
+  await read(() => {
+    const saved = structuredClone(window.state);
+    saved.preferences.sharedModel = { harness: "ryoni", provider: "local", model: "saved" };
+    localStorage.setItem("ryoni.workspace.v1", JSON.stringify(saved));
+  });
+  await load("welcome-link");
+  assert.equal(await read(() => window.actions.find(a => a.op === "init")?.workspace.preferences.sharedModel.model), "saved");
+  await read(() => localStorage.removeItem("ryoni.workspace.v1"));
+
   await customBot();
   await firstGoal();
   await selectionMotion();

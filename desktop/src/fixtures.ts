@@ -115,10 +115,10 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
   };
 }
 
-export function loadWorkspace(): Workspace {
+export function loadLegacyWorkspace(): Workspace | undefined {
   try {
-    return normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey) ?? "null")) ?? initialWorkspace();
+    return normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey) ?? "null"));
   } catch {
-    return initialWorkspace();
+    return undefined;
   }
 }
