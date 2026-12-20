@@ -37,6 +37,17 @@ const { openChatClient } = await import("./src/harness/chat-client");
 const { readChat } = await import("./src/harness/chat-file");
 await import("./ryoni-tooling.test");
 
+test("disabling chat browser access also blocks handoff before a browser starts", async () => {
+  const { visualBrowserRequest, visualBrowserTool } = await import("./src/visual-browser");
+  const { defaultVisualBrowser } = await import("../desktop/src/visual-browser-api");
+  const preferences = { ...defaultVisualBrowser, agent: false };
+  const scope = "omp-approval-test";
+  const tool = visualBrowserTool(() => scope, () => preferences);
+  await assert.rejects(visualBrowserRequest({ op: "visual-browser-action", scope, action: "release" }, preferences), /Browser & desktop/);
+  await assert.rejects(tool.run({ action: "snapshot" }, new AbortController().signal), /Browser & desktop/);
+  assert.deepEqual(await visualBrowserRequest({ op: "visual-browser-state", scope }, preferences), {});
+});
+
 test("Ryoni accepts only local servers and keeps provider keys out of the catalog", async () => {
   await assert.rejects(harnessRequest({ op: "harness-install", id: "ryoni" }), /built in/);
   await assert.rejects(harnessRequest({ op: "harness-default", id: "ryoni" }), /provider/);

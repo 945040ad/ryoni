@@ -3,10 +3,11 @@ import { link, open, lstat, readdir, realpath, rename, rm, writeFile } from "nod
 import { createHash, randomUUID } from "node:crypto";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { botDocuments, type BotDocumentName, type BotFilesReply, type BotFilesRequest } from "../../desktop/src/bot-files-api";
+import { botDocuments, botMemoryLimit, type BotDocumentName, type BotFilesReply, type BotFilesRequest } from "../../desktop/src/bot-files-api";
 import { controllerDocuments } from "../../desktop/src/controller-documents";
 import { controllerBotId, type Bot } from "../../desktop/src/model";
 import { openBotHome } from "./bot-home";
+import { maskSecrets, secretLike } from "./secret-mask";
 
 const textLimit = 512 * 1024;
 const imageLimit = 3 * 1024 * 1024;
@@ -131,23 +132,32 @@ async function importFiles(home: string, sources: string[]) {
   return { imported, skipped };
 }
 
-export async function readBotDocuments(bot: Bot): Promise<Record<BotDocumentName, string>> {
+export async function readBotDocuments(bot: Bot, includeMemory = true): Promise<Record<BotDocumentName, string>> {
   const home = await homeFor(bot);
   await initialize(home, bot);
-  const [soul, system, memory] = await Promise.all(botDocuments.map(async name => readText(await scopedPath(home, name))));
+  const [soul, system, memory] = await Promise.all(botDocuments.map(async name =>
+    name === "MEMORY.md" && !includeMemory ? "" : readText(await scopedPath(home, name))));
   return { "SOUL.md": soul, "SYSTEM.md": system, "MEMORY.md": memory };
 }
 
 async function saveDocument(home: string, request: Extract<BotFilesRequest, { op: "bot-document-save" }>) {
   const { path, text, revision } = request;
-  if (!documentName(path) || typeof text !== "string" || Buffer.byteLength(text) > textLimit || typeof revision !== "string") {
+  if (!documentName(path) || typeof text !== "string" || text.includes("\0") || Buffer.byteLength(text) > textLimit || typeof revision !== "string") {
     throw new Error("Choose an instruction or memory document and enter valid text.");
   }
   const key = join(home, path);
   const previous = writes.get(key) ?? Promise.resolve();
   const job = previous.catch(() => undefined).then(async () => {
     const target = await scopedPath(home, path);
-    if (hash(await readText(target)) !== revision) throw new Error("The file changed on disk. Reload it before saving.");
+    const current = await readText(target);
+    if (hash(current) !== revision) throw new Error("The file changed on disk. Reload it before saving.");
+    if (path === "MEMORY.md") {
+      // Existing longer documents can still be shortened without discarding anything.
+      if (text.length > botMemoryLimit && text.length >= current.length)
+        throw new Error("Bot memory is full. Shorten the notes before saving.");
+      if (secretLike.test(text) || maskSecrets(text) !== text)
+        throw new Error("Remove passwords, tokens and keys before saving to bot memory.");
+    }
     const temporary = join(home, `.ryoni-${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, text, { flag: "wx", mode: 0o600, flush: true });
@@ -172,6 +182,8 @@ export async function handleBotFiles(bot: Bot, request: Exclude<BotFilesRequest,
     const home = await homeFor(bot);
     await initialize(home, bot);
     if (request.op === "bot-file-import") return { botFileImport: await importFiles(home, request.sources) };
+    if (request.op === "bot-document-save" && request.path === "MEMORY.md" && request.expectedMemoryUse &&
+        request.expectedMemoryUse !== (bot.memoryUse ?? "all")) throw new Error("Memory settings changed. Check who receives notes and try again.");
     if (request.op === "bot-document-save") return { botFile: await saveDocument(home, request) };
     if (request.op === "bot-files") {
       const prefix = request.path ?? "";

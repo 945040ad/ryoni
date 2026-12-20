@@ -34,6 +34,9 @@
 .task-composer:has(> div) textarea { min-height: 44px; }
 .task-composer > div { display: flex; align-items: center; gap: 4px; margin-inline-start: -8px; min-width: 0; }
 .task-composer > div > [type=submit] { margin-inline-start: auto; }
+.task-composer > p { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.task-composer > p[role=alert] { color: var(--danger); }
+[role=dialog] .task-composer > div { flex-wrap: wrap; }
 .task-composer .choice-select { border-color: transparent; background: none; color: var(--muted); font-size: 12px; min-height: 28px; padding-inline: 8px; max-width: 200px; }
 .task-composer .choice-select:hover { background: var(--hover); color: var(--ink); }
 

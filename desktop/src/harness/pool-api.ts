@@ -80,6 +80,14 @@ export function routeLabel(id: string) {
   return providerId && `${name} · ${provider?.models.find(item => item.id === model)?.name ?? model}`;
 }
 
+/** Pickers show the chosen pool. A completed reply may also name the actual provider and model. */
+export function modelLabel(provider: string, id: string) {
+  if (id.startsWith("pool:")) return routeLabel(id) || id.slice(5);
+  if (provider === "pool" && Object.hasOwn(poolModels, id)) return poolModels[id as PoolModelId].name;
+  if (provider === "ember" && id === "ember") return "Ryoku Ember";
+  return id;
+}
+
 export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; blurb: string }> = {
   free: { name: "Ryoni Free", tiers: ["free"], blurb: "Free providers only" },
   auto: { name: "Ryoni Auto", tiers: ["free", "paid"], blurb: "Free first, then your paid keys" },

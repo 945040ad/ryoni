@@ -18,6 +18,11 @@
 :root[data-ryoku-look] {
   --edge-focus: var(--focus);
   --code-keyword: var(--signal);
+  &:not(.dark) :is(.reading-thread, .omp-code-block[data-expanded]) {
+    --code-keyword: color-mix(in srgb, var(--signal) 52%, var(--ink));
+    --code-number: color-mix(in srgb, var(--warning) 52%, var(--ink));
+    & :is(.omp-inline-source, .watch-action) { color: var(--code-keyword); }
+  }
   --code-title: var(--ink);
   --code-name: var(--ink);
   --code-string: var(--muted);
@@ -44,6 +49,8 @@
       border-color: var(--lithic-paint-button-line-stroke);
     }
     &[data-variant="outline"] { color: var(--lithic-paint-button-line-ink); }
+    /* An outline control can be transparent on a page. A floating control obscures text beneath it. */
+    &[data-variant="outline"]:is(.omp-jump-latest, .jump-to-latest) { background-color: var(--surface); color: var(--ink); }
     &[data-variant="secondary"] {
       background-color: var(--lithic-paint-button-tonal);
       color: var(--lithic-paint-button-tonal-ink);

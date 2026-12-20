@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniHelper } from "./electron/oni-helper.mts";
+import { oniHelper, oniQuestionBody } from "./electron/oni-helper.mts";
 import { oniChoice } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -18,6 +18,24 @@ process.env.PATH = home;
 const bin = join(home, ".local", "bin");
 await mkdir(bin, { recursive: true });
 const helper = join(bin, "oni-helper");
+
+test("inline Oni sends only what was reviewed to the still enabled, unchanged helper model", () => {
+  const model = { harness: "ryoni" as const, provider: "pool", model: "auto" };
+  const prefs = { ...model, enabled: true, configured: true, browser: false };
+  const question = { ...model, selection: "Return focus", question: "Explain briefly", history: "Unrelated chat" };
+  const body = oniQuestionBody(question, prefs);
+  assert.ok(body);
+  assert.doesNotMatch(body, /Unrelated chat/);
+  const { messages, ...chosen } = JSON.parse(body);
+  assert.deepEqual(chosen, model);
+  assert.deepEqual(messages.map((item: { role: string }) => item.role), ["system", "user"]);
+  assert.deepEqual(JSON.parse(messages[1].content), { selection: question.selection, question: question.question });
+  for (const changed of [{ enabled: false }, { configured: false }, { provider: "other" }, { model: "paid" }])
+    assert.equal(oniQuestionBody(question, { ...prefs, ...changed }), undefined);
+  for (const value of [undefined, null, {}, { ...question, question: " " }, { ...question, selection: "x".repeat(8001) },
+    { ...question, question: "x".repeat(1001) }, { ...question, selection: ["unexpected"] }])
+    assert.equal(oniQuestionBody(value, prefs), undefined);
+});
 
 test("Oni settings links open only the exact destination", () => {
   assert.deepEqual(parseLaunchLink("ryoni://view/oni-helper-settings"), { kind: "view", view: "oni-helper-settings" });

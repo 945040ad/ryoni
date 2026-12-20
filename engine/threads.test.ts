@@ -7,11 +7,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { OmpActivity } from "../desktop/src/chat/transcript-api";
+import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { recoveryAction } from "./src/harness/omp/recovery";
 import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
 import { applyTranscriptEvent } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
+
+test("conversation titles keep the first question intact and truncate gracefully", () => {
+  assert.equal(titleFromPrompt("Which heading do I prefer for my weekly report? Give just the heading."), "Which heading do I prefer for my weekly report?");
+  assert.equal(titleFromPrompt("Review Menu.tsx and preserve focus on Escape.\nThen check the shortcut."), "Review Menu.tsx and preserve focus on Escape.");
+  assert.equal(titleFromPrompt("Would you review the highlighted change to the navigation menu?"), "Would you review the highlighted change to the…");
+  assert.equal(titleFromPrompt("🎨".repeat(70)).replace(/🎨/gu, ""), "…");
+});
 
 test("subagent lifecycle and nested tools retain the assignment and provider under a single task", () => {
   const turn: { streamActivity: OmpActivity[] } = { streamActivity: [] };

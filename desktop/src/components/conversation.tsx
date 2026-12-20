@@ -1,11 +1,17 @@
+import { RememberNote } from "./bot-memory";
+import { useVoicePreferences } from "../voice-input";
+import { useSpeech } from "./read-aloud";
 import { MessageTimeline } from "./message-timeline";
-import { PromptActions, PromptText } from "./prompt-actions";
+import { ryoniChatLink } from "../chat-links-api";
+import { ChatTasks } from "./chat-tasks";
+import { PromptActions, PromptText, ReplyActions } from "./prompt-actions";
 import { isChatMedia, SentChatImages, useChatImages } from "./chat-images";
 import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-input";
 import { VoiceComposerControl, type VoiceSubmitHandle } from "./voice-composer-control";
 import { ChatAccessMenu, type ChatAccessChoice } from "./chat-access-menu";
 import type { OmpImage } from "../chat-images-api";
-import { useResolvedBotModel } from "./model-fields";
+import { OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
+import type { VisualBrowserPreferences } from "../visual-browser-api";
 import type { EngineCall } from "../engine-api";
 import type { ComposerMentionRef } from "../composer-mentions-api";
 import type { OmpModelRow } from "../chat/chat-api";
@@ -17,7 +23,7 @@ import { ShownContext } from "./shown-media";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./chat/transcript";
 import { splitWork } from "../lib/turn-fold";
 import { AnswerSelection, FindInChat, withQuote } from "./chat-reading";
-import { useComposerComfort } from "./composer-comfort";
+import { DraftWarning, useComposerComfort } from "./composer-comfort";
 import { useRecentChat } from "./recent-chats";
 import { useRecoverableDraft } from "../chat-recovery";
 import { LiveTurnStatus } from "./live-turn-status";
@@ -30,13 +36,14 @@ import { FilesPanel } from "./files-panel";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { useBotLive } from "../lib/use-bot-live";
 import {
-  ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CalendarDotsIcon as CalendarClock,
+  ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, BookmarkSimpleIcon, BrainIcon, BrowserIcon, ChatTeardropTextIcon, CalendarDotsIcon as CalendarClock,
   CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
   CircleNotchIcon, SidebarSimpleIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
-  PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
+  HeadphonesIcon, PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { botAccess, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
+import { modelLabel } from "../harness/pool-api";
+import { botAccess, chatMessageLimit, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
@@ -57,21 +64,28 @@ interface Props {
   bot: Bot;
   roster: Bot[];
   openWorker: (worker: Bot) => void;
-  configureWorker: (worker: Bot) => void;
+  configureWorker: (worker: Bot, tab?: string) => void;
+  notice: (message: string) => void;
   inherited: ModelSelection;
   thread?: Thread;
   tasks: Task[];
+  taskApprovals: ConversationApproval[];
   target?: string;
   busy: boolean;
   sending: boolean;
   approvals: ConversationApproval[];
+  onDockChange: (docked: boolean) => void;
   onApproved: (approval: ConversationApproval) => void;
-  autoOpenVisual: boolean;
+  visualBrowser?: VisualBrowserPreferences;
   approvedGuestView?: ConversationApproval;
   onNew: () => void;
+  createBot: () => void;
   onFiles: (files: Attachment[]) => void;
-  onSend: (text: string, mentions: ComposerMentionRef[], images: OmpImage[]) => Promise<boolean>;
+  onSend: (text: string, mentions: ComposerMentionRef[], images: OmpImage[]) => Promise<boolean | string>;
   onCreateTask: (message: Message) => void;
+  bookmark: (message: Message) => void;
+  schedulePrompt: (text: string) => void;
+  discuss?: (text: string) => void;
   onTask: (task: Task) => void;
   onRun: (task: Task) => void;
   onSchedule: (task: Task) => void;
@@ -80,6 +94,7 @@ interface Props {
   credentials: () => void;
   harnesses: () => void;
   voiceSettings?: () => void;
+  helperSettings: () => void;
 }
 
 function FileChip({ file, remove }: { file: Attachment; remove?: () => void }) {
@@ -108,6 +123,8 @@ function TaskCard({ task, open, run, schedule }: { task: Task; open: () => void;
 
 export function Conversation(props: Props) {
   const [modelOpen, setModelOpen] = useState(false);
+  const [memory, setMemory] = useState<{ thread?: string; text: string }>();
+  const remember = (text: string) => setMemory({ thread: thread?.id, text });
   const [changingAccess, setChangingAccess] = useState(false);
   const { bot, thread, tasks, target } = props;
   const showDefault = bot.provider === "auto" || (bot.id === controllerBotId && props.roster.some(worker => worker.provider === "auto"));
@@ -125,6 +142,19 @@ export function Conversation(props: Props) {
   const [atBottom, setAtBottom] = useState(true);
   const messages = thread?.messages;
   const last = messages?.at(-1);
+  const speech = useSpeech();
+  const microphone = useVoicePreferences();
+  const [spoken, setSpoken] = useState(false);
+  const [awaitingReply, setAwaitingReply] = useState<string>();
+  useEffect(() => { setSpoken(false); setAwaitingReply(undefined); }, [thread?.id]);
+  useEffect(() => {
+    // Match the response reserved by this Send. Other conversations and automations stay silent.
+    const reply = awaitingReply && messages?.find(message => message.id === awaitingReply);
+    if (!reply) return;
+    setAwaitingReply(undefined);
+    if (spoken && !dictating && reply.role === "bot" && !reply.run && !reply.failed &&
+        !document.querySelector("[data-app-modal]")) speech.read(reply.id, reply.text);
+  }, [awaitingReply, messages, speech, spoken, dictating]);
   const live = useBotLive(thread?.id);
   const busy = props.busy || !!live;
   const waiting = live || (busy || props.sending ? {
@@ -137,13 +167,15 @@ export function Conversation(props: Props) {
   const call = props.call;
   const panel = useRightPanel(thread ? `bot-${thread.id}` : "");
   const { machines } = useRyokuHost();
-  useVisualAutoOpen(panel, thread ? `bot-${thread.id}` : "", live?.streamActivity, props.autoOpenVisual, props.approvedGuestView);
+  useVisualAutoOpen(panel, thread ? `bot-${thread.id}` : "", live?.streamActivity, props.visualBrowser?.openPanel !== false, props.approvedGuestView);
   const [home, setHome] = useState<{ bot: string; path?: string }>();
   const panelOpen = panel.state.open;
   useEffect(() => {
-    if (!panelOpen || home?.bot === bot.id) return;
-    void call({ op: "bot-home", botId: bot.id }).then(reply => setHome({ bot: bot.id, path: reply?.botHome }));
-  }, [call, bot.id, home?.bot, panelOpen]);
+    if ((!panelOpen && !messages?.length) || home?.bot === bot.id) return;
+    let mounted = true;
+    void call({ op: "bot-home", botId: bot.id }).then(reply => { if (mounted && reply?.botHome) setHome({ bot: bot.id, path: reply.botHome }); });
+    return () => { mounted = false; };
+  }, [call, bot.id, home?.bot, panelOpen, messages?.length]);
   const homePath = home?.bot === bot.id ? home.path : undefined;
   const panelChoices: PanelChoice[] = [{ kind: "browser" }, { kind: "terminal", unavailable: homePath ? undefined : "Opening workspace" },
     { kind: "files", unavailable: homePath ? undefined : "Opening workspace" }, { kind: "computer" }, ...(machines ? [{ kind: "machine" } as const] : [])];
@@ -191,10 +223,22 @@ export function Conversation(props: Props) {
   useRecentChat("bot", thread?.id, thread?.title, bot.name, bot.id);
   const imageDraft = useChatImages(thread?.id ?? "", composer);
   const hasDraft = !!(draft.value.trim() || thread?.files.length || imageDraft.images.length);
-  const sendReady = !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
+  const tooLong = draft.value.length > chatMessageLimit;
+  const sendReady = !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
   const asked = props.approvals[0];
-  const shownIn = useMemo(() => ({ call, threadId: thread?.id }), [call, thread?.id]);
-  const canQueue = !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
+  const browse = useCallback(async (url: string) => {
+    if (!threadId) return;
+    const reply = await call({ op: "visual-browser-action", scope: `bot-${threadId}`, action: "new", url });
+    if (reply?.visualBrowser) panel.show("browser");
+  }, [call, panel.show, threadId]);
+  const [fileTarget, setFileTarget] = useState<{ thread?: string; path: string; line?: number; at: number }>();
+  const shownIn = useMemo(() => ({ call, threadId, browse, showPanel: panel.show,
+    project: homePath ? { cwd: homePath, open: (path: string, line?: number) => {
+      setFileTarget({ thread: threadId, path, line, at: Date.now() });
+      panel.show("files");
+    } } : undefined,
+  }), [call, threadId, browse, panel.show, homePath]);
+  const canQueue = !tooLong && !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
   const queue = (action: "add" | "remove" | "send", fields: { id?: string; text?: string } = {}) => thread && call({ op: "bot-queue", botId: bot.id, threadId: thread.id, action, ...fields });
 
   async function changeAccess(permission: ChatAccessChoice) {
@@ -207,7 +251,7 @@ export function Conversation(props: Props) {
   function jump(instant = false) {
     const scroll = viewport.current;
     if (!scroll) return;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = document.documentElement.hasAttribute("data-ryoku-reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
     scroll.scrollTo({ top: scroll.scrollHeight, behavior: instant || reduce ? "instant" : "smooth" });
   }
 
@@ -218,12 +262,14 @@ export function Conversation(props: Props) {
     }
     const item = target ? document.getElementById(`message-${target}`) : null;
     if (item) {
+      followBottom.current = false;
       item.scrollIntoView({ block: "center", behavior: "instant" });
-    } else if (followBottom.current) {
-      jump(true);
     }
-  }, [thread?.id, target, last?.id, thread?.files.length, live]);
+  }, [thread?.id, target]);
 
+  useLayoutEffect(() => {
+    if (followBottom.current) jump(true);
+  }, [thread?.id, last?.id, thread?.files.length, live]);
   useLayoutEffect(() => {
     const pane = viewport.current;
     const content = readingThread.current;
@@ -261,11 +307,19 @@ export function Conversation(props: Props) {
     if (!sendReady || voice.current?.finalize(() => composerForm.current?.requestSubmit()) || !hasDraft) return;
     followBottom.current = true;
     const outgoing = imageDraft.images;
-    if (await props.onSend(draft.value, mentions.selected, outgoing)) {
+    speech.stop();
+    const sent = await props.onSend(draft.value, mentions.selected, outgoing);
+    if (sent) {
+      if (spoken && typeof sent === "string" && currentThread.current === threadId) setAwaitingReply(sent);
       draft.clear(draft.value);
       mentions.clear();
       imageDraft.remove(outgoing.map(image => image.id));
     }
+  }
+
+  function appendToDraft(text: string) {
+    draft.edit(withQuote(draft.value, text));
+    requestAnimationFrame(() => { composer.current?.focus(); composer.current?.setSelectionRange(Infinity, Infinity); });
   }
 
   function renderMessage(message: OmpTranscriptMessage, asked?: OmpTranscriptMessage) {
@@ -288,30 +342,38 @@ export function Conversation(props: Props) {
           {message.text && <PromptText text={message.text} />}
           {!!message.files?.length && <div className="file-row">{message.files.map(file => <FileChip key={file.id} file={file} />)}</div>}
         </div>
-        <PromptActions at={message.at} text={message.text} reference={thread ? { kind: "bot", botId: bot.id, id: thread.id, prompt: message.id } : undefined}>
+        <PromptActions remember={remember} at={message.at} text={message.text} reuse={appendToDraft} reference={thread ? { kind: "bot", botId: bot.id, id: thread.id, prompt: message.id } : undefined}>
           {bot.id !== controllerBotId && message.text && !madeTask && <Button size="icon-micro" variant="ghost-muted"
             aria-label="Create task from message" title="Create task from message" onClick={() => props.onCreateTask(message)}><ListPlus /></Button>}
+          {bot.id !== controllerBotId && message.text.trim() && !message.source && !message.preview && <Button size="icon-xs" variant="ghost-muted"
+            aria-label="Schedule this prompt" title="Schedule this prompt" onClick={() => props.schedulePrompt(message.text)}><CalendarClock /></Button>}
         </PromptActions>
       </div>
     );
     const worked = asked && message.text ? message.at - asked.at : 0;
     const { work, kept } = splitWork(message.activity);
     return (
-      <article className="bot-message" id={`message-${message.id}`}>
+      <article className="bot-message" id={`message-${message.id}`} data-reply-target={target === message.id || undefined}>
         <BotPortrait character={character} />
         <div className="message-body">
           <div className="message-meta"><strong>{bot.name}</strong><time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>
             {message.preview && <small>Example</small>}
             {message.run === "scheduled" && <small>Scheduled run</small>}
             {message.run === "connector" && <small>Connector run</small>}
-            {message.model && <small title={providerName(message.model.provider)}>{message.model.id}</small>}
+            {message.model && <small title={providerName(message.model.provider)}>{modelLabel(message.model.provider, message.model.id)}</small>}
             {message.tool === "storage-review" && <small>Downloads reviewed</small>}
           </div>
-          {worked > 0 && !!work.length ? <><WorkedFor ms={worked}><OmpActivityGroup items={work} /></WorkedFor><OmpActivityGroup items={kept} /></>
+          {worked > 0 && !!work.length ? <><WorkedFor ms={worked} items={work}><OmpActivityGroup items={work} /></WorkedFor><OmpActivityGroup items={kept} /></>
             : <OmpActivityGroup items={message.activity} />}
           {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
-            defaultModel={inheritedModel.model?.name || inheritedModel.model?.id || props.inherited.model}
+            defaultModel={inheritedModel.model ? modelLabel(inheritedModel.model.provider, inheritedModel.model.id) : modelLabel(props.inherited.provider, props.inherited.model)}
             open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} />}
+          {message.text && <ReplyActions id={message.id} discuss={props.discuss} remember={remember} text={message.text} quote={appendToDraft}>
+            {!message.preview && <Button size="icon-xs" variant="ghost-muted" aria-label="Bookmark reply" aria-pressed={!!message.bookmarked}
+              title={message.bookmarked ? "Remove bookmark" : "Bookmark in bot library"} onClick={() => props.bookmark(message)}>
+              <BookmarkSimpleIcon weight={message.bookmarked ? "fill" : "regular"} />
+            </Button>}
+          </ReplyActions>}
           {task && <TaskCard task={task} open={() => props.onTask(task)} run={() => props.onRun(task)} schedule={() => props.onSchedule(task)} />}
         </div>
       </article>
@@ -345,10 +407,21 @@ export function Conversation(props: Props) {
             </>
           ) : !waiting && (
             <div className="empty-chat bot-chat-intro">
-              <BotPortrait character={character} icon={bot.icon} animate />
-              <h2>{`Chat with ${bot.name}`}</h2>
+              <BotPortrait character={character} animate />
+              <h2>{bot.name}</h2>
               {bot.purpose && <p>{bot.purpose}</p>}
-              {!thread && <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button>}
+              {!thread ? <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button> :
+                <div className="bot-starter-actions">
+                  {bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
+                    : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>}
+                  {!hasDraft && <Button size="sm" variant="outline" onClick={() => appendToDraft(bot.id === controllerBotId
+                    ? "Help me put together a team. Ask me about my goal and what I need from each bot."
+                    : "What can we work on together? Suggest three useful first tasks for your role.")}><ChatTeardropTextIcon /> {bot.id === controllerBotId ? "Plan my team" : "Suggest a task"}</Button>}
+                  <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>
+                </div>}
+              {bot.provider === "auto" && !inheritedModel.loading && !inheritedModel.model &&
+                <><Button size="sm" variant="secondary" onClick={() => setModelOpen(true)}>Choose a model to start</Button>
+                  <OfferRyoniAuto call={props.call} choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} /></>}
             </div>
           )}
           {waiting && (hasLiveOutput
@@ -363,14 +436,22 @@ export function Conversation(props: Props) {
         </div>
       </div>
       <FindInChat key={`find-${thread?.id}`} content={readingThread} onJump={() => { followBottom.current = false; }} />
-      {thread && <AnswerSelection scroll={viewport} quote={text => {
-        draft.edit(withQuote(draft.value, text));
-        requestAnimationFrame(() => { composer.current?.focus(); composer.current?.setSelectionRange(Infinity, Infinity); });
-      }} />}
-      <MessageTimeline key={thread?.id} messages={(messages ?? []).filter(message => message.role === "user" && !message.preview && !message.source &&
+      {thread && <AnswerSelection key={thread.id} helperSettings={props.helperSettings} scroll={viewport} quote={appendToDraft} remember={remember} discuss={props.discuss} />}
+      <MessageTimeline key={thread?.id} content={readingThread} messages={(messages ?? []).filter(message => message.role === "user" && !message.preview && !message.source &&
         !message.text.startsWith("Configured workflow:\n"))} viewport={viewport} jump={() => { followBottom.current = false; }} />
       </div>
       <div className="composer-footer">
+        {thread && <ChatTasks call={props.call} sourceChat={ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id })} tasks={tasks} roster={props.roster}
+          approvals={props.taskApprovals} open={props.onTask} draft={draft.value} quote={appendToDraft} />}
+        {spoken && <div className="spoken-replies">
+          <HeadphonesIcon weight="fill" /><span role="status">{speech.active ? "Reading aloud" : dictating ? "Dictating a message"
+            : microphone.enabled ? `Replies play aloud · ${microphone.shortcut === "hold" ? "Hold" : "Press"} Ctrl+Shift+D to dictate`
+            : "New replies play aloud in this chat"}</span>
+          {speech.active && <Button variant="ghost-muted" size="xs" onClick={speech.stop}>Stop reading</Button>}
+          <Button size="xs" variant="outline" aria-label="End spoken replies" onClick={() => {
+            setSpoken(false); setAwaitingReply(undefined); speech.stop();
+          }}>End</Button>
+        </div>}
         {!atBottom && <Button className="jump-to-latest" variant="outline" size="compact" onClick={() => jump()}><ArrowDown /> Latest</Button>}
         {asked ? <ConversationApprovalNotice key={asked.id} inline approval={asked} count={props.approvals.length} call={call} onApproved={props.onApproved} />
           : waiting && <LiveTurnStatus key={thread?.id} output={waiting} />}
@@ -383,6 +464,7 @@ export function Conversation(props: Props) {
             </li>)}</ul>}
             {mentions.popup}
             {comfort.stashed}
+            <DraftWarning text={draft.value} />
             {mentions.chips}
             {imageDraft.busy && <small className="chat-image-preparing" role="status">Preparing attachment…</small>}
             {imageDraft.error && <p className="chat-image-error" role="alert">{imageDraft.error}</p>}
@@ -405,10 +487,13 @@ export function Conversation(props: Props) {
             <InputGroupAddon align="block-end" className="composer-tools">
               <input ref={input} type="file" multiple hidden onChange={event => { attach(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
               <Button variant="ghost-muted" size="icon-sm" aria-label="Attach files" title="Attach files" disabled={props.sending} onClick={() => input.current?.click()}><Paperclip /></Button>
+              {thread && <Button type="button" size="icon-sm" variant={panel.state.open && panel.tab?.kind === "browser" ? "secondary" : "ghost-muted"}
+                aria-label="Chat browser" title="Chat browser" aria-pressed={panel.state.open && panel.tab?.kind === "browser"}
+                onClick={() => panel.state.open && panel.tab?.kind === "browser" ? panel.toggle(false) : panel.show("browser")}><BrowserIcon /></Button>}
               {thread && <Button type="button" size="icon-sm" variant={panel.state.open ? "secondary" : "ghost-muted"} aria-label="Side panel" title="Side panel"
                 aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><SidebarSimpleIcon className="-scale-x-100" /></Button>}
               <span className="omp-composer-divider" />
-              <ModelPicker call={props.call} manage={props.harnesses} model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: bot.model || "Provider default" } : inheritedModel.model}
+              <ModelPicker call={props.call} manage={props.harnesses} model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: modelLabel(bot.provider, bot.model) || "Provider default" } : inheritedModel.model}
                 onPick={async ({ harness, provider, id }) => { props.onModel({ harness, provider, id }); return true; }}
                 modelEffort={{ value: bot.thinkingLevel, change: async thinkingLevel => {
                   const model = bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model } : inheritedModel.model;
@@ -421,6 +506,9 @@ export function Conversation(props: Props) {
                 disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}
                 change={permission => void changeAccess(permission)} />
               <span className="ml-auto" />
+              {thread && speech.available && !spoken && !dictating &&
+                <Button type="button" size="icon-sm" variant="ghost-muted" aria-label="Speak new replies" title="Read new replies aloud in this chat"
+                  onClick={() => setSpoken(true)}><HeadphonesIcon /></Button>}
               <VoiceComposerControl key={threadId ?? bot.id} ref={voice} composer={composer} disabled={!thread || props.sending}
                 onActiveChange={setDictating} openSettings={props.voiceSettings} />
               {canQueue && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
@@ -431,23 +519,27 @@ export function Conversation(props: Props) {
             </InputGroupAddon>
           </InputGroup>
           <div className="composer-context">
-            <span>{busy && hasDraft && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
+            <span>{busy && hasDraft && !tooLong && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
           </div>
         </form>
       </div>
     </div>
-    {thread && panel.state.open && <RightPanel key={thread.id} panel={panel} choices={panelChoices} launch={launchPanel}
+    {thread && panel.state.open && <RightPanel key={thread.id} onDockChange={props.onDockChange} panel={panel} waiting={!!asked} choices={panelChoices} launch={launchPanel}
       closed={tab => { if (tab.kind === "terminal" && tab.ref) void call({ op: "terminal-close", terminalId: tab.ref }); }}
       render={(tab, { mini, resizing, active }) => {
         if (tab.kind === "terminal") return <Suspense fallback={null}><TerminalPanel key={tab.ref} call={call} id={tab.ref ?? ""} restart={() => void openTerminal(tab.id)}
-          openLink={url => void call({ op: "visual-browser-action", scope: `bot-${thread.id}`, action: "new", url }).then(() => panel.show("browser"))} /></Suspense>;
-        if (tab.kind === "files") return homePath && <FilesPanel key={homePath} call={call} cwd={homePath} active={active}
+          openLink={browse} /></Suspense>;
+        if (tab.kind === "files") return homePath && <FilesPanel key={homePath} call={call} cwd={homePath} active={active} target={fileTarget?.thread === thread.id ? fileTarget : undefined}
           mention={path => { composer.current?.captureText()("`" + path + "` "); composer.current?.focus(); }} />;
         if (tab.kind !== "browser" && tab.kind !== "computer" && tab.kind !== "machine") return null;
-        return <VisualSurface scope={`bot-${thread.id}`} surface={tab.kind} attach={props.sending ? undefined : imageDraft.attach} initialMachine={tab.ref}
+        return <VisualSurface scope={`bot-${thread.id}`} surface={tab.kind}
+          browserLock={bot.id === controllerBotId ? "Controller delegates browsing" : props.visualBrowser?.agent === false ? "Agent access off" : undefined}
+          addResult={props.sending ? undefined : appendToDraft} attach={props.sending ? undefined : imageDraft.attach} initialMachine={tab.ref}
           openBrowser={() => panel.show("browser")} messages={messages} live={live?.streamActivity} mini={mini} resizing={resizing}
           stopAgent={() => { void call({ op: "bot-cancel", threadId: thread.id }); }} />;
       }} />}
+    {memory && memory.thread === thread?.id && <RememberNote bot={bot} text={memory.text} call={call} close={() => setMemory(undefined)}
+      saved={() => { setMemory(undefined); props.notice(`Saved to ${bot.name}’s memory`); }} />}
     </div></ShownContext>
   );
 }

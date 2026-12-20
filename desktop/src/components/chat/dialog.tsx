@@ -9,6 +9,7 @@ import { ChoiceSelect } from "../../ui/choice-select";
 import { justTyped } from "../../lib/typing-guard";
 import { Button } from "../../ui/button";
 import { useSettled } from "../conversation-approval";
+import { ToolRequest, toolRequest } from "../tool-request";
 import "./dialog.css";
 
 type Field = { name: string; label: string; required: boolean };
@@ -227,6 +228,7 @@ function readForm(schema: FormSchema, form: HTMLFormElement): { data: NonNullabl
 
 interface OmpDialogViewProps {
   dialog: OmpDialog;
+  ryoni: boolean;
   answer(answer: OmpAnswer): Promise<boolean>;
   openLink(): Promise<boolean>;
 }
@@ -235,7 +237,7 @@ export function OmpDialogView(props: OmpDialogViewProps) {
   return <OmpDialogBody key={props.dialog.id} {...props} />;
 }
 
-function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
+function OmpDialogBody({ dialog, ryoni, answer, openLink }: OmpDialogViewProps) {
   const titleId = useId();
   const panel = useRef<HTMLElement>(null);
   const pending = useRef(false);
@@ -312,6 +314,8 @@ function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
     respond({ value: String(data.get("response") ?? "") });
   }
 
+  const request = ryoni && dialog.approval && dialog.kind === "select" && dialog.options?.includes("Deny")
+    ? toolRequest(dialog.title, dialog.text) : undefined;
   const formStyle = dialog.kind === "input" || dialog.kind === "editor" || dialog.kind === "ask" || dialog.kind === "form";
   const Icon = dialog.approval ? ShieldQuestion : dialog.kind === "open_url" ? ArrowUpRight : CircleHelp;
   return <section className="omp-dialog" data-approval={dialog.approval || undefined} ref={panel}
@@ -319,15 +323,18 @@ function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
     onClickCapture={event => { if ((event.target as Element).closest("button") && !mayAnswer(event)) { event.preventDefault(); event.stopPropagation(); } }}>
     <header className="omp-dialog-title">
       <Icon size={15} aria-hidden="true" />
-      <h3 id={titleId}>{dialog.title || (dialog.kind === "form" || dialog.kind === "ask" ? "Questions" : "Reply to agent")}</h3>
+      <h3 id={titleId}>{request?.title || dialog.title || (dialog.kind === "form" || dialog.kind === "ask" ? "Questions" : "Reply to agent")}</h3>
     </header>
-    {dialog.text && dialog.kind !== "editor" && <p className="omp-dialog-description">{dialog.text}</p>}
+    {request ? <ToolRequest request={request} raw={dialog.title + "\n" + dialog.text} />
+      : dialog.text && dialog.kind !== "editor" && <p className="omp-dialog-description">{dialog.text}</p>}
     {dialog.kind === "open_url" && dialog.url && <p className="omp-dialog-url">{dialog.url}</p>}
-    {dialog.kind === "select" && <div className="omp-dialog-options">
-      {(dialog.options ?? []).map((label, index) => <Button key={index} variant="ghost-muted" size="sm-multiline"
+    {dialog.kind === "select" && <div className="omp-dialog-options" data-tool={request ? "" : undefined}>
+      {(dialog.options ?? []).map((label, index) => <Button key={index}
+        variant={!request ? "ghost-muted" : label === "Approve Once" ? "default" : label === "Deny" ? "outline" : "ghost-muted"}
+        size="sm-multiline"
         className="omp-dialog-option" disabled={sending} onClick={() => respond({ value: label })}
         data-omp-preferred={index === (dialog.initialIndex ?? 0) ? "" : undefined}>
-        <span>{label}{dialog.descriptions?.[index] && <small>{dialog.descriptions[index]}</small>}</span>
+        <span>{request && label === "Approve Once" ? "Allow once" : request && label === "Approve for This Chat" ? request.scope : label}{dialog.descriptions?.[index] && <small>{dialog.descriptions[index]}</small>}</span>
         {dialog.selectionMarker && index < (dialog.markableCount ?? Infinity)
           && dialog.checkedIndices?.includes(index) && <Check size={14} aria-label="Selected" />}
       </Button>)}
@@ -348,7 +355,7 @@ function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
         {schema?.intro && <p className="omp-dialog-description">{schema.intro}</p>}
         {schema?.fields.map((field, index) => <FormField key={index} field={field} id={`field-${index}`} />)}
       </div>}
-      <div className="omp-dialog-actions">
+      {!request && <div className="omp-dialog-actions">
         <Button size="xs" variant="ghost-muted" disabled={sending} onClick={() => respond(
           dialog.kind === "confirm" ? { value: false } : { cancelled: true },
         )}>{dialog.kind === "confirm" ? dialog.approval ? "Deny" : "No" : dialog.kind === "open_url" ? "Dismiss" : "Cancel"}</Button>
@@ -358,7 +365,7 @@ function OmpDialogBody({ dialog, answer, openLink }: OmpDialogViewProps) {
         {dialog.kind === "open_url" && <Button size="xs" disabled={sending}
           onClick={() => void run(openLink, "The browser could not open the link. Try again.")}>Open browser <ArrowUpRight /></Button>}
         {formStyle && <Button size="xs" type="submit" disabled={sending}>Send answer</Button>}
-      </div>
+      </div>}
       {error && <p className="omp-dialog-error" role="alert">{error}</p>}
     </form>
   </section>;

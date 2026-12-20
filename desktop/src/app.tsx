@@ -13,12 +13,12 @@ import { BotFileViewer } from "./components/bot-file-viewer";
 import { NewBotDialog } from "./components/new-bot-dialog";
 import { ChooseChatBot } from "./components/choose-chat-bot";
 import { Conversation } from "./components/conversation";
-import { ConversationApprovalNotice } from "./components/conversation-approval";
+import { ConversationApprovalNotice, PendingNotes } from "./components/conversation-approval";
 import { ThreadCopyMenu } from "./components/thread-copy-menu";
 import type { ComposerMentionRef } from "./composer-mentions-api";
 import type { OmpImage } from "./chat-images-api";
 import type { EngineRequest } from "./engine-api";
-import type { RyoniLaunchTarget } from "./chat-links-api";
+import { ryoniChatLink, type RyoniLaunchTarget } from "./chat-links-api";
 import type { UserTimer } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 
@@ -35,8 +35,11 @@ import { ContextDragGhost } from "./lib/context-drag";
 import { RecentChats } from "./components/recent-chats";
 import { Goals, type GoalView } from "./components/goals";
 import { TaskBoard } from "./components/task-board";
-import { draftTask } from "./components/task-composer";
-import { readLastView, saveLastView } from "./chat-recovery";
+import { TaskComposer } from "./components/task-composer";
+import { defaultReading, ReadingContext } from "./components/chat-reading";
+import { DesktopTasks } from "./components/computer-task";
+import { SpeechProvider } from "./components/read-aloud";
+import { readLastView, saveLastView, writeRecovery } from "./chat-recovery";
 import { useWorkspace } from "./use-workspace";
 import { RyokuHost, useRyokuNative } from "./use-ryoku-native";
 import { dayKey, weekday } from "./lib/calendar";
@@ -52,18 +55,19 @@ import { Overlay } from "./ui/overlay";
 const OmpChatsView = lazy(() => import("./components/chat/chats").then(module => ({ default: module.OmpChatsView })));
 const UsageDashboard = lazy(() => import("./components/usage-dashboard").then(module => ({ default: module.UsageDashboard })));
 
-type BotEditor = { type: "bot"; bot: Bot; initialTab?: string };
+type BotEditor = { type: "bot"; bot: Bot; initialTab?: string; firstDraft?: string; schedule?: { routine: Routine; back?: BotEditor } };
 type Editor = BotEditor
+  | { type: "prompt-task"; botId: string; source: { chat: string; id: string; text: string } }
   | { type: "task"; task: Task }
-  | { type: "routine"; routine: Routine; back?: BotEditor; chooseBot?: boolean }
+  | { type: "routine"; routine: Routine; back?: BotEditor; chooseBot?: boolean; prompt?: string }
   | { type: "settings"; section?: string; visit?: number }
-  | { type: "search" | "choose-chat" };
+  | { type: "search" }
+  | { type: "choose-chat"; reply?: string; exclude?: string; sourceChat?: string; project?: string };
 
 export function App() {
   const { workspace, live, setWorkspace, active, error, conversationApprovals, call } = useWorkspace();
   const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
   const host = useRyokuNative(workspace.preferences.ryoku, workspace.theme);
-  const linked = useRef(false); // something outside asked for a conversation, so the first screen must not move on from it
   const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
   const [environment] = useState(() => window.ryoni?.currentEnvironment());
   const [goalView, setGoalView] = useState<GoalView>();
@@ -84,11 +88,17 @@ export function App() {
   const [confirm, setConfirm] = useState<{ title: string; description: string; accept: () => void }>();
   const [navOpen, setNavOpen] = useState(false);
   const [wide, setWide] = useState(() => matchMedia("(min-width: 1080px)").matches);
+  const [panelDocked, setPanelDocked] = useState(false);
   const [desktopHome, setDesktopHome] = useState(true);
   const [botDetailsOpen, setBotDetailsOpen] = useState(false);
   const [workHome, setWorkHome] = useState(false);
   const [compactHome, setCompactHome] = useState(false);
   const [target, setTarget] = useState<string>();
+  useEffect(() => {
+    if (!target) return;
+    const timer = window.setTimeout(() => setTarget(undefined), 2400);
+    return () => window.clearTimeout(timer);
+  }, [target]);
   const [notice, setNotice] = useState("");
   const pendingSends = useRef(new Set<string>());
   const [sending, setSending] = useState<string[]>([]);
@@ -106,7 +116,9 @@ export function App() {
   const showingWork = activity === "tasks" || activity === "routines" || activity === "goals";
   const scheduleScope = workspace.bots.some(profile => profile.id === scheduleBot) ? scheduleBot : "";
   const showBotHome = activity !== "inbox" && !showingWork || activity === "routines" && !!scheduleScope;
-  const homeOpen = showBotHome && (wide ? (showingWork ? workHome : showingBots ? botDetailsOpen : desktopHome) : compactHome);
+  // A docked browser, terminal or file view needs the space beside the chat.
+  const inlineHome = wide && !(showingChat && panelDocked && !file);
+  const homeOpen = showBotHome && (inlineHome ? (showingWork ? workHome : showingBots ? botDetailsOpen : desktopHome) : compactHome);
   const homeLabel = showingBots ? "Bot details" : "Bot home";
   const timerBot = editor?.type === "bot" ? editor.bot.id : bot?.id;
   const timerScope = showingBots || activity === "routines" || activity === "tasks" ? workspace.bots.map(profile => profile.id).join("\0") : timerBot ?? "";
@@ -145,7 +157,6 @@ export function App() {
 
   const openView = useEffectEvent((view: Extract<RyoniLaunchTarget, { kind: "view" }>["view"], visit: number) => {
     if (view === "oni-helper-settings") {
-      showIntro(null);
       setEditor({ type: "settings", section: "oni-helper", visit });
     } else if (view === "new-chat") { selectActivity("omp"); setChatWanted(true); }
     else if (view === "new-task") addTask();
@@ -157,6 +168,7 @@ export function App() {
     const open = async (link?: RyoniLaunchTarget) => {
       if (!active || !link) return;
       const request = ++generation;
+      showIntro(null);
       if (link.kind === "view") {
         setEditor(undefined);
         openView(link.view, request);
@@ -182,7 +194,6 @@ export function App() {
         return { ...state, selectedBot: botId,
           selectedThreads: known ? { ...state.selectedThreads, [botId]: threadId } : state.selectedThreads };
       });
-      linked.current = true;
       setActivity("chats");
       setFile(undefined);
       const prompt = link.prompt && destination?.messages.find(message => message.id === link.prompt && message.role === "user");
@@ -201,6 +212,7 @@ export function App() {
 
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
+      if (welcome) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.repeat
         && editor?.type !== "settings" && editor?.type !== "bot") {
         event.preventDefault();
@@ -216,7 +228,7 @@ export function App() {
     };
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
-  }, [activity, editor]);
+  }, [activity, editor, welcome]);
 
   useEffect(() => {
     if (!notice) return;
@@ -260,9 +272,9 @@ export function App() {
     setTarget(undefined);
   }
 
-  function addThread(owner: Bot | undefined, draft?: string) {
+  function addThread(owner: Bot | undefined, draft?: string, title?: string) {
     if (!owner) return;
-    const next = { ...newThread(owner.id), ...(draft ? { draft, title: "New worker" } : {}) };
+    const next = { ...newThread(owner.id), ...(draft && { draft }), ...(title && { title }) };
     setWorkspace(state => {
       const home = owner.id === controllerBotId && !state.threads.some(thread => thread.botId === owner.id);
       return { ...state, selectedBot: owner.id, threads: [...state.threads, home ? { ...next, title: "Home Chat" } : next],
@@ -289,7 +301,7 @@ export function App() {
     const manager = workspace.bots.find(item => item.id === controllerBotId);
     if (!manager) return;
     if (compose) {
-      addThread(manager, "Help me create a worker bot for ");
+      addThread(manager, "Help me create a worker bot for ", "New worker");
     } else {
       openBotChat(manager);
     }
@@ -302,18 +314,24 @@ export function App() {
     else setCompactHome(true);
   }
 
-  function saveBot(next: Bot) {
-    const existing = workspace.bots.some(item => item.id === next.id);
-    const home = !existing ? { ...newThread(next.id), title: "Home Chat" } : undefined;
-    setWorkspace(state => ({ ...state, selectedBot: existing ? state.selectedBot : next.id,
-      // Pausing has its own button, which may have been used since these settings were opened.
-      bots: replaceById(state.bots, { ...next, paused: state.bots.find(item => item.id === next.id)?.paused }),
-      ...(home && { threads: [...state.threads, home], selectedThreads: { ...state.selectedThreads, [next.id]: home.id } }),
-    }));
-    if (!existing) setActivity("bots");
+  function updateBot(id: string, changes: Partial<Bot>) {
+    setWorkspace(state => ({ ...state, bots: state.bots.map(bot => bot.id === id ? { ...bot, ...changes } : bot) }));
+  }
+
+  function saveBot(next: Bot, first = "") {
+    const home = { ...newThread(next.id), title: "Home Chat", draft: first };
+    setWorkspace(state => ({ ...state, selectedBot: next.id, bots: replaceById(state.bots, next),
+      threads: [...state.threads, home], selectedThreads: { ...state.selectedThreads, [next.id]: home.id } }));
+    if (editor?.type === "bot" && editor.schedule) {
+      const { routine, back } = editor.schedule;
+      editRoutine({ ...routine, botId: next.id }, back);
+      setNotice(`${next.name} is ready. Review the schedule before saving.`);
+      return;
+    }
+    selectActivity("chats");
     setEditor(undefined);
     setNavOpen(false);
-    setNotice(existing ? "Bot settings saved" : "Bot created");
+    setNotice(first ? "Bot created. Your first draft is ready." : "Bot created");
   }
 
   async function duplicateBot(bot: Bot) {
@@ -322,7 +340,7 @@ export function App() {
     if (!documents) { setNotice(response?.botFileError ?? "Could not copy this bot’s documents."); return; }
     saveBot({ ...bot, id: crypto.randomUUID(), name: `${bot.name} copy`, instructions: documents["SOUL.md"],
       permission: bot.id === controllerBotId ? "ask" : bot.permission,
-      systemPrompt: documents["SYSTEM.md"], memory: documents["MEMORY.md"] });
+      systemPrompt: documents["SYSTEM.md"], memory: "" });
   }
 
   function deleteBot(id: string) {
@@ -349,13 +367,14 @@ export function App() {
 
   async function sendMessage(text: string, mentions: ComposerMentionRef[], images: OmpImage[]) {
     if (!bot || !thread || active.includes(thread.id) || pendingSends.current.has(thread.id)) return false;
+    setNotice("");
     pendingSends.current.add(thread.id);
     setSending([...pendingSends.current]);
     try {
       const next = await call({ op: "send", botId: bot.id, threadId: thread.id, text, files: thread.files, images, mentions });
       if (!next || next.botTurnBusy) return false;
       setTarget(undefined);
-      return true;
+      return next.messageId ?? true;
     } finally {
       pendingSends.current.delete(thread.id);
       setSending([...pendingSends.current]);
@@ -381,9 +400,7 @@ export function App() {
   function changeTask(id: string, update: Partial<Task>) {
     setWorkspace(state => ({ ...state, tasks: state.tasks.map(task => task.id === id ? { ...task, ...update } : task) }));
   }
-  /** Opens an empty composer, or one with a message already in it. */
-  function addTask(text?: string, botId?: string) {
-    if (text) draftTask(text, botId);
+  function addTask() {
     setBoardTask("");
     selectActivity("tasks");
   }
@@ -420,8 +437,13 @@ export function App() {
 
   function editRoutine(routine: Routine, back?: BotEditor) {
     if (routine.goalId) { openGoal(routine.goalId); return; }
-    if (routine.botId === controllerBotId) {
-      setEditor({ type: "routine", routine: { ...routine, botId: "", taskId: "" }, chooseBot: true, back });
+    if (!routine.botId || routine.botId === controllerBotId) {
+      const unassigned = { ...routine, botId: "", taskId: "" };
+      if (!workspace.bots.some(item => item.id !== controllerBotId)) {
+        startBot("", { routine: unassigned, back });
+        return;
+      }
+      setEditor({ type: "routine", routine: unassigned, chooseBot: true, back });
       return;
     }
     setEditor({ type: "routine", routine, back });
@@ -436,7 +458,7 @@ export function App() {
   function addCalendarRoutine(date: Date, time = "09:00") {
     const owner = scheduleScope === controllerBotId ? "" : scheduleScope;
     const routine = { ...newRoutine(owner), cadence: "Weekly" as const, day: weekday(date), startsOn: dayKey(date), time };
-    setEditor({ type: "routine", routine, chooseBot: !owner });
+    editRoutine(routine);
   }
 
   function filterSchedule(botId: string) {
@@ -454,6 +476,7 @@ export function App() {
     const response = await call({ op: "automation-save", automation: routine, title, prompt });
     if (!response?.automationId) return false;
     selectBot(routine.botId);
+    setScheduleBot(current => current ? routine.botId : "");
     setEditor(editor?.type === "routine" ? editor.back : undefined);
     setActivity("routines");
     setNotice("Automation saved");
@@ -461,7 +484,9 @@ export function App() {
   }
 
   function createTaskFrom(message: Message) {
-    if (message.text) addTask(message.text, bot?.id);
+    if (!message.text || !thread || !bot) return;
+    const chat = ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id });
+    setEditor({ type: "prompt-task", botId: bot.id, source: { chat, id: message.id, text: message.text } });
   }
 
   function openRun(run: Run) {
@@ -471,15 +496,18 @@ export function App() {
   }
 
   function closeEditor() {
-    setEditor(editor?.type === "routine" ? editor.back : undefined);
+    setEditor(editor?.type === "routine" ? editor.back : editor?.type === "bot" ? editor.schedule?.back : undefined);
     if (editor?.type === "settings" && credentialsChanged) {
       setCredentialsChanged(false);
       if (activity === "omp" && ompChat) void call({ op: "omp-connect", chatId: ompChat, refresh: true });
     }
   }
-  const createBot = () => setEditor({ type: "bot", bot: { ...newBot(), character: nextCharacters(workspace.bots)[0] } });
+  const startBot = (firstDraft?: string, schedule?: BotEditor["schedule"]) => setEditor({ type: "bot", firstDraft, schedule, bot: { ...newBot(), character: nextCharacters(workspace.bots)[0] } });
+  const createBot = () => startBot();
   const search = () => { setNavOpen(false); setEditor({ type: "search" }); };
   const chooseChat = () => setEditor({ type: "choose-chat" });
+  const discuss = (reply: string, sourceChat: string, project?: string, exclude?: string) =>
+    setEditor({ type: "choose-chat", reply, sourceChat, project, exclude });
 
   function selectActivity(next: Activity) {
     setFile(undefined);
@@ -498,7 +526,7 @@ export function App() {
   function toggleHome() {
     if (wide && showingWork) setWorkHome(value => !value);
     else if (wide && showingBots) setBotDetailsOpen(value => !value);
-    else if (wide) setDesktopHome(value => !value);
+    else if (inlineHome) setDesktopHome(value => !value);
     else setCompactHome(value => !value);
   }
 
@@ -509,17 +537,17 @@ export function App() {
     : activity === "omp" ? conversationApprovals.filter(item => item.secret && item.origin.kind === "project" && item.origin.id === ompChat) : [];
   const askedElsewhere = conversationApprovals.filter(item => !askedHere.includes(item));
   const waiting = inboxItems(workspace, conversationApprovals).length;
-  const openConnectorThread = (id: string) => {
+  const openBotThread = (id: string, message?: string) => {
     setEditor(undefined);
     setCompactHome(false);
-    selectThread(id);
+    selectThread(id, message);
   };
   const home = bot && (
-    <BotHome key={bot.id} bot={bot} call={call} openThread={openConnectorThread} openChats={() => openBotChat(bot)} view={activity} runs={runs} togglePause={() => pauseBot(bot)} tasks={tasks} routines={routines}
+    <BotHome key={bot.id} bot={bot} inherited={workspace.preferences.sharedModel} call={call} threads={workspace.threads} openThread={openBotThread} openChats={() => openBotChat(bot)} view={activity} runs={runs} togglePause={() => pauseBot(bot)} tasks={tasks} routines={routines}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
       timer={timer} timerPending={timerPending} changeTimer={active => void changeTimer(bot.id, active)}
       addAutomation={() => { setCompactHome(false); addRoutine(); }}
-      configure={() => { setCompactHome(false); setEditor({ type: "bot", bot }); }}
+      configure={initialTab => { setCompactHome(false); setEditor({ type: "bot", bot, initialTab }); }}
       currentFile={file?.botId === bot.id ? file.path : undefined}
       openFile={path => { setCompactHome(false); setFile({ botId: bot.id, path }); }}
       openFolder={async () => {
@@ -531,21 +559,25 @@ export function App() {
       openRun={run => { setCompactHome(false); openRun(run); }} />
   );
 
-  const botNavigation = { workspace, thread: showingChat ? thread : undefined, openBot: openBotChat, openThread: selectThread,
+  const botNavigation = { workspace, working: active, approvals: conversationApprovals, openTask, openMap: () => selectActivity("bots"), thread: showingChat ? thread : undefined, openBot: openBotChat, openThread: selectThread,
     openTeam: (id: string, goalId?: string) => {
       setGoalView(goalId ? { kind: "goal", id: goalId } : { kind: "team", id });
       selectActivity("goals");
     },
-    newChat: addThread, newBot: () => askController(true), createBot, search };
+    newChat: addThread, discuss, newBot: () => askController(true), createBot, search };
   function openTeamBoard(id = "") {
     selectActivity("tasks");
     setBoardGoal(id);
   }
 
-  if (welcome) return <RyokuHost value={host}><Welcome replay={welcome === "replay"} finish={connect => {
+  if (welcome) return <RyokuHost value={host}><Welcome replay={welcome === "replay"} finish={path => {
     showIntro(null);
-    if (connect) setEditor({ type: "settings", section: "providers" });
-    else if (welcome === "first" && !linked.current) selectActivity("bots");
+    if (path === "skip") return;
+    setEditor(undefined);
+    if (path === "chat") { selectActivity("omp"); setChatWanted(true); }
+    else if (path === "bot") createBot();
+    else if (path === "controller") askController();
+    else setEditor({ type: "settings", section: path });
   }} /></RyokuHost>;
 
   const openedTask = editor?.type === "task" ? workspace.tasks.find(item => item.id === editor.task.id) : undefined;
@@ -553,10 +585,13 @@ export function App() {
     <AppSettings welcome={() => showIntro("replay")} key={editor.visit ?? editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
       credentialsChanged={() => setCredentialsChanged(true)} call={call} change={update => setWorkspace(state => ({ ...state, ...update(state) }))} />
   ) : editor?.type === "bot" && !workspace.bots.some(item => item.id === editor.bot.id) ? (
-    <NewBotDialog bot={editor.bot} inherited={workspace.preferences.sharedModel} call={call} close={closeEditor} save={saveBot} />
+    <NewBotDialog bot={editor.bot} firstDraft={editor.firstDraft} scheduling={!!editor.schedule} roster={workspace.bots} inherited={workspace.preferences.sharedModel} call={call} close={closeEditor} save={saveBot} />
   ) : editor?.type === "bot" ? (
     <BotSettingsPanel key={`${editor.bot.id}/${editor.initialTab ?? ""}`} bot={editor.bot} initialTab={editor.initialTab}
-      close={closeEditor} save={saveBot} call={call} openThread={openConnectorThread}
+      memoryUse={workspace.bots.find(profile => profile.id === editor.bot.id)?.memoryUse}
+      changeMemory={memoryUse => updateBot(editor.bot.id, { memoryUse })}
+      close={closeEditor} save={changes => { updateBot(editor.bot.id, changes); closeEditor(); setNotice("Bot settings saved"); }}
+      call={call} openThread={openBotThread}
       inherited={workspace.preferences.sharedModel} credentials={() => setEditor({ type: "settings", section: "credentials" })}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
       automations={{ tasks: workspace.tasks.filter(item => item.botId === editor.bot.id), routines: workspace.routines.filter(item => item.botId === editor.bot.id),
@@ -568,8 +603,12 @@ export function App() {
   ) : null;
 
   return (
-    <RyokuHost value={host}><div className="app-shell">
-      <ActivityRail activity={activity} waiting={waiting} onSelect={selectActivity} environment={environment?.name}
+    <RyokuHost value={host}><ReadingContext value={workspace.preferences.reading ?? defaultReading}>
+    <SpeechProvider voice={showingChat ? bot?.voice : undefined} scope={`${activity}/${showingChat ? thread?.id : ompChat}/${editor?.type ?? ""}`} notice={setNotice}>
+    <PendingNotes approvals={conversationApprovals}>
+    <DesktopTasks enabled={!!host.status?.shell && !environment}>
+    <div className="app-shell" data-chat-size={workspace.preferences.reading?.size} data-chat-activity={workspace.preferences.reading?.activity}>
+      <ActivityRail activity={activity} waiting={waiting} onSelect={next => selectActivity(next === "bots" && bot ? "chats" : next)} environment={environment?.name}
         openEnvironments={() => setEditor({ type: "settings", section: "environments" })}
         onSettings={() => setEditor({ type: "settings" })} />
       {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
@@ -587,10 +626,10 @@ export function App() {
                 <Button className="open-nav" aria-label="Open sidebar" title="Open sidebar" aria-keyshortcuts="Control+B" aria-expanded={navOpen} size="icon-sm" variant="ghost-muted" onClick={() => toggleSidebar(open => setNavOpen(!!open), true)}><PanelLeft /></Button>
                 {back}
                 <BotPortrait character={characterOf(bot)} />
-                <span className="workspace-bot">{bot.name}</span>
+                <span className="workspace-bot" title={bot.name}>{bot.name}</span>
                 <ChevronRight size={12} aria-hidden="true" />
-                <h1>{thread?.title || "New conversation"}</h1>
-              </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Bots" : activity === "inbox" ? "Inbox" : activity === "tasks" ? "Tasks" : activity === "goals" ? "Goals" : "Schedule"}</h1></div>}
+                <h1 title={thread?.title}>{thread?.title || "New conversation"}</h1>
+              </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Team map" : activity === "inbox" ? "Inbox" : activity === "tasks" ? "Tasks" : activity === "goals" ? "Goals" : "Schedule"}</h1></div>}
               <div className="workspace-actions">
                 {showingChat && bot && thread && <ThreadCopyMenu thread={{ kind: "bot", botId: bot.id, id: thread.id }} />}
                 {showingChat && <Button className="open-nav" size="icon" variant="ghost-muted" aria-label="New conversation" onClick={chooseChat}><SquarePen /></Button>}
@@ -598,6 +637,7 @@ export function App() {
                   <Button size="icon-sm" variant="ghost-muted" aria-label="Search workspace"
                     aria-keyshortcuts="Control+K" onClick={search}><Search /></Button>
                 </>}
+                {showingBots && <Button size="compact" variant="outline" onClick={() => selectActivity("chats")}>Bot chats</Button>}
                 {showingBots && <Button size="compact" variant="outline" onClick={() => {
                   setGoalView({ kind: "team" }); selectActivity("goals");
                 }}>Team chats</Button>}
@@ -605,7 +645,7 @@ export function App() {
                 {activity === "goals" && <Button size="compact" onClick={() => openGoal()}><Plus /> New goal</Button>}
                 {activity === "tasks" && boardTask && <Button size="compact" variant="outline" onClick={() => addTask()}><Plus /> New task</Button>}
                 {bot && showBotHome && <Button variant={homeOpen ? "secondary" : "ghost-muted"} size="sm"
-                  aria-expanded={homeOpen} onClick={toggleHome}><PanelRight className="-scale-x-100" /> {homeLabel}</Button>}
+                  aria-label={homeLabel} title={homeLabel} aria-expanded={homeOpen} onClick={toggleHome}><PanelRight className="-scale-x-100" /><span className="home-toggle-label">{homeLabel}</span></Button>}
               </div>
           </header>
           <div className="workspace-body">
@@ -617,16 +657,24 @@ export function App() {
                 openTeam={botNavigation.openTeam} openTasks={() => selectActivity("tasks")} made={() => setNotice("Controller has it")}
                 inspect={inspectBot} configure={profile => setEditor({ type: "bot", bot: profile })} pause={pauseBot}
                 automate={profile => setEditor({ type: "bot", bot: profile, initialTab: "automations" })}
-                chat={openBotChat} askController={() => askController()} createWorker={createBot} openTask={openTask} />}
-              {showingChat && bot && <Conversation bot={bot} inherited={workspace.preferences.sharedModel} thread={thread} tasks={tasks} target={target}
-                  roster={workspace.bots} openWorker={openBotChat} configureWorker={profile => setEditor({ type: "bot", bot: profile, initialTab: "access" })}
-                  autoOpenVisual={workspace.preferences.visualBrowser?.openPanel !== false} approvedGuestView={approvedGuestView}
+                chat={openBotChat} openThread={openBotThread} askController={() => askController()} createWorker={createBot} openTask={openTask} />}
+              {showingChat && bot && <Conversation bot={bot} onDockChange={setPanelDocked} inherited={workspace.preferences.sharedModel} thread={thread} tasks={workspace.tasks} taskApprovals={conversationApprovals} target={target}
+                  roster={workspace.bots} openWorker={openBotChat} notice={setNotice} configureWorker={(profile, initialTab = "access") => setEditor({ type: "bot", bot: profile, initialTab })}
+                  visualBrowser={workspace.preferences.visualBrowser} approvedGuestView={approvedGuestView}
                   busy={!!thread && active.includes(thread.id)} sending={!!thread && sending.includes(thread.id)}
                   approvals={askedHere} onApproved={onApproved}
+                  helperSettings={() => setEditor({ type: "settings", section: "oni-helper" })}
                   voiceSettings={() => setEditor({ type: "settings", section: "voice" })}
-                  onNew={chooseChat}
+                  onNew={chooseChat} createBot={createBot} discuss={thread ? text => discuss(text, ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id }), undefined, bot.id) : undefined}
                   onFiles={files => changeThread(value => ({ ...value, files }))}
                   onSend={sendMessage} onCreateTask={createTaskFrom}
+                  bookmark={message => {
+                    const bookmarked = !message.bookmarked;
+                    setWorkspace(state => ({ ...state, threads: state.threads.map(item => item.id === thread?.id && item.botId === bot.id
+                      ? { ...item, messages: item.messages.map(row => row.id === message.id ? { ...row, bookmarked } : row) } : item) }));
+                    setNotice(bookmarked ? `Saved in ${bot.name}’s Library` : "Bookmark removed");
+                  }}
+                  schedulePrompt={prompt => setEditor({ type: "routine", routine: { ...newRoutine(bot.id), startsOn: dayKey(new Date()) }, prompt })}
                   onTask={openTask} onRun={task => void startTask(task)} onSchedule={scheduleTask}
                   key={bot.id} call={call} credentials={() => setEditor({ type: "settings", section: "credentials" })} harnesses={() => setEditor({ type: "settings", section: "harnesses" })}
                   onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
@@ -640,7 +688,12 @@ export function App() {
                 selected={boardTask} select={setBoardTask} openTask={openTask} openThread={id => selectThread(id)} openGoal={openGoal} approved={onApproved}
                 remove={task => setConfirm({ title: "Delete this task?", description: "The bot’s conversation about it stays.", accept: () => {
                   setBoardTask("");
-                  void call({ op: "task-delete", taskId: task.id });
+                  void call({ op: "task-delete", taskId: task.id }).then(reply => {
+                    if (!reply) return;
+                    for (const row of workspace.tasks) {
+                      if (row.id === task.id || row.flow?.parentId === task.id) writeRecovery("draft.task-" + row.id, null);
+                    }
+                  });
                 } })} />}
               {activity === "routines" && <RoutineCalendar bots={workspace.bots} botFilter={scheduleScope} filterByBot={filterSchedule}
                 tasks={workspace.tasks} routines={workspace.routines} recentRuns={workspace.runs} timers={timers} timerPending={timerPending}
@@ -656,25 +709,35 @@ export function App() {
                 }} />}
               </div>
             </main>
-            {home && wide && homeOpen && <aside className="home-pane" aria-label={homeLabel}>{home}</aside>}
+            {home && inlineHome && homeOpen && <aside className="home-pane" aria-label={homeLabel}>{home}</aside>}
           </div>
         </> : <main className="empty-workspace"><Button onClick={createBot}><Plus /> New bot</Button></main>}
       </div>}
-      {!wide && compactHome && showBotHome && home &&
+      {!inlineHome && compactHome && showBotHome && home &&
         <Overlay title={homeLabel} open close={() => setCompactHome(false)} side>{home}</Overlay>}
       {settingsPage}
       <RemoteFolderPicker />
       <ContextDragGhost />
       <RecentChats />
       {!!askedElsewhere.length && activity !== "inbox" && <ConversationApprovalNotice key={askedElsewhere[0].id} approval={askedElsewhere[0]}
-        count={askedElsewhere.length} call={call} onApproved={onApproved} />}
+        count={askedElsewhere.length} openThread={openBotThread} call={call} onApproved={onApproved} />}
       <div role="status" aria-live="polite" className="status-announcement">{(error || notice) && <div>{error || notice}</div>}</div>
       {editor?.type === "search" && <SearchWorkspace workspace={workspace} call={call} close={closeEditor} selectBot={inspectBot} selectThread={selectThread}
         selectChat={id => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id } }))}
         newChat={() => { selectActivity("omp"); setChatWanted(true); }} newBotChat={chooseChat} newBot={createBot} newGoal={() => openGoal()}
         newTask={() => addTask()}
         go={selectActivity} settings={section => setEditor({ type: "settings", section })} />}
-      {editor?.type === "choose-chat" && <ChooseChatBot bots={workspace.bots} close={closeEditor} choose={addThread} create={createBot} />}
+      {editor?.type === "prompt-task" && <TaskComposer key={editor.source.id} workspace={workspace} call={call} focus
+        botId={editor.botId} source={{ ...editor.source, close: closeEditor }}
+        made={() => setEditor(current => current === editor ? undefined : current)} />}
+      {editor?.type === "choose-chat" && <ChooseChatBot bots={workspace.bots} exclude={editor.exclude} reply={editor.reply}
+        close={closeEditor} choose={addThread} create={startBot} project={editor.project}
+        assign={editor.sourceChat ? async (owner, text, project) => {
+          const result = await call({ op: "task-create", text, botId: owner.id, project, sourceChat: editor.sourceChat });
+          if (!result?.taskId) return false;
+          setEditor(current => current === editor ? undefined : current);
+          return true;
+        } : undefined} />}
       {openedTask && <TaskDetail key={openedTask.id} workspace={workspace} task={openedTask} close={closeEditor} change={update => changeTask(openedTask.id, update)}
         start={note => startTask(openedTask, note)} stop={threadId => void call({ op: "bot-cancel", threadId })} schedule={() => scheduleTask(openedTask)} openThread={selectThread}
         remove={() => setConfirm({ title: "Delete this task?", description: "Its linked routines will also be removed.", accept: () => {
@@ -683,6 +746,7 @@ export function App() {
           closeEditor();
         } })} />}
       {editor?.type === "routine" && <RoutineEditor key={editor.routine.id} routine={editor.routine} owners={editor.chooseBot ? workspace.bots.filter(b => b.id !== controllerBotId) : undefined}
+        owner={workspace.bots.find(item => item.id === editor.routine.botId)} initialPrompt={editor.prompt}
         tasks={workspace.tasks.filter(task => !task.assignment && !task.flow && task.botId !== controllerBotId && (editor.chooseBot || task.botId === editor.routine.botId) && (task.action || task.detail.trim()))}
         existing={workspace.routines.some(item => item.id === editor.routine.id)} close={closeEditor} save={saveRoutine}
         remove={() => setConfirm({ title: "Delete this routine?", description: "Its task and past runs stay in the workspace.", accept: () => {
@@ -692,6 +756,6 @@ export function App() {
       {confirm && <Overlay title={confirm.title} description={confirm.description} open close={() => setConfirm(undefined)} footer={
         <><Button variant="outline" onClick={() => setConfirm(undefined)}>Cancel</Button>
           <Button variant="destructive" onClick={() => { confirm.accept(); setConfirm(undefined); }}>Delete</Button></>}>{null}</Overlay>}
-    </div></RyokuHost>
+    </div></DesktopTasks></PendingNotes></SpeechProvider></ReadingContext></RyokuHost>
   );
 }

@@ -1,5 +1,5 @@
 import { poolRequest } from "./harness/ryoni/pool";
-import { computerControl, computerSettings, computerStatus, computerTask, saveComputerModel } from "./computer";
+import { computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -16,7 +16,8 @@ import { openBotConnectors } from "./bot-connectors";
 import { openBotApps } from "./bot-apps";
 import { openBotHome } from "./bot-home";
 import { handleBotFiles, readBotDocuments } from "./bot-files";
-import { botSystemPrompt } from "./bot-prompt";
+import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
+import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
@@ -35,7 +36,7 @@ import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { nextOccurrence, runnableTask, syncSchedule } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
-import { controllerBotId, doctorBotId, newTask, newThread, permissionLabels, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
+import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
@@ -156,6 +157,9 @@ async function shareMentions(mentions: ComposerMentionRef[], scope: ComposerMent
 }
 
 async function nativeChat(request: Exclude<OmpChatRequest, { op: "omp-chat-organize" }>) {
+  if (request.op === "omp-send" && (typeof request.text !== "string" || request.text.length > chatMessageLimit)) {
+    throw new OmpError("Enter a message of up to 24,000 characters.");
+  }
   const modelContext = request.op === "omp-send" && request.mentions?.length
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
   const reply = await ompChatRequest(request, request.op === "omp-send" ? await attachmentContext(modelContext, request.images) : undefined);
@@ -164,7 +168,7 @@ async function nativeChat(request: Exclude<OmpChatRequest, { op: "omp-chat-organ
   }
   if (request.op === "omp-cancel" && reply.ompStoppedDraft) {
     await store.write(({ workspace }) => {
-      const draft = [workspace.ompDrafts?.[request.chatId], reply.ompStoppedDraft].filter(Boolean).join("\n\n").slice(0, 24000);
+      const draft = [workspace.ompDrafts?.[request.chatId], reply.ompStoppedDraft].filter(Boolean).join("\n\n");
       return { result: undefined, workspace: { ...workspace, ompDrafts: { ...workspace.ompDrafts, [request.chatId]: draft } } };
     });
   }
@@ -225,6 +229,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   const live = startBotLive(origin.id);
   let answered = false;
   // The owner handed this over, so the bot works with the same tools and questions as in its own chat.
+  const ownerChat = direct && !work;
   const handed = !!work?.task.flow && !work.inbound && !work.timed;
   if (handed) direct = true;
   void (async () => {
@@ -259,6 +264,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...ownTools,
         showTool(() => ({ ...turnOrigin, cwd })),
+        ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
         ...(handed ? [] : botAutomationTools(store, () => turnOrigin, manager ? id => workers.add(id) : undefined, manager ? taskId => runTask(taskId, { quiet: true }) : undefined)),
         ...(direct && !handed ? [taskTool(store, flows, () => turnOrigin)] : []),
@@ -272,7 +278,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, live, work?.inbound, direct, images,
-        direct ? { context: manager ? "Only use the team management, assignment, conversation and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : ownTools.length ? { context: desktop ? ryokuAgentContext : "Use ryoni_doctor to check this desktop.", interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
@@ -361,7 +367,8 @@ async function sendQueued(threadId: string) {
 
 async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true, queued?: string, extraContext?: string) {
   if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
-  const text = request.text.slice(0, 24_000);
+  if (request.text.length > chatMessageLimit) throw new OmpError("A message can be at most 24,000 characters.");
+  const text = request.text;
   const files = attachments(request.files);
   const sending = request.op === "send";
   const images = request.op === "send" ? await saveChatImages(request.images) : [];
@@ -389,7 +396,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
         images: images.length ? images.map(({ ref }) => ref) : undefined, references: shared?.references.length ? shared.references : undefined };
       const left = thread.queued?.filter(item => item.id !== queued);
       const next = { ...thread, queued: left?.length ? left : undefined, messages: [...thread.messages, sent], draft: focus && !queued ? "" : thread.draft, files: focus && !queued ? [] : thread.files,
-        title: thread.messages.length || thread.title !== "New conversation" ? thread.title : (sent.text.split("\n")[0] || files[0]?.name || images[0]?.ref.name || thread.title).slice(0, 56) };
+        title: thread.messages.length || thread.title !== "New conversation" ? thread.title : titleFromPrompt(sent.text || files[0]?.name || images[0]?.ref.name || thread.title) };
       return { workspace: updateThread(workspace, next, focus && !queued), result: { bot, thread } };
     });
     if (setup.busy) {
@@ -617,11 +624,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "computer-task": {
       if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
       const wait = request.wait === undefined ? Infinity : Math.max(0, Number(request.wait) || 0);
-      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait }) });
+      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, expected: request.expected, reviewedModels: request.reviewedModels }) });
     }
     case "computer-control": {
       if (!["pause", "resume", "cancel"].includes(request.action)) throw new Error("Invalid action.");
-      return result({ computerTask: computerControl(request.action) ?? null });
+      return result({ computerTask: computerControl(request.action, { expected: request.expected }) ?? null });
     }
     case "computer-status": return result({ computerTask: computerStatus() ?? null });
     case "computer-settings": return result({ computerSettings: computerSettings() });
@@ -631,7 +638,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "conversation-approval": {
       const pending = pendingConversationApprovals().find(row => row.id === request.approvalId);
       if (pending?.action === "vault" || pending?.vault) botApps.requireOwner(request.vaultOwner);
-      answerConversationApproval(request.approvalId, request.allow);
+      try { await answerConversationApproval(request.approvalId, request.allow, request.note); }
+      catch (error) {
+        if (pending?.action === "remember" && error instanceof OmpError) return result({ botFileError: error.message });
+        throw error;
+      }
       return result();
     }
     case "secret-answer": await answerSecretRequest(request.approvalId, request.values); return result();
@@ -646,7 +657,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "usage-allowance": return result({ usageAllowances: await ompUsageAllowances(!!request.refresh) });
     case "prowl-overview": case "prowl-index-details": case "prowl-catalog": case "prowl-run": case "prowl-job": return result(await handleProwl(request));
     case "omp-chat-draft": {
-      if (typeof request.text !== "string" || request.text.length > 24_000) throw new OmpError("A draft must be at most 24,000 characters.");
+      if (typeof request.text !== "string" || request.text.length > chatMessageLimit) throw new OmpError("A draft must be at most 24,000 characters.");
       await findOmpChat(request.chatId);
       await writeNativeDraft(request.chatId, request.text);
       return result();
@@ -657,7 +668,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (request.op !== "bot-effective-prompt") return result(await handleBotFiles(bot, request));
       if (!["chat", "automation", "connector"].includes(request.mode)) return result({ botFileError: "Choose a turn type." });
       try {
-        const botDocuments = await readBotDocuments(bot);
+        const botDocuments = await readBotDocuments(bot, usesBotMemory(bot, request.mode));
         return result({ botPrompt: botSystemPrompt(bot, botDocuments, request.mode), botDocuments });
       } catch {
         return result({ botFileError: "The bot’s instruction files could not be read." });
@@ -675,7 +686,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "bot-queue": {
       const { botId, threadId, action, id: queuedId } = request;
       if (!store.read().workspace.threads.some(thread => thread.id === threadId && thread.botId === botId)) throw new OmpError("This conversation is no longer available.");
-      const text = typeof request.text === "string" ? request.text.trim().slice(0, 24_000) : "";
+      if (action === "add" && (request.text?.length ?? 0) > chatMessageLimit) throw new OmpError("A message can be at most 24,000 characters.");
+      const text = typeof request.text === "string" ? request.text.trim() : "";
       if (action === "add" && !text) throw new OmpError("Enter a message to queue.");
       if (action === "add") await changeQueue(threadId, queued => {
         if (queued.length >= 20) throw new OmpError("This conversation already has 20 queued messages.");
@@ -857,7 +869,7 @@ const server = createServer(async (request, response) => {
     response.once("close", () => { unwatch(); holdTerminal(liveTerminal[1], false); });
     return;
   }
-  if (liveChat || liveBrowser || liveMachine || pulse) {
+  if (liveChat || liveBrowser || liveMachine || pulse || path === "/computer-live") {
     response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
     response.flushHeaders();
     let last = "";
@@ -868,6 +880,7 @@ const server = createServer(async (request, response) => {
     response.on("drain", flush);
     function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
     if (pulse) { response.once("close", watchPulse(send)); return; }
+    if (path === "/computer-live") { response.once("close", watchComputer(send)); return; }
     if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
     if (liveMachine) { response.once("close", watchMachine(liveMachine[1], ryoportEnabled, send)); return; }
     const threadId = liveChat![2];

@@ -1,10 +1,11 @@
-import { FolderOpenIcon, GlobeIcon, KeyIcon, ShieldCheckIcon as ShieldCheck, TerminalWindowIcon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { BrainIcon, FolderOpenIcon, GlobeIcon, KeyIcon, ShieldCheckIcon as ShieldCheck, TerminalWindowIcon } from "@phosphor-icons/react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { justTyped, mayAnswer } from "../lib/typing-guard";
 import { Button } from "../ui/button";
 import { SecretCard } from "./secret-card";
+import { ToolRequest, toolRequest } from "./tool-request";
 import "./conversation-approval.css";
 
 const actions: Record<ConversationApproval["action"], string> = {
@@ -18,11 +19,11 @@ const actions: Record<ConversationApproval["action"], string> = {
   "ryoport-view": "Open the guest view?",
   "ryoku-desktop": "Approve a desktop action?",
   doctor: "Repair this?",
-  show: "Show this file?", secret: "A secret is needed",
+  remember: "Save this note to bot memory?", show: "Show this file?", secret: "A secret is needed",
 };
 
 export const approvalTitle = (approval: ConversationApproval) => approval.ryoportCommand ? "Review RyoSSH command" : approval.projectTool ? "Run this project tool?"
-  : approval.action === "doctor" ? `Repair ${approval.target}?` : actions[approval.action];
+  : approval.action === "remember" ? `Save to ${approval.target}’s memory?` : approval.action === "doctor" ? `Repair ${approval.target}?` : actions[approval.action];
 
 /** True for a click made after the question on screen has been there long enough to read. */
 export function useSettled(question: string) {
@@ -31,32 +32,60 @@ export function useSettled(question: string) {
   return (event: { detail: number }) => mayAnswer(shown.current, event);
 }
 
-type NoticeProps = { approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void };
+const NoteDrafts = createContext<Map<string, string> | undefined>(undefined);
+
+/** Preserve the edit between Inbox and the bot chat, only while this request is pending. */
+export function PendingNotes({ approvals, children }: { approvals: ConversationApproval[]; children: ReactNode }) {
+  const [drafts] = useState(() => new Map<string, string>());
+  useEffect(() => {
+    for (const id of drafts.keys()) if (!approvals.some(row => row.id === id)) drafts.delete(id);
+  }, [approvals, drafts]);
+  return <NoteDrafts value={drafts}>{children}</NoteDrafts>;
+}
+
+type NoticeProps = { openThread?: (id: string) => void; approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void };
 
 export function ConversationApprovalNotice(props: NoticeProps) {
+  const { approval, openThread } = props;
+  if (approval.action === "remember" && openThread) return <section className="conversation-approval memory-waiting">
+    <header><BrainIcon size={16} /><strong>{approval.target} suggested a memory note</strong></header>
+    <footer><Button size="compact" variant="outline" onClick={() => openThread(approval.origin.id)}>Review note</Button></footer>
+  </section>;
   return props.approval.secret ? <SecretCard {...props} placement={props.inline ? "chat" : "floating"} /> : <ApprovalNotice {...props} />;
 }
 
 function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticeProps) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const memory = approval.action === "remember";
+  const drafts = useContext(NoteDrafts);
+  const [note, setNote] = useState(() => drafts?.get(approval.id) ?? approval.detail ?? "");
   const settled = useSettled(approval.id);
   async function decide(allow: boolean, event: { detail: number }) {
     if (!settled(event)) return;
     setPending(true);
-    const reply = await call({ op: "conversation-approval", approvalId: approval.id, allow });
-    if (!reply) setError(true);
+    const reply = await call({ op: "conversation-approval", approvalId: approval.id, allow, ...(memory && allow && { note }) });
+    if (reply?.botFileError) setError(reply.botFileError);
+    else if (!reply) setError("Could not save this decision. Try again.");
     else if (allow) onApproved(approval);
     setPending(false);
   }
 
   const tool = approval.projectTool;
+  const detail = approval.detail ?? "";
+  const firstLine = detail.indexOf("\n");
+  const request = approval.action === "tool" && firstLine > 0
+    ? toolRequest(detail.slice(0, firstLine), detail.slice(firstLine + 1)) : undefined;
   return <section className="conversation-approval" data-tool={!!tool || !!approval.ryoportCommand || undefined} data-inline={inline || undefined} aria-label="Conversation approval">
-    <header><ShieldCheck size={15} /><strong>{approvalTitle(approval)}</strong>{count > 1 && <small>{count} pending</small>}</header>
+    <header>{memory ? <BrainIcon size={16} /> : <ShieldCheck size={15} />}<strong>{request?.title ?? approvalTitle(approval)}</strong>{count > 1 && <small>{count} pending</small>}</header>
     <div className="conversation-approval-body">
       {!inline && <><p><strong>{approval.target}</strong></p>
       <small>Requested by {approval.origin.title}</small></>}
-      {approval.ryoportCommand ? <>
+      {memory ? <>
+        <textarea className="memory-suggestion" aria-label="Proposed memory note" maxLength={600} value={note} rows={2}
+          readOnly={pending} onChange={event => { setError(""); setNote(event.target.value); drafts?.set(approval.id, event.target.value); }} />
+        <small>Edit before saving. {approval.target}’s model will receive this note {approval.directOnly ? "only in your direct chats." : "in chats and tasks."} Leave out secrets.</small>
+      </> : approval.ryoportCommand ? <>
         {inline && <strong>{approval.target}</strong>}
         <p>{approval.detail}</p>
         <div className="approval-tool"><span><TerminalWindowIcon /><code dir="ltr">{approval.ryoportCommand}</code></span></div>
@@ -69,10 +98,10 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
           {tool.mcpTool && <code>{tool.mcpTool} {tool.arguments || "{}"}</code>}
         </div>
         <small>Runs with your file permissions on {window.ryoni?.currentEnvironment() ? "the SSH host" : "this machine"}. Only allow trusted code.</small>
-      </> : approval.detail && <div className="conversation-approval-detail">{approval.detail}</div>}
-      {error && <p role="alert">Could not save this decision. Try again.</p>}
+      </> : request ? <ToolRequest request={request} raw={detail} /> : approval.detail && <div className="conversation-approval-detail">{approval.detail}</div>}
+      {error && <p role="alert">{error}</p>}
     </div>
-    <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={event => void decide(false, event)}>Deny</Button>
-      <Button type="button" size="compact" disabled={pending} onClick={event => void decide(true, event)}>{approval.action.startsWith("ryoport") || approval.action === "ryoku-desktop" ? "Approve once" : "Allow once"}</Button></footer>
+    <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={event => void decide(false, event)}>{memory ? "Skip" : "Deny"}</Button>
+      <Button type="button" size="compact" disabled={pending || memory && !note.trim()} onClick={event => void decide(true, event)}>{memory ? "Save note" : approval.action.startsWith("ryoport") || approval.action === "ryoku-desktop" ? "Approve once" : "Allow once"}</Button></footer>
   </section>;
 }

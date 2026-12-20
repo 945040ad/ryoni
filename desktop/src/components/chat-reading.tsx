@@ -1,15 +1,23 @@
-import { CaretDownIcon, CaretUpIcon, ChatsCircleIcon, QuotesIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { BrainIcon, CaretDownIcon, CaretUpIcon, ChatsCircleIcon, ChatTeardropTextIcon, QuotesIcon, RobotIcon, XIcon } from "@phosphor-icons/react";
+import { createContext, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { Button } from "../ui/button";
+import type { ChatReading } from "../model";
 import "./chat-reading.css";
 
-const quoteLimit = 4_000;
+const OniQuestion = lazy(() => import("./oni-question"));
+
+export const defaultReading: ChatReading = {};
+export const ReadingContext = createContext<ChatReading>(defaultReading);
+
+export const quoteLimit = 4_000;
 export const quoted = (text: string) => text.trim().slice(0, quoteLimit).split("\n").map(line => `> ${line}`.trimEnd()).join("\n");
 /** Puts the quote on its own lines after what is already written. */
 export const withQuote = (draft: string, quote: string) => `${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quote}\n\n`;
 
 /** Offers to quote the selected part of an answer. Sits in the same positioned box as the scrolling transcript. */
-export function AnswerSelection({ scroll, quote, ask }: { scroll: RefObject<HTMLElement | null>; quote: (text: string) => void; ask?: (text: string) => void }) {
+export function AnswerSelection({ scroll, quote, ask, remember, discuss, helperSettings }: { helperSettings: () => void; scroll: RefObject<HTMLElement | null>; quote: (text: string) => void; ask?: (text: string) => void; remember?: (text: string) => void; discuss?: (text: string) => void }) {
+  const [oni, setOni] = useState("");
+  const [local] = useState(() => !window.ryoni?.currentEnvironment());
   const [selected, setSelected] = useState<{ text: string; x: number; y: number }>();
   useEffect(() => {
     let held = false;
@@ -22,7 +30,8 @@ export function AnswerSelection({ scroll, quote, ask }: { scroll: RefObject<HTML
       const box = range.getBoundingClientRect(), frame = pane.getBoundingClientRect();
       if (box.bottom < frame.top || box.top > frame.bottom) { setSelected(undefined); return; }
       const above = box.top - frame.top > 44;
-      setSelected({ text, x: Math.max(110, Math.min(frame.width - 110, box.left + box.width / 2 - frame.left)),
+      const margin = Math.min(frame.width / 2, 160);
+      setSelected({ text, x: Math.max(margin, Math.min(frame.width - margin, box.left + box.width / 2 - frame.left)),
         y: above ? box.top - frame.top - 38 : Math.min(frame.height - 40, box.bottom - frame.top + 8) });
     }
     const down = (event: PointerEvent) => { if (!(event.target as Element).closest?.(".answer-selection")) { held = true; setSelected(undefined); } };
@@ -43,11 +52,22 @@ export function AnswerSelection({ scroll, quote, ask }: { scroll: RefObject<HTML
       pane?.removeEventListener("scroll", read);
     };
   }, [scroll]);
+  if (oni) return <Suspense fallback={null}>
+    <OniQuestion text={oni} close={() => setOni("")} settings={helperSettings} insert={quote} />
+  </Suspense>;
   if (!selected) return null;
-  const run = (action: (text: string) => void) => { const { text } = selected; document.getSelection()?.removeAllRanges(); setSelected(undefined); action(quoted(text)); };
+  const run = (action: (text: string) => void, raw = false) => {
+    document.getSelection()?.removeAllRanges();
+    setSelected(undefined);
+    action(raw ? selected.text : quoted(selected.text));
+  };
   return <div className="answer-selection" role="toolbar" aria-label="Selected text" style={{ left: selected.x, top: selected.y }}
     onMouseDown={event => event.preventDefault()}>
-    <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(quote)}><QuotesIcon /> Quote</Button>
+    <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(quote)}><QuotesIcon /> {selected.text.length > quoteLimit ? "Quote first 4,000" : "Quote"}</Button>
+    {local && <Button type="button" size="xs" variant="ghost-muted" aria-label="Ask Oni about selection" title="Ask Oni about this selection"
+      onClick={() => run(setOni, true)}><ChatTeardropTextIcon /> Oni</Button>}
+    {remember && <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(remember, true)}><BrainIcon /> Remember</Button>}
+    {discuss && <Button type="button" size="icon-xs" variant="ghost-muted" title="Discuss with a bot or assign a task" aria-label="Discuss with a bot" onClick={() => run(discuss, true)}><RobotIcon /></Button>}
     {ask && <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(ask)}><ChatsCircleIcon /> Ask in side chat</Button>}
   </div>;
 }

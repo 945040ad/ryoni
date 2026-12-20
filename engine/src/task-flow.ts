@@ -1,6 +1,7 @@
 // Splitting a rough idea into parts with parents follows Hermes Agent's Kanban decomposer, MIT. See desktop/licenses/hermes-agent-MIT.txt.
 import { nextCharacters } from "../../desktop/src/bot-characters";
-import { controllerBotId, newBot, newTask, newThread, replaceById, type Bot, type Task, type TaskStatus, type Workspace } from "../../desktop/src/model";
+import { parseRyoniChatLink, ryoniChatLink } from "../../desktop/src/chat-links-api";
+import { chatMessageLimit, controllerBotId, newBot, newTask, newThread, replaceById, type Bot, type Task, type TaskStatus, type Workspace } from "../../desktop/src/model";
 import { isFlow, partsOf, type FlowTask, type TaskFlow, type TaskNote, type TaskStage } from "../../desktop/src/task-flow-api";
 import { OmpError } from "./harness/omp/client";
 import { structured } from "./team-goals";
@@ -19,7 +20,7 @@ const statusOf: Record<TaskStage, TaskStatus> = {
 export function moveFlow(task: FlowTask, stage: TaskStage, change: Partial<TaskFlow> = {}, ...notes: Omit<TaskNote, "at">[]): FlowTask {
   const { running, ...rest } = task;
   return { ...rest, ...(stage === "work" && running ? { running } : {}), status: statusOf[stage],
-    flow: { ...task.flow, ...change, stage, log: [...task.flow.log, ...notes.map(note => ({ at: Date.now(), ...note }))].slice(-60) } };
+    flow: { ...task.flow, hiddenFromChat: undefined, ...change, stage, log: [...task.flow.log, ...notes.map(note => ({ at: Date.now(), ...note }))].slice(-60) } };
 }
 
 export function flowTask(ws: Workspace, id: string): FlowTask {
@@ -30,17 +31,24 @@ export function flowTask(ws: Workspace, id: string): FlowTask {
 const put = (ws: Workspace, ...tasks: FlowTask[]): Workspace => ({ ...ws, tasks: tasks.reduce<Workspace["tasks"]>(replaceById, ws.tasks) });
 const worker = (ws: Workspace, id: unknown) => ws.bots.find(bot => bot.id === id && bot.id !== controllerBotId);
 
-export function createFlow(ws: Workspace, input: { text: unknown; botId?: unknown; project?: unknown }) {
-  const request = clean(input.text, 24_000);
+export function createFlow(ws: Workspace, input: { text: unknown; botId?: unknown; project?: unknown; sourceChat?: unknown }) {
+  if (typeof input.text === "string" && input.text.length > chatMessageLimit) throw new OmpError("A task can be at most 24,000 characters.");
+  const request = clean(input.text, chatMessageLimit);
   if (!request) throw new OmpError("Write what needs doing.");
   if (input.botId !== undefined && !worker(ws, input.botId)) throw new OmpError("Choose a bot for this task, or leave it to Controller.");
   const project = clean(input.project, 4096);
   if (project && !project.startsWith("/")) throw new OmpError("Choose a project folder.");
+  const source = typeof input.sourceChat === "string" && parseRyoniChatLink(input.sourceChat);
+  if (input.sourceChat !== undefined && (!source || source.prompt ||
+      source.kind === "bot" && !ws.threads.some(row => row.id === source.id && row.botId === source.botId))) {
+    throw new OmpError("The source conversation is no longer available.");
+  }
   const picked = worker(ws, input.botId);
   const [first, ...rest] = request.split("\n");
   const task: FlowTask = { ...newTask(picked?.id ?? controllerBotId), title: first.slice(0, 100), action: "prompt",
     detail: first.length > 100 ? request : rest.join("\n").trim(),
     flow: { stage: picked ? "ready" : "assign", request, tries: 0, project: project || undefined,
+      ...(source && { sourceChat: ryoniChatLink(source) }),
       log: [{ at: Date.now(), kind: "created" }, ...picked ? [{ at: Date.now(), kind: "assigned" as const, botId: picked.id, text: "You chose this bot." }] : []] } };
   return { workspace: { ...ws, tasks: [...ws.tasks, task] }, result: task.id };
 }

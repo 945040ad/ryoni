@@ -10,7 +10,7 @@ import type { Bot, Run, Task, Workspace } from "../model";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
-import { approvalTitle, useSettled } from "./conversation-approval";
+import { approvalTitle, ConversationApprovalNotice, useSettled } from "./conversation-approval";
 import { SecretCard } from "./secret-card";
 import "./inbox.css";
 
@@ -69,6 +69,9 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
   function row(item: InboxItem) {
     if (item.kind === "approval") {
       const { approval } = item;
+      if (approval.action === "remember") return <li key={item.id} className="inbox-row inbox-secret">
+        <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
+      </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
       return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${approval.origin.title}`} detail={approval.detail || approval.projectTool?.command}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>

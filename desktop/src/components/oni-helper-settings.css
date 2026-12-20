@@ -1,15 +1,14 @@
-.oni-shortcut { flex-wrap: wrap; }
 .settings-row label[for^="oni-"] { font-weight: 600; }
-.oni-shortcut span { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.oni-shortcut span[aria-label] { gap: 5px; color: var(--muted); font-size: 11px; }
-.oni-shortcut kbd { background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; min-width: 21px; padding: 4px 6px; text-align: center; }
+.oni-shortcut h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.oni-shortcut span[aria-label] { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+.oni-shortcut kbd { background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--control-radius); min-width: 21px; padding: 4px 6px; text-align: center; }
 .oni-current { display: inline-flex; gap: 3px; align-items: center; margin-inline-start: 8px; vertical-align: middle; font-weight: 600; }
 .oni-choice .harness-facts { display: inline; margin-inline-start: 8px; }
 .oni-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; padding-inline-end: 0; }
 .oni-choice p { overflow-wrap: anywhere; }
 .oni-choice[data-selected] .harness-mark { background: var(--selection); color: var(--ink); }
 
-/* not installed, stopped or too old: one card with the one action that fixes it */
+/* The same header leads into setup, recovery and the first selection. */
 .oni-setup {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 18px;
   border: 1px solid var(--line); border-radius: calc(var(--control-radius) * 1.5);

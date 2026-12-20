@@ -3,7 +3,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { handoffPath, lockPath, runHome, socketPath } from "./paths";
-import { engineRequest, streamMachine, streamOmpChat, streamTerminal, streamVisualBrowser, streamWorkspace } from "./transport";
+import { engineRequest, streamComputer, streamMachine, streamOmpChat, streamTerminal, streamVisualBrowser, streamWorkspace } from "./transport";
 import { backgroundRuntime, recordSupervisor, supervisorStarting } from "./background-runtime";
 import { oniHelper } from "./oni-helper";
 import type { EngineRequest } from "../../desktop/src/engine-api";
@@ -69,6 +69,9 @@ try {
     if (typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{5,89}$/i.test(id)) throw new Error("Choose an OMP conversation.");
     await connect();
     await streamOmpChat(id, process.argv[4] === "bot");
+  } else if (command === "watch-computer") {
+    await connect();
+    await streamComputer();
   } else if (command === "watch-visual") {
     const scope = process.argv[3];
     if (!/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(scope ?? "")) throw new Error("Choose a conversation.");

@@ -18,7 +18,7 @@ const send = value => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...v
 const waiting = new Map(); let next = 0;
 const ask = (method, params) => new Promise(resolve => { const id = "a" + ++next; waiting.set(id, resolve); send({ id, method, params }); });
 const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
-let signedIn = !process.env.WANTS_SIGN_IN, model = "small";
+let signedIn = !process.env.WANTS_SIGN_IN, model = "small", files;
 // OpenCode offers its models as a grouped config option; other agents use the models field
 const offer = () => process.env.MODEL_STYLE === "config"
   ? { configOptions: [{ id: "model", category: "model", type: "select", currentValue: model, options: [{ group: "fake", name: "Fake", options: [{ value: "small", name: "Small" }, { value: "big", name: "Big" }] }] }] }
@@ -27,6 +27,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
   const message = JSON.parse(line);
   if (!message.method) return waiting.get(message.id)?.(message.result);
   const { id, method, params } = message;
+  if (method === "initialize") files = params.clientCapabilities.fs;
   if (method === "initialize") return send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, promptCapabilities: { image: true }, mcpCapabilities: { http: true } },
     authMethods: process.env.WANTS_SIGN_IN ? [{ id: "browser", name: "Sign in" }] : [] } });
   if (method === "authenticate") { signedIn = params.methodId === "browser"; return send({ id, result: {} }); }
@@ -41,10 +42,14 @@ createInterface({ input: process.stdin }).on("line", async line => {
     const permission = await ask("session/request_permission", { sessionId: s, toolCall: { toolCallId: "t1", title: "Run tests", rawInput: { command: "npm test" } },
       options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
     const file = await ask("fs/read_text_file", { sessionId: s, path: process.env.READ_ME, line: 2, limit: 1 });
+    if (process.env.TEST_WRITE) {
+      await ask("fs/write_text_file", { sessionId: s, path: process.env.READ_ME + ".edited", content: "must be approved" });
+      if (files.readTextFile || files.writeTextFile) update(s, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "File access offered." } });
+    }
     update(s, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: "picked " + permission.outcome.optionId } }] });
     update(s, { sessionUpdate: "plan", entries: [{ content: "Check", status: "completed" }] });
     update(s, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Line two says " } });
-    update(s, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: file.content + ". Prompt had " + params.prompt.length + " parts on " + model + "." } });
+    update(s, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: (file?.content ?? "unavailable") + ". Prompt had " + params.prompt.length + " parts on " + model + "." } });
     return send({ id, result: { stopReason: "end_turn" } });
   }
   send({ id, error: { code: -32601, message: "no " + method } });
@@ -91,17 +96,40 @@ test("an added agent answers, asks before its tools and reads files through Ryon
 
 test("an agent that asks for a sign-in gets one, and a bot never runs its tools", async () => {
   const { acp, addAgent } = await import("./src/harness/acp/acp");
-  await addAgent({ agent: { name: "Signing Agent", command: process.execPath, args: [agent], env: { READ_ME: readMe, WANTS_SIGN_IN: "1" } } });
+  await addAgent({ agent: { name: "Signing Agent", command: process.execPath, args: [agent], env: { READ_ME: readMe, WANTS_SIGN_IN: "1", TEST_WRITE: "1" } } });
   const { events, seen, ended } = recorder();
   assert.deepEqual((await acp.probe()).models.filter(item => item.provider === "custom-signing-agent"), [{ provider: "custom-signing-agent", id: "default", name: "Signing Agent" }],
     "an agent that wants a sign-in first lists one default model until a chat opens");
-  const run = await acp.start({ ...start, builtins: "none", persona: true, model: { provider: "custom-signing-agent", id: "default" } }, events);
+  const run = await acp.start({ ...start, builtins: "none", persona: true, resume: "old-session", model: { provider: "custom-signing-agent", id: "default" } }, events);
   await run.send("Hello", []);
   await ended;
   await run.close();
   assert.ok(seen.includes("end t1 picked no"), "a bot's agent tools are refused");
-  assert.ok(seen.includes("text: Line two says two. Prompt had 2 parts on small."), "the bot's own instructions lead its first message");
+  await assert.rejects(readFile(readMe + ".edited"), { code: "ENOENT" });
+  assert.ok(seen.includes("text: Line two says unavailable. Prompt had 2 parts on small."), "no file access and current bot instructions even without native resume");
   assert.ok(seen.includes("native s1"), "it signed in, then opened a session");
+});
+
+test("a removed ACP agent or model cannot silently route a prompt elsewhere", async () => {
+  const { acp } = await import("./src/harness/acp/acp");
+  for (const model of [{ provider: "removed", id: "small" }, { provider: "custom-fake-agent", id: "removed" }]) {
+    const { events } = recorder();
+    await assert.rejects(async () => {
+      const run = await acp.start({ ...start, model }, events);
+      await run.close();
+    }, /available|choose|removed/i);
+  }
+});
+
+test("a bot's default model belongs to the provider selected in its settings", async () => {
+  const { previewBotModel } = await import("./src/harness/omp/models/connections");
+  const { openBotChat } = await import("./src/harness/open-bot");
+  const choice = { harness: "acp", provider: "custom-signing-agent", model: "" } as const;
+  assert.equal((await previewBotModel(choice))?.provider, choice.provider);
+  const bot = await openBotChat(choice, root, root, { instructions: "", builtins: "none" });
+  await bot.client.close();
+  assert.equal(bot.model.provider, choice.provider);
+  await assert.rejects(openBotChat({ ...choice, provider: "missing" }, root, root, { instructions: "", builtins: "none" }), /available model/);
 });
 
 test("a model picked in Ryoni is the one the agent answers with, either way it lists them", async () => {

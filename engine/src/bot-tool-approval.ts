@@ -3,10 +3,10 @@ import { approveConversationAction } from "./conversation-approvals";
 import type { OmpClient, OmpFrame } from "./harness/omp/client";
 import { approveOwnTool } from "./chat/host-tools";
 
-export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal) {
+export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal, memory = false) {
   const pending = new Map<string, AbortController>();
   const stop = client.subscribe((frame: OmpFrame) => {
-    if (frame.type !== "extension_ui_request" || approveOwnTool(client, frame)) return;
+    if (frame.type !== "extension_ui_request" || approveOwnTool(client, frame, memory)) return;
     if (frame.method === "cancel" && typeof frame.targetId === "string") {
       pending.get(frame.targetId)?.abort();
       return;

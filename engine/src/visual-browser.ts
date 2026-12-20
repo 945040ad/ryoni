@@ -12,6 +12,7 @@ type DevTools = Awaited<ReturnType<typeof openChromium>>;
 type Session = { cdp: DevTools; state: VisualBrowserState; pages: Map<string, string>; preferences: VisualBrowserPreferences; queue: Promise<unknown> };
 const sessions = new Map<string, Promise<Session>>();
 const viewports = Object.keys(browserViewports);
+const accessOff = "Agent access is off in Ryoni Settings › Browser & desktop.";
 const agentActions = ["open", "new", "tabs", "select", "close", "snapshot", "screenshot", "click", "type", "key", "scroll", "back", "forward", "reload"];
 
 function address(value: unknown): string {
@@ -230,12 +231,13 @@ async function act(session: Session, action: VisualBrowserAction, by: Owner) {
       changed(session, "Entered text");
       break;
     case "key": {
-      const key = action.text;
-      if (typeof key !== "string" || !Object.hasOwn(namedKeys, key)) throw new OmpError("Use Enter, Tab, Escape, Backspace, Delete, or a navigation key.");
-      const params = { key, windowsVirtualKeyCode: namedKeys[key], ...(key === "Enter" ? { text: "\r" } : {}) };
-      await cdp.call("Input.dispatchKeyEvent", { ...params, type: "keyDown" }, id);
-      await cdp.call("Input.dispatchKeyEvent", { key, windowsVirtualKeyCode: namedKeys[key], type: "keyUp" }, id);
-      changed(session, `Pressed ${key === " " ? "Space" : key}`);
+      const key = action.text === "Shift+Tab" ? "Tab" : action.text === "Space" ? " " : action.text;
+      if (typeof key !== "string" || !Object.hasOwn(namedKeys, key)) throw new OmpError("Use Enter, Tab, Shift+Tab, Space, Escape, Backspace, Delete, or a navigation key.");
+      const params = { key, windowsVirtualKeyCode: namedKeys[key], modifiers: action.text === "Shift+Tab" ? 8 : 0 };
+      const text = key === "Enter" ? "\r" : key === " " ? " " : undefined;
+      await cdp.call("Input.dispatchKeyEvent", { ...params, type: "keyDown", text }, id);
+      await cdp.call("Input.dispatchKeyEvent", { ...params, type: "keyUp" }, id);
+      changed(session, `Pressed ${key === " " ? "Space" : action.text}`);
       break;
     }
     default: throw new OmpError("Choose a browser action.");
@@ -244,6 +246,7 @@ async function act(session: Session, action: VisualBrowserAction, by: Owner) {
 
 export async function visualBrowserRequest(request: VisualBrowserRequest, preferences: VisualBrowserPreferences) {
   if (!/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(request.scope)) throw new OmpError("Open a conversation to use the visual browser.");
+  if (request.op === "visual-browser-action" && request.action === "release" && !preferences.agent) throw new OmpError(accessOff);
   const existing = sessions.get(request.scope);
   if ((request.op === "visual-browser-state" || request.op === "visual-browser-inspect") && !existing) return {};
   if (!existing && request.op === "visual-browser-action" && (request.action === "stop" || request.action === "viewport")) return {};
@@ -305,13 +308,13 @@ export function visualBrowserTool(scope: () => string, preferences: () => Visual
       deltaX: { type: "number" }, deltaY: { type: "number" },
     } },
     async run(input, signal) {
-      if (!preferences().agent) throw new OmpError("Visual browser access is off in Ryoni Settings › Browser.");
+      if (!preferences().agent) throw new OmpError(accessOff);
       const { action, url, text, tabId, selector } = input;
       if (typeof action !== "string" || !agentActions.includes(action)) throw new OmpError("Choose a browser action.");
       const session = await sessionFor(scope(), preferences());
       return serialize(session, async () => {
         signal.throwIfAborted();
-        if (!preferences().agent) throw new OmpError("Visual browser access is off in Ryoni Settings › Browser.");
+        if (!preferences().agent) throw new OmpError(accessOff);
         if (session.state.control === "user") throw new OmpError("The user has browser control. Wait until they return it before using this tab.");
         if (action === "tabs") return JSON.stringify(await tabs(session));
         if (action === "snapshot") {

@@ -23,6 +23,9 @@ export interface TaskFlow {
   criteria?: string;
   /** Folder the work happens in. */
   project?: string;
+  /** Return link for Ryoni only. Kept out of the worker and Controller prompts. */
+  sourceChat?: string;
+  hiddenFromChat?: boolean;
   parentId?: string;
   /** Parts that must finish first. */
   after?: string[];
@@ -39,9 +42,10 @@ export interface TaskFlow {
 }
 
 export type TaskFlowRequest =
-  | { op: "task-create"; text: string; botId?: string; project?: string }
+  | { op: "task-create"; text: string; botId?: string; project?: string; sourceChat?: string }
   | { op: "task-answer"; taskId: string; text: string }
-  | { op: "task-stop" | "task-resume" | "task-done" | "task-seen" | "task-delete"; taskId: string }
+  | { op: "task-seen"; taskId: string; hideFromChat?: boolean }
+  | { op: "task-stop" | "task-resume" | "task-done" | "task-delete"; taskId: string }
   | { op: "task-assign"; taskId: string; botId: string };
 
 /** What a bot is doing right now, pushed while it works. */

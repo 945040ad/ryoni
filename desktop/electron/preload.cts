@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
 let nextWatch = 0;
-function watch(channel: string, request: string, id: string, receive: (state: unknown) => void, kind?: string) {
+function watch(channel: string, request: string, id: unknown, receive: (state: unknown) => void, kind?: string) {
   const key = ++nextWatch;
   const listener = (_event: IpcRendererEvent, watched: number, state: unknown) => { if (watched === key) receive(state); };
   ipcRenderer.on(channel, listener);
@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("ryoni", {
     return () => ipcRenderer.removeListener("ryoni:remote-folder", listener);
   },
   initialTarget: () => ipcRenderer.invoke("ryoni:initial-target"),
+  askOni: (request: unknown, receive: (frame?: unknown) => void) => watch("ryoni:oni-answer", "oni-question", request, receive),
   oniHelper: (action: string, patch?: unknown) => ipcRenderer.invoke("ryoni:oni-helper", action, patch),
   terminalProwl: (action: string) => ipcRenderer.invoke("ryoni:terminal-prowl", action),
   onTarget: (receive: (target: unknown) => void) => {
@@ -48,6 +49,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   engine: (request: object) => ipcRenderer.invoke("ryoni:engine", request),
   watchOmpChat: (id: string, receive: (state: unknown) => void, kind?: "bot") => watch("ryoni:omp-live", "omp-chat", id, receive, kind),
   watchWorkspace: (receive: (state: unknown) => void) => watch("ryoni:workspace-live", "workspace", "", receive),
+  watchComputer: (receive: (task: unknown) => void) => watch("ryoni:computer-live", "computer", "", receive),
   watchVisualBrowser: (scope: string, receive: (state: unknown) => void) => watch("ryoni:visual-live", "visual", scope, receive),
   watchMachine: (name: string, receive: (state: unknown) => void) => watch("ryoni:machine-live", "machine", name, receive),
   watchTerminal: (id: string, receive: (frame: unknown) => void) => watch("ryoni:terminal-live", "terminal", id, receive),
@@ -63,6 +65,8 @@ contextBridge.exposeInMainWorld("ryoni", {
     return ipcRenderer.invoke("ryoni:video-frames", path ? { path } : { bytes: await file.arrayBuffer(), name: file.name });
   },
   voiceStatus: () => ipcRenderer.invoke("ryoni:voice-status"),
+  speechAvailable: () => ipcRenderer.invoke("ryoni:speech-available"),
+  speechWave: (id: string, text: string, language: string, speed: number) => ipcRenderer.invoke("ryoni:speech-wave", id, text, language, speed),
   voiceRemoteStatus: (modelPath?: string) => ipcRenderer.invoke("ryoni:voice-remote-status", modelPath),
   voiceRemoteInstall: (id: string) => ipcRenderer.invoke("ryoni:voice-remote-install", id),
   voiceCloudCredential: (provider: string) => ipcRenderer.invoke("ryoni:voice-cloud-credential", provider),

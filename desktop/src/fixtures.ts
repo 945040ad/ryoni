@@ -1,6 +1,6 @@
 import { readCharacter } from "./bot-characters";
 import { controllerDocuments } from "./controller-documents";
-import { controllerBotId, defaultPreferences, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
+import { chatMessageLimit, controllerBotId, defaultPreferences, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
 import { isHarness } from "./harness/harness-api";
 import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
@@ -48,11 +48,13 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
     || ![state.threads, state.tasks, state.routines, state.runs, state.approvals].every(Array.isArray)
     || !state.selectedThreads || !["dark", "light"].includes(state.theme)) return;
   const roster: typeof state.bots = state.bots.some(bot => bot.id === controllerBotId) ? state.bots : [...state.bots, newController()];
+  const reading = state.preferences?.reading;
   return {
     ...state,
     version: 2,
     selectedBot: roster.some(bot => bot.id === state.selectedBot) ? state.selectedBot : roster[0].id,
     bots: roster.map(({ harness, ...bot }) => {
+      if (bot.memoryUse !== undefined && bot.memoryUse !== "all" && bot.memoryUse !== "chat") bot.memoryUse = "off";
       const selection = modelSelection({ ...bot, harness });
       const permission = Object.hasOwn(permissionLabels, bot.permission) ? bot.permission : "read-only";
       const character = readCharacter(bot.character);
@@ -76,11 +78,17 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
     ompThreadStates: normalizeOmpThreadStates(state.ompThreadStates),
     ompChatAccess: state.ompChatAccess && typeof state.ompChatAccess === "object" ? Object.fromEntries(Object.entries(state.ompChatAccess)
       .filter(([id, access]) => /^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) && (access === "ask" || access === "full"))) : undefined,
+    // Stopping a run can restore several queued messages into a single draft.
     ompDrafts: state.ompDrafts && typeof state.ompDrafts === "object" ? Object.fromEntries(Object.entries(state.ompDrafts)
-      .filter(([id, text]) => /^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) && typeof text === "string" && text.length && text.length <= 24_000).slice(-140)) : undefined,
+      .filter(([id, text]) => /^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) && typeof text === "string" && text.length && text.length <= (chatMessageLimit + 2) * 21).slice(-140)) : undefined,
     sharedChats: state.sharedChats && typeof state.sharedChats === "object" ? Object.fromEntries(Object.entries(state.sharedChats)
       .flatMap(([id, chats]) => Array.isArray(chats) ? [[id, chats.filter(chat => typeof chat?.id === "string" && (chat.kind === "project" || chat.kind === "bot"))]] : [])) : undefined,
     preferences: {
+      ...(reading && { reading: {
+        size: reading.size === "compact" || reading.size === "large" ? reading.size : "standard",
+        activity: reading.activity === "expanded" || reading.activity === "quiet" ? reading.activity : "summary",
+        wrapCode: reading.wrapCode === true,
+      } }),
       sharedModel: modelSelection(state.preferences?.sharedModel),
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },
       prowlEnabled: state.preferences?.prowlEnabled !== false,

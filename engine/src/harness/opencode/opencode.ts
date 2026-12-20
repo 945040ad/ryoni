@@ -19,7 +19,7 @@ export async function serve(cwd: string, config: Record<string, unknown>, extra:
   const stopped = new AbortController();
   const done = new Promise<void>(resolve => {
     const finish = (reason?: string) => { if (over) return; over = true; failure = reason; stopped.abort(); closed(reason); resolve(); };
-    child.once("error", error => finish(missing(error) ? `${name} is not installed. Install it in Settings › Harnesses.` : `Ryoni could not start ${name}.`));
+    child.once("error", error => finish(missing(error) ? `${name} is not installed. Install it in Settings › All harnesses.` : `Ryoni could not start ${name}.`));
     child.once("close", () => finish());
   });
   async function close() {

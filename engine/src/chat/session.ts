@@ -3,7 +3,7 @@ import { lstat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { isAbsolute } from "node:path";
 import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
-import type { Message, ProjectChatAccess } from "../../../desktop/src/model";
+import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
 import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, readOmpMessages, rememberOmpChat, withHarness, type Entry } from "./saved-chats";
@@ -148,7 +148,7 @@ function commandOutput(session: Session, text: string) {
 function nativeGoal(value: unknown): OmpGoal | undefined {
   if (!value || typeof value !== "object") return;
   const row = value as Partial<OmpGoal>;
-  const objective = copy(row.objective, 24000);
+  const objective = copy(row.objective, chatMessageLimit);
   if (!objective || (row.status !== "active" && row.status !== "paused" && row.status !== "budget-limited")) return;
   return { id: copy(row.id, 120), objective, status: row.status, tokensUsed: Number.isFinite(row.tokensUsed) ? row.tokensUsed! : 0,
     tokenBudget: Number.isFinite(row.tokenBudget) ? row.tokenBudget : undefined };
@@ -339,7 +339,7 @@ async function stopTurn(session: Session) {
     session.detail.error = undefined;
     session.detail.dialogs = [];
     return [...(restored.steering ?? []), ...(restored.followUp ?? [])]
-      .map(item => copy(item.text, 24000)).filter(Boolean).join("\n\n");
+      .map(item => copy(item.text, chatMessageLimit)).filter(Boolean).join("\n\n");
   } finally {
     session.interrupting = undefined;
     if (session.detail.status === "Stopping") session.detail.status = undefined;
@@ -548,7 +548,7 @@ type ModelChange = Extract<OmpChatRequest, { op: "omp-chat-model" | "omp-chat-th
 async function checkRyoniModel(model?: OmpChatModel) {
   const models = await readyModels("ryoni");
   if (!models.length || (model && !models.some(row => row.provider === model.provider && row.id === model.id))) {
-    throw new OmpError("Choose an available model or connect a provider in Settings › Harnesses › Ryoni.");
+    throw new OmpError("Choose an available model or connect a provider in Settings › Providers.");
   }
 }
 
@@ -614,7 +614,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   const { chatId, images, text } = request;
   const attachments = await saveChatImages(images);
   const blocks = attachments.map(({ block }) => block);
-  if (typeof text !== "string" || text.length > 24000 || (!text.trim() && !blocks.length)) throw new OmpError("Enter a message of up to 24,000 characters.");
+  if (typeof text !== "string" || text.length > chatMessageLimit || (!text.trim() && !blocks.length)) throw new OmpError("Enter a message of up to 24,000 characters.");
   const session = await connect(chatId);
   // Direct callers can send before the frontend has attached the conversation.
   if (session.pending && !session.detail.dialogs?.length) {
@@ -816,7 +816,8 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
         await deliverQueueNow(session);
         break;
       }
-      const text = copy(request.text, 24000)?.trim();
+      if (request.text?.length > chatMessageLimit) throw new OmpError("A message can be at most 24,000 characters.");
+      const text = copy(request.text, chatMessageLimit)?.trim();
       if (!text || text.startsWith("/")) throw new OmpError("Enter a message to queue.");
       if (request.action === "remove") {
         if (request.queue !== "steering" && request.queue !== "followUp") throw new OmpError("Choose a queued message.");
@@ -852,7 +853,8 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
         if (session.detail.goal?.status !== "active") throw new OmpError("Resume the goal before working on it.");
         return { ompChat: await sendToChat({ op: "omp-send", chatId, text: "Work on the current goal." }) };
       }
-      const objective = copy(request.objective, 24000)?.trim();
+      if (action === "create" && (request.objective?.length ?? 0) > chatMessageLimit) throw new OmpError("A goal can be at most 24,000 characters.");
+      const objective = copy(request.objective, chatMessageLimit)?.trim();
       if (action === "create" && !objective) throw new OmpError("Enter a goal for this conversation.");
       if (budget !== undefined && (!Number.isSafeInteger(budget) || budget <= 0)) throw new OmpError("Enter a positive token budget.");
       const starts = action === "create" || action === "resume";

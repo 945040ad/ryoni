@@ -1,4 +1,4 @@
-.answer-selection { position: absolute; z-index: 16; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); box-shadow: 0 4px 14px var(--scrim); transform: translateX(-50%); animation: answer-selection 120ms ease-out; }
+.answer-selection { position: absolute; max-width: calc(100% - 12px); flex-wrap: wrap; z-index: 16; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); box-shadow: 0 4px 14px var(--scrim); transform: translateX(-50%); animation: answer-selection 120ms ease-out; }
 @keyframes answer-selection { from { opacity: 0; } }
 .chat-find { position: absolute; z-index: 17; top: 8px; right: 20px; display: flex; align-items: center; gap: 2px; width: min(330px, calc(100% - 40px)); padding: 4px 4px 4px 10px; border: 1px solid var(--edge); border-radius: var(--control-radius, 10px); background: var(--surface); box-shadow: 0 4px 14px var(--scrim); }
 .chat-find input { flex: 1; min-width: 0; outline: none; background: none; color: var(--ink); font-size: 13px; }
@@ -6,7 +6,9 @@
 ::highlight(chat-find) { background-color: color-mix(in srgb, var(--focus) 28%, transparent); }
 ::highlight(chat-find-current) { background-color: var(--action); color: var(--on-action); }
 .prompt-quote { margin-block: 2px 6px; padding-inline-start: 9px; border-inline-start: 2px solid var(--edge); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
-.turn-fold > summary { display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 25px; padding: 2px 8px 2px 4px; border-radius: 6px; list-style: none; cursor: pointer; color: var(--muted); font-size: 13px; }
+.turn-fold > summary { max-width: 100%; white-space: nowrap; display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 25px; padding: 2px 8px 2px 4px; border-radius: 6px; list-style: none; cursor: pointer; color: var(--muted); font-size: 13px; }
+.live-steps > summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.turn-fold > summary small { min-width: 0; text-overflow: ellipsis; overflow: hidden; font-size: 12px; padding-inline-start: 10px; margin-inline-start: 5px; border-inline-start: 1px solid var(--line); }
 .turn-fold > summary::-webkit-details-marker { display: none; }
 .turn-fold > summary:is(:hover, :focus-visible) { background: var(--hover); color: var(--ink); }
 .turn-fold > summary svg { flex: none; transition: transform 140ms ease; }

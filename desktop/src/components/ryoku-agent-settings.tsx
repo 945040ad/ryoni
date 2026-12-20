@@ -1,7 +1,7 @@
 import { ClipboardIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import type { EngineCall, EngineResponse } from "../engine-api";
-import { providerName } from "../model";
+import { modelLabel } from "../harness/pool-api";
 import type { RyokuAgentInfo } from "../ryoku-agent-api";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
@@ -10,9 +10,9 @@ import { ModelPicker } from "./chat/model-picker";
 import { RyokuCommandCatalog } from "./ryoku-command-catalog";
 
 type ComputerSettings = NonNullable<EngineResponse["computerSettings"]>;
-const modelText = (m: { provider: string; id: string }) => m.provider === "ember" ? "Ryoku Ember, included with your plan" : `${providerName(m.provider)} · ${m.id}`;
+const modelText = (m: { provider: string; id: string }) => m.provider === "ember" ? "Ryoku Ember, included with your plan" : modelLabel(m.provider, m.id);
 
-// The model Ryoni works the screen with when Ryoku hands it a spoken task.
+// Desktop tasks and spoken requests share one model preference.
 function ComputerModel({ call }: { call: EngineCall }) {
   const [settings, setSettings] = useState<ComputerSettings>();
   const [open, setOpen] = useState(false);
@@ -30,7 +30,7 @@ function ComputerModel({ call }: { call: EngineCall }) {
     <div className="field settings-row">
       <span>Model for computer use
         <small>{chosen ? modelText(chosen) : settings?.automatic ? `Automatic: ${modelText(settings.automatic)}`
-          : "Connect a provider under Harnesses › Ryoni, or sign in to Ryoku Ember in Ryoku Settings."}</small>
+          : "Connect a model in Providers or sign in to Ryoku Ember in Ryoku Settings."}</small>
       </span>
       <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
         open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}

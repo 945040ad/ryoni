@@ -1,0 +1,1175 @@
+// Exercise the real workspace in an isolated Electron profile. No model, clipboard or desktop access.
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import electron from "electron";
+import { build } from "vite";
+
+const fixture = String.raw`
+  import { initialWorkspace } from "./src/fixtures";
+  import { newBot, newThread } from "./src/model";
+
+  const [view, style] = location.search.slice(1).split(","), now = Date.now();
+  localStorage.removeItem("ryoni.right-panel.v1");
+  const model = { harness: "ryoni", provider: "pool", id: "auto", name: "Ryoni Auto" };
+  const chat = { id: "sample-chat", cwd: "/workspace/garden", title: "Keyboard navigation", updated: now, harness: "ryoni", model };
+  const messages = [
+    { role: "user", id: "question", at: now - 19000, text: "Could you check the focus order in the new menu? Show me how to fix it." },
+    { role: "bot", id: "answer", at: now - 8000, model, text: "The menu loses focus when you close it. **Return focus to the trigger** so the next Tab lands on the next control.\n\n### Keep the trigger in reach\n\n~~~ts\nfunction closeMenu() {\n  setOpen(false);\n  trigger.current?.focus();\n}\n~~~\n\n- [x] Escape closes the menu\n- [ ] Verify with a screen reader\n\nSee [Menu](src/Menu.tsx:2) and the [keyboard guide](https://example.org/keyboard?private=value#part).",
+      activity: [{ id: "read", name: "read", kind: "tool", state: "complete", summary: "Menu.tsx" }] },
+    { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
+  ];
+  if (view === "long") {
+    const code = Array.from({ length: 45 }, (_, i) => "const row" + i + " = register(" + "longIdentifier".repeat(14) + ");").join("\n");
+    window.sampleCode = code;
+    const columns = Array.from({ length: 9 }, (_, i) => "Keyboard " + (i + 1));
+    messages[0].text = ">log.txt\n> Keep this quote\nCheck src/Menu.tsx:2 against https://example.org/guide. Ignore https://user:pass@example.org/hidden and ../private.ts:9.\n\u0060https://example.org/inline\u0060\n~~~sh\ncurl https://example.org/terminal\n\n" + "echo hello ".repeat(32) + "\n~~~\n~~~sh\npartial";
+    messages[1].text = "## Open the menu\n\nUse the [local preview](http://127.0.0.1:5173/menu?test=1#tab).\n\n~~~js\n" + code +
+      "\n~~~\n\n| " + columns.join(" | ") + " |\n" + "| --- ".repeat(columns.length) + "|\n| " + columns.join(" | ") + " |\n\n- Keep focus\n  - " + "Tab".repeat(123);
+    messages.pop();
+  }
+  const bot = { ...newBot(), memoryUse: undefined, harness: "ryoni", provider: "pool", model: "auto", id: "scout", name: "Scout", character: "rocket", purpose: "Review changes and suggest tests.", jobTitle: "Code reviewer" };
+  const thread = { ...newThread(bot.id), id: "bot-thread", title: chat.title, messages };
+  const ws = initialWorkspace();
+  ws.bots.push(bot);
+  ws.threads.push(thread);
+  if (view === "library") {
+    ws.threads.push({ ...newThread(bot.id), id: "unsent", title: "Design review", draft: "Check the orchid menus." });
+    ws.threads.push({ ...newThread(bot.id), id: "weekly", title: "Friday briefing", messages: [
+      { id: "report", role: "bot", text: "A short digest for the whole team.", run: "scheduled", at: now - 40000,
+        activity: [{ id: "preview", name: "ryoni_show", kind: "tool", state: "complete",
+          shown: { title: "Garden summary", kind: "text", id: "a".repeat(64) + ".txt", size: 24 } },
+          { id: "preview2", name: "ryoni_show", kind: "tool", state: "complete",
+            shown: { title: "Release timings", kind: "text", id: "b".repeat(64) + ".txt", size: 28 } }] },
+    ] });
+    ws.threads[0].messages.push({ id: "other", role: "bot", text: "Other bot only.", at: now });
+  }
+  ws.selectedThreads[bot.id] = thread.id;
+  ws.selectedBot = bot.id;
+  if (view === "solo") {
+    ws.bots.pop();
+    ws.threads.pop();
+    ws.selectedBot = ws.bots[0].id;
+    delete ws.selectedThreads[bot.id];
+  }
+  window.state = ws;
+  window.actions = [];
+  // The first render should be readable, including when a lazy chunk is still loading.
+  new MutationObserver(() => {
+    const body = document.querySelector(".omp-native-response");
+    if (body?.textContent && window.firstReply === undefined) window.firstReply = body.textContent;
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.spoken = [];
+  window.Audio = class {
+    async play() { window.playing = true; }
+    pause() { window.playing = false; }
+  };
+  const memory = window.memory = { text: "Prefer short reports.", path: "MEMORY.md", revision: "one" };
+  const canvas = document.createElement("canvas");
+  canvas.width = 900; canvas.height = 650;
+  const paint = canvas.getContext("2d");
+  paint.fillStyle = "#f2f5fd"; paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.fillStyle = "#212638"; paint.font = "bold 42px sans-serif"; paint.fillText("Keyboard navigation", 44, 100);
+  paint.font = "24px sans-serif"; paint.fillText("Use Tab to move to the next link.", 44, 159);
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getDisplayMedia: async () => {
+      window.fakeTrack = canvas.captureStream(12).getVideoTracks()[0];
+      paint.fillRect(0, 0, 1, 1);
+      return new MediaStream([window.fakeTrack]);
+    }
+  } });
+  const browser = { active: "page", tabs: [{ id: "page", title: "Keyboard guide", url: "https://example.org/keyboard" }],
+    width: canvas.width, height: canvas.height, viewport: "fit", revision: 1, control: "user", frame: canvas.toDataURL("image/jpeg").split(",")[1] };
+  const task = { id: "desk1", state: "working", model: "pool/auto", title: "Read the form", plan: [{ text: "Read the form" }], steps: 1 };
+  const dialogs = view === "approval" ? [
+    { id: "visible", title: "Allow tool: ryoni_browser", text: 'Arguments: {"action":"open","url":"https://example.org/path?filter=1"}' },
+    { id: "truncated", title: "Allow tool: ryoni_browser", text: 'Arguments: {"action":"type","text":"… (truncated)' },
+    { id: "command", title: "Allow tool: bash", text: "Arguments: npm run check" },
+    { id: "edit", title: "Allow tool: edit", text: 'Arguments: {"path":"Menu.tsx","edits":[{"oldText":"  trigger.blur();","newText":"  trigger.focus();"},{"oldText":"  return;","newText":""}]}' },
+    { id: "write", title: "Allow tool: write", text: 'Arguments: {"path":"notes.txt","content":"The menu is fixed."}' },
+    { id: "unknown", title: "Allow tool: write", text: 'Arguments: {"path":"notes.txt","content":"Text","anotherField":"visible"}' },
+  ].map(dialog => ({ ...dialog, kind: "select", approval: true, options: ["Approve Once", "Approve for This Chat", "Deny"] })) : [];
+  const liveSteps = [
+    { kind: "thinking", text: "First step" },
+    { name: "read", summary: "src/Menu.tsx" },
+    { kind: "thinking", text: "Second step" },
+    { name: "read", summary: "./src/Menu.tsx" },
+    { name: "edit", summary: "src/Menu.tsx", state: "running" },
+  ].map((row, i) => row.kind === "thinking" ? { ...row, id: String(i) }
+    : { kind: "activity", id: String(i), activity: { kind: "tool", state: "complete", id: String(i), ...row } });
+  const requests = view === "note" ? [{
+    id: "proposal-1", action: "remember", origin: { kind: "bot", id: thread.id, title: "Scout › Menu" },
+    target: "Scout", directOnly: true, detail: "Start with keyboard navigation.",
+  }] : [];
+  const engine = async request => {
+    if (request.op === "conversation-approval" && request.approvalId === requests[0]?.id) {
+      if (window.conflict) {
+        window.conflict = false;
+        return { workspace: window.state, revision: window.actions.length, active: [], conversationApprovals: requests,
+          botFileError: "The notes changed. Save again to append your edit to the latest version." };
+      }
+      requests.shift();
+    }
+    if (request.op === "omp-dialog-answer" && dialogs[0]?.id === request.dialogId) dialogs.shift();
+    window.actions.push(request);
+    if (request.op === "paste-file") return new Promise(resolve => {
+      window.resolvePaste = () => resolve({ workspace: window.state, active: [], revision: window.actions.length, pastedFile: "/tmp/draft.txt" });
+    });
+    if (request.op === "update") window.state = request.workspace;
+    if (request.op === "omp-chat-draft") window.state = { ...window.state, ompDrafts: { [request.chatId]: request.text } };
+    if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
+      thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
+    const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
+      ompChats: [chat], ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
+      botModel: window.noDefault && request.selection?.provider === "auto" ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: [model] }], botHome: "/workspace/scout" };
+    if (request.op === "send" && view === "speech") {
+      const messages = [{ id: "ask", role: "user", text: request.text, at: Date.now() },
+        { id: "reserved", role: "bot", text: "The answer you requested.", at: Date.now() },
+        { id: "other", role: "bot", run: "scheduled", text: "A different report.", at: Date.now() }];
+      window.state = { ...window.state, threads: window.state.threads.map(t => t.id === request.threadId
+        ? { ...t, messages: [...t.messages, ...messages], draft: "" } : t) };
+      return { ...result, workspace: window.state, messageId: "reserved" };
+    }
+    if (request.op === "computer-settings") return { ...result, computerSettings: { enabled: true, model: "pool/auto", route: ["pool/auto", "ember/ember"] } };
+    if (request.op === "computer-task" || request.op === "computer-control") {
+      task.state = request.action === "cancel" ? "cancelled" : request.action === "pause" ? "paused" : "working";
+      task.question = undefined;
+      window.computer({ ...task });
+      return { ...result, computerTask: { ...task } };
+    }
+    if (request.op === "ryoku-native" && !style) return { ...result, ryokuNative: { shell: true } };
+    if (request.op === "ryoku-native" && style) return { ...result, ryokuNative: { shell: true, look: window.looks[style] } };
+    if (request.op === "omp-settings") return { ...result, ompSettings: {
+      settings: ["browser.enabled", "browser.headless", "computer.enabled"].map(key => ({ key, value: true, editable: true })) } };
+    if (request.op === "bot-file-read") return { ...result, botFile: { ...memory } };
+    if (request.op === "bot-document-save") {
+      if (request.revision !== memory.revision) return { ...result, botFileError: "Memory changed" };
+      memory.text = request.text;
+      memory.revision += "x";
+      return { ...result, botFile: { ...memory } };
+    }
+    if (request.op === "task-seen" && request.hideFromChat) {
+      window.state = { ...window.state, tasks: window.state.tasks.map(row => row.id === request.taskId ? { ...row, flow: { ...row.flow, hiddenFromChat: true } } : row) };
+      return { ...result, workspace: window.state };
+    }
+    if (request.op === "task-create") {
+      if (window.holdTask) await new Promise(resolve => { window.resumeTask = resolve; });
+      const task = { id: "task-from-chat", title: request.text.split("\n")[0], botId: request.botId,
+        status: "review", action: "prompt", detail: request.text, flow: { stage: "done", request: request.text, report: "Next Tab goes to the trigger.",
+          sourceChat: request.sourceChat, tries: 1, fresh: true, log: [{ kind: "created", at: Date.now() }] } };
+      window.state = { ...window.state, tasks: [...window.state.tasks, task] };
+      return { ...result, workspace: window.state, taskId: task.id };
+    }
+    if (request.op === "automation-save") {
+      window.state = { ...window.state, routines: [...window.state.routines, request.automation] };
+      return { ...result, workspace: window.state, automationId: request.automation.id };
+    }
+    if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
+    if (request.op === "shown-text") return { ...result, shownText: "Local output" };
+    if (request.op === "workspace-file") return { ...result, workspaceFile: { path: request.path, text: "setOpen(false);\ntrigger.current?.focus();", size: 39 } };
+    if (request.op === "visual-browser-action") {
+      browser.revision++;
+      if (request.action === "release") browser.control = "agent";
+      if (request.action === "take") browser.control = "user";
+      return { ...result, visualBrowser: { ...browser } };
+    }
+    return result;
+  };
+  const welcome = view.startsWith("welcome");
+  if (welcome) localStorage.removeItem("ryoni.welcome.v1");
+  if (view === "welcome-blocked") {
+    for (const method of ["getItem", "setItem"]) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function(key, ...args) {
+        if (key === "ryoni.welcome.v1") throw new Error("Storage is not available");
+        return original.call(this, key, ...args);
+      };
+    }
+  }
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech"].includes(view) ? "chats" : "omp", chat: chat.id })]]);
+  if (view === "goal") {
+    recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
+    ws.ompDrafts = { [chat.id]: "Independent message" };
+  }
+  window.ryoni = new Proxy({ currentEnvironment: () => undefined, isFirstLaunch: welcome,
+    initialTarget: async () => view === "welcome-link" ? { kind: "bot", id: thread.id, botId: bot.id } : undefined,
+    askOni: (request, receive) => {
+      window.oniRequest = request;
+      window.oniReply = receive;
+      return () => { window.oniStopped = true; };
+    },
+    oniHelper: async (action, prefs) => {
+      window.helperCalls ??= [];
+      window.helperCalls.push(action);
+      if (action === "configure") window.helperModel = prefs;
+      return { preferences: { enabled: !window.helperOff, browser: false, configured: !window.helperOff || !!window.helperModel,
+        harness: "ryoni", provider: "pool", model: "auto" } };
+    },
+    desktopRecovery: (key, ...args) => args.length ? !!recovery.set(key, args[0]) : recovery.get(key),
+    watchComputer: respond => { window.computer = respond; respond(null); return () => { window.computer = undefined; }; },
+    speechAvailable: async () => true,
+    speechWave: async (id, text, language, speed) => { window.voiceUsed = { language, speed }; window.spoken.push(text); return new ArrayBuffer(10); },
+    watchVisualBrowser: (scope, respond) => {
+      window.browserPage = (url, frame) => {
+        browser.tabs = [{ ...browser.tabs[0], url }];
+        browser.revision++;
+        respond({ visualBrowser: { ...browser, frame: frame ? browser.frame : undefined } });
+      };
+      respond({ visualBrowser: { ...browser } });
+      return () => { window.browserPage = undefined; };
+    },
+    copyText: async text => { window.copied = text; return true; }, engine,
+  }, { get: (obj, id) => obj[id] ?? (/^(watch|on)/.test(id) ? () => () => {} : async () => ({})) });
+  void import("./src/main");
+`;
+
+async function check(capture) {
+  const { app, BrowserWindow } = require("electron");
+  const assert = require("node:assert/strict");
+  const { writeFileSync } = require("node:fs");
+  const { setTimeout: wait } = require("node:timers/promises");
+  await app.whenReady();
+  const win = new BrowserWindow({ width: 1380, height: 930, webPreferences: { backgroundThrottling: false } });
+  const web = win.webContents;
+  web.on("console-message", event => { if (event.level === "error") console.error(event.message); });
+  const read = (fn, ...args) => web.executeJavaScript("(" + fn + ")(..." + JSON.stringify(args) + ")");
+  const until = async (condition, ...args) => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      if (await read(condition, ...args)) return;
+      await wait(25);
+    }
+    await picture("timeout");
+    const details = await read(() => [...document.querySelectorAll('[role="alert"],.visual-last-action,.ProseMirror .composer-inline-image-open')].map(el => el.alt || el.textContent));
+    throw Error("Timed out waiting for " + condition + " " + args.join(" ") + " " + details.join(" | "));
+  };
+  const find = selector => until(s => !!document.querySelector(s), selector);
+  const key = async (value, ctrlKey = false) => {
+    await read((key, ctrlKey) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true })), value, ctrlKey);
+    await wait(100);
+  };
+  const click = async selector => {
+    await find(selector);
+    assert.ok(await read(s => { const el = document.querySelector(s); el?.click(); return !!el; }, selector), selector);
+    await wait(110);
+  };
+  const fill = async (selector, value) => {
+    await find(selector);
+    await read((s, v) => {
+      const el = document.querySelector(s);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, selector, value);
+    await wait(80);
+  };
+  async function load(view) {
+    await win.loadFile(joinPath("index.html"), { search: view });
+    await find(view.startsWith("welcome") && view !== "welcome-link" ? ".welcome-paths" : ".reading-thread");
+    await read(async () => { await document.fonts.ready; });
+    await wait(415);
+  }
+  const joinPath = name => require("node:path").join(__dirname, name);
+  async function picture(name) {
+    if (!capture) return;
+    await read(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+    writeFileSync(capture + "/" + name + ".png", (await web.capturePage()).toPNG());
+  }
+
+  async function longCode() {
+    win.setContentSize(510, 740);
+    await load("long,lithic-dark");
+    await find(".omp-markdown-table");
+    await read(() => document.querySelector(".user-bubble").scrollIntoView());
+    await picture("long-prompt");
+    const references = await read(() => [...document.querySelectorAll(".user-bubble .omp-inline-source")].map(button => button.textContent));
+    assert.deepEqual(references, ["src/Menu.tsx:2", "https://example.org/guide"]);
+    assert.deepEqual(await read(() => [...document.querySelectorAll(".user-bubble .prompt-quote")].map(q => q.textContent)), ["Keep this quote"]);
+    assert.match(await read(() => document.querySelector(".user-bubble").textContent), /^>log.txt.*~~~sh\npartial/s);
+    const block = ".omp-native-response .omp-code-block";
+    await click(block + ' [aria-label="Copy code"]');
+    assert.ok(await read(() => window.copied === window.sampleCode + "\n"));
+    await read(s => document.querySelector(s).scrollIntoView(), block);
+    await picture("long-code");
+    assert.ok(await read(s => { const el = document.querySelector(s + " pre"); return el.scrollWidth > el.clientWidth; }, block));
+    await click(block + ' [aria-label="Wrap lines"]');
+    assert.ok(await read(s => { const el = document.querySelector(s + " pre"); return el.scrollWidth <= el.clientWidth + 1; }, block));
+    await picture("wrapped");
+    await find(".omp-jump-latest");
+    assert.notEqual(await read(() => getComputedStyle(document.querySelector(".omp-jump-latest")).backgroundColor), "rgba(0, 0, 0, 0)");
+    await click(block + ' [aria-label="Expand code"]');
+    await find(".omp-code-block[data-expanded][data-wrap]");
+    await picture("code-viewer");
+    await click('.omp-code-block[data-expanded] [aria-label="Copy code"]');
+    assert.ok(await read(() => window.copied === window.sampleCode + "\n"));
+    await key("Escape");
+    await until(() => !document.querySelector(".omp-code-block[data-expanded]"));
+    await read(() => document.querySelector(".omp-markdown-table").scrollIntoView({ block: "center" }));
+    await picture("wide-table");
+    const overflow = await read(() => [...document.querySelectorAll(".reading-thread, .user-message, .user-bubble, .message-body, .omp-native-response, .omp-code-block")]
+      .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => el.className));
+    assert.deepEqual(overflow, []);
+    await click('[aria-label="Open local preview in browser at 127.0.0.1"]');
+    assert.equal(await read(() => window.actions.find(a => a.op === "visual-browser-action").url), "http://127.0.0.1:5173/menu");
+  }
+
+  async function reuseInBot() {
+    await click('[aria-label="Schedule this prompt"]');
+    await find("#routine-editor");
+    assert.match(await read(() => document.querySelector("#routine-editor .profile-preview").textContent), /ScoutNext run/);
+    assert.equal(await read(() => document.querySelector("#routine-editor textarea").value),
+      "Could you check the focus order in the new menu? Show me how to fix it.");
+    await picture("schedule");
+    await click("#routine-editor input[type=checkbox]");
+    assert.match(await read(() => document.querySelector("#routine-editor [role=status]").textContent), /Paused/);
+    await click('.overlay-heading [aria-label="Close"]');
+    assert.ok(await read(() => !window.actions.some(a => a.op === "automation-save")));
+    await click('.reply-meta [aria-label="Discuss with a bot"]');
+    assert.equal(await read(() => document.querySelectorAll(".chat-bot-choice").length), 1);
+    await fill('[aria-label="Excerpt"]', "Check the order.");
+    await click(".overlay-footer [data-variant=ghost-muted]");
+    await click('.bot-starters [aria-label="Research partner"]');
+    assert.equal(await read(() => document.querySelector('[name="first"]').value), "> Check the order.\n\nWhat would you recommend?");
+    await click('button[form="new-worker-form"]');
+    await until(() => document.querySelector(".ProseMirror")?.textContent.includes("Check the order."));
+    assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send"].includes(a.op))));
+    assert.ok(await read(() => !window.state.threads.at(-1).messages.length && window.state.threads.at(-1).botId === window.state.bots.at(-1).id));
+  }
+
+  async function library() {
+    await load("library");
+    await click('[title="Open src/Menu.tsx at line 2"]');
+    await until(() => !!document.querySelector(".diff-line[data-marked]"));
+    assert.equal(await read(() => window.actions.find(a => a.op === "workspace-file").cwd), "/workspace/scout");
+    await click('[aria-label="Side panel"]');
+    await click('[aria-label="Bookmark reply"]');
+    await find('[aria-label="Bookmark reply"][aria-pressed=true]');
+    await click(".bot-home-tabs button:nth-child(2)");
+    await find(".library-reply");
+    assert.equal(await read(() => document.querySelectorAll(".library-reply").length), 2, "only the current bot’s replies");
+    await picture("library");
+    await click(".library-filters button:last-child");
+    assert.deepEqual(await read(() => [...document.querySelectorAll(".library-reply strong")].map(el => el.textContent)), ["Garden summary"]);
+    await fill('[aria-label="Search bot library"]', "timings");
+    assert.equal(await read(() => document.querySelector(".library-reply strong").textContent), "Release timings");
+    await fill('[aria-label="Search bot library"]', "");
+    await click(".library-reply");
+    await find("#message-report[data-reply-target]");
+    await find('.shown[aria-label="Garden summary"]');
+    await click(".library-filters button:nth-child(2)");
+    assert.equal(await read(() => document.querySelectorAll(".library-reply").length), 1);
+    await fill('[aria-label="Search bot library"]', "does not exist");
+    assert.match(await read(() => document.querySelector(".bot-library [role=status]").textContent), /No matches/);
+    await fill('[aria-label="Search bot library"]', "trigger");
+    await click(".library-reply");
+    await find("#message-answer[data-reply-target]");
+    await click('[aria-label="Bookmark reply"]');
+    await until(() => !document.querySelector(".library-reply"));
+    await click(".bot-sidebar-more");
+    await find(".bot-sidebar-thread [data-state=Draft]");
+    assert.match(await read(() => document.querySelector(".bot-sidebar-threads").innerText), /orchid menus/i);
+    await key("k", true);
+    await fill(".command-palette input", "orchid");
+    await find('#command-results [role=option]');
+    assert.match(await read(() => document.querySelector("#command-results").innerText), /draft/i);
+    await key("Enter");
+    await until(() => document.querySelector(".ProseMirror")?.textContent.includes("orchid menus"));
+    assert.ok(await read(() => !window.actions.some(a => ["send", "bot-document-save"].includes(a.op))));
+  }
+
+  async function playback() {
+    await load("speech");
+    await click('[aria-label="Bot settings"]');
+    await read(() => document.querySelector('[role=tab][aria-label="Voice"]').focus());
+    await click("#custom-bot-voice");
+    await click('[aria-label="Speaker"]');
+    await find(".choice-select-option");
+    await read(() => Array.from(document.querySelectorAll(".choice-select-option")).find(el => el.textContent.includes("Bright")).click());
+    await until(() => document.querySelector('[aria-label="Speaker"]')?.textContent.includes("Bright"));
+    if (capture) await wait(240);
+    await picture("bot-voice");
+    await click('[form="bot-settings-form"][type="submit"]');
+    await until(() => !document.querySelector(".settings-modal-popup"));
+    await click('[aria-label="Read aloud"]');
+    await until(() => window.playing);
+    assert.deepEqual(await read(() => window.voiceUsed), { language: "en-us+f3", speed: 165 });
+    assert.doesNotMatch(await read(() => window.spoken[0]), /setOpen|example.org/);
+    await click('[aria-label="Stop reading"]');
+    assert.equal(await read(() => window.playing), false);
+    await click('[aria-label="Speak new replies"]');
+    assert.equal(await read(() => window.spoken.length), 1, "opting in does not read old messages");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Please summarize.");
+    });
+    await until(() => !document.querySelector('[aria-label="Send message"]').disabled);
+    await click('[aria-label="Send message"]');
+    await until(() => window.playing);
+    assert.deepEqual(await read(() => window.spoken.slice(1)), ["The answer you requested."]);
+    await picture("spoken");
+    assert.ok(await read(() => {
+      const row = document.querySelector(".spoken-replies");
+      return row.clientHeight <= 56 && row.scrollWidth <= row.clientWidth && row.querySelector("svg").getBoundingClientRect().width <= 20;
+    }), "playback controls must fit above the composer");
+    await click('[aria-label="Open Controller"]');
+    await until(() => !window.playing && !document.querySelector(".spoken-replies"));
+  }
+
+  async function oniSelection() {
+    await load("omp");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Keep my question");
+    });
+    async function select() {
+      await find(".omp-native-response strong");
+      await read(() => {
+        const element = document.querySelector(".omp-native-response strong");
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+      });
+      await click('[aria-label="Ask Oni about selection"]');
+      await find(".oni-question");
+    }
+    await select();
+    await find('[aria-label="Question for Oni"]');
+    assert.equal(await read(() => document.querySelector('[aria-label="Selected text for Oni"]').value), "Return focus to the trigger");
+    await fill('[aria-label="Selected text for Oni"]', "Keyboard focus");
+    await click(".oni-question-prompts button:nth-child(2)");
+    assert.equal(await read(() => window.oniRequest), undefined);
+    await picture("oni-review");
+    await click(".overlay-footer button:last-child");
+    assert.deepEqual(await read(() => window.oniRequest), { harness: "ryoni", provider: "pool", model: "auto", selection: "Keyboard focus",
+      question: "Make this shorter while keeping the meaning." });
+    await read(() => { window.oniReply({ delta: "Use **Tab**." }); window.oniReply({ done: true }); });
+    await find(".oni-question-result strong");
+    await picture("oni-answer");
+    await click(".overlay-footer button:last-child");
+    await until(() => document.querySelector(".ProseMirror").textContent.includes("Use **Tab**."));
+    assert.ok(await read(() => document.querySelector(".ProseMirror").textContent.startsWith("Keep my question")));
+    assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send", "bot-document-save"].includes(a.op))));
+    await read(() => { window.oniStopped = false; });
+    await select();
+    await find('[aria-label="Question for Oni"]');
+    await click(".overlay-footer button:last-child");
+    await find(".oni-question-result");
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => window.oniStopped);
+    await read(() => window.oniReply({ delta: "Ignore this." }));
+    assert.doesNotMatch(await read(() => document.querySelector(".ProseMirror").textContent), /Ignore this/);
+  }
+
+  async function botBrowser() {
+    win.setContentSize(1180, 750);
+    await load("chats");
+    await click('[aria-label="Open keyboard guide in browser at example.org"]');
+    await find(".visual-owner");
+    await picture("bot-browser");
+    await read(() => {
+      document.querySelector(".visual-address input").focus();
+      window.browserPage("https://example.org/page-two", false);
+    });
+    await until(() => !document.querySelector(".visual-frame"));
+    assert.equal(await read(() => document.querySelector(".visual-address input").value), "https://example.org/keyboard");
+    await key("Escape");
+    assert.equal(await read(() => document.querySelector(".visual-address input").value), "https://example.org/page-two");
+    await read(() => {
+      document.querySelector(".visual-address input").focus();
+      window.browserPage("https://example.org/page-three", true);
+    });
+    await wait(60);
+    await read(() => document.querySelector(".visual-address input").blur());
+    await until(() => document.querySelector(".visual-address input").value.endsWith("/page-three"));
+    await read(() => document.querySelector(".visual-frame").focus());
+    await key(" ");
+    await read(() => document.querySelector('[aria-label="Browser options"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" })));
+    await find(".capture-menu");
+    await read(() => [...document.querySelectorAll('.capture-menu [role=menuitem]')].find(el => el.textContent.trim() === "Send Shift+Tab").click());
+    await until(() => window.actions.some(a => a.action === "key" && a.text === "Shift+Tab"));
+    assert.deepEqual(await read(() => window.actions.filter(a => a.action === "key").map(a => a.text)), [" ", "Shift+Tab"]);
+    assert.ok(await read(() => {
+      const composer = document.querySelector(".ProseMirror");
+      return composer.checkVisibility({ visibilityProperty: true }) && composer.clientWidth > 230 &&
+        document.querySelector(".visual-frame").clientWidth > 250;
+    }), "opening the bot browser must leave room for the conversation");
+    assert.equal(await read(() => document.querySelector('[aria-label="Bot home"]').ariaExpanded), "false");
+    await click('[aria-label="Bot home"]');
+    await find('[role="dialog"] .bot-home-tabs');
+    await key("Escape");
+    await until(() => !document.querySelector('[role="dialog"]'));
+    await click('[aria-label="Close side panel"]');
+    await find(".home-pane .bot-home-tabs");
+    await click('.composer-tools [aria-label="Chat browser"]');
+    await find(".visual-owner");
+    await click('.composer-tools [aria-label="Chat browser"]');
+    await find(".home-pane .bot-home-tabs");
+    win.setContentSize(1380, 930);
+  }
+
+  async function firstAutomation() {
+    await load("solo");
+    await click('.activity-rail [aria-label="Schedule"]');
+    await find(".calendar-date-add");
+    const date = await read(() => {
+      const day = [...document.querySelectorAll('.calendar-day:not([data-past])')].at(-1);
+      day.querySelector(".calendar-date-add").click();
+      return day.querySelector(".calendar-date strong").textContent;
+    });
+    await find(".bot-starters");
+    await click('.bot-starters [aria-label="Daily planner"]');
+    assert.ok(await read(() => !document.querySelector('textarea[name="first"]')));
+    await click('button[form="new-worker-form"]');
+    await find("#routine-editor .profile-preview");
+    assert.match(await read(() => document.querySelector("#routine-editor .profile-preview").innerText), /Kiko/);
+    assert.equal(await read(() => Number(document.querySelector("#routine-editor input[type=date]").value.slice(-2))), Number(date));
+    await fill("#routine-editor input[maxlength='100']", "Morning review");
+    await fill("#routine-editor textarea", "List the next three priorities.");
+    await click("#routine-editor input[type=checkbox]");
+    await click('button[form="routine-editor"]');
+    await until(() => !document.querySelector("#routine-editor"));
+    assert.ok(await read(() => window.actions.some(a => a.op === "automation-save" && a.automation.paused && a.automation.botId === window.state.bots[1].id)));
+    assert.ok(await read(() => !window.actions.some(a => a.op === "send")));
+  }
+
+  async function welcome() {
+    await load("welcome-blocked");
+    await click(".welcome-paths button:nth-child(2)");
+    await find(".bot-starters");
+    await load("welcome");
+    await click(".welcome-paths button:first-child");
+    await find(".new-chat-intro");
+    await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
+    if (capture) await wait(280);
+    await picture("new-chat");
+    assert.equal(await read(() => window.actions.some(a => a.op === "omp-send")), false);
+    await load("welcome");
+    await picture("welcome");
+    await click(".welcome-paths button:nth-child(2)");
+    await find(".bot-starters");
+    assert.equal(await read(() => localStorage.getItem("ryoni.welcome.v1")), "done");
+    assert.equal(await read(() => window.actions.some(action => action.op === "send")), false);
+    win.setContentSize(510, 650);
+    await load("welcome");
+    await picture("welcome-compact");
+    await click(".welcome-paths button:nth-child(2)");
+    await find(".bot-starters");
+    await picture("roles-compact");
+    await click('.bot-starters [aria-label="Research partner"]');
+    await find("#new-worker-form");
+    await picture("new-bot-compact");
+    const compact = await read(() => {
+      const submit = document.querySelector('button[form="new-worker-form"]');
+      const rect = submit.getBoundingClientRect();
+      return {
+        overflow: [...document.querySelectorAll(".overlay-body, .create-bot-form, .create-bot-layout, .create-bot-model, .overlay-footer")]
+          .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className),
+        visible: rect.bottom <= innerHeight && rect.right <= innerWidth && rect.height > 12,
+      };
+    });
+    assert.deepEqual(compact, { overflow: [], visible: true });
+    win.setContentSize(1380, 930);
+    await load("welcome-link");
+    await find(".bot-message");
+    assert.equal(await read(() => !!document.querySelector(".ry-welcome")), false);
+  }
+
+  async function noteFromAnotherChat() {
+    await load("note");
+    await find(".memory-waiting");
+    assert.equal(await read(() => document.body.innerText.includes("Start with keyboard navigation.")), false);
+    await picture("memory-waiting");
+    await click(".memory-waiting button");
+    await find(".conversation-approval[data-inline] .memory-suggestion");
+    assert.match(await read(() => document.querySelector(".conversation-approval").innerText), /only in your direct chats/i);
+    await fill(".memory-suggestion", "Start with screen readers.");
+    await click('.activity-rail [aria-label="Chats"]');
+    await click('.activity-rail [aria-label^="Inbox"]');
+    await find(".inbox-row .memory-suggestion");
+    assert.equal(await read(() => document.querySelector(".memory-suggestion").value), "Start with screen readers.");
+    await picture("memory-inbox");
+    await read(() => { window.conflict = true; });
+    await wait(600);
+    await click(".conversation-approval footer button:last-child");
+    await find('.conversation-approval [role="alert"]');
+    assert.equal(await read(() => document.querySelector(".memory-suggestion").value), "Start with screen readers.");
+    assert.match(await read(() => document.querySelector('.conversation-approval [role="alert"]').innerText), /notes changed/i);
+    await click(".conversation-approval footer button:last-child");
+    await until(() => !document.querySelector(".conversation-approval, .memory-waiting"));
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "conversation-approval")),
+      [{ op: "conversation-approval", approvalId: "proposal-1", allow: true, note: "Start with screen readers." }]);
+  }
+
+  async function personalMemory() {
+    await load("chats");
+    await picture("bot");
+    assert.equal(await read(() => document.querySelector(".home-profile small").textContent), "Ryoni Auto");
+    const overlap = await read(() => {
+      const meta = document.querySelector(".user-meta");
+      const response = document.querySelector(".bot-message");
+      return meta && response && meta.getBoundingClientRect().bottom - response.getBoundingClientRect().top;
+    });
+    assert.ok(overlap !== null && overlap <= 0, "Prompt actions overlap the reply by " + overlap + "px");
+    await click('.reply-meta [aria-label="Save to bot memory"]');
+    assert.match(await read(() => document.querySelector('[aria-label="Memory note"]').value), /Return focus/);
+    await fill('[aria-label="Memory note"]', "Put the keyboard check first.");
+    await picture("review-note");
+    await read(() => { window.memory.revision = "two"; window.memory.text += "\nAnother note."; });
+    await click('.overlay-footer [data-variant=default]');
+    assert.match(await read(() => document.querySelector(".remember-note [role=alert]").textContent), /changed/);
+    await click('.remember-note [role=alert] button');
+    await click('.overlay-footer [data-variant=default]');
+    assert.equal(await read(() => window.memory.text), "Prefer short reports.\nAnother note.\n- Put the keyboard check first.\n");
+    assert.equal(await read(() => window.actions.filter(a => a.op === "bot-document-save").every(a => a.botId === "scout")), true);
+    await click(".home-quick-actions button:first-child");
+    const pane = '[aria-label="Bot memory"]';
+    await click(pane + ' .bot-document-actions button:last-child');
+    await fill(pane + ' textarea', "The local draft.");
+    await click('[aria-label="Close settings"]');
+    await find(".settings-confirm-popup");
+    await picture("discard");
+    await click('.settings-confirm-popup .overlay-footer button:first-child');
+    await until(() => !document.querySelector(".settings-confirm-popup"));
+    assert.equal(await read(s => document.querySelector(s + " textarea").value, pane), "The local draft.");
+    await read(() => { window.memory.revision = "three"; window.memory.text = "Changed on disk."; });
+    await click(pane + ' [aria-label="Reload document"]');
+    assert.equal(await read(s => document.querySelector(s + " .bot-document-save button:last-child").disabled, pane), true,
+      "Reloading a changed file must not make a stale edit safe to save");
+    assert.equal(await read(s => document.querySelector(s + " textarea").value, pane), "The local draft.");
+    await click(pane + " .document-conflict button:first-of-type");
+    assert.equal(await read(s => document.querySelector(s + " textarea").value, pane), "Changed on disk.");
+    await fill(pane + " textarea", "My saved note.");
+    await click('[aria-label="Include notes in prompts"]');
+    await find(".choice-select-option");
+    await read(() => Array.from(document.querySelectorAll(".choice-select-option")).find(el => el.textContent.includes("Direct chats only")).click());
+    await until(() => document.querySelector('[aria-label="Include notes in prompts"]')?.textContent.includes("Direct chats only"));
+    await until(() => window.state.bots.find(bot => bot.id === "scout").memoryUse === "chat");
+    await click(pane + " .bot-document-save button:last-child");
+    assert.equal(await read(() => window.memory.text), "My saved note.");
+    assert.equal(await read(() => window.actions.filter(a => a.op === "bot-document-save").at(-1).expectedMemoryUse), "chat");
+    await picture("memory");
+    // Saving an unrelated edit from the original settings snapshot must preserve the immediate scope change.
+    await read(() => document.querySelector('[role=tab][aria-label="Profile"]').focus());
+    await fill('[aria-label="Purpose"]', "Review changes and suggest better tests.");
+    await click('[form="bot-settings-form"][type="submit"]');
+    await until(() => !document.querySelector(".settings-modal-popup"));
+    await click(".home-quick-actions button:first-child");
+    await until(() => document.querySelector('[aria-label="Include notes in prompts"]')?.textContent.includes("Direct chats only"));
+    await read(() => document.querySelector('[role=tab][aria-label="Profile"]').focus());
+    await fill('[aria-label="Purpose"]', "A temporary change.");
+    await read(() => document.querySelector('[aria-label="Purpose"]').focus());
+    web.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    web.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+    await find(".settings-confirm-popup");
+    await click('.settings-confirm-popup .overlay-footer button:last-child');
+    await until(() => !document.querySelector(".settings-modal-popup"));
+    assert.equal(await read(() => window.state.bots.find(bot => bot.id === "scout").purpose), "Review changes and suggest better tests.");
+    await wait(300);
+  }
+
+  async function createBot() {
+    await click('.sidebar [aria-label="New conversation"]');
+    await click('.overlay-footer [data-variant="ghost-muted"]');
+    await picture("roles");
+    await read(() => { window.noDefault = true; });
+    await click('.bot-starters [aria-label="Code reviewer"]');
+    await click(".bot-auto-choice button");
+    await fill('input[name="name"]', "Fern");
+    await key("Escape");
+    await find('.overlay-footer [data-variant="destructive"]');
+    await click('.overlay-footer [data-variant="outline"]');
+    assert.equal(await read(() => document.querySelector('input[name="name"]').value), "Fern");
+    await click('.overlay-footer [data-variant="ghost-muted"]');
+    await click('.bot-starters [aria-label="Daily planner"]');
+    assert.notEqual(await read(() => document.querySelector('input[name="name"]').value), "Fern");
+    await click('.overlay-footer [data-variant="ghost-muted"]');
+    await click('.bot-starters [aria-label="Code reviewer"]');
+    assert.equal(await read(() => document.querySelector('input[name="name"]').value), "Fern");
+    assert.match(await read(() => document.querySelector('[aria-label="Include notes in prompts"]').textContent), /Direct chats only/);
+    await picture("new-bot");
+    await click('button[form="new-worker-form"]');
+    await wait(500);
+    await picture("first-job");
+    assert.equal(await read(() => window.state.bots.at(-1).permission), "read-only");
+    assert.equal(await read(() => window.state.bots.at(-1).memory), "");
+    assert.equal(await read(() => window.state.bots.at(-1).memoryUse), "chat");
+    assert.notEqual(await read(() => window.state.bots.at(-1).character), "rocket");
+    assert.deepEqual(await read(() => {
+      const { harness, provider, model } = window.state.bots.at(-1);
+      return { harness, provider, model };
+    }), { harness: "ryoni", provider: "pool", model: "auto" });
+    assert.equal(await read(() => document.querySelector(".bot-chat-intro h2").textContent.includes("Fern")), true);
+    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /Review a change/);
+    assert.equal(await read(() => window.actions.some(a => a.op === "send")), false);
+  }
+
+  async function reviewRequests() {
+    await load("approval");
+    await find(".omp-dialog");
+    await picture("approval");
+    const active = ".omp-live-response";
+    await find(active + " .live-steps");
+    assert.equal(await read(s => document.querySelector(s + " .live-steps > summary").innerText, active), "Read 1 file");
+    assert.match(await read(s => document.querySelector(s).innerText, active), /Edit file/);
+    assert.doesNotMatch(await read(s => document.querySelector(s).innerText, active), /First step|Second step/);
+    await click(active + " .live-steps > summary");
+    assert.match(await read(s => document.querySelector(s).innerText, active), /First step[\s\S]+Second step/);
+    await click(active + " .live-steps > summary");
+    win.setContentSize(590, 740);
+    await click('[aria-label="Chat browser"]');
+    await find(".visual-owner");
+    await until(() => document.querySelector(".panel-review")?.clientWidth > 0);
+    await picture("review-narrow");
+    await click(".panel-review");
+    await until(() => document.querySelector(".omp-dialog")?.checkVisibility({ visibilityProperty: true }));
+    win.setContentSize(1380, 930);
+    assert.equal(await read(() => document.querySelector(".omp-dialog-title").textContent), "Open this page in the chat browser?");
+    assert.equal(await read(() => document.querySelector(".tool-request code").textContent), "https://example.org/path?filter=1");
+    assert.match(await read(() => document.querySelector(".omp-dialog-options").textContent), /all browser actions in this chat/i);
+    assert.ok(await read(() => !document.activeElement.closest(".omp-dialog")));
+    await wait(500);
+    await click(".omp-dialog-option:first-child");
+    await until(() => document.querySelector(".omp-dialog-description")?.innerText.includes("(truncated)"));
+    await click(".omp-dialog-option:first-child");
+    assert.equal(await read(() => window.actions.filter(a => a.op === "omp-dialog-answer").length), 1, "protect against a double click");
+    await wait(520);
+    await click(".omp-dialog-option:last-child");
+    await until(() => document.querySelector(".tool-request code")?.textContent === "npm run check");
+    await wait(510);
+    await click(".omp-dialog-option:last-child");
+    await until(() => document.querySelector(".tool-request code")?.textContent === "Menu.tsx");
+    await picture("edit-review");
+    assert.deepEqual(await read(() => [...document.querySelectorAll(".tool-change code")].map(row => row.textContent)),
+      ["  trigger.blur();", "  trigger.focus();", "  return;"]);
+    assert.match(await read(() => document.querySelector(".omp-dialog-options").textContent), /all file edits in this chat/i);
+    await wait(520);
+    await click(".omp-dialog-option:last-child");
+    await until(() => document.querySelector(".tool-change code")?.textContent === "The menu is fixed.");
+    assert.match(await read(() => document.querySelector(".omp-dialog-title").textContent), /replace/i);
+    await wait(520);
+    await click(".omp-dialog-option:last-child");
+    await until(() => document.querySelector(".omp-dialog-description")?.textContent.includes("anotherField"));
+    await wait(520);
+    await click(".omp-dialog-option:last-child");
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-dialog-answer").map(a => [a.dialogId, a.answer.value])),
+      [["visible", "Approve Once"], ["truncated", "Deny"], ["command", "Deny"], ["edit", "Deny"], ["write", "Deny"], ["unknown", "Deny"]]);
+  }
+
+  async function projectChat() {
+    await load("omp");
+    win.setContentSize(1380, 1200);
+    await until(() => !document.querySelector(".message-timeline"));
+    win.setContentSize(1380, 600);
+    await find('.message-timeline[aria-valuemax="2"]');
+    await read(() => document.querySelector(".message-timeline").focus());
+    await key("Home");
+    await until(() => document.querySelector(".message-timeline")?.getAttribute("aria-valuenow") === "1");
+    await key("End");
+    await until(() => document.querySelector(".message-timeline")?.getAttribute("aria-valuenow") === "2");
+    win.setContentSize(1380, 930);
+    await wait(100);
+    await picture("project");
+    const draft = "Keep this draft";
+    await read(text => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, text);
+    }, draft);
+    await wait(100);
+    await click('[aria-label="Browse commands"]');
+    const after = await read(() => document.querySelector(".ProseMirror").textContent);
+    assert.equal(after, draft);
+    await click('[aria-label="Browse commands"]');
+    await click('[aria-label="Copy reply"]');
+    assert.ok(await read(() => window.copied.includes("Return focus")));
+    await click('[aria-label="Wrap lines"]');
+    assert.ok(await read(() => !!document.querySelector(".omp-code-block[data-wrap]")));
+    await click('[title="Open src/Menu.tsx at line 2"]');
+    assert.ok(await read(() => document.querySelector(".diff-line[data-marked]")?.textContent.includes("focus")));
+    await click('[aria-label="Open keyboard guide in browser at example.org"]');
+    assert.equal(await read(() => window.actions.find(a => a.op === "visual-browser-action").url), "https://example.org/keyboard");
+    await click('[aria-label="Annotate element"]');
+    await picture("annotation");
+    assert.equal(await read(() => document.querySelector(".visual-owner").textContent), "You have control");
+    assert.ok(await read(() => document.querySelector(".visual-browser-footer button[aria-label*=control]")?.disabled));
+    await click('[aria-label="Cancel annotation"]');
+    await click('[aria-label="Return control to agent"]');
+    assert.equal(await read(() => document.querySelector(".visual-owner").dataset.owner), "agent");
+    await click('[aria-label="Take control of browser"]');
+    await click('[aria-label="Attach browser screenshot to draft"]');
+    await wait(150);
+    assert.ok(await read(() => document.querySelector(".ProseMirror").textContent.includes("Keep this draft")));
+    assert.ok(await read(() => !!document.querySelector(".ProseMirror .composer-inline-image-open")));
+    assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send"].includes(a.op))));
+    await picture("browsing");
+  }
+
+  async function separateDrafts() {
+    await load("goal");
+    assert.ok(await read(() => window.firstReply?.includes("Return focus") && !window.firstReply.includes("**Return focus")), "the first reply must be formatted on the first frame");
+    await find('[aria-label="Goal objective"]');
+    await click('[aria-label="Quote reply"]');
+    await until(() => document.querySelector(".ProseMirror").textContent.includes("Return focus"));
+    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /^Finish the menu/);
+    await click('[aria-label="Return to chat"]');
+    assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "Independent message");
+    assert.ok(await read(() => JSON.parse(window.ryoni.desktopRecovery("side.omp-sample-chat")).text.includes("Return focus")));
+    win.setContentSize(1380, 930);
+    await load("chats");
+    await read(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "private".repeat(4000));
+      window.addEventListener("ryoni:add-context", () => { window.leaked = true; });
+      document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await until(() => !!window.resolvePaste);
+    await click('[aria-label="Open Controller"]');
+    await read(() => window.resolvePaste());
+    await wait(150);
+    assert.ok(await read(() => !window.leaked), "a delayed paste cannot be attached to another bot");
+    await click('[aria-label="Open Scout"]');
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "x".repeat(23999));
+    });
+    await until(() => !document.querySelector('[aria-label="Send message"]').disabled);
+    await click('[aria-label="Quote reply"]');
+    await find(".composer-draft-warning");
+    await wait(610);
+    assert.equal(await read(() => document.querySelector('[aria-label="Send message"]').disabled), true);
+    assert.ok(await read(() => window.ryoni.desktopRecovery("draft.bot-bot-thread").includes("Return focus")));
+    assert.ok(await read(() => !window.actions.some(a => ["draft", "send", "bot-queue"].includes(a.op) && a.text.length > 24000)));
+  }
+
+  async function desktopControl() {
+    await read(() => {
+      const trigger = document.querySelector('[aria-label="Add a tab"]');
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+    });
+    await find(".panel-add-menu");
+    await read(() => [...document.querySelectorAll('.panel-add-menu [role=menuitem]')].find(el => el.textContent.trim() === "Desktop").click());
+    await click('[aria-label="Choose a window or display"]');
+    await until(() => document.querySelector(".visual-desktop-stage video")?.videoWidth > 0);
+    await click('[aria-label="Attach desktop screenshot to draft"]');
+    await until(() => document.querySelectorAll(".ProseMirror .composer-inline-image-open").length === 2);
+    await picture("desktop");
+    assert.ok(await read(() => !window.actions.some(a => a.op === "computer-task")), "a preview never grants desktop control");
+    await click('[aria-label="Stop preview"]');
+    assert.equal(await read(() => window.fakeTrack.readyState), "ended");
+    await click('[aria-label="New desktop task"]');
+    await fill('[aria-label="Desktop instruction"]', "Read the form");
+    await click('[aria-label="Close side panel"]');
+    await until(() => !document.querySelector(".right-panel"));
+    await click('[aria-label="Side panel"]');
+    await find('[aria-label="Desktop instruction"]');
+    assert.equal(await read(() => document.querySelector('[aria-label="Desktop instruction"]').value), "Read the form");
+    await click('[aria-label="Review desktop task"]');
+    await picture("desktop-review");
+    const fallback = '[aria-label="Allow fallback models"]';
+    assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), false);
+    await click(fallback);
+    assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), true);
+    await read(() => window.computer(undefined));
+    await find(".desktop-task [role=alert]");
+    assert.ok(await read(() => document.querySelector('[aria-label="Start desktop task"]').disabled));
+    await click('.desktop-task [role=alert] button');
+    await until(() => document.querySelector('[aria-label="Start desktop task"]')?.disabled === false);
+    assert.ok(await read(() => !window.actions.some(a => a.op === "computer-task")));
+    assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), false, "a refresh requires fresh consent");
+    await click('[aria-label="Start desktop task"]');
+    assert.deepEqual(await read(() => window.actions.find(a => a.op === "computer-task").reviewedModels), ["pool/auto"]);
+    await click('[aria-label="Pause desktop task"]');
+    await click('[aria-label="Resume desktop task"]');
+    await read(() => window.computer({ id: "desk1", state: "paused", question: "Which tab?", goal: "Read the form",
+      plan: [{ text: "Read the form", done: true }, { text: "Choose tab" }], model: "pool/auto", steps: 2 }));
+    await find('[aria-label="Answer desktop question"]');
+    await picture("desktop-question");
+    assert.ok(await read(() => !document.querySelector('[aria-label="Resume desktop task"]')));
+    await fill('[aria-label="Answer desktop question"]', "The first tab");
+    await click('[aria-label="Close side panel"]');
+    await until(() => !document.querySelector(".right-panel"));
+    await click('[aria-label="Side panel"]');
+    await find('[aria-label="Answer desktop question"]');
+    assert.equal(await read(() => document.querySelector('[aria-label="Answer desktop question"]').value), "The first tab");
+    await read(() => document.querySelector('[aria-label="Answer desktop question"]').focus());
+    web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    web.sendInputEvent({ type: "char", keyCode: "\r" });
+    web.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+    await until(() => window.actions.some(a => a.op === "computer-task" && a.text === "The first tab"));
+    await click('[aria-label="Close side panel"]');
+    await until(() => !document.querySelector(".right-panel"));
+    await find(".activity-rail .desktop-task-action");
+    assert.equal(await read(() => typeof window.computer), "function", "leaving the desktop must keep watching the active job");
+    await click(".activity-rail .desktop-task-action");
+    await find('[role="dialog"] [aria-label="Stop desktop task"]');
+    await picture("desktop-controls");
+    await click('[aria-label="Stop desktop task"]');
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => !document.querySelector('[role="dialog"], .desktop-task-action'));
+    await click('[aria-label="Side panel"]');
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "computer-task").map(a => [a.text, a.expected, a.wait])),
+      [["Read the form", null, 0], ["The first tab", { id: "desk1", state: "paused", question: "Which tab?" }, 0]]);
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "computer-control").map(a => [a.action, a.expected.id])),
+      [["pause", "desk1"], ["resume", "desk1"], ["cancel", "desk1"]]);
+    await read(() => window.computer({ id: "desk2", state: "working", goal: "Check the form", steps: 1 }));
+    await find('.activity-rail [aria-label="Desktop task · Working"]');
+    await read(() => window.computer({ id: "desk2", state: "done", title: "Checked the form", reply: "Code 482", steps: 2 }));
+    await click('.activity-rail [aria-label="Desktop task · Complete"]');
+    await find('[role="dialog"] .desktop-result[open]');
+    await click('[role="dialog"] [aria-label="Copy desktop result"]');
+    assert.equal(await read(() => window.copied), "Code 482");
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => !document.querySelector(".desktop-task-action"));
+    await click(".desktop-result summary");
+    await click('[aria-label="Add desktop result to draft"]');
+    await until(() => document.querySelector(".ProseMirror").textContent.includes("Code 482"));
+    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /Keep this draft.*> Code 482/s);
+    assert.equal(await read(() => document.querySelectorAll(".ProseMirror .composer-inline-image-open").length), 2);
+    await picture("desktop-result");
+    await click('[aria-label="Choose a window or display"]');
+    await find(".visual-desktop-stage video");
+    await click('[aria-label="Side panel"]');
+    assert.equal(await read(() => window.fakeTrack.readyState), "ended");
+    assert.equal(await read(() => window.actions.some(a => ["send", "omp-send"].includes(a.op))), false);
+  }
+
+  async function readingSettings() {
+    await click('.activity-rail [aria-label="Settings"]');
+    await wait(250);
+    await picture("settings");
+    await key("/");
+    await key("ArrowDown");
+    assert.equal(await read(() => document.querySelector(".settings-navigation [data-found]")?.ariaLabel), "Chat");
+    await fill('[aria-label="Search settings"][type=search]', "code wrap");
+    await read(() => document.querySelector(".settings-search-field input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await wait(150);
+    await click(".reading-sizes button:last-child");
+    await click("#chat-wrap");
+    await picture("appearance");
+    assert.equal(await read(() => window.state.preferences.reading.size), "large");
+    assert.equal(await read(() => window.state.preferences.reading.wrapCode), true);
+    await click('[aria-label="Close settings"]');
+    await wait(300);
+    assert.equal(await read(() => getComputedStyle(document.querySelector(".user-bubble")).fontSize), "17px");
+    assert.ok(await read(() => !!document.querySelector(".user-bubble .omp-code-block[data-wrap]")));
+  }
+
+  async function taskFromPrompt() {
+    await load("lithic-dark");
+    const board = ".task-composer textarea";
+    const open = '[aria-label="Create task from message"]';
+    const draft = "Prepare the next release";
+    const brief = "Review keyboard focus, then report back.";
+    await click('.activity-rail [aria-label="Tasks"]');
+    await fill(board, "Prepare");
+    await fill(board, "r".repeat(24001));
+    await find(".task-composer [role=alert]");
+    assert.equal(await read(() => document.querySelector(".task-composer [type=submit]").disabled), true);
+    assert.equal(await read(s => document.querySelector(s).value.length, board), 24001);
+    await fill(board, draft);
+    assert.equal(await read(s => document.querySelector(s).value, board), draft);
+    await click('.activity-rail [aria-label="Bots"]');
+    await click(open);
+    const prompt = '[role="dialog"] .task-composer textarea';
+    await find(prompt);
+    assert.match(await read(s => document.querySelector(s).value, prompt), /^Could you check the focus order/);
+    await fill(prompt, brief);
+    await click('.overlay-heading [aria-label="Close"]');
+    await click(open);
+    assert.equal(await read(s => document.querySelector(s).value, prompt), brief);
+    await picture("prompt-task");
+    assert.ok(await read(() => !window.actions.some(a => a.op === "task-create")));
+    await read(() => { window.holdTask = true; });
+    await click('[role="dialog"] .task-composer [type=submit]');
+    await click('.overlay-heading [aria-label="Close"]');
+    assert.ok(await read(() => document.querySelector('[role="dialog"] .task-composer [type=submit]').disabled));
+    await read(() => window.resumeTask());
+    await find(".chat-tasks");
+    const task = await read(() => window.actions.find(a => a.op === "task-create"));
+    assert.equal(task.text, brief);
+    assert.equal(task.botId, "scout");
+    assert.match(task.sourceChat, /^ryoni:\/\/bot\/scout\//);
+    assert.equal(task.project, undefined);
+    await click('.activity-rail [aria-label="Tasks"]');
+    await find(board);
+    assert.equal(await read(s => document.querySelector(s).value, board), draft);
+  }
+
+  async function assignWork() {
+    await load("omp");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Keep the original draft");
+    });
+    await click('.reply-meta [aria-label="Discuss with a bot"]');
+    await click('[aria-label="Assign a task"]');
+    await fill('[aria-label="Excerpt"]', "Focus moves to the trigger.");
+    await fill('[aria-label="Task brief"]', "Review the next Tab stop");
+    await click('.chat-bot-choice input');
+    assert.equal(await read(() => document.querySelector('[aria-label="Include project folder"]').checked), false);
+    assert.equal(await read(() => document.querySelectorAll(".chat-bot-choice").length), 1, "only workers take assignments");
+    await picture("handoff");
+    win.setContentSize(510, 640);
+    await wait(200);
+    await picture("handoff-compact");
+    assert.ok(await read(() => document.querySelector('.overlay-footer button[type=submit]').getBoundingClientRect().bottom <= innerHeight));
+    assert.ok(await read(() => !window.actions.some(a => a.op === "task-create")));
+    await click('button[form="choose-chat-bot"]');
+    await find(".chat-tasks");
+    const assignment = await read(() => window.actions.find(a => a.op === "task-create"));
+    assert.equal(assignment.sourceChat, "ryoni://chat/sample-chat");
+    assert.equal(assignment.botId, "scout");
+    assert.equal(assignment.project, undefined);
+    assert.match(assignment.text, /^Review the next Tab stop[\s\S]+> Focus moves to the trigger\./);
+    assert.doesNotMatch(assignment.text, /original draft|setOpen|workspace/);
+    await picture("handoff-result-compact");
+    assert.ok(await read(() => document.querySelector(".chat-tasks").scrollWidth <= document.querySelector(".chat-tasks").clientWidth));
+    win.setContentSize(1380, 930);
+    await wait(150);
+    await picture("handoff-result");
+    await click('[aria-label="Open task Review the next Tab stop"]');
+    await find(".task-room");
+    await fill(".task-room textarea", "Check one more case.");
+    await click('[aria-label="Return to source chat"]');
+    await click('[aria-label="Open task Review the next Tab stop"]');
+    await find(".task-room textarea");
+    assert.equal(await read(() => document.querySelector(".task-room textarea").value), "Check one more case.");
+    await click('[aria-label="Return to source chat"]');
+    await find(".chat-tasks");
+    await click('[aria-label="Quote task result"]');
+    await until(() => document.querySelector(".ProseMirror")?.textContent.includes("Next Tab goes"));
+    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /^Keep the original draft/);
+    await click('[aria-label="Dismiss task result"]');
+    await until(() => !document.querySelector(".chat-tasks"));
+    assert.equal(await read(() => window.state.tasks.length), 1);
+    assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send"].includes(a.op))));
+  }
+
+  async function discussReply() {
+    await click('.reply-meta [aria-label="Discuss with a bot"]');
+    assert.ok(await read(() => document.querySelector('[aria-label="Excerpt"]').value.includes("Return focus")));
+    await fill('[aria-label="Excerpt"]', "Check the active element after Escape.");
+    await fill('[aria-label="Search bots"]', "reviewer");
+    await click('.chat-bot-choice input');
+    await picture("discuss");
+    await click('button[form="choose-chat-bot"]');
+    await until(() => document.querySelector(".ProseMirror")?.textContent.includes("What would you recommend?"));
+    const discussion = await read(() => window.state.threads.at(-1));
+    assert.equal(discussion.draft, "> Check the active element after Escape.\n\nWhat would you recommend?");
+    assert.equal(discussion.botId, "scout");
+    assert.equal(discussion.files.length, 0);
+    assert.equal(discussion.messages.length, 0);
+    assert.equal(await read(() => window.state.threads.find(t => t.id === "bot-thread").messages.length), 3);
+    assert.equal(await read(() => window.actions.some(a => ["send", "omp-send"].includes(a.op))), false);
+    await picture("other-bot");
+  }
+
+  async function helperSettings() {
+    await key("k", true);
+    await fill('.command-palette input', "open oni helper");
+    await key("Enter");
+    assert.deepEqual(await read(() => window.helperCalls), ["preferences", "summon"]);
+    await read(() => { window.helperOff = true; });
+    await key("k", true);
+    await fill('.command-palette input', "open oni helper");
+    await key("Enter");
+    await find(".oni-shortcut");
+    await picture("helper");
+    assert.equal(await read(() => window.helperCalls.filter(v => v === "summon").length), 1);
+    await until(() => Array.from(document.querySelectorAll(".harness-list button")).some(el => el.textContent === "Use Ryoni Auto"));
+    await read(() => Array.from(document.querySelectorAll(".harness-list button")).find(el => el.textContent === "Use Ryoni Auto").click());
+    await find(".oni-choice[data-selected]");
+    assert.deepEqual(await read(() => window.helperModel), { harness: "ryoni", provider: "pool", model: "auto" });
+    assert.equal(await read(() => document.querySelector("#oni-enabled").getAttribute("aria-checked")), "false");
+    await read(() => document.querySelector('[role="tab"][aria-label="Browser & desktop"]').focus());
+    await find("#omp-computer");
+    await picture("browser-settings");
+    await click("#visual-agent");
+    await click('[aria-label="Close settings"]');
+    await wait(300);
+    await click('[aria-label="Side panel"]');
+    await find(".panel-launcher");
+    await read(() => [...document.querySelectorAll(".panel-launcher button")].find(el => el.querySelector("span")?.textContent === "Browser").click());
+    await until(() => document.querySelector(".visual-owner")?.textContent.includes("Agent access off"));
+    assert.ok(await read(() => !document.querySelector('[aria-label="Return control to agent"]')));
+    await picture("access-off");
+  }
+
+  async function nativeStyles() {
+    for (const [i, name] of (await read(() => Object.keys(window.looks))).entries()) {
+      const compact = i % 2 === 1;
+      win.setContentSize(compact ? 510 : 1260, compact ? 740 : 840);
+      await load((i % 4 === 0 || i % 4 === 3 ? "chats" : "omp") + "," + name);
+      await find(".user-bubble .omp-code-block");
+      await picture(name);
+      const layout = await read(() => {
+        const bubble = document.querySelector(".user-bubble");
+        const reply = document.querySelector(".bot-message");
+        const editor = document.querySelector(".ProseMirror");
+        const nodes = [...document.querySelectorAll(".reading-thread, .user-message, .user-bubble, .message-body, .composer-footer, .composer-tools")];
+        return {
+          design: document.documentElement.dataset.ryokuLook, dark: document.documentElement.classList.contains("dark"),
+          overflow: nodes.filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => el.className),
+          gap: reply.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom,
+          visible: editor.getBoundingClientRect().bottom <= innerHeight && editor.getBoundingClientRect().width > 110 &&
+            !document.querySelector(".visual-chat-layout .visual-workspace") && editor.checkVisibility(),
+          anim: parseFloat(getComputedStyle(reply).animationDuration),
+        };
+      });
+      assert.equal(layout.design, name.split("-")[0]);
+      assert.equal(layout.dark, name.endsWith("dark"));
+      assert.deepEqual(layout.overflow, [], name + " must contain its content");
+      assert.ok(layout.gap >= 0 && layout.visible, name + " " + JSON.stringify(layout));
+      if (compact) assert.ok(layout.anim < 0.01, name + " reduced motion");
+    }
+  }
+
+  await taskFromPrompt();
+  await assignWork();
+  await firstAutomation();
+  await separateDrafts();
+  await welcome();
+  await library();
+  await playback();
+  await botBrowser();
+  await oniSelection();
+  await noteFromAnotherChat();
+  await personalMemory();
+  await reuseInBot();
+  await createBot();
+  await reviewRequests();
+  await projectChat();
+  await desktopControl();
+  await readingSettings();
+  await discussReply();
+  await helperSettings();
+  await longCode();
+  await nativeStyles();
+  app.exit();
+}
+
+test("project and bot conversations preserve drafts, notes, source navigation and user control", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ryoni-chat-test-"));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
+  const entry = join(import.meta.dirname, "conversation-test-entry.tsx");
+  await build({
+    root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "chat-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? fixture : null }],
+    build: { outDir: home, lib: { entry, name: "ChatTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
+  });
+  const capture = process.env.RYONI_CAPTURE ?? "";
+  if (capture) await mkdir(capture, { recursive: true });
+  const reader = join(home, "read-look");
+  execFileSync("go", ["build", "-o", reader, "./cmd/lithic-desktop-json"], { cwd: join(import.meta.dirname, "../native") });
+  const looks = {};
+  for (const design of ["lithic", "material", "fluent", "adwaita"]) for (const mode of ["dark", "light"]) {
+    const reply = execFileSync(reader, { encoding: "utf8", env: { ...process.env,
+      XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, LITHIC_DESIGN: design, LITHIC_MODE: mode } });
+    looks[design + "-" + mode] = { ...JSON.parse(reply), reduceMotion: mode === "light" };
+  }
+  await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script>window.looks=' + JSON.stringify(looks) + ';</script><script src="render.js"></script>');
+  await writeFile(join(home, "test.cjs"), "(" + check + ")(" + JSON.stringify(capture) + ").catch(e => { console.error(e); require('electron').app.exit(1); });");
+  execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+    timeout: 120_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+  });
+});

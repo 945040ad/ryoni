@@ -5,8 +5,8 @@ import { useRef, useState, type KeyboardEventHandler, type ReactNode } from "rea
 import { Tooltip } from "./tooltip";
 import { Button } from "./button";
 
-export function WorkspaceModal({ label, close, children, onKeyDown }: {
-  label: string; close: () => void; children: ReactNode; onKeyDown: KeyboardEventHandler<HTMLDivElement>;
+export function WorkspaceModal({ label, close, children, onKeyDown, beforeClose }: {
+  label: string; close: () => void; beforeClose?: () => boolean; children: ReactNode; onKeyDown: KeyboardEventHandler<HTMLDivElement>;
 }) {
   const [open, setOpen] = useState(true);
   const backdropPress = useRef(false);
@@ -17,6 +17,7 @@ export function WorkspaceModal({ label, close, children, onKeyDown }: {
     <Dialog.Root open={open} disablePointerDismissal onOpenChange={(next, details) => {
       if (next) return;
       if (details.reason === "escape-key" && details.event.repeat) return details.cancel();
+      if (beforeClose && !beforeClose()) return details.cancel();
       setOpen(false);
     }} onOpenChangeComplete={next => { if (!next) close(); }}>
       <Dialog.Portal>
@@ -25,7 +26,7 @@ export function WorkspaceModal({ label, close, children, onKeyDown }: {
           onPointerDown={event => { backdropPress.current = event.target === event.currentTarget; }}
           onPointerUp={event => { if (event.target !== event.currentTarget) backdropPress.current = false; }}
           onClick={event => {
-            if (backdropPress.current && event.target === event.currentTarget) setOpen(false);
+            if (backdropPress.current && event.target === event.currentTarget && (!beforeClose || beforeClose())) setOpen(false);
             backdropPress.current = false;
           }}>
           <Dialog.Popup ref={popup} initialFocus={popup}

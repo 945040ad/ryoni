@@ -34,12 +34,14 @@ declare global {
       onRemoteFolder(receive: (value: RemoteFolderRequest) => void): () => void;
       initialTarget(): Promise<RyoniLaunchTarget | undefined>;
       terminalProwl(action: "status" | "install"): Promise<{ installed: boolean; ryokuHost: boolean }>;
+      askOni(request: import("../electron/oni-helper.mjs").OniQuestion, receive: (frame?: import("../electron/oni-helper.mjs").OniFrame) => void): () => void;
       oniHelper(action: "preferences" | "configure" | "summon" | "install" | "start", patch?: import("../electron/oni-helper.mjs").OniChange): Promise<import("../electron/oni-helper.mjs").OniReply>;
       onTarget(receive: (target: RyoniLaunchTarget) => void): () => void;
       desktopRecovery(key: string, value?: string | null): string | null | boolean;
       engine(request: EngineRequest): Promise<EngineResponse>;
       watchOmpChat(chatId: string, receive: (state?: OmpLiveState) => void, kind?: "bot"): () => void;
       watchWorkspace(receive: (state?: import("./task-flow-api").WorkspacePulse) => void): () => void;
+      watchComputer(receive: (task?: import("./engine-api").ComputerResult | null) => void): () => void;
       watchVisualBrowser(scope: string, receive: (state?: VisualBrowserReply & { error?: string }) => void): () => void;
       watchMachine(name: string, receive: (state?: { screen?: RyoportConsole; error?: string }) => void): () => void;
       watchTerminal(id: string, receive: (frame?: TerminalFrame) => void): () => void;
@@ -50,6 +52,8 @@ declare global {
       filePath(file: File): string;
       videoFrames(file: File | string | null): Promise<import("../electron/video-frames.mjs").VideoPreview | undefined>;
       voiceStatus(): Promise<VoiceStatus>;
+      speechAvailable(): Promise<boolean>;
+      speechWave(id: string, text: string, language: string, speed: number): Promise<ArrayBuffer | undefined>;
       voiceRemoteStatus(modelPath?: string): Promise<RemoteVoiceStatus>;
       voiceRemoteInstall(id: string): Promise<RemoteVoiceStatus | undefined>;
       voiceCloudCredential(provider: CloudVoiceProvider): Promise<CloudVoiceCredential>;

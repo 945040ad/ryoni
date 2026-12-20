@@ -1,5 +1,5 @@
 import { ompEnvironment } from "./environment";
-import { spawn } from "node:child_process";
+import { spawnHarness } from "../instructions";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 import type { ChatImageBlock } from "../../chat-images";
@@ -26,7 +26,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
   const restricted = [...base.filter(flag => !web || flag !== "--offline"), "--no-skills", "--no-rules", "--no-context-files"];
   const runtime = mode === "interactive" ? ["--mode", "rpc-ui", "--no-title"] :
     mode === "bot-tools" ? ["--mode", "rpc-ui", ...restricted.slice(2).filter(flag => flag !== "--no-ui")] : restricted;
-  const child = spawn("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), signal, killSignal: "SIGKILL" });
+  const child = spawnHarness("omp", [...runtime, ...flags], { cwd, env: ompEnvironment(cwd), signal, killSignal: "SIGKILL" });
   // Empty profiles can exit before the ready frame. Never send raw stderr to the desktop.
   let missingModel = false;
   const startup = createInterface({ input: child.stderr });

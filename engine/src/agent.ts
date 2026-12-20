@@ -9,7 +9,7 @@ import { botSessionDirectory, openBotHome } from "./bot-home";
 import { formatStorage, reviewStorage } from "./storage";
 import { installHostTools, type HostTool } from "./chat/host-tools";
 import { readBotDocuments } from "./bot-files";
-import { botSystemPrompt } from "./bot-prompt";
+import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
 import { watchBotToolApprovals } from "./bot-tool-approval";
 import { continuationConfig } from "./harness/omp/recovery";
@@ -25,13 +25,15 @@ const storageTool = {
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
-  visual?: { context: string; interactiveHost: boolean; desktop: boolean; automation?: boolean;
+  visual?: { context: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
   const choice = botModelSelection(bot, shared);
-  const documents = await readBotDocuments(bot);
-  const context = botSystemPrompt(bot, documents, inbound ? "connector" : !toolsForHome || visual?.automation ? "automation" : "chat", direct);
+  // An assigned worker may have interactive tools. Only a direct user message opts in to personal chat notes.
+  const mode = inbound ? "connector" : !toolsForHome || visual?.automation ? "automation" : "chat";
+  const documents = await readBotDocuments(bot, !visual?.team && usesBotMemory(bot, mode, !!visual?.ownerChat));
+  const context = botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
   const toolAccess = !manager && direct && !inbound && bot.permission !== "read-only";
   const approvalUi = toolAccess || !!(direct && !inbound && visual?.interactiveHost);
   const home = await openBotHome(bot.id);
@@ -39,6 +41,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   live?.signal.throwIfAborted();
   const prompt = visual ? `${context}\n\n${visual.context}` : context;
   live?.phase(`Connecting to ${harnessNames[choice.harness ?? "omp"]}`);
+  const tools = toolsForHome?.(home) ?? [];
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
   if (toolAccess) flags.push("--tools", `read,grep,glob,edit,write,bash${visual?.desktop ? ",eval" : ""}`, "--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
   else if (visual?.team?.web && !manager) flags.push("--tools", "web_search");
@@ -52,7 +55,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const canceled = new AbortController();
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
   const unsubscribe = live && client.subscribe(live.frame);
-  const stopApprovals = approvalUi ? watchBotToolApprovals(client, bot, thread, stop) : undefined;
+  const stopApprovals = approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
   let scan: Promise<string> | undefined;
   let reviewedStorage = false;
   try {
@@ -60,7 +63,6 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     await client.request("set_event_filter", { events: null, messageUpdates: "delta" }, 2500).catch(() => undefined);
     const session = other ?? await openBotSession(client, choice, directory);
     const { model } = session;
-    const tools = toolsForHome?.(home) ?? [];
     if (allowStorage) tools.push({ ...storageTool, loadMode: "essential", run: async () => {
       scan ??= reviewStorage(stop).then(formatStorage);
       const report = await scan.catch(() => { throw new OmpError("Ryoni could not finish the storage review."); });

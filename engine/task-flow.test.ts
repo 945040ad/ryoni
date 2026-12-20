@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { initialWorkspace } from "../desktop/test-workspace";
 import { newTask, type Workspace } from "../desktop/src/model";
 import { partsOf } from "../desktop/src/task-flow-api";
-import { adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
+import { workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
 
 const base: Workspace = { ...initialWorkspace(), tasks: [] };
 const [first, second] = base.bots;
@@ -16,6 +16,24 @@ const choose = (parts: object[], extra: object = {}) => JSON.stringify({ title: 
 const part = (bot: string, after: number[] = []) => ({ bot, title: `For ${bot}`, brief: "Do it.", criteria: "It is sorted.", after });
 const start = (ws: Workspace, id: string) => ({ ...ws, tasks: ws.tasks.map(task => task.id === id ? moveFlow(flowTask(ws, id), "work") : task) });
 const stage = (ws: Workspace, id: string) => flowTask(ws, id).flow.stage;
+
+test("handoffs retain a return link without adding the original chat to either agent prompt", () => {
+  const sourceChat = "ryoni://chat/project-thread";
+  const request = { text: "Check this excerpt.\n\n> One sentence.", botId: first.id, sourceChat };
+  const { workspace, result } = createFlow(base, request);
+  const task = flowTask(workspace, result);
+  assert.equal(task.flow.sourceChat, sourceChat);
+  const dismissed = moveFlow(task, "done", { hiddenFromChat: true });
+  assert.equal(moveFlow(dismissed, "ready").flow.hiddenFromChat, undefined);
+  assert.ok(!workPrompt(workspace, task).includes(sourceChat));
+  assert.ok(!checkPrompt(task, "").includes(sourceChat));
+  const { workspace: back, result: key } = createFlow(base, { ...request, sourceChat: `ryoni://bot/${base.threads[0].botId}/${base.threads[0].id}` });
+  assert.ok(flowTask(back, key).flow.sourceChat);
+  for (const sourceChat of ["https://example.org", "ryoni://bot/scout/gone", "ryoni://chat/project-thread#prompt=x"]) {
+    assert.throws(() => createFlow(base, { ...request, sourceChat }), /source conversation/);
+  }
+  assert.throws(() => createFlow(base, { text: "x".repeat(24001) }), /24,000/);
+});
 
 test("a task needs only words, and Controller is asked who does it", () => {
   const { ws, id } = create();

@@ -7,7 +7,6 @@ import { OmpError } from "../omp/client";
 import { engineHome } from "../../paths";
 import { count, list, record, string, text, type HarnessAdapter, type HarnessEvents, type HarnessProbe, type HarnessStart, type ToolContent } from "../adapter";
 import { chatImageBlock, maxToolImageBytes } from "../../chat-images";
-import { instructionsFile } from "../instructions";
 import { harnessEnvironment, jsonProcess, missing, pendingReplies, readableFailure, run } from "../process";
 
 // The same line protocol Anthropic's Agent SDK uses with the program: https://docs.claude.com/en/docs/claude-code/headless
@@ -74,7 +73,7 @@ async function skillPlugin(folders: string[]) {
 async function start(options: HarnessStart, events: HarnessEvents) {
   const bare = options.builtins !== "all", id = options.resume ?? randomUUID();
   const flags = [options.resume ? "--resume" : "--session-id", id, "--include-partial-messages", "--replay-user-messages",
-    options.persona ? "--system-prompt-file" : "--append-system-prompt-file", await instructionsFile(options.instructions),
+    options.persona ? "--system-prompt-file" : "--append-system-prompt-file", options.instructions,
     "--mcp-config", JSON.stringify({ mcpServers: { ryoni: { type: "http", alwaysLoad: true, url: options.tools.url, headers: { Authorization: "Bearer ${RYONI_TOOLS_TOKEN}" } } } }),
     ...(options.model && options.model.id !== "default" ? ["--model", options.model.id] : []), ...(options.effort ? ["--effort", options.effort] : []),
     ...(bare ? ["--tools", options.builtins === "web" ? "WebSearch" : "", "--strict-mcp-config", "--setting-sources", ""] : await skillPlugin(options.skills)),

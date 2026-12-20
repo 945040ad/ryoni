@@ -14,11 +14,12 @@ export interface HostTool {
 
 /** These tools ask the user themselves when there is something to decide. OMP's question before them would only repeat it.
  *  One that gives a reason, such as a folder the user restricted, still goes to the user. */
-export function approveOwnTool(client: OmpClient, frame: OmpFrame) {
+export function approveOwnTool(client: OmpClient, frame: OmpFrame, memory = false) {
   if (frame.type !== "extension_ui_request" || frame.method !== "select" || frame.approval !== true || !Array.isArray(frame.options)) return false;
   const text = [frame.title, frame.message].filter(value => typeof value === "string").join("\n");
   const value = ["Approve Once", "Approve"].find(option => (frame.options as unknown[]).includes(option));
-  if (!value || !/^Allow tool: ryoni_(show|secret|doctor)(\nArguments:|$)/.test(text)) return false;
+  const tool = /^Allow tool: ryoni_(show|secret|doctor|remember)(\nArguments:|$)/.exec(text)?.[1];
+  if (!value || !tool || tool === "remember" && !memory) return false;
   client.send({ id: frame.id, type: "extension_ui_response", value });
   return true;
 }

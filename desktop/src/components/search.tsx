@@ -5,6 +5,8 @@ import {
 import * as Dialog from "radix-ui/dialog";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
+import { draftForPreview } from "../chat-recovery";
+import { plain } from "../lib/task-view";
 import { controllerBotId, type Workspace } from "../model";
 import { displayOmpTitle, type OmpChat } from "../chat/chat-api";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -13,6 +15,10 @@ import type { Activity } from "./sidebar";
 import "./search.css";
 
 interface Choice { id: string; group: string; label: string; detail?: string; keys?: string; icon: ReactNode; words?: string; run: () => void }
+function describeDraft(detail: string, draft: string) {
+  return draft ? { detail: `${detail} · Draft · ${plain(draft.slice(0, 160)) || "Code snippet"}`, words: draft } : { detail };
+}
+
 const emptyLimit: Record<string, number> = { "Recent chats": 6, Bots: 5, "Bot conversations": 4 };
 
 export function SearchWorkspace({ workspace, call, close, selectBot, selectThread, selectChat, newChat, newBotChat, newBot, newGoal, newTask, go, settings }: {
@@ -20,6 +26,13 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
   selectChat: (id: string) => void; newChat: () => void; newBotChat: () => void; newBot: () => void; newGoal: () => void; newTask: () => void;
   go: (activity: Activity) => void; settings: (section?: string) => void;
 }) {
+  async function summonHelper() {
+    const host = window.ryoni;
+    const prefs = await host?.oniHelper("preferences").catch(() => undefined);
+    const result = prefs?.preferences?.enabled ? await host?.oniHelper("summon").catch(() => undefined) : undefined;
+    if (!result || result.error) settings("oni-helper");
+  }
+
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [chats, setChats] = useState<OmpChat[]>([]);
@@ -33,21 +46,31 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
       { id: "new-task", group: "Actions", label: "New task", icon: <ClipboardTextIcon />, run: newTask },
       { id: "new-goal", group: "Actions", label: "New goal", icon: <FlagIcon />, run: newGoal },
       { id: "new-bot", group: "Actions", label: "New bot", icon: <RobotIcon />, run: newBot },
+      { id: "summon", group: "Actions", label: "Open Oni Helper", words: "summon assistant selection rewrite translate", icon: <ChatTeardropTextIcon />, run: summonHelper },
       ...[...chats].sort((a, b) => b.updated - a.updated).map(chat => ({ id: chat.id, group: "Recent chats", label: displayOmpTitle(chat.title),
-        detail: chat.local ? "No project" : projectName(chat.cwd), icon: <ProjectIcon path={chat.local ? null : chat.cwd} />, run: () => selectChat(chat.id) })),
+        ...describeDraft(chat.local ? "No project" : projectName(chat.cwd), draftForPreview("omp-" + chat.id, workspace.ompDrafts?.[chat.id])),
+        icon: <ProjectIcon path={chat.local ? null : chat.cwd} />, run: () => selectChat(chat.id) })),
       ...workspace.bots.map(bot => ({ id: bot.id, group: "Bots", label: bot.name, detail: bot.id === controllerBotId ? "Team manager" : bot.purpose,
         icon: <BotPortrait character={characterOf(bot)} />, run: () => selectBot(bot.id) })),
-      ...workspace.threads.filter(thread => thread.messages.length).map(thread => ({ id: thread.id, group: "Bot conversations", label: thread.title,
-        detail: workspace.bots.find(bot => bot.id === thread.botId)?.name, icon: <ChatTeardropTextIcon />, run: () => selectThread(thread.id) })),
+      ...workspace.threads.flatMap(thread => {
+        const draft = draftForPreview("bot-" + thread.id, thread.draft);
+        if (!thread.messages.length && !draft) return [];
+        const bot = workspace.bots.find(bot => bot.id === thread.botId);
+        return [{ id: thread.id, group: "Bot conversations", label: thread.title, ...describeDraft(bot?.name || "Bot", draft),
+          icon: <ChatTeardropTextIcon />, run: () => selectThread(thread.id) }];
+      }),
       { id: "omp", group: "Go to", label: "Chats", icon: <ChatTeardropTextIcon />, run: () => go("omp") },
       { id: "inbox", group: "Go to", label: "Inbox", words: "review approvals questions waiting", icon: <TrayIcon />, run: () => go("inbox") },
-      { id: "bots", group: "Go to", label: "Bots", icon: <RobotIcon />, run: () => go("bots") },
+      { id: "chats", group: "Go to", label: "Bot chats", words: "bots conversations", icon: <RobotIcon />, run: () => go("chats") },
+      { id: "bots", group: "Go to", label: "Team map", words: "bots diagram canvas", icon: <RobotIcon />, run: () => go("bots") },
       { id: "tasks", group: "Go to", label: "Tasks", icon: <ClipboardTextIcon />, run: () => go("tasks") },
       { id: "goals", group: "Go to", label: "Goals", icon: <FlagIcon />, run: () => go("goals") },
       { id: "routines", group: "Go to", label: "Schedule", words: "automations calendar routines", icon: <CalendarDotsIcon />, run: () => go("routines") },
       { id: "dashboard", group: "Go to", label: "Dashboard", words: "usage cost tokens", icon: <GaugeIcon />, run: () => go("dashboard") },
       { id: "settings", group: "Go to", label: "Settings", icon: <GearSixIcon />, run: () => settings() },
-      { id: "oni-helper", group: "Go to", label: "Oni Helper", words: "settings system assistant selection browser shortcut pi omp model", icon: <ChatTeardropTextIcon />, run: () => settings("oni-helper") },
+      { id: "chat", group: "Go to", label: "Chat appearance", words: "settings font size messages wrap code activity", icon: <GearSixIcon />, run: () => settings("chat") },
+      { id: "browser", group: "Go to", label: "Browser and computer use", words: "settings desktop control agent permissions screen share", icon: <GearSixIcon />, run: () => settings("browser") },
+      { id: "oni-helper", group: "Go to", label: "Oni Helper settings", words: "settings system assistant selection browser shortcut pi omp model", icon: <ChatTeardropTextIcon />, run: () => settings("oni-helper") },
       { id: "providers", group: "Go to", label: "Providers", words: "settings ryoni providers ember api key subscription sign in local server free models pool", icon: <GearSixIcon />, run: () => settings("providers") },
       { id: "harnesses", group: "Go to", label: "Harnesses", words: "settings codex claude code opencode pi little-coder omp acp agents", icon: <GearSixIcon />, run: () => settings("harnesses") },
       { id: "credentials", group: "Go to", label: "OMP accounts", words: "settings credentials keys providers", icon: <GearSixIcon />, run: () => settings("credentials") },

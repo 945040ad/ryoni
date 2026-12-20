@@ -1,10 +1,61 @@
-import type { OmpActivity, OmpTranscriptMessage } from "../chat/transcript-api";
+import type { OmpActivity, OmpOutputPart, OmpTranscriptMessage } from "../chat/transcript-api";
 
 export type TimelineRow = { key: string; message: OmpTranscriptMessage } | { key: string; activity: OmpActivity[] } | { key: "fork-origin" };
 export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number };
 
 /** Results the user came for, and anything that went wrong, stay on screen. */
-const stays = (row: OmpActivity) => row.state !== "complete" || row.name === "ryoni_show" || row.name === "ryoni_secret";
+export const stays = (row: OmpActivity): boolean => row.state !== "complete" || row.name === "ryoni_show" || row.name === "ryoni_secret"
+  || !!(row.shown || row.images?.length || row.sources?.length || row.children?.some(stays));
+
+type ResponsePart = Exclude<OmpOutputPart, { kind: "prompt" }>;
+type LiveSteps = { kind: "steps"; id: string; parts: ResponsePart[]; items: OmpActivity[] };
+
+/** Keep the current action in view without moving text or results across a tool call. */
+export function foldLiveSteps(parts: readonly ResponsePart[], thinking: boolean) {
+  const rows: (ResponsePart | LiveSteps)[] = [];
+  for (const part of parts) {
+    const fold = part.kind === "thinking" && !(thinking && part === parts.at(-1)) ||
+      part.kind === "activity" && !stays(part.activity) && part.activity.kind !== "subagent" &&
+        !part.activity.children?.some(child => child.kind === "subagent");
+    if (!fold) {
+      rows.push(part);
+      continue;
+    }
+    const last = rows.at(-1);
+    const group: LiveSteps = last?.kind === "steps" ? last : { id: part.id, kind: "steps", parts: [], items: [] };
+    if (last !== group) rows.push(group);
+    group.parts.push(part);
+    if (part.kind === "activity") group.items.push(part.activity);
+  }
+  return rows;
+}
+
+export function labelsForActivity(items: readonly OmpActivity[]) {
+  if (items.length === 1) {
+    const item = items[0];
+    if (item.name === "todo") return "Updated tasks";
+    if (item.name === "web_search" && item.summary) return "Searched for " + item.summary;
+  }
+  const phrases = [
+    ["bash", "Ran % command"], ["read", "Read % file"], ["edit write", "Changed % file"],
+    ["web_search web_fetch", "Used % web tool"], ["find grep ryoni_prowl", "Ran % search"],
+    ["ryoni_browser", "Took % browser step"],
+  ];
+  const visible: { phrase: string; count: number }[] = [];
+  let other = items.length;
+  for (const [names, phrase] of phrases) {
+    const tools = names.split(" ");
+    const matches = items.filter(item => tools.includes(item.name));
+    if (!matches.length) continue;
+    other -= matches.length;
+    const files = phrase.endsWith(" file") && matches.every(item => item.summary && !item.summary.endsWith("…"));
+    const count = files ? new Set(matches.map(item => item.summary!.replace(/^\.\//, ""))).size : matches.length;
+    visible.push({ phrase, count });
+    if (visible.length === 2) break;
+  }
+  if (other) visible.push({ phrase: visible.length ? "% other action" : "% tool action", count: other });
+  return visible.map(({ phrase, count }) => phrase.replace("%", String(count)) + (count === 1 ? "" : phrase.endsWith("search") ? "es" : "s")).join(" · ");
+}
 
 export function splitWork(items: readonly OmpActivity[] = []) {
   return { work: items.filter(row => !stays(row)), kept: items.filter(stays) };
@@ -33,7 +84,7 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   const steps = rest.slice(0, -1);
   const final = sequence?.at(-1);
   if (sequence && final?.kind === "text") {
-    steps.push({ key: `${last.key}:before`, message: { ...last.message, text: "", sequence: sequence.slice(0, -1) } });
+    if (sequence.length > 1) steps.push({ key: `${last.key}:before`, message: { ...last.message, text: "", sequence: sequence.slice(0, -1) } });
     answer.text = final.text;
   } else if (activity?.length) steps.push({ key: `${last.key}:before`, activity });
   const kept: OmpActivity[] = [];
@@ -42,7 +93,10 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
     const split = splitWork(items);
     kept.push(...split.kept);
     if ("activity" in row) return split.work.length ? [{ ...row, activity: split.work }] : [];
-    return "message" in row ? [{ ...row, message: { ...row.message, activity: split.work } }] : [row];
+    if (!("message" in row)) return [row];
+    const sequence = row.message.sequence?.filter(part => part.kind === "text" || split.work.some(item => item.id === part.id));
+    if (!row.message.text && !sequence?.length && !split.work.length) return [];
+    return [{ ...row, message: { ...row.message, sequence, activity: split.work } }];
   });
   if (!worked.length) return turn;
   return [asked, { key: `${asked.key}:worked`, worked, ms }, ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: answer }];

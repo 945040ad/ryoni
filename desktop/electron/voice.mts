@@ -10,6 +10,7 @@ import { downloadWhisper, importWhisper, transcribeWithWhisper, whisperModels } 
 import { isCloudVoiceProvider, listCloudVoiceModels, transcribeCloud, type CloudVoiceProvider } from "./cloud-voice.mjs";
 import { cloudVoiceCredential, getCloudVoiceKey, setCloudVoiceCredential } from "./voice-credentials.mjs";
 import { signInToOpenRouter } from "./openrouter-voice-sign-in.mjs";
+import { canReadAloud, speechWave } from "./read-aloud.mjs";
 
 export type VoiceModel = { id: string; label: string; detail?: string; size?: string; installed: boolean };
 export type VoiceStatus = { ready: boolean; reason?: string; activeModel?: string; gpu?: string; engine?: "ryoku" | "whisper"; models: VoiceModel[]; whisper?: boolean; selected?: string };
@@ -164,6 +165,9 @@ export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBacken
     }
   }
   ipcMain.handle("ryoni:voice-status", async event => { trusted(event); return voiceStatus(); });
+  ipcMain.handle("ryoni:speech-available", event => { trusted(event); return canReadAloud(); });
+  ipcMain.handle("ryoni:speech-wave", (event, id: string, text: string, language: string, speed: number) =>
+    runJob(event, id, signal => speechWave(text, language, speed, signal)));
   ipcMain.handle("ryoni:voice-transcribe", (event, id: string, bytes: unknown, options: VoiceOptions = { device: "auto" }) => runJob(event, id, signal => {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 4 || bytes.byteLength > audioLimit || !options || typeof options !== "object") throw new Error("This recording is empty or too large.");
     if (options.destination === "environment") {

@@ -45,7 +45,7 @@ function interactiveTools(events: HarnessEvents): ToolDefinition[] {
 
 async function start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun> {
   const { cwd, tools: { owner } } = options;
-  if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › Harnesses.");
+  if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › All harnesses.");
   const revision = providerRevision();
   const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort);
   const sdk = await loadSdk();

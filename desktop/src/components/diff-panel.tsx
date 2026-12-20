@@ -99,7 +99,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       {!!shown?.files.length && <><span className="panel-count">{shown.files.length} {shown.files.length === 1 ? "file" : "files"}</span><DiffNumbers {...shown} /></>}
       <span className="panel-space" />
       {!!files.length && <>
-        <Button size="icon-xs" variant="ghost-muted" aria-label="Ask OMP to review these changes" title="Ask for a review" onClick={review}><ChatCenteredTextIcon /></Button>
+        <Button size="icon-xs" variant="ghost-muted" aria-label="Ask for a review of these changes" title="Ask for a review" onClick={review}><ChatCenteredTextIcon /></Button>
         <Button size="icon-xs" variant="ghost-muted" aria-label={allClosed ? "Expand all files" : "Collapse all files"} title={allClosed ? "Expand all" : "Collapse all"}
           onClick={() => setFolded(Object.fromEntries(files.map(({ file }) => [file.path, !allClosed])))}><ListDashesIcon /></Button>
         <Button size="icon-xs" variant={wrap ? "secondary" : "ghost-muted"} aria-pressed={wrap} aria-label="Wrap long lines" title="Wrap long lines"

@@ -41,7 +41,7 @@ export async function configureWorker(bot: Bot, input: Record<string, unknown>, 
     next.capabilities = [...new Set(input.capabilities as Capability[])];
   }
   const needsModel = input.harness !== undefined || input.provider !== undefined || input.model !== undefined || input.thinkingLevel !== undefined;
-  if (!catalog && (needsModel || input.workload === "routine")) throw new OmpError("Could not verify connected models. Check Settings › Harnesses.");
+  if (!catalog && (needsModel || input.workload === "routine")) throw new OmpError("Could not verify connected models. Check Settings › All harnesses.");
   if (catalog) Object.assign(next, await workerSelection(bot, input, catalog, cwd));
   return next;
 }

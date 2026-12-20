@@ -1,29 +1,45 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { cadences, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
-import { scheduleError } from "../lib/automation-timing";
+import { nextRoutineOccurrence, scheduleError } from "../lib/automation-timing";
+import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
 import { Textarea } from "../ui/textarea";
 
-export function RoutineEditor({ routine, tasks, owners, existing, close, save, remove }: {
-  routine: Routine; tasks: Task[]; owners?: Bot[]; existing: boolean; close: () => void;
+function nextRun(draft: Routine, owner?: Bot) {
+  if (owner?.paused) return "This bot is paused. Resume it to run scheduled tasks.";
+  if (draft.paused) return "Paused until you turn it on.";
+  if (window.ryoni?.currentEnvironment()) return "Runs in the remote workspace’s time zone.";
+  if (draft.cadence === "RRULE" || draft.cadence === "Cron") return "Uses this computer’s time zone.";
+  const at = nextRoutineOccurrence(draft, Date.now());
+  return at ? "Next run · " + new Date(at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "Choose a future run time.";
+}
+
+export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "", existing, close, save, remove }: {
+  routine: Routine; tasks: Task[]; owner?: Bot; owners?: Bot[]; initialPrompt?: string; existing: boolean; close: () => void;
   save: (routine: Routine, title?: string, prompt?: string) => Promise<boolean>; remove: () => void;
 }) {
   const [draft, setDraft] = useState(routine);
-  const [title, setTitle] = useState(() => tasks.find(task => task.id === routine.taskId)?.title ?? "");
-  const [prompt, setPrompt] = useState(() => tasks.find(task => task.id === routine.taskId)?.detail ?? "");
+  const initialTitle = initialPrompt.trim().split("\n", 1)[0].slice(0, 80);
+  const [title, setTitle] = useState(() => tasks.find(task => task.id === routine.taskId)?.title ?? initialTitle);
+  const [prompt, setPrompt] = useState(() => tasks.find(task => task.id === routine.taskId)?.detail ?? initialPrompt);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const ownerTasks = owners ? tasks.filter(task => task.botId === draft.botId) : tasks;
   const selected = ownerTasks.find(task => task.id === draft.taskId);
+  const assigned = owner ?? owners?.find(item => item.id === draft.botId);
+  const fromChat = !!initialPrompt && !selected;
   const editablePrompt = !selected || selected.action !== "storage-review";
+  const tooLong = editablePrompt && prompt.trim().length > 12000;
   const expression = draft.cadence === "Cron" || draft.cadence === "RRULE";
   const update = (patch: Partial<Routine>) => setDraft(value => ({ ...value, ...patch }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (tooLong || saving) return;
     if (!draft.botId) { setError("Choose a bot for this automation."); return; }
     const invalid = scheduleError(draft);
     if (invalid) { setError(invalid); return; }
@@ -35,14 +51,18 @@ export function RoutineEditor({ routine, tasks, owners, existing, close, save, r
   }
 
   return (
-    <Overlay title={existing ? "Edit automation" : "New automation"} open close={close} footer={
+    <Overlay title={existing ? "Edit automation" : fromChat ? "Schedule this prompt" : "New automation"} open close={() => { if (!saving) close(); }} footer={
       <>
-        <Button variant="ghost-muted" className="mr-auto" onClick={close}><ArrowLeftIcon /> Back</Button>
-        {existing && <Button variant="ghost-destructive" onClick={remove}>Delete automation</Button>}
-        <Button form="routine-editor" type="submit" disabled={saving || !draft.botId || (editablePrompt && (!title.trim() || !prompt.trim()))}>Save automation</Button>
+        <Button variant="ghost-muted" className="mr-auto" disabled={saving} onClick={close}><ArrowLeftIcon /> Back</Button>
+        {existing && <Button variant="ghost-destructive" disabled={saving} onClick={remove}>Delete automation</Button>}
+        <Button form="routine-editor" type="submit" disabled={saving || tooLong || !draft.botId || (editablePrompt && (!title.trim() || !prompt.trim()))}>{saving ? "Saving…" : "Save automation"}</Button>
       </>
     }>
       <form id="routine-editor" className="settings-fields" onSubmit={submit}>
+        {assigned && <div className="profile-preview">
+          <BotPortrait character={characterOf(assigned)} />
+          <div><strong>{assigned.name}</strong><p role="status">{nextRun(draft, assigned)}</p></div>
+        </div>}
         {owners && <label className="field"><span>Assigned bot</span>
           <ChoiceSelect aria-label="Assigned bot" value={draft.botId} onValueChange={botId => {
             update({ botId, taskId: "" });
@@ -55,7 +75,7 @@ export function RoutineEditor({ routine, tasks, owners, existing, close, save, r
         {!!ownerTasks.length && <label className="field"><span>Task</span>
           <ChoiceSelect aria-label="Task" value={draft.taskId} onValueChange={selectedValue => {
             const task = ownerTasks.find(item => item.id === selectedValue);
-            update({ taskId: task?.id ?? "" }); setTitle(task?.title ?? ""); setPrompt(task?.detail ?? "");
+            update({ taskId: task?.id ?? "" }); setTitle(task?.title ?? initialTitle); setPrompt(task?.detail ?? initialPrompt);
           }}>
             <option value="">New bot prompt</option>
             {ownerTasks.map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
@@ -63,7 +83,10 @@ export function RoutineEditor({ routine, tasks, owners, existing, close, save, r
         </label>}
         {editablePrompt && <>
           <label className="field"><span>Name</span><input autoFocus required maxLength={100} value={title} onChange={event => setTitle(event.target.value)} /></label>
-          <label className="field"><span>Prompt</span><Textarea required rows={3} maxLength={12000} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
+          <label className="field"><span>Prompt</span><Textarea required rows={3} maxLength={12000} value={prompt} onChange={event => setPrompt(event.target.value)} />
+            {fromChat && <small>Only the prompt text is copied. Include any context the bot will need each time.</small>}
+            {tooLong && <small role="alert">Shorten the prompt to 12,000 characters.</small>}
+          </label>
         </>}
         <div className="field-pair">
           <label className="field"><span>Repeat</span>

@@ -69,10 +69,16 @@ export const harnessModels = (id: HarnessId): HarnessModel[] => found.get(id)?.m
 // an empty answer is asked again: the person may have signed in since
 export async function readyModels(id: HarnessId) { return harnessModels(id).length || (id === "omp" && found.has(id)) ? harnessModels(id) : (await check(id)).models; }
 
+/** Resolve a bot’s provider default within that provider, even if another provider is listed first. */
+export async function botHarnessModel(id: HarnessId, provider: string, model: string) {
+  const rows = (await readyModels(id)).filter(row => row.provider === provider);
+  return model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0];
+}
+
 export function usableHarness(value: unknown): HarnessId {
   if (!isHarness(value)) throw new OmpError("Choose a harness.");
-  if (value !== "omp" && harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › Harnesses.`);
-  if (found.get(value)?.installed === false) throw new OmpError(`${harnessNames[value]} is not installed. Install it in Settings › Harnesses.`);
+  if (value !== "omp" && harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › All harnesses.`);
+  if (found.get(value)?.installed === false) throw new OmpError(`${harnessNames[value]} is not installed. Install it in Settings › All harnesses.`);
   return value;
 }
 
@@ -155,7 +161,7 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
   } else if (request.op === "harness-install") {
     if (request.id === "omp") throw new OmpError("Ryoni installs OMP with its own updates.");
     if (request.id === "ryoni") throw new OmpError("The Ryoni harness is built in.");
-    if (request.id === "acp") throw new OmpError("Add ACP agents one at a time in Settings › Harnesses.");
+    if (request.id === "acp") throw new OmpError("Add ACP agents one at a time in Settings › All harnesses.");
     await install(request.id);
     await setHarnessOff(request.id, false);
     await check(request.id);

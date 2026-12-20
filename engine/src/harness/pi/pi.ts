@@ -7,7 +7,6 @@ import { sessionEvents } from "./events";
 import { engineHome } from "../../paths";
 import { OmpError } from "../omp/client";
 import { count, list, record, string, type HarnessAdapter, type HarnessEvents, type HarnessProbe, type HarnessStart, type ToolContent } from "../adapter";
-import { instructionsFile } from "../instructions";
 import { harnessEnvironment, jsonProcess, missing, pendingReplies, readableFailure, run } from "../process";
 import { toolsExtension } from "./tools-extension";
 
@@ -68,7 +67,7 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
     await writeFile(extension, toolsExtension, { mode: 0o600 });
     const sessions = join(engineHome, "harness", id, "sessions"), bare = options.builtins !== "all";
     const args = ["--session-dir", sessions, ...(options.resume ? ["--session", options.resume] : []), "--extension", extension,
-      options.persona ? "--system-prompt" : "--append-system-prompt", await instructionsFile(options.instructions),
+      options.persona ? "--system-prompt" : "--append-system-prompt", options.instructions,
       ...(options.model ? ["--provider", options.model.provider, "--model", options.model.id] : []), ...(options.effort ? ["--thinking", options.effort] : []),
       ...(bare ? ["--no-builtin-tools", "--no-extensions", "--no-skills", "--no-context-files"] : options.skills.flatMap(path => ["--skill", path]))];
 

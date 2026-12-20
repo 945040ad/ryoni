@@ -5,6 +5,8 @@ import { permissionLabels, providerName, type ModelSelection, type Permission } 
 import type { OmpChatModel } from "../chat/chat-api";
 import { Button } from "../ui/button";
 import { harnessNames } from "../harness/harness-api";
+import { modelLabel } from "../harness/pool-api";
+import { useHarnesses } from "../harness/use-harnesses";
 import { HarnessMark } from "../ui/harness-mark";
 import { ModelPicker } from "./chat/model-picker";
 import "./bot-model-access.css";
@@ -25,6 +27,19 @@ export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inh
   return { model: result?.key === key ? result.model : undefined, loading: result?.key !== key };
 }
 
+/** When the inherited model is missing, let the owner explicitly pick an available route. */
+export function OfferRyoniAuto({ call, choose }: { call: EngineCall; choose: (value: ModelSelection) => void }) {
+  const { harnesses } = useHarnesses(call);
+  const ryoni = harnesses.find(row => row.id === "ryoni" && row.installed && row.enabled && !row.problem);
+  if (!ryoni?.models.some(item => item.provider === "pool" && item.id === "auto")) return null;
+  return <div className="bot-auto-choice">
+    <Button size="sm" variant="outline" onClick={() => choose({ harness: "ryoni", provider: "pool", model: "auto" })}>
+      <HarnessMark harness="ryoni" />Use Ryoni Auto
+    </Button>
+    <small>Tries free models first, then your paid providers.</small>
+  </div>;
+}
+
 export function ModelFields({ value, inherited, change, call, credentials, inline = false, botId }: {
   value: ModelSelection; inherited?: ModelSelection; inline?: boolean; botId?: string;
   change: (patch: Partial<ModelSelection>) => void; call: EngineCall; credentials?: () => void;
@@ -35,11 +50,12 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
   const defaultName = inherited ? "Default for bots" : "OMP default";
   const source = automatic ? defaultName : value.model ? inherited ? "Set for this bot" : "Set in Ryoni" : "Provider default";
   const effort = value.thinkingLevel ?? (automatic ? inherited?.thinkingLevel : undefined);
-  const displayModel = resolved.model?.name ?? resolved.model?.id ?? (value.model || (automatic ? inherited?.model : undefined)) ?? "";
-  const harness = automatic ? inherited?.provider === "auto" ? undefined : inherited?.harness : value.harness;
-  const displayProvider = resolved.model?.provider ?? (!automatic ? value.provider : inherited?.provider);
+  const selected = automatic && inherited ? inherited : value;
+  const harness = resolved.model?.harness ?? selected.harness;
+  const displayProvider = resolved.model?.provider ?? selected.provider;
+  const displayModel = resolved.model?.name || modelLabel(displayProvider, resolved.model?.id ?? selected.model);
   const picker = <ModelPicker call={call} placement="bottom" inline={inline} open={inline || open} setOpen={setOpen} triggerText="Change model"
-          model={!automatic ? { harness: value.harness, provider: value.provider, id: value.model, name: value.model || "Provider default" } : undefined}
+          model={!automatic ? { harness: value.harness, provider: value.provider, id: value.model, name: modelLabel(value.provider, value.model) || "Provider default" } : undefined}
           onPick={async ({ harness, provider, id }) => { change({ harness, provider, model: id, thinkingLevel: undefined }); return true; }}
           modelEffort={{ value: value.thinkingLevel, change: async thinkingLevel => { change({ thinkingLevel }); return true; } }}
           defaultLabel={defaultName} defaultAction={`Use ${inherited ? "default for bots" : "OMP default"}`}
@@ -52,7 +68,7 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
         <span className="bot-model-now">
           <small>Model</small>
           <strong>{displayModel || (resolved.loading ? "Checking available model…" : "Choose a model")}</strong>
-          {displayProvider && displayProvider !== "auto" && <span>{harnessNames[harness ?? "omp"]} · {providerName(displayProvider)}{resolved.model?.name && resolved.model.name !== resolved.model.id ? ` / ${resolved.model.id}` : ""}</span>}
+          {displayProvider && displayProvider !== "auto" && <span>{harnessNames[harness ?? "omp"]} · {providerName(displayProvider)}{displayProvider !== "pool" && resolved.model?.name && resolved.model.name !== resolved.model.id ? ` / ${resolved.model.id}` : ""}</span>}
         </span>
         {!inline && picker}
       </div>
@@ -63,13 +79,13 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
     </div>
     <div className="bot-model-context">
       {(automatic || inherited) && <p>{!automatic ? "New chats and runs for this bot use this model."
-        : inherited ? "This bot follows the default in Settings › Harnesses. Choose a model to give it its own."
+        : inherited ? "This bot follows the default in Settings › All harnesses. Choose a model to give it its own."
           : "Bots follow OMP’s own default model."}</p>}
       {credentials && <Button size="xs" variant="ghost-muted" onClick={credentials}><KeyIcon /> OMP accounts</Button>}
     </div>
     {inline && picker}
     {!resolved.loading && !resolved.model && <p className="bot-model-unavailable" role="status">{harness === "ryoni"
-      ? "Choose an available model, or add a provider in Settings › Harnesses › Ryoni."
+      ? "Choose an available model, or add a provider in Settings › Providers."
       : "Choose an available model, or add an account for OMP."}</p>}
   </section>;
 }

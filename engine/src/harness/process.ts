@@ -1,4 +1,5 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
+import { spawnHarness } from "./instructions";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -31,11 +32,11 @@ export const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.cod
 /** A program that speaks one JSON value per line. */
 export function jsonProcess(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; name: string; signal?: AbortSignal },
   receive: (value: Record<string, unknown>) => void, closed: (reason?: string) => void) {
-  const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], signal: options.signal, killSignal: "SIGKILL" });
+  const child = spawnHarness(command, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], signal: options.signal, killSignal: "SIGKILL" });
   let problem = "", over = false;
   const done = new Promise<void>(resolve => {
     const finish = (reason?: string) => { if (over) return; over = true; closed(reason); resolve(); };
-    child.once("error", error => finish(missing(error) ? `${options.name} is not installed. Install it in Settings › Harnesses.` : `Ryoni could not start ${options.name}.`));
+    child.once("error", error => finish(missing(error) ? `${options.name} is not installed. Install it in Settings › All harnesses.` : `Ryoni could not start ${options.name}.`));
     child.once("close", () => finish(lastLine(problem)));
   });
   child.stdin.on("error", () => undefined);
@@ -92,7 +93,7 @@ export const retrying = (name: string, reason?: string) =>
 
 /** The reason a program gives, in words that say what to do. */
 export function readableFailure(name: string, reason = "") {
-  if (/unauthenticated|unauthorized|not logged in|log ?in|invalid api key|api key required|credential|\b401\b|\b403\b/i.test(reason)) return `${name} is not signed in. Sign in from Settings › Harnesses, then send again.`;
+  if (/unauthenticated|unauthorized|not logged in|log ?in|invalid api key|api key required|credential|\b401\b|\b403\b/i.test(reason)) return `${name} is not signed in. Sign in from Settings › All harnesses, then send again.`;
   if (/rate limit|too many requests|quota|usage limit|\b429\b/i.test(reason)) return `${name} reached its usage limit. Try again later, or carry on in another harness.`;
   if (/context (?:window|length|overflow)|too long|maximum context/i.test(reason)) return `This chat is too long for the model in ${name}. Choose one with more context.`;
   if (/overloaded|connection|timed out|econn|fetch failed|\b50[0-9]\b/i.test(reason)) return `${name} lost its connection to the model. Try sending again.`;

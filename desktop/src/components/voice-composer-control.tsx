@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { useVoiceCapture, useVoicePreferences } from "../voice-input";
 import { useVoiceProjectDictionary } from "../voice-project-dictionary";
 import { Button } from "../ui/button";
+import { useSpeech } from "./read-aloud";
 import type { ComposerInputHandle } from "./chat-composer-input";
 import "./voice-input.css";
 
@@ -58,6 +59,7 @@ export function VoiceComposerControl({ ref, composer, disabled, openSettings, on
   project?: string;
 }) {
   const prefs = useVoicePreferences();
+  const { stop } = useSpeech();
   const { dictionary } = useVoiceProjectDictionary(project);
   const captureOptions = useMemo(() => ({ ...prefs, projectDictionary: dictionary }), [prefs, dictionary]);
   const capture = useVoiceCapture(captureOptions);
@@ -82,6 +84,7 @@ export function VoiceComposerControl({ ref, composer, disabled, openSettings, on
     if (!prefs.enabled) { openSettings?.(); return; }
     const input = composer.current;
     if (!input) return;
+    stop();
     const place = input.captureText();
     void begin(text => {
       const submit = afterTake.current;
@@ -93,7 +96,7 @@ export function VoiceComposerControl({ ref, composer, disabled, openSettings, on
       input.focus();
       submit?.();
     });
-  }, [begin, composer, openSettings, prefs.enabled]);
+  }, [begin, composer, openSettings, prefs.enabled, stop]);
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {

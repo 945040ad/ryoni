@@ -3,8 +3,8 @@
   height: 100dvh; width: 100%; overflow: auto; padding: clamp(12px, 4vw, 52px);
 }
 .ry-welcome section {
-  display: grid; grid-template-columns: 41% 1fr; width: min(100%, 780px); overflow: hidden;
-  background: var(--surface); border: 1px solid var(--edge); border-radius: calc(2 * var(--control-radius));
+  display: grid; grid-template-columns: 41% 1fr; width: min(100%, 850px); overflow: hidden;
+  background: var(--surface); border: 1px solid var(--edge); border-radius: var(--native-panel-radius, var(--radius-xl));
   box-shadow: 0 14px 70px -30px color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .welcome-orbit {
@@ -23,12 +23,20 @@
 .welcome-orbit [data-character=book] { left: 14%; top: 44%; rotate: -12deg; }
 .welcome-orbit [data-character=rocket] { left: 77%; top: 30%; rotate: 12deg; }
 .welcome-orbit [data-character=sprout] { left: 62%; top: 84%; rotate: 7deg; }
-.welcome-copy { padding: clamp(22px, 4vw, 44px); }
+.welcome-copy { min-width: 0; padding: clamp(22px, 3.5vw, 40px); }
 .welcome-copy h1 { font-size: 30px; letter-spacing: -.04em; font-weight: 610; line-height: 1.2; }
 .welcome-copy p { color: var(--muted); margin: 12px 0 22px; line-height: 1.55; font-size: 15px; }
-.welcome-kit { display: flex; gap: 10px; align-items: center; margin-block: 9px; }
-.welcome-kit svg { color: var(--signal); width: 18px; height: 18px; flex: none; }
-.ry-welcome .welcome-copy .settings-row { font-size: 14px;  border-block: 1px solid var(--line); padding: 17px 0; margin: 24px 0; }
+.welcome-paths { display: grid; gap: 4px; margin: 0 -10px 22px; }
+.welcome-paths button {
+  padding: 11px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 13px; align-items: center; text-align: start;
+  border-radius: var(--control-radius); color: var(--ink);
+}
+.welcome-paths button:is(:focus-visible,:hover) { background: var(--selection); }
+.welcome-paths svg:first-child { width: 22px; height: 22px; color: var(--signal); }
+.welcome-paths svg:last-child { width: 16px; height: 16px; color: var(--muted); }
+.welcome-paths strong { display: block; font-size: 15px; font-weight: 610; }
+.welcome-paths small { display: block; color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 2px; }
+.welcome-copy footer { border-top: 1px solid var(--line); padding-top: 18px; }
 .welcome-copy footer, .ry-about { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .ry-about { justify-content: start; margin-block-end: 4px; }
 .ry-about button { margin-inline-start: auto; }

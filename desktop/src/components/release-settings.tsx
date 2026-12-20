@@ -1,4 +1,4 @@
-import { ArrowRightIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, CheckIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, ChatTeardropTextIcon, CodeIcon, RobotIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { BotPortrait } from "../ui/bot-portrait";
 import { Switch } from "../ui/switch";
@@ -15,7 +15,9 @@ export type RuntimeInfo = {
 };
 const key = "ryoni.welcome.v1";
 export function showWelcome() {
-  return !!window.ryoni?.isFirstLaunch && !localStorage.getItem(key);
+  if (!window.ryoni?.isFirstLaunch) return false;
+  try { return !localStorage.getItem(key); }
+  catch { return true; }
 }
 
 function UpdateSwitch({ value, set, busy }: { value: boolean; set: (value: boolean) => void; busy: boolean }) {
@@ -27,12 +29,19 @@ function UpdateSwitch({ value, set, busy }: { value: boolean; set: (value: boole
   </div>;
 }
 
-export function Welcome({ finish }: { finish: (connect: boolean | "ember" | "free") => void; replay?: boolean }) {
-  const [error, warn] = useState(false);
-  function enter(connect: boolean | "ember" | "free") {
+const startingPoints = [
+  { id: "chat", title: "Chat or code", detail: "Ask a question or work in a project folder.", icon: CodeIcon },
+  { id: "bot", title: "Create a bot", detail: "Choose a role, a first task and what it can do.", icon: RobotIcon },
+  { id: "controller", title: "Meet Controller", detail: "Plan a project and put a team of bots to work.", icon: UsersThreeIcon },
+  { id: "oni-helper", title: "Set up Oni Helper", detail: "Ask about selected text in any app.", icon: ChatTeardropTextIcon },
+] as const;
+type WelcomePath = typeof startingPoints[number]["id"] | "providers" | "skip";
+
+export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => void; replay: boolean }) {
+  function enter(path: WelcomePath) {
     try { localStorage.setItem(key, "done"); }
-    catch { warn(true); return; }
-    finish(connect);
+    catch { /* The first-launch marker is optional. Keep the chosen path usable. */ }
+    finish(path);
   }
   return <main className="ry-welcome">
     <section aria-labelledby="welcome-title">
@@ -43,16 +52,16 @@ export function Welcome({ finish }: { finish: (connect: boolean | "ember" | "fre
         <BotPortrait character="book" /><BotPortrait character="rocket" /><BotPortrait character="sprout" />
       </div>
       <div className="welcome-copy">
-        <h1 id="welcome-title">Meet Controller</h1>
-        <p>Tell Controller what you want to get done. It can build your team, assign tasks and schedule work.</p>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Ryoni’s own agent, with Prowl search and RTK summaries</div>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Every provider behind one model: Ember, free tiers, your keys and subscriptions</div>
-        <div className="welcome-kit"><CheckIcon size={18} weight="bold" />Starter skills, including Ponytail</div>
-        {error && <p role="alert">Couldn’t save preferences on this device. Check storage and try again.</p>}
-        <footer><Button variant="ghost-muted" onClick={() => enter(false)}>Explore first</Button>
-          <Button variant="ghost" onClick={() => enter(true)}>Connect a provider</Button>
-          <Button variant="outline" onClick={() => enter("free")}>Start with free models</Button>
-          <Button onClick={() => enter("ember")}>Use Ryoku Ember <ArrowRightIcon /></Button></footer>
+        <h1 id="welcome-title">Welcome to Ryoni</h1>
+        <p>Where would you like to start?</p>
+        <div className="welcome-paths">
+          {startingPoints.map(({ id, title, detail, icon: Icon }) =>
+            <button key={id} type="button" onClick={() => enter(id)}>
+              <Icon aria-hidden="true" /><span><strong>{title}</strong><small>{detail}</small></span><ArrowRightIcon aria-hidden="true" />
+            </button>)}
+        </div>
+        <footer><Button variant="outline" onClick={() => enter("providers")}>Connect a provider</Button>
+          <Button variant="ghost-muted" onClick={() => enter("skip")}>{replay ? "Back to settings" : "Explore first"}</Button></footer>
       </div>
     </section>
   </main>;

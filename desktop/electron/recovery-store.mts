@@ -6,7 +6,7 @@ const limits = { view: 512, draft: 150_000, side: 150_000, positions: 1024, medi
 
 export function desktopRecovery(key: unknown, value?: unknown, environment?: string): string | null | boolean {
   if (typeof key !== "string") return false;
-  const name = /^(view)$|^(draft|side|positions|media)\.(?:omp|bot)-[a-z0-9:-]{1,105}$/i.exec(key);
+  const name = /^(view)$|^(draft|side|positions|media)\.(?:omp|bot|task)-[a-z0-9:-]{1,105}$/i.exec(key);
   if (!name) return false;
   const limit = limits[(name[1] ?? name[2]) as keyof typeof limits];
   const directory = join(app.getPath("userData"), "recovery", environment ?? "");

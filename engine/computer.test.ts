@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, ryokuStamp, saveComputerModel, taskTitle } from "./src/computer";
+import { addUsage, brief, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, ryokuStamp, saveComputerModel, taskTitle, watchComputer } from "./src/computer";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
@@ -58,6 +58,55 @@ test("a computer task plans, acts, sees the result of each action and finishes",
   assert.equal(shared.id, result.id);
 });
 
+test("omitted desktop tool fields may arrive as null, while required fields still validate", async () => {
+  const calls: unknown[] = [];
+  let snapshotWindow: unknown;
+  const options = setup([
+    (context: any) => {
+      snapshotWindow = getCurrentTools(context.messages).find(tool => tool.name === "ui_snapshot")?.parameters.properties.window;
+      return fauxAssistantMessage([fauxToolCall("ui_snapshot", { window: null })], { stopReason: "toolUse" });
+    },
+    fauxAssistantMessage([fauxToolCall("ui_act", { ref: null, do: "click" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("ui_act", { ref: "e4", do: "click", value: null })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("done", { summary: "Ready" })], { stopReason: "toolUse" }),
+  ]);
+  const hands = {
+    guide: async () => "",
+    tools: async () => ["ui_snapshot", "ui_act"].map(name => ({
+      name, label: name, description: name,
+      parameters: { type: "object", additionalProperties: false,
+        properties: name === "ui_snapshot" ? { window: { type: "string" } }
+          : { ref: { type: "string" }, do: { type: "string", enum: ["click", "set"] }, value: { type: "string" } },
+        required: name === "ui_snapshot" ? [] : ["ref", "do"] },
+      execute: async (_id: string, args: unknown) => {
+        calls.push([name, args]);
+        return { content: [{ type: "text", text: "ok" }], details: undefined };
+      },
+    })),
+  };
+  const result = await computerTask("Press the button", { ...options, hands });
+  assert.equal(result.state, "done", result.reply);
+  assert.deepEqual(snapshotWindow, { anyOf: [{ type: "string" }, { type: "null" }] }, "provider-side validation accepts an omitted window");
+  assert.deepEqual(calls, [["ui_snapshot", {}], ["ui_act", { ref: "e4", do: "click" }]]);
+});
+
+test("cancelling during desktop tool discovery never sends the goal to the model", async () => {
+  let sent = false;
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let ready!: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const hands = { ...fakeHands([]), tools: async () => { ready(); await waiting; return []; } };
+  const options = setup([() => { sent = true; return fauxAssistantMessage([fauxText("Too late.")]); }]);
+  await computerTask("Read the form", { ...options, hands, wait: 0 });
+  await started;
+  computerControl("cancel");
+  release();
+  await computerSettled();
+  assert.equal(computerStatus()?.state, "cancelled");
+  assert.equal(sent, false);
+});
+
 test("a plain answer without done still ends the task", async () => {
   let prompt = "";
   const options = setup([fauxAssistantMessage([fauxText("It is **4 pm**, see [the clock](https://time.is).")]),
@@ -83,7 +132,11 @@ test("the owner's words reach a running task without starting over", async () =>
   ]);
   const started = computerTask("Draw a box", { ...options, hands: fakeHands([], { click: () => clicking }), wait: 0 });
   assert.equal((await started).state, "working");
-  const steered = await computerTask("make it blue", { ...options, wait: 0 });
+  const { id } = await started;
+  await assert.rejects(computerTask("wrong window", { ...options, wait: 0, expected: null }), /changed/);
+  assert.throws(() => computerControl("cancel", { expected: { id: "old", state: "working" } }), /changed/);
+  assert.equal(computerStatus()?.state, "working");
+  const steered = await computerTask("make it blue", { ...options, wait: 0, expected: { id: id!, state: "working" } });
   assert.equal(steered.steered, true);
   release();
   await computerSettled();
@@ -125,11 +178,20 @@ test("a question waits for the owner's answer, which carries the task on", async
       return fauxAssistantMessage([fauxToolCall("done", { summary: "Posted." })], { stopReason: "toolUse" });
     },
   ]);
+  const frames: string[] = [];
+  const stop = watchComputer(task => frames.push(task?.question || task?.state || "idle"));
   const asked = await computerTask("Write a post promoting Ryoni", { ...options, hands: fakeHands([]), wait: 2000 });
   assert.equal(asked.state, "paused");
   assert.equal(asked.question, "Post this to X now?");
   assert.equal(pills.at(-1).state, "waiting");
-  await computerTask("yes, post it", { ...options, wait: 2000 });
+  await assert.rejects(computerTask("wrong reply", { ...options, wait: 0,
+    expected: { id: asked.id!, state: "paused", question: "Different question" } }), /changed/);
+  await computerTask("yes, post it", { ...options, wait: 2000, expected: { id: asked.id!, state: "paused", question: asked.question } });
+  stop();
+  assert.equal(frames[0], "idle");
+  assert.ok(frames.includes("Post this to X now?"));
+  assert.equal(frames.at(-1), "done");
+  await assert.rejects(computerTask("answer to ended task", { ...options, wait: 0, expected: { id: asked.id!, state: "paused" } }), /changed/);
   await computerSettled();
   assert.match(prompt, /You asked: Post this to X now\?\\nThe owner says: yes, post it/);
   assert.equal(computerStatus()?.reply, "Posted.");
@@ -187,6 +249,41 @@ test("done with plan steps open is sent back once, then taken", async () => {
   const result = await computerTask("Post with screenshots", { ...options, hands: fakeHands([]) });
   assert.match(answers[0], /Not done yet: Attach the screenshots/);
   assert.equal(result.reply, "X refused the image.");
+});
+
+test("a reviewed desktop task starts only on the displayed model and never adds unapproved providers", async () => {
+  const { models, model, ...options } = setup([
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "Insufficient credits" }),
+    fauxAssistantMessage([fauxToolCall("done", { summary: "Should not run" })], { stopReason: "toolUse" }),
+  ]);
+  const picked: string[] = [];
+  const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
+  const run = { ...options, hands: fakeHands([]), select, connected: ["openai", "anthropic"], expected: null };
+  saveComputerModel("openai/gpt-6-luna");
+  try {
+    await assert.rejects(computerTask("Show the form", run), /model changed/);
+    await assert.rejects(computerTask("Show the form", { ...run, reviewedModels: ["anthropic/claude-haiku-5-5"] }), /model changed/);
+    assert.deepEqual(picked, []);
+    const result = await computerTask("Show the form", { ...run, reviewedModels: ["openai/gpt-6-luna"] });
+    assert.deepEqual(picked, ["openai"]);
+    assert.equal(result.state, "failed");
+  } finally { saveComputerModel(""); }
+});
+
+test("new desktop tasks and voice follow-ups do not inherit each other's goals and replies", async () => {
+  const prompts: string[] = [];
+  const options = { ...setup([
+    fauxAssistantMessage([fauxText("voice-answer")]),
+    (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText("panel-answer")]); },
+    (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText("finished")]); },
+  ]), hands: fakeHands([]) };
+  await computerTask("voice-goal", options);
+  await computerTask("panel-goal", { ...options, expected: null, connected: ["openai"], reviewedModels: ["openai/gpt-6-luna"] });
+  await computerTask("what was it again?", options);
+  assert.equal(prompts.length, 2);
+  assert.doesNotMatch(prompts[0], /voice-goal|voice-answer/);
+  assert.doesNotMatch(prompts[1], /panel-goal|panel-answer/);
+  assert.match(prompts[1], /voice-answer/);
 });
 
 test("a provider that refuses before the first step hands the job to the next one", async () => {
@@ -265,6 +362,8 @@ test("the computer model follows Ryoni's connected providers", () => {
   assert.deepEqual(computerChoice(["openai"]), { provider: "openai", id: "gpt-6-luna" });
   assert.deepEqual(computerChoice(["openai", "charm"], "charm/prism-core"), { provider: "charm", id: "prism-core" });
   assert.equal(computerChoice(["mistral"]), undefined);
+  assert.deepEqual(computerChoice(["pool"], "pool/auto"), { provider: "pool", id: "auto" });
+  assert.deepEqual(computerChoice(["local"], "local/lab/coder-v2"), { provider: "local", id: "lab/coder-v2" });
   // Ember works the desktop when nothing the owner connected can, and never ahead of it
   assert.deepEqual(computerChoice(["ember"]), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["ember", "anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
@@ -279,7 +378,7 @@ test("the computer model the owner chose is tried first, then the usual order", 
       ["openai/gpt-6.1-terra", "anthropic/claude-haiku-5-5", "ember/ember"]);
     assert.deepEqual(computerChoice(["anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
     assert.deepEqual(computerChoice(["openai"], "openai/gpt-6-luna"), { provider: "openai", id: "gpt-6-luna" });
-    assert.deepEqual(computerSettings(["ember"]), { model: "openai/gpt-6.1-terra", automatic: { provider: "ember", id: "ember" } });
+    assert.deepEqual(computerSettings(["ember"]), { model: "openai/gpt-6.1-terra", automatic: { provider: "ember", id: "ember" }, route: ["ember/ember"] });
     assert.throws(() => saveComputerModel("no slash"));
   } finally { saveComputerModel(""); }
   assert.deepEqual(computerChoice(["anthropic", "openai"]), { provider: "anthropic", id: "claude-haiku-5-5" });

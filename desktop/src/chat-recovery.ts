@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { chatMessageLimit } from "./model";
 import { environmentStorageKey } from "./ssh-environment-api";
 import type { Activity } from "./components/sidebar";
 
@@ -41,7 +42,7 @@ export function saveLastView(activity: Activity, chat: string) {
   writeRecovery(viewKey, JSON.stringify({ activity, chat }));
 }
 
-export type GoalDraft = { kind: "goal"; text: string };
+export type GoalDraft = { kind: "goal"; text: string; hidden?: boolean };
 
 export function readSideDraft(chat: string): GoalDraft | undefined {
   if (!chat) return;
@@ -57,6 +58,11 @@ export function saveSideDraft(chat: string, draft?: GoalDraft) {
 
 function draftKey(identity: string) { return `draft.${identity}`; }
 
+/** Include edits awaiting sync without doing a synchronous disk read for every chat in a list. */
+export function draftForPreview(identity: string, saved = "") {
+  return (cache.get(draftKey(identity)) ?? saved).trim();
+}
+
 export function useRecoverableDraft(identity: string, saved: string, persist?: (value: string) => Promise<boolean>) {
   const [pending, setPending] = useState<Record<string, string>>({});
   const key = draftKey(identity);
@@ -69,7 +75,7 @@ export function useRecoverableDraft(identity: string, saved: string, persist?: (
   }, [identity, key]);
 
   useEffect(() => {
-    if (!identity || local === null || !persist) return;
+    if (!identity || local === null || local.length > chatMessageLimit || !persist) return;
     function acknowledge() {
       if (readRecovery(key) === local) writeRecovery(key, null);
       setPending(current => {

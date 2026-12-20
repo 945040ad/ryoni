@@ -31,7 +31,7 @@
   background-color: var(--paper); background-image: radial-gradient(color-mix(in srgb, var(--muted) 26%, transparent) .65px, transparent .75px); background-size: 12px 12px; }
 .visual-idle { display: grid; justify-items: center; align-content: center; text-align: center; gap: 6px; min-height: 161px; padding: 12px 8px; color: var(--ink); font-size: 13px; }
 .visual-idle > svg { color: var(--muted); margin-bottom: 1px; }
-.visual-idle > span { color: var(--muted); font-size: 11.5px; }
+.visual-idle > span { max-width: 34ch; margin-bottom: 8px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .visual-frame { position: relative; max-width: 100%; overflow: hidden; cursor: default; border-radius: max(2px, calc(var(--control-radius) - 3px)); }
 .visual-frame img { display: block; width: auto; max-width: 100%; height: auto; object-fit: contain; user-select: none; }
 .visual-frame[data-control=user] { cursor: crosshair; }
@@ -97,12 +97,23 @@
   }
 }
 .conversation:has(~ .visual-workspace[data-expanded]) { visibility: hidden; }
+.panel-review { display: none; color: var(--ink); background: var(--signal-wash); padding: 8px; font-size: 13px; cursor: pointer; }
+.panel-review:hover { text-decoration: underline; }
+.visual-workspace[data-expanded] .panel-review { display: block; }
+.conversation:has(~ .visual-workspace[data-surface="browser"]) .watch-action[data-surface="browser"],
+.conversation:has(~ .visual-workspace[data-surface="computer"]) .watch-action[data-surface="computer"] { display: none; }
+.visual-owner small { font: inherit; color: var(--muted); }
 @container visual-layout (max-width: 695px) {
+  .panel-review { display: block; }
   .visual-split, .visual-workspace:not([data-floating]) .visual-expand { display: none; }
   .conversation:has(~ .visual-workspace:not([data-floating])) { visibility: hidden; }
   .visual-workspace:not([data-expanded]) { position: absolute; inset: 0 0 0 auto; width: 100%; border-inline-start: none; }
 }
 @media (prefers-reduced-motion: reduce) { .visual-workspace, .visual-pointer { animation: none; } }
+@container browser-panel (max-width: 475px) {
+  .visual-browser-footer button[aria-label="Attach browser screenshot to draft"] > span { display: none; }
+  .visual-owner:has(small) { flex-basis: 100%; }
+}
 @container browser-panel (max-width: 455px) {
   .visual-panel-header nav button { padding-inline: 7px; }
   .visual-panel-header nav button:not([aria-pressed=true]) span { display: none; }
@@ -110,7 +121,7 @@
 @container browser-panel (max-width: 380px) {
   .visual-panel-actions .visual-expand span { display: none; }
   .visual-browser-footer { gap: 3px; margin-inline: 6px; }
-  .visual-browser-footer .visual-owner { font-size: 0; gap: 0; margin-inline-end: auto; }
+  .visual-browser-footer .visual-owner { flex-basis: 100%; margin-block: 3px; }
   .visual-tab { max-width: 122px; }
   .visual-location { gap: 0; }
   .visual-address { margin-inline: 0; }

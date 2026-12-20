@@ -6,7 +6,7 @@ import { App } from "./app";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
-  <IconContext.Provider value={{ weight: "regular", "aria-hidden": true }}>
+  <IconContext.Provider value={{ size: "1em", weight: "regular", "aria-hidden": true }}>
     <TooltipProvider delay={475} closeDelay={50} timeout={0}><App /></TooltipProvider>
   </IconContext.Provider>,
 );

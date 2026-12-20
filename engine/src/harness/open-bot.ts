@@ -5,16 +5,17 @@ import type { ModelSelection } from "../../../desktop/src/model";
 import { openChatClient, type ChatClientOptions } from "./chat-client";
 import { newChatId, readChat } from "./chat-file";
 import { chatHarness, updateChatHarness } from "./chat-state";
-import { firstModel, skillFolders } from "./open-chat";
+import { skillFolders } from "./open-chat";
 import { OmpError } from "./omp/client";
-import { harnessAdapter, harnessModels, readyModels, usableHarness } from "./registry";
+import { botHarnessModel, harnessAdapter, harnessModels, usableHarness } from "./registry";
 
 /** Opens the newest chat in a bot's folder, the one OMP would open, so a bot keeps its memory when its harness changes. */
 export async function openBotChat(choice: ModelSelection, directory: string, cwd: string, options: Pick<ChatClientOptions, "instructions" | "builtins" | "access">) {
   const harness = usableHarness(choice.harness) as Exclude<HarnessId, "omp">;
-  const known = (await readyModels(harness)).find(row => row.provider === choice.provider && (row.id === choice.model || (harness === "ryoni" && !choice.model)));
-  if (harness === "ryoni" && !known) throw new OmpError("Choose an available model in Bot settings.");
-  const model = known ?? (choice.model ? { provider: choice.provider, id: choice.model } : await firstModel(harness));
+  const known = await botHarnessModel(harness, choice.provider, choice.model);
+  // Some CLIs allow explicit model IDs that they do not advertise.
+  const model = known ?? (harness !== "ryoni" && harness !== "acp" && choice.model
+    ? { provider: choice.provider, id: choice.model } : undefined);
   if (!model) throw new OmpError("Choose an available model in Bot settings.");
   const files = await Promise.all((await readdir(directory)).filter(name => name.endsWith(".jsonl")).map(async name => {
     const path = join(directory, name);
@@ -26,7 +27,9 @@ export async function openBotChat(choice: ModelSelection, directory: string, cwd
   const path = header && latest ? latest : join(directory, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
   const client = await openChatClient(harnessAdapter(harness), {
     ...options, chat: { id, path, cwd }, model, effort: choice.thinkingLevel, persona: true, skills: options.builtins === "all" ? await skillFolders() : [],
-    models: () => harnessModels(harness), native: chatHarness(id)?.native?.[harness],
+    // ACP embeds the bot's prompt in the first user message. Rebuild from Ryoni's transcript so
+    // a resumed session cannot restore deleted notes or a previous set of instructions.
+    models: () => harnessModels(harness), native: harness === "acp" ? undefined : chatHarness(id)?.native?.[harness],
     remember: (native, chatId) => { void updateChatHarness(chatId, { harness, native: { [harness]: native } }); },
   });
   return { client, chatId: id, model: { provider: model.provider, id: model.id }, resumed: !!header };

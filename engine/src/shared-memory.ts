@@ -7,11 +7,10 @@ import { sharedMemoryLimit, type SharedNotes } from "../../desktop/src/shared-me
 import type { HostTool } from "./chat/host-tools";
 import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
-import { maskSecrets } from "./secret-mask";
+import { maskSecrets, secretLike } from "./secret-mask";
 
 // Plain Markdown, one file per project and one for everywhere, so the owner can read and edit it without Ryoni.
 const root = join(engineHome, "memory");
-const secretLike = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|sk-[\w-]{12,}|gh[pousr]_\w{12,}|github_pat_\w{12,}|AKIA[A-Z0-9]{16}|-----BEGIN/i;
 const scopeOf = (cwd?: string) => cwd && cwd !== homedir() ? cwd : undefined;
 const pathOf = (cwd?: string) => join(root, cwd ? `project-${createHash("sha256").update(cwd).digest("hex").slice(0, 20)}.md` : "everywhere.md");
 const heading = /^<!-- project: (.*) -->\n/;

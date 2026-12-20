@@ -1,19 +1,22 @@
 import {
   BracketsCurlyIcon as Braces, CheckIcon as Check, CaretRightIcon as ChevronRight,
-  WarningCircleIcon as CircleAlert, StopCircleIcon as CircleStop, ClipboardIcon as Clipboard,
+  WarningCircleIcon as CircleAlert, StopCircleIcon as CircleStop,
   FileCodeIcon as FileCode, BrowserIcon, MonitorIcon, HardDrivesIcon, DesktopTowerIcon,
   GlobeHemisphereWestIcon as Globe2, ListChecksIcon as ListChecks, SpinnerGapIcon as LoaderCircle,
   TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
-import { useContext, isValidElement, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Components, Options } from "react-markdown";
+import { useContext, isValidElement, memo, useEffect, useState, type ReactNode } from "react";
+import Markdown, { type Components } from "react-markdown";
+import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
-import { useHighlighter } from "../../lib/use-highlight";
-import type { TimelineRow } from "../../lib/turn-fold";
+import { CopyControl, MessageCode } from "./message-code";
+import { MessageLink, SourceLink } from "./message-link";
+import { ReadingContext } from "../chat-reading";
+import { foldLiveSteps, labelsForActivity, stays, type TimelineRow } from "../../lib/turn-fold";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
-import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpTranscriptMessage } from "../../chat/transcript-api";
+import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpTranscriptMessage } from "../../chat/transcript-api";
 import { elapsed } from "../live-turn-status";
 import { PromptActions, PromptText } from "../prompt-actions";
 import { ProviderMark } from "../../ui/provider-mark";
@@ -22,10 +25,6 @@ import { SentReferences } from "../composer-mentions";
 import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
 import "./transcript.css";
 
-const Markdown = lazy(async () => {
-  const [{ default: RenderMarkdown }, { default: gfm }] = await Promise.all([import("react-markdown"), import("remark-gfm")]);
-  return { default: (props: Options) => <RenderMarkdown {...props} remarkPlugins={[gfm]} /> };
-});
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
   "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td"];
 const toolNames = new Map([
@@ -35,22 +34,9 @@ const toolNames = new Map([
   ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
   ["ryoni_workspace", "List chats"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
   ["todo", "Update tasks"], ["ask", "Ask for input"],
-  ["ryoni_doctor", "Ryoku doctor"], ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
+  ["ryoni_remember", "Memory note"], ["ryoni_doctor", "Ryoku doctor"], ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
 ]);
 const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
-
-function CopyControl({ value, children, className, label }: { value: string; children: ReactNode; className: string; label: string }) {
-  const [feedback, setFeedback] = useState("");
-  async function copy() {
-    try {
-      if (await window.ryoni?.copyText(value)) { setFeedback("Copied"); return; }
-    } catch { /* The desktop clipboard may be unavailable. */ }
-    setFeedback("Could not copy");
-  }
-  return <button type="button" className={className} onClick={() => void copy()} title={feedback || label} aria-label={feedback ? `${label}. ${feedback}` : label}>
-    {children}{feedback && <span className="omp-copy-feedback" role="status">{feedback}</span>}
-  </button>;
-}
 
 function name(row: OmpActivity) {
   if (row.kind === "reasoning") return row.state === "running" ? "Thinking" : "Reasoning";
@@ -70,6 +56,7 @@ function ProwlMark() {
 }
 
 function ProwlActivityRow({ row }: { row: OmpActivity }) {
+  const project = useContext(ShownContext)?.project;
   const references = row.prowl?.references ?? [];
   const count = references.length;
   const status = row.prowl?.empty ? "No matches" : statusLabels[row.state];
@@ -92,11 +79,13 @@ function ProwlActivityRow({ row }: { row: OmpActivity }) {
       <div className="omp-prowl-result">
         {!!count && <ul aria-label="Prowl references">{references.map(({ path, start, end }) => {
           const citation = `${path}${start ? `:${start}${end ? `-${end}` : ""}` : ""}`;
-          return <li key={citation}><CopyControl value={citation} label={`Copy ${citation}`} className="omp-prowl-reference">
-            <FileCode size={13} aria-hidden="true" /><span title={path}>{path}</span>
-            {start && <small>{start}{end ? `–${end}` : ""}</small>}
-            <Clipboard size={12} aria-hidden="true" />
-          </CopyControl></li>;
+          const file = project && projectCitation(path, project.cwd);
+          const label = <><FileCode size={13} aria-hidden="true" /><span title={path}>{path}</span>
+            {start && <small>{start}{end ? `–${end}` : ""}</small>}</>;
+          return <li key={citation} className="source-actions">
+            {file && <button type="button" className="omp-prowl-reference" title={`Open ${citation}`} onClick={() => project.open(file.path, start)}>{label}</button>}
+            <CopyControl value={citation} label={`Copy ${citation}`} className={file ? "message-copy" : "omp-prowl-reference"}>{!file && label}</CopyControl>
+          </li>;
         })}</ul>}
         {row.prowl?.error && <p>{row.prowl.error}</p>}
         {row.prowl?.more && <p>Result preview</p>}
@@ -144,6 +133,8 @@ function SubagentActivity({ row, chatId }: { row: OmpActivity; chatId?: string }
 }
 
 function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
+  const context = useContext(ShownContext);
+  const surface = row.name === "ryoni_browser" ? "browser" : row.visual === "computer" ? "computer" : undefined;
   const Icon = row.name === "ryoni_ryoport" ? HardDrivesIcon : row.name === "ryoni_ryoku" ? DesktopTowerIcon
     : row.visual === "browser" ? BrowserIcon : row.visual === "computer" ? MonitorIcon : row.name === "task" ? Users : row.name === "web_search" ? Globe2 : row.kind === "reasoning" ? Braces : row.name === "bash" ? Terminal : Wrench;
   const Status = row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : Check;
@@ -168,13 +159,16 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
         {row.summary && row.summary.length > 72 && <p className="omp-activity-expanded-summary">{row.summary}</p>}
         {!!row.sources?.length && <ul className="omp-activity-sources" aria-label={`${label} sources`}>{row.sources.map(source => {
           const url = ompSourceUrl(source.url);
-          return url && <li key={url}><CopyControl value={url} label={`Copy source link for ${source.title}`} className="omp-source-button">
-            <Globe2 size={12} /><span>{source.title}</span><small>{new URL(url).hostname}</small><Clipboard size={12} />
-          </CopyControl></li>;
+          return url && <li key={url} className="source-actions">
+            <SourceLink url={url} title={source.title}><Globe2 size={12} /><span>{source.title}</span><small>{new URL(url).hostname}</small></SourceLink>
+          </li>;
         })}</ul>}
         <OmpTranscriptActivity items={row.children} chatId={chatId} nested />
       </div>
     </details> : <div className="omp-activity-line">{line}</div>}
+    {surface && context?.showPanel && <button type="button" className="watch-action" data-surface={surface} onClick={() => context.showPanel?.(surface)}>
+      {surface === "browser" ? <><BrowserIcon /> Show browser</> : <><MonitorIcon /> Show desktop</>}<ChevronRight />
+    </button>}
     {!!row.images?.length && <div className="omp-tool-screenshots"><SentChatImages images={row.images} chatId={chatId} label="Tool screenshots" /></div>}
   </li>;
 }
@@ -220,26 +214,11 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
 }
 
 /** The steps of a finished turn, behind one row. */
-export function WorkedFor({ ms, children }: { ms: number; children: ReactNode }) {
-  return <details className="turn-fold"><summary><ChevronRight size={13} />Worked for {elapsed(Math.max(1, Math.round(ms / 1000)))}</summary>
+export function WorkedFor({ ms, items, children }: { ms: number; items: readonly OmpActivity[]; children: ReactNode }) {
+  const { activity } = useContext(ReadingContext);
+  return <details className="turn-fold" open={activity === "expanded" || undefined}><summary><ChevronRight size={13} />Worked for {elapsed(Math.max(1, Math.round(ms / 1000)))}
+    {!!items.length && <small>{labelsForActivity(items)}</small>}</summary>
     <div className="turn-fold-body">{children}</div></details>;
-}
-
-function labelsForActivity(items: readonly OmpActivity[]) {
-  if (items.length === 1) {
-    const item = items[0];
-    if (item.name === "todo") return "Updated tasks";
-    if (item.name === "web_search" && item.summary) return "Searched for " + item.summary;
-  }
-  const phrases = [
-    ["bash", "Ran % command"], ["read", "Read % file"], ["edit write", "Changed % file"],
-    ["web_search web_fetch", "Used % web tool"], ["find grep", "Ran % search"],
-  ];
-  const counts = phrases.map(([names, phrase]) => ({ phrase, count: items.filter(item => names.split(" ").includes(item.name)).length }));
-  const visible = counts.filter(item => item.count).slice(0, 2);
-  const other = items.length - visible.reduce((total, item) => total + item.count, 0);
-  if (other) visible.push({ phrase: visible.length ? "% other action" : "% tool action", count: other });
-  return visible.map(({ phrase, count }) => phrase.replace("%", String(count)) + (count === 1 ? "" : "s")).join(" · ");
 }
 
 function AgentBatch({ rows, chatId }: { rows: OmpActivity[]; chatId?: string }) {
@@ -275,8 +254,8 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
     for (const row of agents && agents.length ? agents : [item]) unique.set(row.id, row);
   }
   items = [...unique.values()];
-  const prowl = items.filter(row => row.name === "ryoni_prowl" && row.state === "complete");
-  const foreground = items.filter(row => row.state !== "complete" || row.kind === "subagent" || row.images?.length || row.children?.some(child => child.state === "running"));
+  const prowl = items.filter(row => row.name === "ryoni_prowl" && !stays(row));
+  const foreground = items.filter(row => stays(row) || row.kind === "subagent");
   const complete = items.filter(row => !foreground.includes(row) && !prowl.includes(row));
   const agents = foreground.filter(row => row.kind === "subagent");
   const grouped = agents.length > 4;
@@ -295,62 +274,47 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
   </>;
 }
 
-function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
-  const thread = href && parseRyoniChatLink(href);
-  if (thread) return <button type="button" className="omp-inline-source" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: thread }))}>{children}</button>;
-  const url = ompSourceUrl(href);
-  return url ? <CopyControl value={url} label={`Copy link ${new URL(url).hostname}`} className="omp-inline-source">{children}<Clipboard size={11} /></CopyControl> : <>{children}</>;
-}
-
-function CodeText({ text, language }: { text: string; language?: string }) {
-  const highlighter = useHighlighter();
-  const html = useMemo(() => {
-    const known = language && highlighter?.languageOf(language);
-    return known ? highlighter!.highlightLines(text.replace(/\n$/, ""), known).join("\n") : undefined;
-  }, [highlighter, language, text]);
-  return html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{text}</code>;
-}
-
 const markdownComponents: Components = {
   input: ({ type, checked }) => type === "checkbox" ? <input type="checkbox" checked={checked === true} disabled aria-label="Task status" /> : null,
   table: ({ children }) => <div className="omp-markdown-table"><table>{children}</table></div>,
-  a: MarkdownLink,
+  a: MessageLink,
   pre: ({ children }) => {
     const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : undefined;
     const text = typeof code?.children === "string" ? code.children : "";
     const language = /^language-([a-z0-9_+#.-]{1,30})$/i.exec(code?.className ?? "")?.[1];
-    return <div className="omp-code-block">
-      <div className="omp-code-header"><span>{language || "Code"}</span>
-        {text && <CopyControl value={text} label="Copy code" className="omp-code-copy"><Clipboard size={12} /> Copy</CopyControl>}
-      </div>
-      <pre>{text ? <CodeText text={text} language={language} /> : children}</pre>
-    </div>;
+    return text ? <MessageCode text={text} language={language} /> : <pre>{children}</pre>;
   },
 };
 
 export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink }: { text: string; image?: Components["img"];
   documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void } }) {
-  const media = !image && !!useContext(ShownContext);
+  const context = useContext(ShownContext);
+  const media = !image && !!context;
   if (media) image = AnswerMedia;
   if (!text.trim()) return null;
   const components: Components = { ...markdownComponents, ...(image && { img: image }), ...(documentLink && {
     a: (props: { href?: string; children?: ReactNode }) => {
       const destination = props.href && documentLink.resolve(props.href);
       return destination ? <button type="button" className="omp-inline-source" onClick={() => documentLink.open(destination)}>{props.children}</button>
-        : <MarkdownLink {...props} />;
+        : <MessageLink {...props} />;
     },
   }) };
   return <div className="message-content omp-native-response">
-    <Suspense fallback={<p>{text}</p>}><Markdown skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
-      urlTransform={(url, key) => media && key === "src" && url.startsWith("/") || parseRyoniChatLink(url) || ompSourceUrl(url) || documentLink?.resolve(url) ? url : ""}>{text}</Markdown></Suspense>
+    <Markdown remarkPlugins={[gfm]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
+      urlTransform={(url, key) => {
+        if (key === "href") return parseRyoniChatLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
+          || context?.project && projectCitation(url, context.project.cwd) ? url : "";
+        return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
+      }}>{text}</Markdown>
   </div>;
 });
 
 function LiveReasoning({ text, thinking }: { text: string; thinking: boolean }) {
   const excerpt = text.replace(/(?:^|\n)#{1,6}\s+|[*_`]+/g, "").replace(/\s+/g, " ").trim();
   const preview = excerpt.length > 112 ? "…" + excerpt.slice(-112).replace(/^\S+\s+/, "") : excerpt;
+  const { activity } = useContext(ReadingContext);
   return <details className="omp-live-reasoning" data-thinking={thinking || undefined}>
-    <summary><ChevronRight size={12} /><span className={thinking ? "text-live" : undefined}>{thinking ? "Thinking" : "Reasoning"}</span>{preview && <small>{preview}</small>}</summary>
+    <summary><ChevronRight size={12} /><span className={thinking ? "text-live" : undefined}>{thinking ? "Thinking" : "Reasoning"}</span>{activity === "expanded" && preview && <small>{preview}</small>}</summary>
     <div className="omp-live-thoughts">{text}</div>
   </details>;
 }
@@ -382,17 +346,25 @@ function OrderedLiveResponse({ parts, thinking, writing, name, mark, chatId }: {
     return <article className="bot-message omp-live-response" data-writing={writing && group === groups.at(-1) || undefined} key={group.key} aria-label={`Live ${name} response`}>
       {mark}
       <div className="message-body">{mark && <div className="message-meta"><strong>{name}</strong></div>}
-        <OrderedResponseBody ordered={ordered} thinking={thinking && group === groups.at(-1)} chatId={chatId} />
+        <OrderedResponseBody live ordered={ordered} thinking={thinking && group === groups.at(-1)} chatId={chatId} />
       </div>
     </article>;
   })}</>;
 }
 
-function OrderedResponseBody({ ordered, thinking = false, chatId }: {
-  ordered: Exclude<OmpOutputPart, { kind: "prompt" }>[]; thinking?: boolean; chatId?: string;
+function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }: {
+  ordered: Exclude<OmpOutputPart, { kind: "prompt" }>[]; live?: boolean; thinking?: boolean; chatId?: string;
 }) {
+  const reading = useContext(ReadingContext);
+  const ordered = live && reading.activity !== "expanded" ? foldLiveSteps(parts, thinking) : parts;
   let previousReasoning: string | undefined;
   return <>{ordered.map((part, index) => {
+    if (part.kind === "steps") return <details key={part.id} className="turn-fold live-steps">
+      <summary><ChevronRight size={13} /><span>{part.items.length ? labelsForActivity(part.items) : "Reasoning"}</span></summary>
+      <div className="turn-fold-body">{part.parts.map(step => step.kind === "activity"
+        ? <OmpTranscriptActivity key={step.id} items={[step.activity]} chatId={chatId} />
+        : <div key={step.id} className="omp-live-thoughts">{step.text}</div>)}</div>
+    </details>;
     if (part.kind === "text") previousReasoning = undefined;
     if (part.kind === "thinking") {
       if (previousReasoning === part.text && !(thinking && index === ordered.length - 1)) return null;
@@ -423,7 +395,7 @@ export function OmpSavedResponse({ message, chatId }: { message: OmpTranscriptMe
   return <OrderedResponseBody ordered={ordered} chatId={chatId} />;
 }
 
-export function OmpLiveResponse({ output, name = "OMP", mark, chatId }: {
+export function OmpLiveResponse({ output, name = "agent", mark, chatId }: {
   output: OmpLiveState; name?: string; mark?: React.ReactNode; chatId?: string;
 }) {
   const rows = output.streamActivity ?? [];

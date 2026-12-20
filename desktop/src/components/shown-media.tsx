@@ -8,7 +8,12 @@ import { Overlay } from "../ui/overlay";
 import "./shown-media.css";
 
 /** The conversation around a transcript, so text and files named in an answer can be read through it. */
-export const ShownContext = createContext<{ call: EngineCall; chatId?: string; threadId?: string } | undefined>(undefined);
+export const ShownContext = createContext<{
+  call: EngineCall; chatId?: string; threadId?: string;
+  browse?: (url: string) => void;
+  project?: { cwd: string; open: (path: string, line?: number) => void };
+  showPanel?: (kind: "browser" | "computer") => void;
+} | undefined>(undefined);
 
 const variables: Record<string, string> = {
   "--background": "--paper", "--foreground": "--ink", "--card": "--surface", "--card-foreground": "--ink", "--muted": "--raised", "--muted-foreground": "--muted",

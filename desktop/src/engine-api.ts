@@ -55,8 +55,8 @@ export type EngineRequest =
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
   // wait: ms to wait for the job to end before answering with its state
-  | { op: "computer-task"; text: string; wait?: number | string }
-  | { op: "computer-control"; action: "pause" | "resume" | "cancel" }
+  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[] }
+  | { op: "computer-control"; action: "pause" | "resume" | "cancel"; expected?: ComputerTarget }
   | { op: "computer-status" }
   // model: "provider/id", or "" to take the first connected provider
   | { op: "computer-settings" }
@@ -95,7 +95,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   messageId?: string;
   voiceReply?: { done: boolean; text?: string; failed?: boolean };
   computerTask?: ComputerResult | null;
-  computerSettings?: { model: string; automatic: { provider: string; id: string } | null };
+  computerSettings?: { enabled?: boolean; route?: string[]; model: string; automatic: { provider: string; id: string } | null };
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;
   providers?: AgentProvider[];
@@ -108,6 +108,9 @@ export type EngineCall = (request: EngineRequest) => Promise<EngineResponse | un
 
 export type ComputerState = "working" | "paused" | "done" | "failed" | "cancelled";
 
+/** A desktop action must still address the job and question the owner reviewed. */
+export type ComputerTarget = { id: string; state: ComputerState; question?: string };
+
 /** A desktop task the engine's computer-use agent runs, and what it cost. */
 export interface ComputerResult {
   id?: string;
@@ -116,6 +119,7 @@ export interface ComputerResult {
   title?: string;
   plan?: { text: string; done: boolean }[];
   question?: string;
+  detail?: string;
   // the owner's words went to a job already under way
   steered?: boolean;
   reply: string;

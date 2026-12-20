@@ -1,8 +1,10 @@
 # Ryoni
 
-A Linux desktop for coding agents. It includes the Ryoni harness and OMP, and also runs Claude Code, Codex, OpenCode, Pi and little-coder. Chat in a project, or describe a task and let Controller give it to the right bot. You can watch the work as it happens.
+A Linux desktop for conversations, coding and personal assistants. Ask a question, review a code change, or give a bot a recurring job. Ryoni includes its own harness and OMP, and also runs Claude Code, Codex, OpenCode, Pi and little-coder.
 
-![Controller and two example teams at work in Ryoni](docs/teams.png)
+![A code review in a bot chat with a project link, a code sample and Scout’s workspace](docs/bot-chat.png)
+
+**[Start with a conversation](docs/CONVERSATIONS.md)** · Choose a role for a bot, set what it can do, and review its first message. Each bot has its own notes and a searchable library of replies and outputs. Open the chat browser to follow work, take control or attach an annotated screenshot.
 
 **Pets** · Pick one of [24 Japanese spirits and companions](docs/pets.webp) when creating a worker or in **Bot settings → Appearance**. Controller starts as Aka Oni, the red demon from the chat screen. You can also ask Controller to give a worker a pet by name.
 
@@ -29,22 +31,22 @@ Open **Ryoni** from the launcher. Connect a provider or explore first. Electron,
 
 ![Ryoni welcome screen](docs/welcome.png)
 
-**[New conversation](docs/new-conversation.png)** · Press **Ctrl+N** to open a draft. Choose a project below the message box, then pick a harness, model and reasoning effort where available. Send the first message to create the conversation, or select **Start chat** to open it empty. **Explore project** and **Review changes** fill in a prompt you can edit before sending.
+**[New conversation](docs/new-conversation.png)** · Press **Ctrl+N** to open a draft. Pick a harness, model and reasoning effort where available. For coding, choose a project below the message box. Send the first message to create the conversation, or select **Start chat** to open it empty. **Explore project** and **Review changes** fill in a prompt you can edit before sending.
 
-**Harnesses** · A harness is the program that runs the agent. You can change it and its model in the middle of a chat. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → Harnesses** installs the others, shows how to sign in and sets what new chats and bots use. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. OMP is the only one with goals.
+**Harnesses** · A harness is the program that runs the agent. You can change it and its model in the middle of a chat. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → All harnesses** installs the others, shows how to sign in and sets what new chats and bots use. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. OMP is the only one with goals.
 
 **OMP accounts** · On first use, open **Settings → OMP accounts** and choose **Connect Ollama Cloud** to save a key in the active OMP profile, or **Browse providers** to choose another service. Ryoni checks that OMP can read the saved credential. If setup is interrupted, reopen this page and refresh providers. For environment-based access, set `OLLAMA_CLOUD_API_KEY` for the Ryoni engine. The Ollama CLI variable `OLLAMA_API_KEY` alone does not enable Ollama Cloud in OMP.
 
-**Built-in Ryoni** · Open **Settings → Harnesses → Ryoni → Providers**. Save an OpenAI, Anthropic, Google, OpenRouter, Mistral or DeepSeek API key, or choose **Local server** and enter an OpenAI-compatible base URL and one text model ID. The server must be on the same computer as the engine. For an SSH workspace, that means the SSH host.
+**Built-in Ryoni** · Open **Settings → Providers**. Save an OpenAI, Anthropic, Google, OpenRouter, Mistral or DeepSeek API key, or choose **Local server** and enter an OpenAI-compatible base URL and one text model ID. The server must be on the same computer as the engine. For an SSH workspace, that means the SSH host.
 
-Press **Ctrl+N**, choose **Ryoni**, then pick a model. Plans, questions, approvals, streamed replies and usage appear in the chat. OMP remains the default unless you change **New chats use**. The built-in harness keeps its own sessions and credentials. Keys are saved unencrypted in an owner-only file on the engine host. Cloud usage is billed by your provider.
+Press **Ctrl+N**, choose **Ryoni**, then pick a model. Plans, questions, approvals, streamed replies and usage appear in the chat. New installations use Ryoni by default. Change **New chats use** in **Settings → All harnesses**. The built-in harness keeps its own sessions and credentials. Keys are saved unencrypted in an owner-only file on the engine host. Cloud usage is billed by your provider.
 
 - Ryoni starts code discovery with Prowl when available. It uses Ponytail for focused changes, Superpowers for planning, debugging, tests and verification, and Wayfinder for decisions that span sessions. **Settings → About → Prefer RTK** controls automatic summaries for common Git and test commands.
 - For a local model, set **Context window (tokens)** to match the server. The default is 32,768. At 32,768 tokens or fewer, Ryoni loads skill guides and most desktop tools on demand, shortens long results and limits the history it sends when switching harnesses.
 - For any other OpenAI-compatible endpoint, open **Settings → Providers → Add a provider → Custom server**. Paste the base URL, an optional API key, and **Fetch models** to fill the model list from the server's `/models` route, or type model IDs yourself.
 - Ask for a parallel review to give up to three read-only subagents separate assignments. Each uses the selected model and counts toward provider usage. With approvals on, Ryoni asks before starting a batch. You can follow, steer or stop a reviewer in chat. The main chat saves the result. Individual reviewer transcripts stay in memory for the active session.
 
-**Model pool** · Open **Settings → Model pool** to put free and paid providers behind one model. Add free keys for Groq, Cerebras, Google AI Studio, NVIDIA, OpenRouter, Mistral, Codestral, Z.ai, Ollama Cloud or Cohere, or start with no key on Kilo Gateway. Then pick **Ryoni Free**, **Ryoni Auto** or **Ryoni Paid** in any chat. Each request goes to the first provider in your order that can take it. When one is rate limited, out of quota, down or refuses the request, the next one answers before anything reaches the chat. A provider that failed rests until its limit resets, then comes back. Rows show what each provider says is left, or Ryoni's own count when it says nothing. The pool also runs on `127.0.0.1` for other tools while Ryoni is open: copy the Claude Code command or the Pi `models.json` entry from the page. Keys stay in `pool.json` on this computer, readable only by you.
+**Model pool** · Open **Settings → Providers** to put free and paid providers behind one model. Add free keys for Groq, Cerebras, Google AI Studio, NVIDIA, OpenRouter, Mistral, Codestral, Z.ai, Ollama Cloud or Cohere, or start with no key on Kilo Gateway. Then pick **Ryoni Free**, **Ryoni Auto** or **Ryoni Paid** in any chat. Each request goes to the first provider in your order that can take it. When one is rate limited, out of quota, down or refuses the request, the next one answers before anything reaches the chat. A provider that failed rests until its limit resets, then comes back. Rows show what each provider says is left, or Ryoni's own count when it says nothing. The pool also runs on `127.0.0.1` for other tools while Ryoni is open: copy the Claude Code command or the Pi `models.json` entry from the page. Keys stay in `pool.json` on this computer, readable only by you.
 
 **Projects** · The picker and sidebar look for a project icon, logo or other local image. Ryoni creates small thumbnails with FFmpeg or, for SVG files, `rsvg-convert`. Artwork is cached in memory for the current environment. Folders with no usable image keep a folder icon.
 
@@ -62,7 +64,7 @@ In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:r
 
 **Doctor** · On a Ryoku desktop, Ryoni comes with Doctor, a bot that repairs it. **Ask Doctor** in **Ryoku Hub → System check**, or `ryoku doctor --ask`, opens a chat with what is wrong. Doctor uses the model you chose for bots. It asks before each repair, and your password goes straight to the repair, never to the model. Delete Doctor and it stays gone until you ask for it again.
 
-New workspaces start with Controller. The teams above and the sample dashboard below are examples. No accounts, conversations or usage history come with the app.
+New workspaces start with Controller. The chat above, [example teams](docs/teams.png) and dashboard below use sample data. No accounts, conversations or usage history come with the app.
 
 ![Ryoni dashboard with sample usage enabled](docs/dashboard.png)
 

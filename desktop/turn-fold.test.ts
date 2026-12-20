@@ -1,12 +1,33 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { foldTurns, type TimelineRow } from "./src/lib/turn-fold";
-import type { OmpActivity, OmpTranscriptMessage } from "./src/chat/transcript-api";
+import { foldLiveSteps, foldTurns, labelsForActivity, type TimelineRow } from "./src/lib/turn-fold";
+import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
 const row = (id: string, role: "user" | "bot", at: number, rest: Partial<OmpTranscriptMessage> = {}): TimelineRow => ({ key: id, message: { id, role, text: id, at, ...rest } });
 const shape = (rows: ReturnType<typeof foldTurns>): unknown[] => rows.map(item => "worked" in item ? [item.ms, ...shape(item.worked)]
   : "activity" in item ? item.activity.map(step => step.id).join("+") : "message" in item ? item.message.text || "steps" : item.key);
+
+test("live progress keeps failures, subagents, answers and the current operation in order", () => {
+  const activity = (row: OmpActivity) => ({ kind: "activity" as const, id: row.id, activity: row });
+  const thought = (id: string) => ({ id, kind: "thinking" as const, text: id });
+  const rows = foldLiveSteps([thought("a"), activity(tool("b")), thought("c"), activity(tool("d", "error")), thought("e"),
+    { id: "f", kind: "text", text: "Ready." }, activity(tool("g", "running")),
+    activity({ ...tool("parent"), children: [{ ...tool("worker"), kind: "subagent" }] }),
+    activity({ ...tool("source"), sources: [{ title: "Docs", url: "https://example.org" }] }), thought("h")], true);
+  assert.deepEqual(rows.map(row => row.kind === "steps" ? row.parts.map(part => part.id) : row.id),
+    [["a", "b", "c"], "d", ["e"], "f", "g", "parent", "source", "h"]);
+});
+
+test("activity counts distinct files without hiding other calls", () => {
+  const file = (id: string, summary: string, name = "read") => ({ ...tool(id, "complete", name), summary });
+  const reads = [file("1", "Menu.tsx"), file("2", "./Menu.tsx")];
+  const edits = [file("3", "Menu.tsx", "edit"), file("4", "Menu.tsx", "write")];
+  assert.equal(labelsForActivity([...reads, ...edits]), "Read 1 file · Changed 1 file");
+  assert.equal(labelsForActivity([...reads, file("5", "other/Menu.tsx"), ...edits, tool("run")]), "Ran 1 command · Read 2 files · 2 other actions");
+  assert.equal(labelsForActivity([file("1", "truncated…"), file("2", "truncated…")]), "Read 2 files");
+  assert.equal(labelsForActivity([tool("a"), tool("b")]), "Ran 2 commands");
+});
 
 test("a finished turn keeps its answer, and what failed or was shown", () => {
   const rows: TimelineRow[] = [row("ask", "user", 1_000), { key: "a", activity: [tool("read"), tool("broke", "error"), tool("chart", "complete", "ryoni_show")] },
@@ -28,4 +49,32 @@ test("a plain answer, a turn without an answer and several turns stay readable",
   assert.deepEqual(foldTurns(plain), plain);
   const stopped: TimelineRow[] = [row("go", "user", 3_000), { key: "b", activity: [tool("cut", "cancelled")] }];
   assert.deepEqual(foldTurns([...plain, ...stopped]), [...plain, ...stopped]);
+});
+
+test("file links stay inside the current project and never accept external URL schemes", () => {
+  assert.deepEqual(projectCitation("src/index.ts:23"), { path: "src/index.ts", line: 23 });
+  assert.deepEqual(projectCitation("./docs/Read%20me.md#L7-L9"), { path: "docs/Read me.md", line: 7 });
+  assert.deepEqual(projectCitation("/project/src/menu.ts", "/project"), { path: "src/menu.ts", line: undefined });
+  for (const url of ["/projects/other", "//host/share", "file:///file", "../key", "./%2e%2e/other", "https://site.test/a.js",
+    "data:text/plain,a", "javascript:alert(1)", "bad%00file", "bad%zz", "notes.md?x=1", "#heading"]) {
+    assert.equal(projectCitation(url, "/project"), undefined, url);
+  }
+  assert.equal(ompSourceUrl("https://example.org/news?a=123#value"), "https://example.org/news");
+  assert.equal(ompSourceUrl("https://user@example.org/news"), undefined);
+});
+
+test("only explicit chat links support loopback HTTP, without credentials or query data", () => {
+  for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+    const origin = "http://" + host + ":4173";
+    assert.equal(chatBrowserUrl(origin + "/about?user=abc#heading"), origin + "/about");
+    assert.equal(ompSourceUrl(origin), undefined);
+  }
+  for (const url of ["http://localhost.bad.test", "http://user@localhost", "ftp://127.0.0.1", "http://localhost/" + "a".repeat(80),
+    "http://example.org", "http://192.168.1.1", "file:///tmp/test"]) assert.equal(chatBrowserUrl(url), undefined);
+});
+
+test("completed tool parents cannot hide a failed child or visual output behind a work summary", () => {
+  const items = [{ ...tool("tool"), children: [tool("bad", "error")] }, { ...tool("browser"), images: [{ id: "screen" }] } as OmpActivity];
+  const rows = [row("ask", "user", 100), row("done", "bot", 200, { activity: items })];
+  assert.deepEqual(foldTurns(rows), rows);
 });

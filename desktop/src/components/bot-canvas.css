@@ -78,7 +78,8 @@ button.desk-job:hover { text-decoration: underline; text-underline-offset: 3px; 
 .canvas-flight[data-home] { animation-name: canvas-fly-home; }
 @keyframes canvas-fly { from { offset-distance: 0%; opacity: .4; } 12%, 88% { opacity: 1; } to { offset-distance: 100%; opacity: 0; } }
 @keyframes canvas-fly-home { from { offset-distance: 100%; opacity: .4; } 12%, 88% { opacity: 1; } to { offset-distance: 0%; opacity: 0; } }
-.canvas-empty { width: 260px; color: var(--muted); font-size: 13px; }
+.canvas-empty { display: grid; justify-items: start; gap: 9px; width: min(260px, 100%); color: var(--muted); font-size: 13px; }
+.canvas-empty strong { font-size: 17px; color: var(--ink); }
 
 /* Further away, words keep their size on screen and the rest steps back. */
 .bot-canvas:not([data-level=near]) :is(.desk-head small, .desk-work p, .desk-work code, .desk-work footer, .canvas-team [data-slot=button]) { display: none; }

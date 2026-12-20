@@ -13,7 +13,8 @@ import "./browser-settings.css";
 const sections = { visual: { name: "Browser and desktop", icon: BrowserIcon }, search: { name: "Search and fetch", icon: MagnifyingGlassIcon },
   models: { name: "Supporting models", icon: CpuIcon } };
 
-export function BrowserSettings({ call, value, change }: {
+export function BrowserSettings({ call, value, change, ryoku }: {
+  ryoku?: () => void;
   call: EngineCall; value: VisualBrowserPreferences; change: (patch: Partial<VisualBrowserPreferences>) => void;
 }) {
   const [section, setSection] = useState<keyof typeof sections>("visual");
@@ -77,14 +78,14 @@ export function BrowserSettings({ call, value, change }: {
     </div>
     {error && <p className="browser-settings-note" role="alert">{error}</p>}
     {section !== "visual" ? <>
-      {(!native || loading) && <p className="browser-settings-note" role="status">Reading OMP’s provider and model catalog…</p>}
+      {(!native || loading) && !error && <p className="browser-settings-note" role="status">Reading OMP’s provider and model catalog…</p>}
       {native?.specialized && !native.specialized.models && <p className="browser-settings-note" role="status">OMP’s model catalog is unavailable. Refresh to retry.</p>}
       {native && (section === "search" ? <SearchSettings call={call} catalog={native} disabled={pending} save={save} /> :
         <SupportingModelSettings call={call} catalog={native} disabled={pending} save={save} />)}
     </> : <>
-    <h3 className="browser-settings-heading">Live viewer</h3>
+    <h3 className="browser-settings-heading">Chat browser</h3>
     <SettingsGroup title="Visual browser">
-      <div className="field settings-row"><label htmlFor="visual-agent">Agent access<small>Let agents use the browser in their conversation.</small></label>
+      <div className="field settings-row"><label htmlFor="visual-agent">Agent access<small>Let an agent browse in its own chat. Use Take control to step in, then return control when you’re ready.</small></label>
         <Switch id="visual-agent" checked={value.agent} onCheckedChange={agent => change({ agent })} /></div>
       <div className="field settings-row"><label htmlFor="visual-open">Open panel on use<small>Show browser and desktop activity when an agent starts.</small></label>
         <Switch id="visual-open" checked={value.openPanel} onCheckedChange={openPanel => change({ openPanel })} /></div>
@@ -97,9 +98,15 @@ export function BrowserSettings({ call, value, change }: {
           <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
         </ChoiceSelect></label>
     </SettingsGroup>
-    <h3 className="browser-settings-heading">OMP browser and desktop</h3>
+    <h3 className="browser-settings-heading">Computer use</h3>
+    <SettingsGroup>
+      <div className="field settings-row"><span>Local desktop preview<small>Open Desktop in a chat’s side panel and choose a window or display. Add a screenshot to share a single frame in your message.</small></span></div>
+      {ryoku && <div className="field settings-row"><span>Ryoku desktop control<small>Choose a model for desktop and voice tasks and manage which commands agents can run.</small></span>
+        <Button variant="outline" size="sm" onClick={ryoku}>Ryoku settings</Button></div>}
+    </SettingsGroup>
+    <h3 className="browser-settings-heading">OMP tools</h3>
     <SettingsGroup title="Native tools">
-      {!native && <p className="field settings-row" role="status">Reading native tool settings…</p>}
+      {!native && <p className="field settings-row" role="status">{error ? "OMP tools are unavailable. You can still use the chat browser and local preview." : "Reading OMP tool settings…"}</p>}
       {headless && <div className="field settings-row"><label htmlFor="omp-headless">Browser tool<small>Allow OMP to open web pages outside Ryoni’s live viewer.</small></label>
         <Switch id="omp-headless" checked={headless.value === true} disabled={pending} onCheckedChange={next => void save({ op: "omp-setting-set", key: headless.key, value: next })} /></div>}
       <NativeOption setting={option("browser.headless")} label="Launch headless" disabled={pending} save={save} />
@@ -117,7 +124,6 @@ export function BrowserSettings({ call, value, change }: {
           {takeover.options?.map(option => <option key={option} value={option}>{({ fallback: "When background input fails", refuse: "Keep focus on my app",
             foreground: "Only in the focused app", always: "Always allow" } as Record<string, string>)[option] ?? option}</option>)}
         </ChoiceSelect></label>}
-      <div className="field settings-row"><span>Live desktop preview<small>Choose a window or display from the Desktop pane in chat.</small></span></div>
     </SettingsGroup>
     </>}
   </div>;

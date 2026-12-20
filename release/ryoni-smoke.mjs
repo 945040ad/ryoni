@@ -12,6 +12,7 @@ const home = await mkdtemp(join(tmpdir(), "ryoni-smoke-"));
 const project = join(home, "project");
 const engine = resolve(process.argv[2], "bin/ryoku-ryoni-engine");
 const env = { HOME: home, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", XDG_RUNTIME_DIR: home, DBUS_SESSION_BUS_ADDRESS: "unix:path=" + home + "/no-bus" };
+if (process.env.RYONI_CHROMIUM) env.RYONI_CHROMIUM = process.env.RYONI_CHROMIUM;
 function rpc(action) {
   return new Promise((done, fail) => {
     const child = execFile(engine, [action ? "rpc" : "stop"], { env, cwd: home, timeout: 30000 }, (error, output) => {
@@ -24,11 +25,19 @@ function rpc(action) {
 
 const requests = [];
 const server = createServer(async (req, res) => {
+  if (req.method === "GET") {
+    res.setHeader("content-type", "text/html");
+    return res.end(req.url === "/keyboard" ? `<!doctype html><title>Keyboard</title>
+      <input autofocus oninput="document.title=this.value" onfocus="document.title='Field'">
+      <button onfocus="document.title='Button'" onclick="document.title='Clicked'">Test</button>
+      <script>onkeydown=e=>{if(e.key==='Escape')document.title='Escaped'}</script>` : "");
+  }
   let body = "";
   for await (const chunk of req) body += chunk;
   const message = JSON.parse(body);
   requests.push(message);
-  const answer = message.tools.some(t => t.function.name === "task") ? "Review complete" : "Evidence from the reviewer";
+  const answer = JSON.stringify(message.messages).includes("Check the handoff") ? "QUESTION: Which document?"
+    : message.tools?.some(t => t.function.name === "task") ? "Review complete" : "Evidence from the reviewer";
   res.writeHead(200, { "content-type": "text/event-stream" });
   const reply = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({
     choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
@@ -88,6 +97,75 @@ try {
     const page = await rpc({ op: "omp-chat-subagents", chatId, agentId: agent.id });
     assert.match(JSON.stringify(page.ompSubagentMessages), /Evidence from the reviewer/);
   }
+  // A handed-off task has interactive tools, but it isn't a personal chat.
+  const botId = "reviewer", threadId = "private-chat", path = "MEMORY.md";
+  const note = "Prefer violet headings.";
+  const { workspace, revision } = await rpc({ op: "get" });
+  workspace.bots.push({ id: botId, name: "Scout", icon: "bot", purpose: "Review a draft", instructions: "", systemPrompt: "",
+    memory: "", memoryUse: "chat", permission: "read-only", capabilities: [], harness: "ryoni", provider: model.provider, model: model.id });
+  workspace.threads.push({ id: threadId, botId, title: "Home Chat", messages: [], draft: "", files: [] });
+  assert.ok(!(await rpc({ op: "update", workspace, revision })).conflict);
+  const { botFile } = await rpc({ op: "bot-file-read", botId, path });
+  assert.ok((await rpc({ op: "bot-document-save", botId, path, text: note, revision: botFile.revision })).botFile);
+  for (const op of ["draft", "send", "bot-queue"]) {
+    const over = { op, botId, threadId, action: "add", text: "x".repeat(24001) };
+    await assert.rejects(rpc(over), /24,?000/);
+  }
+  assert.equal((await rpc({ op: "get" })).workspace.threads.find(thread => thread.id === threadId).draft, "");
+  async function promptFor(action) {
+    const start = requests.length;
+    const { taskId } = await rpc(action);
+    for (let i = 0; i < 80; i++) {
+      const status = await rpc({ op: "get" });
+      const idle = taskId ? status.workspace.tasks.find(task => task.id === taskId)?.flow.stage === "ask" : !status.active.includes(threadId);
+      if (idle && requests.length > start) return JSON.stringify(requests[start].messages);
+      await wait(100);
+    }
+    throw new Error("No bot response for " + action.op);
+  }
+  assert.ok((await promptFor({ op: "send", text: "Hello", threadId, botId })).includes(note));
+  const handoff = { op: "task-create", botId, text: "Check the handoff" };
+  assert.ok(!(await promptFor(handoff)).includes(note), "direct chat notes reached a delegated task");
+  const updated = await rpc({ op: "get" });
+  updated.workspace.bots.find(bot => bot.id === botId).memoryUse = "all";
+  assert.ok(!(await rpc({ op: "update", workspace: updated.workspace, revision: updated.revision })).conflict);
+  assert.ok((await promptFor(handoff)).includes(note), "tasks opted in to notes should receive them");
+
+  if (env.RYONI_CHROMIUM) {
+    const scope = "omp-" + chatId;
+    const browser = (action, extra = {}) => rpc({ op: "visual-browser-action", scope, action, ...extra });
+    const key = text => browser("key", { text });
+    const expectTitle = async title => {
+      let seen;
+      for (let i = 0; i < 20; i++) {
+        const { visualBrowser } = await rpc({ op: "visual-browser-state", scope });
+        seen = visualBrowser.tabs.find(tab => tab.id === visualBrowser.active)?.title;
+        if (seen === title) return;
+        await wait(50);
+      }
+      assert.equal(seen, title);
+    };
+    try {
+      await browser("navigate", { url: "http://127.0.0.1:" + server.address().port + "/keyboard" });
+      await browser("click", { x: 24, y: 15 });
+      await expectTitle("Field");
+      await key("Tab");
+      await expectTitle("Button");
+      await key("Shift+Tab");
+      await expectTitle("Field");
+      await browser("type", { text: "A" });
+      await key(" ");
+      await browser("type", { text: "B" });
+      await expectTitle("A B");
+      await key("Tab");
+      await key(" ");
+      await expectTitle("Clicked");
+      await key("Escape");
+      await expectTitle("Escaped");
+    } finally { await browser("stop"); }
+    console.log("Browser keyboard navigation and activation passed.");
+  }
+
   // The Hub build expands its SDK once, even across parallel reviews. Wait
   // for engine shutdown before removing the disposable home to check cleanup.
   const sdkDirs = async () => (await readdir(join(home, ".local/state/ryoku/ryoni-engine"))).filter(f => f.startsWith(".sdk-"));
@@ -109,7 +187,7 @@ try {
     await assert.rejects(access(socket), "a replaced engine kept running");
     assert.equal((await rpc({ op: "harness-catalog", id: "ryoni" })).catalog.length > 0, true);
   } finally { await utimes(entry, atime, mtime); }
-  console.log("Packaged Ryoni passed the 4K context, approval, parallel review and replaced engine checks.");
+  console.log("Packaged Ryoni passed the 4K context, approval, parallel review, bot memory and replaced engine checks.");
 } finally {
   await rpc().catch(() => {});
   server.closeAllConnections();

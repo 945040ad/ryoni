@@ -33,6 +33,34 @@ async function profile(t: import("node:test").TestContext, runtime?: string) {
   return home;
 }
 
+test("bot and project prompts are private to the OMP process and cleaned up when it exits", async t => {
+  const home = await profile(t);
+  const record = join(home, "capture");
+  await writeFile(join(home, "omp"), `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const path = args[args.findIndex(arg => ["--system-prompt", "--append-system-prompt"].includes(arg)) + 1];
+const file = fs.existsSync(path);
+fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({
+  args, path, prompt: file && fs.readFileSync(path, "utf8"), mode: file && (fs.statSync(path).mode & 0o777),
+}));
+if (args.includes("--fail-start")) process.exit(1);
+console.log(JSON.stringify({type:"ready"}));
+process.stdin.resume();`, { mode: 0o700 });
+  const note = "Instructions\nMy private menu preference";
+  for (const flag of ["--system-prompt", "--append-system-prompt"]) {
+    const client = await openOmp(home, [flag, note]);
+    await client.close();
+    const saved = JSON.parse(await readFile(record, "utf8"));
+    assert.ok(!saved.args.join(" ").includes("private menu"));
+    assert.equal(saved.prompt, note);
+    assert.equal(saved.mode, 0o600);
+    assert.equal(existsSync(saved.path), false);
+  }
+  await assert.rejects(openOmp(home, ["--fail-start", "--system-prompt", note]));
+  assert.equal(existsSync(JSON.parse(await readFile(record, "utf8")).path), false);
+});
+
 const runtime = join(import.meta.dirname, "../../../out/runtime");
 test("bundled OMP lists Ollama Cloud on a fresh profile without storing a key", { skip: !existsSync(join(runtime, "omp")) }, async t => {
   const home = await profile(t, runtime);

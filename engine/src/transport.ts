@@ -11,6 +11,10 @@ export function streamVisualBrowser(scope: string) {
   return stream(`/visual-live/${scope}`);
 }
 
+export function streamComputer() {
+  return stream("/computer-live");
+}
+
 export function streamMachine(name: string) {
   return stream(`/machine-live/${name}`);
 }

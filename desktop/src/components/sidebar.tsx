@@ -1,11 +1,12 @@
 import {
   ChatsCircleIcon, FlagIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList,
-  SidebarSimpleIcon as PanelLeftClose, HardDrivesIcon, GearSixIcon as Settings, NotePencilIcon as SquarePen,
+  TreeStructureIcon, SidebarSimpleIcon as PanelLeftClose, HardDrivesIcon, GearSixIcon as Settings, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { contextDragging } from "../lib/context-drag";
 import { SidebarResizer } from "../lib/sidebar-frame";
+import { DesktopTaskAction } from "./computer-task";
 import { RailUpdate } from "./desktop-updates";
 import { BotSidebarGroup, type BotSidebarActions } from "./bot-sidebar-group";
 
@@ -48,6 +49,7 @@ export function ActivityRail({ activity, waiting, onSelect, onSettings, environm
           title={`SSH environment ${environment}`} tooltipSide="right" onClick={openEnvironments}>
           <HardDrivesIcon weight="duotone" /><span>SSH</span>
         </Button>}
+        <DesktopTaskAction />
         <RailUpdate />
         <Button className="rail-action" variant="ghost-muted" size="icon" aria-label="Settings" title="Settings" tooltipSide="right"
           onClick={onSettings}><Settings weight="fill" /><span>Settings</span></Button>
@@ -63,8 +65,9 @@ export function Sidebar({ actions, expanded, onClose, onNewThread }: {
     {expanded && <button className="nav-scrim" aria-label="Dismiss sidebar" onClick={onClose} />}
     <aside className="sidebar" data-expanded={expanded || undefined} aria-label="Bot conversations">
       <div className="sidebar-heading">
-        <h2>Bot conversations</h2>
+        <h2>Bot chats</h2>
         <div>
+          <Button variant="ghost-muted" size="compact" onClick={actions.openMap}><TreeStructureIcon /> Team map</Button>
           <Button variant="ghost-muted" size="icon-sm" aria-label="New conversation" title="Choose a bot for a new chat"
             onClick={onNewThread}><SquarePen /></Button>
           <Button className="close-nav" variant="ghost-muted" size="icon-sm" aria-label="Close sidebar" title="Close sidebar" aria-keyshortcuts="Control+B" onClick={onClose}><PanelLeftClose /></Button>

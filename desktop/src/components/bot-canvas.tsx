@@ -50,6 +50,7 @@ function readDesk(ws: Workspace, bot: Bot, active: string[], live: Record<string
 }
 
 interface Actions {
+  openThread: (id: string) => void;
   inspect: (id: string) => void; configure: (bot: Bot) => void; automate: (bot: Bot) => void; chat: (bot: Bot) => void; pause: (bot: Bot) => void; openTask: (task: Task) => void;
 }
 
@@ -81,7 +82,9 @@ function DeskCard({ desk, selected, dim, select, drop, call, actions, style }: {
       {job ? <button type="button" className="desk-job" {...lift(job)} onClick={() => actions.openTask(job)}>{job.title}</button>
         : approval && <span className="desk-job">{approval.origin.title}</span>}
       {approval ? <code>{askedFor(approval)}</code> : <p>{desk.live?.text ? plain(desk.live.text).slice(-160) : desk.line}</p>}
-      {desk.size === "ask" && <footer>{approval?.secret ? <Button size="compact" variant="outline" onClick={() => job ? actions.openTask(job) : actions.chat(bot)}>Answer</Button> : approval ? <>
+      {desk.size === "ask" && <footer>{approval?.action === "remember" || approval?.secret
+        ? <Button size="compact" variant="outline" onClick={() => job ? actions.openTask(job) : actions.openThread(approval.origin.id)}>
+          {approval.action === "remember" ? "Review note" : "Answer"}</Button> : approval ? <>
         <Button size="compact" variant="ghost-muted" disabled={pending} onClick={event => void answer(false, event)}>Deny</Button>
         <Button size="compact" variant="outline" disabled={pending} onClick={event => void answer(true, event)}>Allow once</Button></>
         : job && <Button size="compact" variant="outline" onClick={() => actions.openTask(job)}>Answer</Button>}</footer>}
@@ -233,7 +236,9 @@ export function BotCanvas({ workspace: ws, active, live, approvals, call, timers
           })}
         </section>;
       })}
-      {!teams.length && <div className="canvas-empty" style={{ left: 400, top: 0 }}><p>No bots yet. Describe a task and Controller hires the first one.</p></div>}
+      {!teams.length && <div className="canvas-empty" style={{ left: 400, top: 0 }}><strong>Build your team</strong>
+        <p>Choose a role or give Controller a task to find the right help.</p>
+        <Button size="sm" onClick={createWorker}><PlusIcon /> Create your first bot</Button></div>}
       {flights.map(flight => <div key={flight.id} className="canvas-flight" data-home={flight.home || undefined} aria-hidden="true"
         style={{ offsetPath: `path("${flight.path}")`, animationDuration: `${Math.round(Math.min(900, 380 + flight.length * .45))}ms` }} onAnimationEnd={() => setFlights(old => old.filter(row => row.id !== flight.id))}>{flight.title}</div>)}
     </div>

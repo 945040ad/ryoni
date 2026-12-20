@@ -1,4 +1,4 @@
-import { ArrowSquareOutIcon, CameraIcon, CheckCircleIcon, CopyIcon, CursorClickIcon, DotsThreeIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CameraIcon, CheckCircleIcon, CopyIcon, CursorClickIcon, DotsThreeIcon, KeyboardIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { DropdownMenu as Menu } from "radix-ui";
 import "./thread-menu.css";
@@ -42,7 +42,7 @@ async function captureFile(frame: string, selection?: Pick) {
   return new File([blob], selection ? "Annotation.png" : "Screenshot.png", { type: blob.type });
 }
 
-export function useBrowserCapture(scope: string, state: VisualBrowserState | undefined, attach?: AttachCapture) {
+export function useBrowserCapture(scope: string, state: VisualBrowserState | undefined, attach?: AttachCapture, sendKey?: (key: string) => void) {
   const [picking, setPicking] = useState(false);
   const [hover, setHover] = useState<BrowserElement>();
   const [selection, setSelection] = useState<Pick>();
@@ -89,10 +89,13 @@ export function useBrowserCapture(scope: string, state: VisualBrowserState | und
   }
   async function add(frame: string, pick?: Pick) {
     if (!attach || busy) return;
+    const token = request.current;
     setBusy(true); setError("");
     try {
       const file = await captureFile(frame, pick);
+      if (request.current !== token) return;
       const ok = await attach(file, pick ? comment.trim() : undefined, pick && JSON.stringify(pick.element));
+      if (request.current !== token) return;
       if (ok) { clear(); setSaved(undefined); setHint("Attached to message"); }
       else setError("Make room for an image in the message first.");
     } catch { setError("Could not attach the screenshot."); }
@@ -150,6 +153,12 @@ export function useBrowserCapture(scope: string, state: VisualBrowserState | und
         <Menu.Item disabled={!attach || !state?.frame} onSelect={() => state?.frame && void add(state.frame)}>
           <CameraIcon size={14} />Attach screenshot
         </Menu.Item>
+        {sendKey && !picking && state?.frame && <>
+          <Menu.Separator />
+          {["Tab", "Shift+Tab", "Escape", "Space"].map(key => <Menu.Item key={key} onSelect={() => sendKey(key === "Space" ? " " : key)}>
+            <KeyboardIcon size={14} />Send {key}
+          </Menu.Item>)}
+        </>}
       </Menu.Content></Menu.Portal>
     </Menu.Root>
   </div>;
@@ -181,5 +190,9 @@ export function useBrowserCapture(scope: string, state: VisualBrowserState | und
     {error && <p role="alert" className="visual-error">{error}</p>}
     {!saved && hint && <span className="capture-hint" role="status">{hint}</span>}
   </>;
-  return { picking, frame: selection?.frame, toolbar, overlay, feedback };
+  const attachView = attach && <Button type="button" size="compact" variant="outline" disabled={picking || busy || !state?.frame}
+    aria-label="Attach browser screenshot to draft" title="Add a screenshot to your message" onClick={() => state?.frame && void add(state.frame)}>
+    <CameraIcon /><span>Add to chat</span>
+  </Button>;
+  return { picking, frame: selection?.frame, toolbar, overlay, feedback, attachView };
 }

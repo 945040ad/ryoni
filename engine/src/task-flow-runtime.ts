@@ -88,7 +88,11 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
         case "task-assign": await save(ws => flow.assignFlow(ws, request.taskId, request.botId)); break;
         case "task-seen": await save(ws => {
           const task = ws.tasks.find(row => row.id === request.taskId);
-          return task?.flow?.fresh ? { ...ws, tasks: ws.tasks.map(row => row === task ? { ...row, flow: { ...row.flow!, fresh: undefined } } : row) } : undefined;
+          if (!task?.flow) return;
+          const hide = request.hideFromChat && task.flow.sourceChat && task.flow.stage === "done";
+          if (!task.flow.fresh && !hide) return;
+          const updated = { ...task, flow: { ...task.flow, fresh: undefined, ...(hide && { hiddenFromChat: true }) } };
+          return { ...ws, tasks: ws.tasks.map(row => row === task ? updated : row) };
         }); break;
         case "task-stop": case "task-delete": {
           for (const task of read().tasks) if (task.id === request.taskId || task.flow?.parentId === request.taskId) {

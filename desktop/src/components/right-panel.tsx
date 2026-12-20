@@ -4,7 +4,7 @@ import {
   PictureInPictureIcon, PlusIcon, TerminalWindowIcon, UsersIcon, XIcon, type Icon,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { closedPanel, closeTab, moveTab, panelTab, readPanels, replaceTab, showTab, type PanelKind, type PanelState, type PanelTab } from "../lib/panel-state";
 import { environmentStorageKey } from "../ssh-environment-api";
 import { Button } from "../ui/button";
@@ -107,8 +107,9 @@ function Launcher({ choices, launch }: { choices: PanelChoice[]; launch: (kind: 
   </div>;
 }
 
-export function RightPanel({ panel, choices, launch = panel.show, title, render, closed }: {
-  panel: RightPanelControls; choices: PanelChoice[]; launch?: (kind: PanelKind) => void;
+export function RightPanel({ panel, choices, launch = panel.show, title, render, closed, waiting, onDockChange }: {
+  onDockChange?: (docked: boolean) => void;
+  panel: RightPanelControls; choices: PanelChoice[]; waiting?: boolean; launch?: (kind: PanelKind) => void;
   title?: (tab: PanelTab) => string | undefined; closed?: (tab: PanelTab) => void;
   render: (tab: PanelTab, view: { mini: boolean; resizing: boolean; active: boolean }) => ReactNode;
 }) {
@@ -119,6 +120,11 @@ export function RightPanel({ panel, choices, launch = panel.show, title, render,
   const dragged = useRef("");
   const mini = floating.active && tab?.kind === "browser";
   const expanded = !!state.maximized && !mini;
+  useLayoutEffect(() => {
+    if (mini || !onDockChange) return;
+    onDockChange(true);
+    return () => onDockChange(false);
+  }, [mini, onDockChange]);
   const active = tab?.id;
   useEffect(() => { strip.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active]);
   function close(item: PanelTab) {
@@ -171,6 +177,9 @@ export function RightPanel({ panel, choices, launch = panel.show, title, render,
           onClick={() => panel.toggle(false)}><XIcon /></Button>
       </div>
     </header>
+    {waiting && !mini && <button type="button" className="panel-review" onClick={() => panel.toggle(false)}>
+      Back to chat · Review request
+    </button>}
     {mini && <div className="floating-resize" aria-label="Resize floating browser" {...floating.resize} />}
     {!tab && <Launcher choices={choices} launch={launch} />}
     {kept.map(item => <div className="visual-panel-content" role="tabpanel" key={item.id} data-kind={item.kind} hidden={item.id !== active}

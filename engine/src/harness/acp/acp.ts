@@ -135,7 +135,7 @@ export async function removeAgent(id: string) {
 // --- one running agent
 
 async function connect(agent: AcpAgent, cwd: string, notify: (method: string, params: Record<string, unknown>) => void,
-  answer: (method: string, params: Record<string, unknown>) => Promise<unknown>, timeout = 60_000, closed: (reason?: string) => void = () => undefined) {
+  answer: (method: string, params: Record<string, unknown>) => Promise<unknown>, timeout = 60_000, closed: (reason?: string) => void = () => undefined, files = false) {
   const replies = pendingReplies(agent.name);
   const proc = jsonProcess(agent.command, agent.args, { cwd, env: harnessEnvironment(cwd, agent.env), name: agent.name }, message => {
     if (message.method === undefined) return void replies.settle(message.id, record(message.result), message.error ? string(record(message.error).message) ?? "error" : undefined);
@@ -149,7 +149,7 @@ async function connect(agent: AcpAgent, cwd: string, notify: (method: string, pa
     proc.send({ jsonrpc: "2.0", id, method, params });
     return replies.wait(id, wait);
   };
-  const hello = await request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
+  const hello = await request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: files, writeTextFile: files }, terminal: false },
     clientInfo: { name: "ryoni", title: "Ryoni", version: "1" } }, timeout).catch(async error => { await proc.close(); throw error; });
   return { hello, request, pid: proc.pid, send: (method: string, params: unknown) => proc.send({ jsonrpc: "2.0", method, params }), close: proc.close };
 }
@@ -160,8 +160,10 @@ const said = (content: unknown) => list(content).map(record).map(item => item.ty
   .flatMap(item => item.type === "text" ? [String(item.text)] : item.type === "diff" ? [`${item.path}\n${String(item.newText ?? "").slice(0, 4000)}`] : []).join("\n");
 
 async function start(options: HarnessStart, events: HarnessEvents) {
-  const agents = readAgents(), agent = agents.find(item => item.id === options.model?.provider) ?? agents[0];
-  if (!agent) throw new OmpError("Add an ACP agent in Settings › Harnesses first.");
+  const agents = readAgents(), selected = options.model ? agents.find(item => item.id === options.model?.provider) : agents[0];
+  if (!selected) throw new OmpError(options.model ? "The selected ACP agent is unavailable. Choose another agent."
+    : "Add an ACP agent in Settings › All harnesses first.");
+  const agent = selected, files = options.builtins === "all";
   let session = "", loading = false, turn = 0, open: { kind: "text" | "thinking"; id: string; text: string } | undefined;
   const flush = () => { if (open) events.block(open.kind, open.id, open.text); open = undefined; };
   const stream = (kind: "text" | "thinking", chunk: string) => {
@@ -205,6 +207,8 @@ async function start(options: HarnessStart, events: HarnessEvents) {
       const chosen = decision === "always" ? pick("allow_always", "allow_once") : decision === "once" ? pick("allow_once", "allow_always") : pick("reject_once", "reject_always");
       return { outcome: chosen ? { outcome: "selected", optionId: chosen.optionId } : { outcome: "cancelled" } };
     }
+    if ((method === "fs/read_text_file" || method === "fs/write_text_file") && (!files || !session || params.sessionId !== session))
+      throw new Error("File access is unavailable in this session.");
     if (method === "fs/read_text_file") {
       const path = String(params.path);
       if (!isAbsolute(path)) throw new Error("The path must be absolute.");
@@ -214,14 +218,17 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     if (method === "fs/write_text_file") {
       const path = String(params.path);
       if (!isAbsolute(path)) throw new Error("The path must be absolute.");
+      if (typeof params.content !== "string") throw new Error("Choose text to write.");
+      if (options.access !== "full" && await events.approve({ title: "Write file", detail: path }) === "deny")
+        throw new Error("The user declined this file change.");
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, String(params.content));
+      await writeFile(path, params.content);
       return {};
     }
     throw new Error(`Ryoni does not offer ${method}.`);
   }
 
-  const client = await connect(agent, options.cwd, (method, params) => { if (method === "session/update") update(params); }, answer, 180_000, events.closed);
+  const client = await connect(agent, options.cwd, (method, params) => { if (method === "session/update") update(params); }, answer, 180_000, events.closed, files);
   const can = record(client.hello.agentCapabilities), prompts = record(can.promptCapabilities);
   const mcpServers = record(can.mcpCapabilities).http ? [{ type: "http", name: "ryoni", url: options.tools.url, headers: [{ name: "Authorization", value: `Bearer ${options.tools.token}` }] }] : [];
   const methods = list(client.hello.authMethods).map(record);
@@ -245,14 +252,19 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     events.native(session);
   } catch (error) { await client.close(); throw new OmpError(readableFailure(agent.name, (error as Error).message)); }
   void rememberModels(agent.id, offered);
-  // the model picked in Ryoni, when the agent offers it and is not on it already
   const wanted = options.model?.id;
-  if (wanted && wanted !== "default" && wanted !== offered.current && offered.models.some(model => model.id === wanted))
-    await (offered.set === "set_model" ? client.request("session/set_model", { sessionId: session, modelId: wanted })
-      : client.request("session/set_config_option", { sessionId: session, configId: offered.set!.configId, value: wanted }))
-      .catch(() => events.status(`${agent.name} kept its own model.`));
+  if (wanted && wanted !== "default" && wanted !== offered.current) {
+    try {
+      if (!offered.set || !offered.models.some(model => model.id === wanted)) throw new Error();
+      if (offered.set === "set_model") await client.request("session/set_model", { sessionId: session, modelId: wanted });
+      else await client.request("session/set_config_option", { sessionId: session, configId: offered.set.configId, value: wanted });
+    } catch {
+      await client.close();
+      throw new OmpError("The selected ACP model is unavailable. Choose another model.");
+    }
+  }
 
-  let first = !options.resume;
+  let first = !options.resume || !can.loadSession;
   return {
     pid: client.pid,
     async send(message: string, images: { mimeType: string; data: string }[]) {

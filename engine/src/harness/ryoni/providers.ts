@@ -323,7 +323,7 @@ export const connectedProviders = (): string[] => [...new Set([...poolConfigured
 export async function selectedModel(choice?: Choice, effort?: string) {
   const config = readProviders();
   const provider = connectedProviders().find(id => id === choice?.provider) as RyoniProvider | undefined;
-  if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Harnesses › Ryoni and choose a model.");
+  if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Providers and choose a model.");
   const modelRuntime = await runtime(config);
   const model = modelRuntime.getModel(provider, choice.id);
   if (!model) throw new OmpError("Choose an available model for Ryoni.");

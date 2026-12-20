@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon, FilmStripIcon, ImageIcon } from "@phosphor-icons/react";
-import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isChatImageMimeType, maxChatImageBytes, maxChatImages, videoExtension, videoUri, type ChatImageRef } from "../chat-images-api";
 import { Overlay } from "../ui/overlay";
 import type { ComposerInputHandle, ImageInsertion } from "./chat-composer-input";
@@ -77,6 +77,11 @@ export function useChatImages(threadId: string, input: RefObject<ComposerInputHa
   const [drafts, setDrafts] = useState<Record<string, DraftImage[]>>({});
   const [loading, setLoading] = useState<Record<string, number>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const active = useRef(threadId);
+  useLayoutEffect(() => {
+    active.current = threadId;
+    return () => { active.current = ""; };
+  }, [threadId]);
   const pending = loading[threadId] ?? 0;
   const images = drafts[threadId] ?? noImages;
   const slots = useRef(new Map<string, number>());
@@ -114,14 +119,15 @@ export function useChatImages(threadId: string, input: RefObject<ComposerInputHa
 
   async function attach(image: File, comment?: string, annotation?: string) {
     const editor = input.current;
-    if (!editor || pending || images.length >= maxChatImages || !threadId) return false;
+    if (!editor || pending || images.length >= maxChatImages || !threadId || active.current !== threadId) return false;
     let attached = false;
     const insert = editor.captureImages();
     await add([image], prepared => {
+      if (active.current !== threadId) { insert([]); return; }
       insert(prepared.map(item => ({ ...item, annotation })));
       attached = !!prepared.length;
     });
-    if (attached && input.current === editor) {
+    if (attached && active.current === threadId && input.current === editor) {
       if (comment) editor.captureText()(comment);
       editor.focus();
     }

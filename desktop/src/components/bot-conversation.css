@@ -1,22 +1,26 @@
-.bot-conversation .reading-thread, .bot-conversation .composer-footer {
-  width: min(100%, 844px);
-  padding-inline: clamp(14px, 4%, 23px);
-}
-.bot-conversation .reading-thread { gap: 14px; }
-.bot-conversation .bot-message { gap: 9px; }
-.bot-conversation .bot-message > .bot-portrait { --portrait-size: 28px; margin-inline-start: -2px; }
-.bot-conversation .message-body { flex: 1; min-width: 0; max-width: 71ch; }
-.bot-conversation .message-meta { min-height: 18px; align-content: center; margin-bottom: 3px; }
-.bot-conversation .message-meta strong { font-size: 13px; }
-.bot-conversation .message-content, .bot-conversation .user-bubble p { font-size: 14px; line-height: 1.58; }
-.bot-conversation .user-bubble { padding: 7px 10px; }
+.bot-conversation .bot-message { gap: 11px; }
+.bot-conversation .bot-message[data-reply-target] .message-body { box-shadow: -5px 0 var(--paper), -7px 0 var(--signal); }
+.bot-conversation .reply-meta [aria-pressed=true] { color: var(--signal); }
+.spoken-replies { display: flex; align-items: center; gap: 7px; padding: 5px 7px 7px; font-size: 12px; color: var(--muted); }
+.spoken-replies > svg { flex: none; color: var(--signal); }
+.spoken-replies > span { flex: 1; }
+.bot-conversation .bot-message > .bot-portrait { --portrait-size: 34px; margin-inline-start: -2px; }
+.bot-conversation .message-meta { min-height: 21px; align-items: center; margin-bottom: 5px; overflow-wrap: anywhere; }
+.bot-conversation .message-meta strong { font-size: 14px; }
+.bot-conversation .message-meta small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42%; }
 .bot-conversation .message-task { gap: 6px; padding: 3px 6px; border-radius: var(--control-radius); background: var(--surface); }
 .bot-conversation .message-task .text-link { font-size: 12px; }
 .bot-conversation .message-event[data-failed] > svg { color: var(--danger); }
 .bot-conversation .bot-chat-intro { padding-top: 12px; }
-.bot-conversation .bot-chat-intro > .bot-portrait { --portrait-size: 72px; }
-.bot-conversation .bot-chat-intro > h2 { margin-block: 5px 3px; }
-.bot-conversation .bot-chat-intro > p { max-width: 48ch; margin: 0 auto 9px; font-size: 13px; }
+.bot-conversation .bot-chat-intro > .bot-portrait { --portrait-size: 108px; isolation: isolate; }
+.bot-chat-intro > .bot-portrait::before {
+  content: ""; position: absolute; inset: -48%; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 12%, transparent), transparent 70%);
+}
+.bot-starter-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px auto 12px; }
+.bot-chat-intro h2, .bot-chat-intro p { overflow-wrap: anywhere; }
+.bot-conversation .bot-chat-intro > h2 { margin-block: 7px 5px; font-size: 25px; }
+.bot-conversation .bot-chat-intro > p { max-width: 48ch; margin: 0 auto 9px; font-size: 15px; line-height: 1.5; text-wrap: balance; }
 .bot-reply-pending-copy { display: flex; align-items: center; gap: 3px; min-height: 19px; color: var(--muted); font-size: 12px; }
 .bot-reply-pending-copy > span { margin-inline-end: 3px; }
 .bot-reply-pending-copy > i { width: 3px; height: 3px; border-radius: 50%; background: var(--signal-quiet); }
@@ -32,3 +36,12 @@
 .bot-queue li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px 0 10px; border-radius: 10px; background: var(--hover); color: var(--muted); font-size: 13px; }
 .bot-queue li > svg { flex: none; }
 .bot-queue li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+
+.remember-note { display: grid; min-width: 0; gap: 12px; }
+.remember-owner { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; font-size: 16px; }
+.remember-owner .bot-portrait { --portrait-size: 44px; }
+.remember-note p, .remember-note small, .remember-note details { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.remember-note small { font-size: 12px; margin-top: -7px; }
+.remember-note summary { cursor: pointer; }
+.remember-note pre { max-height: 20vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; background: var(--surface); padding: 12px; border-radius: var(--control-radius); }
+.remember-note :is([data-warning], [role=alert]) { font-size: 13px; color: var(--danger); }

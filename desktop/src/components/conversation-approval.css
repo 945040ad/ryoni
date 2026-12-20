@@ -6,6 +6,10 @@
 .conversation-approval small { color: var(--muted); font-size: 12px; }
 .conversation-approval-body { display: grid; gap: 3px; padding: 4px 14px 8px; min-width: 0; overflow-wrap: anywhere; }
 .conversation-approval-detail { color: var(--ink); white-space: pre-wrap; max-height: min(156px, 26vh); overflow: auto; padding: 8px 10px; margin-top: 4px; border-radius: 8px; background: var(--raised); font: 12px/1.5 var(--font-mono, monospace); }
+.memory-waiting { width: auto; max-width: min(430px, calc(100% - 30px)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 8px 12px; }
+.memory-waiting :is(header, footer) { padding: 0; min-width: 0; overflow-wrap: anywhere; }
+.memory-waiting footer { margin-inline-start: auto; }
+.memory-suggestion { field-sizing: content; resize: vertical; width: 100%; min-height: 42px; border: 1px solid var(--edge); color: var(--ink); padding: 8px 10px; margin-block: 4px; background: var(--raised); line-height: 1.55; font-size: 14px; border-radius: var(--control-radius); overflow-y: auto; max-height: min(180px, 24vh); }
 .conversation-approval > footer { display: flex; justify-content: flex-end; gap: 6px; padding: 2px 10px 10px; }
 .conversation-approval[data-tool] { width: min(415px, calc(100% - 30px)); grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100% - 60px); }
 .conversation-approval[data-tool] .conversation-approval-body { overflow-y: auto; }
@@ -24,3 +28,20 @@
 .secret-input:focus-within { border-color: var(--focus); outline: 1px solid var(--focus); }
 .secret-input input { flex: 1; min-width: 0; height: 100%; background: none; outline: none; color: var(--ink); font: 13px var(--font-mono); }
 .secret-input input::placeholder { color: var(--subtle); }
+.tool-request { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.tool-request > div { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 7px 10px; background: var(--raised); border-radius: var(--control-radius); }
+.tool-request > div > span { flex: none; color: var(--muted); }
+.tool-request :is(code, pre) { margin: 0; min-width: 0; max-height: 18vh; overflow: auto; font: 12px/1.5 var(--font-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; }
+.tool-request details { min-width: 0; }
+.tool-request summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.tool-request summary:hover { color: var(--ink); }
+.tool-request pre { margin-top: 4px; }
+.tool-change { min-width: 0; border: 1px solid var(--edge); border-radius: var(--control-radius); overflow: hidden; }
+.tool-change > div { display: flex; align-items: start; gap: 10px; padding: 4px 10px; background: color-mix(in srgb, var(--change) 10%, transparent); }
+.tool-change [data-kind=remove] { --change: var(--danger); }
+.tool-change [data-kind=add] { --change: var(--success); }
+.tool-change span { flex: none; width: 1ch; color: var(--change); font: 600 13px/18px monospace; user-select: none; }
+.tool-change em { color: var(--muted); }
+.tool-change code { max-height: none; tab-size: 4; }
+.omp-dialog .tool-request:has(.tool-change) { max-height: min(32vh, 340px); overflow-y: auto; }
+.omp-dialog .tool-request:has(.tool-change) > div { position: sticky; top: 0; }

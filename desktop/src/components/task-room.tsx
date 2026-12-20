@@ -1,5 +1,7 @@
 import { ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChatTeardropTextIcon, CheckIcon, SquareIcon, TrashIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRecoverableDraft } from "../chat-recovery";
+import { parseRyoniChatLink } from "../chat-links-api";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { taskHolder, taskLine } from "../lib/task-view";
@@ -34,7 +36,8 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
   workspace: Workspace; task: Task; live: Record<string, TaskLive>; approvals: ConversationApproval[]; call: EngineCall; close: () => void;
   select: (id: string) => void; openThread: (id: string) => void; openGoal: (id: string) => void; approved: (approval: ConversationApproval) => void; remove: (task: FlowTask) => void;
 }) {
-  const [text, setText] = useState("");
+  const draft = useRecoverableDraft("task-" + task.id, "");
+  const text = draft.value;
   const [pending, setPending] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -105,12 +108,13 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
     </Fragment>;
   }
 
+  const source = flow.sourceChat && parseRyoniChatLink(flow.sourceChat);
   const hint = stage === "ask" ? failed ? "Say what to change, or try again" : `Answer ${bot(flow.log.at(-1)?.botId)?.name ?? "the question"}`
     : stage === "done" ? "Ask for a change" : "Add a note and carry on";
   async function send() {
     if (!text.trim() || pending) return;
     follow.current = true;
-    if (await act({ op: "task-answer", taskId: task.id, text })) setText("");
+    if (await act({ op: "task-answer", taskId: task.id, text })) draft.clear(text);
   }
 
   return <ShownContext value={shownIn}><section className="task-room" aria-label={task.title}>
@@ -123,6 +127,8 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
       {flow.project && <span title={flow.project}>{flow.project.split("/").at(-1)}</span>}
     </>, <>
       {(stage === "ask" || stage === "held") && <Button size="compact" variant="ghost-muted" disabled={pending} onClick={() => void act({ op: "task-done", taskId: task.id })}><CheckIcon /> Mark done</Button>}
+      {source && <Button size="compact" variant="outline" aria-label="Return to source chat" title="Return to source chat"
+        onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: source }))}><ArrowLeftIcon />Source chat</Button>}
       {task.threadId && <Button size="icon-sm" variant="ghost-muted" aria-label="Open the whole conversation" title="Open the whole conversation" onClick={() => openThread(task.threadId!)}><ChatTeardropTextIcon /></Button>}
       <Button size="icon-sm" variant="ghost-muted" aria-label="Delete task" title="Delete task" onClick={() => remove({ ...task, flow })}><TrashIcon /></Button>
     </>)}
@@ -142,7 +148,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
         <Elapsed since={now?.startedAt ?? task.running?.at} />
         <Button size="compact" variant="outline" disabled={pending} onClick={() => void act({ op: "task-stop", taskId: task.id })}><SquareIcon weight="fill" /> Stop</Button>
       </div> : <form className="task-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-        <textarea rows={1} aria-label={hint} placeholder={hint} value={text} maxLength={12_000} onChange={event => setText(event.target.value)}
+        <textarea rows={1} aria-label={hint} placeholder={hint} value={text} disabled={pending} maxLength={12_000} onChange={event => draft.edit(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
         {(stage === "held" || failed) && !text.trim() && <Button size="compact" variant="outline" disabled={pending} onClick={() => void act({ op: "task-resume", taskId: task.id })}>{failed ? "Try again" : "Start"}</Button>}
         <Button type="submit" size="icon-sm-pill" aria-label="Send" title="Send" disabled={pending || !text.trim()}><ArrowUpIcon weight="bold" /></Button>

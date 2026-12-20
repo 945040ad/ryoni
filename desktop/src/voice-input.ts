@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { SpeechProfile } from "./model";
 import type { VoiceOptions } from "../electron/voice.mjs";
 import type { CloudVoiceProvider } from "../electron/cloud-voice.mjs";
 import { removeSpeechFillerWords } from "./speech-filler-words";
 import { applyVoiceDictionary } from "./voice-project-dictionary";
 
-export type VoicePreferences = Omit<VoiceOptions, "environmentId" | "cloudModel"> & {
+export type VoicePreferences = Omit<VoiceOptions, "environmentId" | "cloudModel"> & Partial<SpeechProfile> & {
   enabled: boolean; microphone?: string; shortcut: "toggle" | "hold"; dictionary?: string; removeFillers?: boolean;
   cloudModels?: Partial<Record<CloudVoiceProvider, string>>;
 };

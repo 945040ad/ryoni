@@ -66,3 +66,7 @@
 .omp-dialog-choice input { flex: none; align-self: center; accent-color: var(--action); }
 .omp-dialog-choice:has(:disabled) { color: var(--subtle); cursor: default; }
 .omp-dialog-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.omp-dialog-options[data-tool] { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; overflow: visible; max-height: none; }
+.omp-dialog-options[data-tool] .omp-dialog-option { flex-shrink: 1; min-width: 0; font-size: 12px; justify-content: center; padding-inline: 8px; }
+.omp-dialog-options[data-tool] .omp-dialog-option:last-child { margin-inline-start: auto; }
+.omp-dialog:has([data-tool]) form:empty { display: none; }

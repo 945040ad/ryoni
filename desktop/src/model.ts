@@ -9,6 +9,8 @@ import type { HarnessId } from "./harness/harness-api";
 import type { TaskFlow } from "./task-flow-api";
 import type { RyokuPreferences } from "./ryoku-native-api";
 
+export const chatMessageLimit = 24_000;
+
 export const icons = ["bot", "disk", "memory", "radar", "focus", "shield", "terminal", "wrench", "network", "book", "flame", "compass"] as const;
 export type IconName = typeof icons[number];
 /** Without a harness it is OMP's. Provider "auto" follows the default, whichever harness that uses. */
@@ -36,7 +38,13 @@ export type Capability = keyof typeof capabilityLabels;
 export const permissionLabels = { "read-only": "Read-only tools", ask: "Ask for approval", full: "Full access" } as const;
 export type Permission = keyof typeof permissionLabels;
 export type ProjectChatAccess = Exclude<Permission, "read-only">;
+export interface ChatReading {
+  size?: "compact" | "standard" | "large";
+  activity?: "summary" | "expanded" | "quiet";
+  wrapCode?: boolean;
+}
 export interface Preferences {
+  reading?: ChatReading;
   sharedModel: ModelSelection;
   knowledge: Record<keyof typeof knowledgeSources, boolean>;
   ompAutoSettleDays?: number | null;
@@ -59,7 +67,14 @@ export const doctorBotId = "doctor";
 // Earlier versions stored read-only on Controller but prompted for every management action.
 export const botAccess = (bot: Bot) => bot.id === controllerBotId && bot.permission === "read-only" ? "ask" : bot.permission;
 
+export interface SpeechProfile {
+  speakerLanguage: string;
+  speakerSpeed: number;
+  speakerVoice: "standard" | "f3" | "m3";
+}
+
 export interface Bot extends ModelSelection {
+  voice?: SpeechProfile;
   id: string;
   name: string;
   jobTitle?: string;
@@ -69,6 +84,7 @@ export interface Bot extends ModelSelection {
   instructions: string;
   systemPrompt: string;
   memory: string;
+  memoryUse?: "all" | "chat" | "off";
   permission: Permission;
   capabilities: Capability[];
   /** Holds scheduled, manual and team work. Its chats still answer. */
@@ -93,6 +109,8 @@ export interface Message {
   approvalId?: string;
   workerIds?: string[];
   preview?: boolean;
+  /** A link in this bot's library. Never used as prompt context. */
+  bookmarked?: boolean;
   source?: "agent" | "connector";
   model?: { provider: string; id: string };
   tool?: "storage-review";
@@ -206,8 +224,18 @@ export function newBot(): Bot {
   return {
     id: crypto.randomUUID(), name: "", purpose: "", icon: "bot",
     instructions: "", systemPrompt: "", memory: "", capabilities: ["system", "knowledge"],
-    ...sharedModel, permission: "read-only",
+    ...sharedModel, permission: "read-only", memoryUse: "chat",
   };
+}
+
+export function titleFromPrompt(text: string) {
+  const line = text.trim().split("\n", 1)[0].replace(/\s+/g, " ");
+  if (line.length <= 56) return line;
+  const sentence = /^.{12,55}?[.?!](?=\s)/u.exec(line);
+  if (sentence) return sentence[0];
+  const start = Array.from(line.slice(0, 112)).slice(0, 55).join("");
+  const word = start.lastIndexOf(" ");
+  return (word >= 32 ? start.slice(0, word) : start) + "…";
 }
 
 export function newThread(botId: string): Thread {

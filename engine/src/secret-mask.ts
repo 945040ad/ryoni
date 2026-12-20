@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 
+export const secretLike = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|sk-[\w-]{12,}|gh[pousr]_\w{12,}|github_pat_\w{12,}|AKIA[A-Z0-9]{16}|-----BEGIN/i;
 const mask = "••••••";
 // Only in memory, for as long as this engine runs. Nothing on disk says what to look for.
 let handedOut: string[] = [];

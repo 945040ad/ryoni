@@ -1,5 +1,6 @@
 import { About, OmpRuntime } from "./release-settings";
-import { ChatTeardropTextIcon, FlowArrowIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
+import { ChatSettings } from "./chat-settings";
+import { ChatsCircleIcon, ChatTeardropTextIcon, FlowArrowIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
 import {
   BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, KeyIcon as KeyRound, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
   PlayIcon, StackIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
@@ -37,42 +38,43 @@ const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module =
 const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: module.ModelPool })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
-// Ryoni's own pages first, what every harness uses next, then the other harnesses with OMP's pages.
 const sections: SettingsDestination[] = [
-  { id: "general", label: "General", icon: SlidersHorizontal, heading: "Appearance",
-    keywords: "theme dark light color mode chat threads settle inactivity daemon background startup autostart notifications sound" },
-  { id: "voice", label: "Voice", icon: MicrophoneIcon, keywords: "microphone dictation speech to text transcription translation project dictionary vocabulary" },
-  { id: "environments", label: "Environments", icon: HardDrivesIcon, keywords: "remote SSH devices servers workspaces host port identity" },
-  { id: "providers", label: "Providers", icon: FlowArrowIcon, group: "Ryoni", heading: "Ryoni providers",
+  { id: "general", label: "General", icon: SlidersHorizontal, group: "Preferences", heading: "General",
+    keywords: "theme dark light color mode daemon background startup autostart notifications sound" },
+  { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Preferences", heading: "Chat appearance",
+    description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity" },
+  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Preferences", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary" },
+  { id: "providers", label: "Providers", icon: FlowArrowIcon, group: "Models & accounts", heading: "Ryoni providers",
     keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
-    description: "Only Ryoni uses these: one model with every provider behind it. Claude Code, Codex, OpenCode and the other harnesses sign in on their own, under Harnesses." },
-  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Ryoni",
-    description: "Ask about selected text without leaving the app you’re using.",
-    keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
-  { id: "prowl", label: "Prowl", icon: ScanSearch, group: "Ryoni", heading: "Prowl",
-    keywords: "code intelligence index context savings projects structural search semantics local models tokens docs memory terminal install" },
-  { id: "skills", label: "Skills", icon: Puzzle, group: "Shared by all", keywords: "skill management installed excluded project user skill.md ponytail debug review",
-    description: "Skills in your profile work in every harness." },
-  { id: "memory", label: "Memory", icon: Brain, group: "Shared by all", heading: "Shared notes",
-    description: "Every harness reads these when a chat starts, and adds to them when you ask it to remember something.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
-  { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Shared by all", keywords: "apps plugins MCP tools integrations permissions bot grants" },
-  { id: "vault", label: "Agent Vault", icon: VaultIcon, group: "Shared by all", keywords: "security secrets keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
-  { id: "browser", label: "Browser", icon: BrowserIcon, group: "Shared by all", keywords: "desktop computer screen sharing viewport automation headless" },
-  { id: "harnesses", label: "All harnesses", icon: StackIcon, group: "Harnesses", heading: "Harnesses",
+    description: "Connect a local server, API key or subscription to Ryoni. Manage sign-in for other agents in All harnesses." },
+  { id: "harnesses", label: "All harnesses", icon: StackIcon, group: "Models & accounts", heading: "Harnesses",
     keywords: "Ryoni OMP Claude Code Codex OpenCode Pi little-coder ACP agent client protocol Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
     description: "Ryoni runs your chats. Other agents can take a chat too, each with its own sign-in, and share your notes, skills and connectors." },
-  { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "Harnesses",
+  { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "Models & accounts",
     keywords: "agent credentials connections authentication providers model subscription API key Ollama OpenAI ChatGPT Anthropic Claude Google Gemini OpenRouter Copilot",
     description: "The providers OMP signs in to. Ryoni keeps its own in Providers." },
-  { id: "omp", label: "OMP settings", icon: Terminal, group: "Harnesses", description: "OMP’s version, updates, and everything OMP itself can be set to.",
+  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop & tools",
+    description: "Ask about selected text without leaving the app you’re using.",
+    keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
+  { id: "browser", label: "Browser & desktop", heading: "Browser and computer use", icon: BrowserIcon, group: "Desktop & tools", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless" },
+  { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop & tools",
+    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness" },
+  { id: "environments", label: "Environments", icon: HardDrivesIcon, group: "Desktop & tools", keywords: "remote SSH devices servers workspaces host port identity" },
+  { id: "memory", label: "Memory", icon: Brain, group: "Agent context", heading: "Shared notes",
+    description: "Project chats share these notes across harnesses. For a bot’s own notes, open its chat and choose Memory in Bot home.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
+  { id: "skills", label: "Skills", icon: Puzzle, group: "Agent context", keywords: "skill management installed excluded project user skill.md ponytail debug review",
+    description: "Skills in your profile work in every harness." },
+  { id: "prowl", label: "Prowl", icon: ScanSearch, group: "Agent context", heading: "Prowl",
+    keywords: "code intelligence index context savings projects structural search semantics local models tokens docs memory terminal install" },
+  { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Agent context", keywords: "apps plugins MCP tools integrations permissions bot grants" },
+  { id: "vault", label: "Agent Vault", icon: VaultIcon, group: "Agent context", keywords: "security secrets keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
+  { id: "omp", label: "OMP settings", icon: Terminal, group: "Advanced", description: "OMP’s version, updates, and everything OMP itself can be set to.",
     keywords: "update automatically version runtime goals" },
-  { id: "omp-memory", label: "OMP memory", icon: Brain, group: "Harnesses", description: "Only OMP reads these. Shared notes are under Memory." },
-  { id: "about", label: "About", icon: InfoIcon, group: "App", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
+  { id: "omp-memory", label: "OMP memory", icon: Brain, group: "Advanced", description: "Only OMP reads these. Shared notes are under Memory." },
+  { id: "about", label: "About", icon: InfoIcon, group: "Advanced", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
 ];
 // links from before Providers took over the model pool
 const renamed: Record<string, string> = { pool: "providers" };
-const ryokuSection: SettingsDestination = { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon,
-  keywords: "appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness" };
 
 type AppPreferences = Pick<Workspace, "theme" | "preferences">;
 
@@ -94,7 +96,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
     ...value, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
   }));
-  const destinations = host.status?.shell ? [sections[0], ryokuSection, ...sections.slice(1)] : sections;
+  const destinations = host.status?.shell ? sections : sections.filter(row => row.id !== "ryoku");
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
 
   return (
@@ -102,7 +104,11 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="about" className="settings-fields"><About welcome={welcome} preferRtk={workspace.preferences.preferRtk !== false}
         setRtk={preferRtk => change(value => ({ ...value, preferences: { ...value.preferences, preferRtk } }))} /></TabsContent>
       <TabsContent value="general" className="settings-fields">
-        {!(ryoku.native && host.status?.look) && <SettingsGroup>
+        <h2 className="settings-subtitle">Appearance</h2>
+        {ryoku.native && host.status?.shell && host.status.look ? <SettingsGroup>
+          <div className="field settings-row"><span>Following Ryoku<small>Style, colors and motion come from the desktop.</small></span>
+            <Button size="sm" variant="outline" onClick={() => setSection("ryoku")}>Ryoku settings</Button></div>
+        </SettingsGroup> : <SettingsGroup>
           <label className="field settings-row">
             <span>Color mode<small>Applies to this device.</small></span>
             <ChoiceSelect aria-label="Color mode" value={theme} onValueChange={selectedValue => {
@@ -113,6 +119,24 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             </ChoiceSelect>
           </label>
         </SettingsGroup>}
+        <h2 className="settings-subtitle">Notifications</h2>
+        <SettingsGroup title="Notifications">
+          <div className="field settings-row"><span>When a chat finishes or needs you<small>Receive alerts while you’re in another chat or app.</small></span>
+            <span className="settings-alerts">
+              <Button type="button" size="sm" variant="ghost-muted" aria-label="Play both sounds" onClick={playBoth}><PlayIcon weight="fill" /> Play</Button>
+              <ChoiceSelect aria-label="When a chat finishes or needs you" value={notify} onValueChange={value => { setAlertMode(value as AlertMode); setNotify(value as AlertMode); }}>
+                <option value="off">Off</option><option value="notifications">Notifications</option><option value="sound">Sound</option><option value="both">Both</option>
+              </ChoiceSelect>
+            </span></div>
+        </SettingsGroup>
+        <h2 className="settings-subtitle">Background service</h2>
+        <BackgroundSettings />
+      </TabsContent>
+      <TabsContent value="chat" className="settings-fields">
+        <ChatSettings reading={workspace.preferences.reading} change={patch => change(value => ({
+          ...value, preferences: { ...value.preferences, reading: { ...value.preferences.reading, ...patch } },
+        }))} />
+        <h2 className="settings-subtitle">Project history</h2>
         <SettingsGroup title="Chats">
           <label className="field settings-row">
             <span>Settle inactive chats<small>Moves idle chats to Settled.</small></span>
@@ -126,16 +150,6 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             </ChoiceSelect>
           </label>
         </SettingsGroup>
-        <SettingsGroup title="Notifications">
-          <div className="field settings-row"><span>When a chat finishes or needs you<small>Not for the chat you are looking at.</small></span>
-            <span className="settings-alerts">
-              <Button type="button" size="sm" variant="ghost-muted" aria-label="Play both sounds" onClick={playBoth}><PlayIcon weight="fill" /> Play</Button>
-              <ChoiceSelect aria-label="When a chat finishes or needs you" value={notify} onValueChange={value => { setAlertMode(value as AlertMode); setNotify(value as AlertMode); }}>
-                <option value="off">Off</option><option value="notifications">Notifications</option><option value="sound">Sound</option><option value="both">Both</option>
-              </ChoiceSelect>
-            </span></div>
-        </SettingsGroup>
-        <BackgroundSettings />
       </TabsContent>
       <TabsContent value="oni-helper" className="settings-fields"><OniHelperSettings call={call} navigate={setSection} /></TabsContent>
       <TabsContent value="environments" className="settings-fields"><EnvironmentSettings /></TabsContent>
@@ -171,7 +185,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="vault" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
         projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>
       <TabsContent value="connectors" className="settings-fields"><WorkspaceConnectors openVault={() => setSection("vault")} call={call} bots={workspace.bots} /></TabsContent>
-      <TabsContent value="browser" className="settings-fields"><BrowserSettings call={call}
+      <TabsContent value="browser" className="settings-fields"><BrowserSettings call={call} ryoku={host.status?.shell ? () => setSection("ryoku") : undefined}
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>

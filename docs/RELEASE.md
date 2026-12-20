@@ -14,7 +14,7 @@ The desktop and its local engine ship together from this repository. The first p
 
 1. Export the reviewed desktop, engine and native sources. Audit tracked files, dependency licenses, screenshots and the final package. Run type checks, tests and a clean build.
 2. Test with an isolated home. Inspect onboarding, About, launcher discovery and an empty dashboard. Exercise installation, updates and removal, including a bad checksum. Verify the Hub release contract independently.
-3. Publish a normal replacement commit to main. Each push to main reserves one version. Re-running the same commit reuses it. After patch 30 advance the minor and reset the patch. After minor 100 and patch 30 advance the major and reset both. Build the version into About, the archive and the Arch package.
+3. Push development changes to `unstable-dev` for a prerelease. Only the approved release train advances `main`. Each publish run reserves one version. Re-running the same commit reuses it. After patch 30 advance the minor and reset the patch. After minor 100 and patch 30 advance the major and reset both. Build the version into About, the archive and the Arch package.
 4. Publish only complete, checksummed builds. Download the public release, recheck its contents and launch it. If a release fails, retain the last working download, repair and retry. For rollback, select a previously verified release and restore that build while preserving user state.
 
 ## Linux requirements
@@ -106,13 +106,19 @@ npm ci --prefix desktop
 npm ci --prefix engine --ignore-scripts --omit=dev
 bash release/runtime.sh
 PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
+(cd desktop && node --test --test-concurrency=2 *-ui.test.mjs)
 npm run build --prefix desktop
 bash release/stage.sh
 bash release/smoke.sh
 bash release/upgrade.sh
 # On Arch with base-devel, as an unprivileged user
 bash release/arch.sh
+bash release/smoke-arch.sh
 ```
+
+The desktop journeys use Xvfb and the local Electron build. They exercise the renderer with disposable profiles, including compact windows and the four native styles in light and dark modes. Set `RYONI_CHROMIUM=/usr/bin/chromium` for either package smoke test to check browser keyboard control with a real browser on a local page.
+
+Run the per-user installer tests in a clean Linux environment without an existing Hub installation of Ryoni. On a Ryoku workstation the installer deliberately directs updates to Hub. A clean environment also keeps desktop-only workers such as Doctor out of the initial workspace fixture.
 
 The engine lockfile pins the Pi SDK. The build installs production dependencies with lifecycle scripts disabled in a temporary directory and packs the runtime files, including provider metadata and notices. Local releases and SSH workspaces use the same checksummed payload. An SSH host needs Node 22.19 or newer, or support for automatic Node setup. The app does not install the standalone Pi command as part of this process.
 

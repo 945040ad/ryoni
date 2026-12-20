@@ -56,13 +56,31 @@ export interface OmpTranscriptMessage extends Message {
 
 const secretPath = /(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+|[A-Za-z0-9_%=-]{65,})/;
 
-export function ompSourceUrl(value: unknown) {
+function browserLink(value: unknown, preview: boolean) {
   if (typeof value !== "string" || value.length > 2500) return undefined;
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || secretPath.test(url.pathname)) return undefined;
+    const local = preview && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if ((!local && url.protocol !== "https:") || url.username || url.password || secretPath.test(url.pathname)) return undefined;
     url.search = "";
     url.hash = "";
     return url.href;
   } catch { return undefined; }
+}
+
+export const ompSourceUrl = (value: unknown) => browserLink(value, false);
+/** Loopback development servers open only when a reader clicks a chat link. */
+export const chatBrowserUrl = (value: unknown) => browserLink(value, true);
+
+/** Only the project file viewer opens these. The engine also checks the resolved path on disk. */
+export function projectCitation(value?: string, cwd?: string) {
+  if (!value || value.length > 4096) return;
+  let path: string;
+  try { path = decodeURIComponent(value); } catch { return; }
+  if (cwd && path.startsWith(cwd + "/")) path = path.slice(cwd.length + 1);
+  path = path.replace(/^\.\//, "");
+  const anchor = /(?::|#L)([1-9]\d{0,7})(?:-L?\d+)?$/.exec(path);
+  if (anchor) path = path.slice(0, anchor.index);
+  if (!path || /[:?#\\\x00-\x1f]/.test(path) || path.split("/").some(part => !part || part === "." || part === "..")) return;
+  return { path, line: anchor ? Number(anchor[1]) : undefined };
 }

@@ -9,6 +9,7 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { SentChatImages } from "./chat-images";
+import { ComputerTask } from "./computer-task";
 import { MachineWorkspace } from "./machine-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
@@ -51,7 +52,7 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
   }, [scope, live, autoOpen, open, show]);
 }
 
-function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?: AttachCapture; mini: boolean; resizing: boolean }) {
+function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: string; browserLock?: string; attach?: AttachCapture; mini: boolean; resizing: boolean }) {
   const [state, setState] = useState<VisualBrowserState>();
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
@@ -66,8 +67,10 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
   const stateRef = useRef<VisualBrowserState>(undefined);
   const scrollAt = useRef(0);
   const activeTab = state?.tabs.find(tab => tab.id === state.active);
-  const capture = useBrowserCapture(scope, state, attach);
-  const controlling = !capture.picking && state?.control === "user";
+  const currentAddress = activeTab?.url === "about:blank" ? "" : activeTab?.url ?? "";
+  const userControl = !!browserLock || state?.control === "user";
+  const capture = useBrowserCapture(scope, state, attach, userControl ? text => void act({ action: "key", text }) : undefined);
+  const controlling = userControl && !capture.picking;
 
   function report(cause: unknown) {
     setError(cause instanceof Error ? cause.message.split(": Error: ").at(-1) ?? cause.message : "The browser could not complete the action.");
@@ -76,7 +79,9 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
   function update(next?: VisualBrowserState) {
     const previous = stateRef.current;
     if (next && previous && next.revision < previous.revision) return;
-    const retainFrame = next && previous && next.active === previous.active && next.width === previous.width && next.height === previous.height;
+    const retainFrame = next?.active && previous && next.active === previous.active &&
+      next.width === previous.width && next.height === previous.height &&
+      next.tabs.find(tab => tab.id === next.active)?.url === previous.tabs.find(tab => tab.id === previous.active)?.url;
     const updated = next && { ...next, frame: next.frame ?? (retainFrame ? previous?.frame : undefined) };
     stateRef.current = updated;
     setState(updated);
@@ -107,8 +112,8 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
   }, [scope]);
 
   useEffect(() => {
-    if (!pinned.current) setAddress(activeTab?.url === "about:blank" ? "" : activeTab?.url ?? "");
-  }, [activeTab?.url]);
+    if (!pinned.current) setAddress(currentAddress);
+  }, [currentAddress, activeTab?.id]);
 
   useEffect(() => {
     const at = state?.pointer?.at;
@@ -169,7 +174,8 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
     if (!controlling || event.ctrlKey || event.metaKey || event.altKey || event.key === "Tab") return;
     if (event.key === "Escape") { event.currentTarget.blur(); return; }
     event.preventDefault();
-    if (event.key.length === 1) void act({ action: "type", text: event.key });
+    if (event.key === " ") void act({ action: "key", text: " " });
+    else if (event.key.length === 1) void act({ action: "type", text: event.key });
     else if (["Enter", "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) {
       void act({ action: "key", text: event.key });
     }
@@ -197,7 +203,15 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
         <Button type="button" aria-label="Go forward" title="Forward" disabled={!activeTab} variant="ghost-muted" size="icon-xs" onClick={() => void act({ action: "forward" })}><ArrowRightIcon /></Button>
         <Button type="button" aria-label="Reload page" title="Reload" disabled={!activeTab} variant="ghost-muted" size="icon-xs" onClick={() => void act({ action: "reload" })}><ArrowClockwiseIcon /></Button>
         <label className="visual-address"><GlobeIcon size={13} /><input ref={input} aria-label="Browser address" value={address}
-          onFocus={() => { pinned.current = true; }} onBlur={() => { pinned.current = false; }} onChange={event => setAddress(event.target.value)}
+          onFocus={() => { pinned.current = true; }} onChange={event => setAddress(event.target.value)}
+          onBlur={() => { pinned.current = false; if (activeTab) setAddress(currentAddress); }}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setAddress(currentAddress);
+            event.currentTarget.blur();
+          }}
           spellCheck={false} placeholder="Enter a web address" maxLength={4096} /></label>
         {capture.toolbar}
         {!state && <Button type="submit" size="compact" variant="secondary" disabled={starting || !address.trim()}>Open</Button>}
@@ -207,7 +221,7 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
     <div className="visual-stage" ref={stage}>
       {state?.frame ? <div className="visual-frame" style={mini ? undefined : {
         aspectRatio: `${state.width} / ${state.height}`, width: `min(100cqw, calc(100cqh * ${state.width / state.height}))`,
-      }} data-control={controlling ? "user" : "agent"} tabIndex={controlling ? 0 : -1}
+      }} data-control={userControl ? "user" : "agent"} tabIndex={controlling ? 0 : -1}
         role={controlling ? "application" : undefined} aria-label={controlling ? "Interactive browser viewport" : undefined}
         onClick={event => { if (controlling) void act({ action: "click", ...point(event) }); }}
         onKeyDown={keyboard} onPaste={event => {
@@ -228,31 +242,41 @@ function BrowserView({ scope, attach, mini, resizing }: { scope: string; attach?
           <CursorIcon weight="fill" size={16} /><small>{state.pointer.by === "agent" ? "Agent" : "You"}</small>
         </span>}
       </div> : <div className="visual-idle"><BrowserIcon size={27} weight="duotone" />
-        <strong>{starting || activeTab ? "Opening browser…" : "No page open"}</strong>
-        {!state && !starting && <span>Open an address or ask the agent to use the visual browser.</span>}
+        <strong>{starting || activeTab ? "Opening browser…" : browserLock ? "Open a page" : "Browse with your agent"}</strong>
+        {!state && !starting && <span>{browserLock
+          ? "Enter an address to browse, annotate an element or add a screenshot to your draft."
+          : "Open a page here or ask in chat. Take control to interact, annotate an element or add a screenshot to your draft."}</span>}
       </div>}
     </div>
     {capture.feedback}
     {state && <footer className="visual-browser-footer">
-      <span className="visual-owner" data-owner={state.control}><i />{controlling ? "You have control" : "Agent control"}</span>
+      <span className="visual-owner" role="status" data-owner={userControl ? "user" : "agent"}>
+        <i />{userControl ? "You have control" : "Agent control"}{browserLock && <small>{browserLock}</small>}
+      </span>
+      {capture.attachView}
       <ChoiceSelect compact value={state.viewport}
         aria-label="Browser viewport" onValueChange={selectedValue => void act({ action: "viewport", viewport: selectedValue as keyof typeof browserViewports,
           width: stage.current?.clientWidth, height: stage.current?.clientHeight })}>
         {Object.entries(browserViewports).map(([id, viewport]) => <option key={id} value={id}>{viewport.label}</option>)}
       </ChoiceSelect>
-      <Button type="button" size="compact" variant={controlling ? "secondary" : "outline"} onClick={() => void act({ action: controlling ? "release" : "take" })}>
-        <HandPalmIcon />{controlling ? "Return control" : "Take control"}
-      </Button>
+      {!browserLock && <Button type="button" size="compact" variant={userControl ? "secondary" : "outline"} disabled={capture.picking}
+        aria-label={userControl ? "Return control to agent" : "Take control of browser"} onClick={() => void act({ action: userControl ? "release" : "take" })}>
+        <HandPalmIcon />{userControl ? "Return control" : "Take control"}
+      </Button>}
       <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="End browser session" title="End session" onClick={() => void act({ action: "stop" })}><SquareIcon /></Button>
     </footer>}
-    {state?.action && <div className="visual-last-action"><CursorIcon size={12} /><span>{state.action}</span></div>}
+    {state?.action && !browserLock && <div className="visual-last-action"><CursorIcon size={12} /><span>{state.action}</span></div>}
   </>;
 }
 
-function DesktopView({ recent, stopAgent }: { recent?: OmpActivity; stopAgent?: () => void }) {
+function DesktopView({ recent, stopAgent, attach, addResult }: { addResult?: (text: string) => void; recent?: OmpActivity; stopAgent?: () => void; attach?: AttachCapture }) {
+  const { status } = useRyokuHost();
+  const [local] = useState(() => !window.ryoni?.currentEnvironment());
   const [stream, setStream] = useState<MediaStream>();
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [notice, setNotice] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const source = useRef<MediaStream>(undefined);
   const alive = useRef(false);
@@ -266,6 +290,28 @@ function DesktopView({ recent, stopAgent }: { recent?: OmpActivity; stopAgent?: 
     source.current?.getTracks().forEach(track => track.stop());
     source.current = undefined;
     setStream(undefined);
+    setNotice("");
+  }
+
+  async function addFrame() {
+    const player = video.current;
+    if (!player || !attach || capturing) return;
+    setCapturing(true);
+    setError("");
+    setNotice("");
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = player.videoWidth;
+      canvas.height = player.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context || !canvas.width || !canvas.height) throw new Error();
+      context.drawImage(player, 0, 0);
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+      if (!alive.current || player !== video.current || !source.current) return;
+      if (!blob || !await attach(new File([blob], "Desktop.png", { type: blob.type }))) throw new Error();
+      if (player === video.current) setNotice("Screenshot added to your draft");
+    } catch { setError("Could not attach the preview. Check the image limit and try again."); }
+    finally { setCapturing(false); }
   }
 
   async function share() {
@@ -275,33 +321,38 @@ function DesktopView({ recent, stopAgent }: { recent?: OmpActivity; stopAgent?: 
       const share = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 12, max: 20 } }, audio: false });
       if (!alive.current) { share.getTracks().forEach(track => track.stop()); return; }
       source.current = share;
-      share.getVideoTracks()[0]?.addEventListener("ended", stop, { once: true });
+      share.getVideoTracks()[0]?.addEventListener("ended", () => { if (source.current === share) stop(); }, { once: true });
       setStream(share);
     } catch (cause) {
-      if (alive.current && (!(cause instanceof Error) || cause.name !== "NotAllowedError")) setError("Desktop sharing is unavailable on this display.");
+      if (alive.current && (!(cause instanceof Error) || cause.name !== "NotAllowedError")) setError("Desktop preview is unavailable on this display.");
     } finally { if (alive.current) setOpening(false); }
   }
 
   return <>
+    {local && status?.shell && <ComputerTask addResult={addResult} />}
     <div className="visual-stage visual-desktop-stage">
       {stream ? <video ref={video} autoPlay playsInline muted aria-label="Live desktop view" />
-        : <div className="visual-idle"><MonitorIcon size={27} weight="duotone" /><strong>Watch desktop activity</strong>
-          <Button type="button" size="compact" variant="outline" disabled={opening} onClick={() => void share()}><ScreencastIcon />{opening ? "Choosing a source…" : "Share a window or display"}</Button>
+        : <div className="visual-idle"><MonitorIcon size={27} weight="duotone" /><strong>Preview your desktop</strong>
+          <span>The preview stays in Ryoni. Add a screenshot to your draft to share one frame. Desktop tasks have separate screen access.</span>
+          <Button type="button" size="compact" variant="outline" aria-label="Choose a window or display" disabled={opening} onClick={() => void share()}><ScreencastIcon />{opening ? "Choosing a source…" : "Choose a window or display"}</Button>
         </div>}
     </div>
     {(stream || recent) && <div className="visual-browser-footer">
-      {stream && <span className="visual-owner" data-owner="user"><i />Live preview</span>}
+      {stream && <span className="visual-owner" data-owner="user"><i />Local preview</span>}
+      {stream && attach && <Button type="button" size="compact" variant="outline" disabled={capturing} onClick={() => void addFrame()}
+        aria-label="Attach desktop screenshot to draft" title="Add a screenshot to your message"><CameraIcon /> Add to chat</Button>}
       {recent && <span className="visual-desktop-status">{recent.state === "running" ? "Agent using desktop" : recent.state === "complete" ? "Desktop action complete" : "Desktop action interrupted"}</span>}
       {recent?.state === "running" && stopAgent && <Button type="button" size="compact" variant="outline" onClick={stopAgent}><HandPalmIcon />Stop agent</Button>}
-      {stream && <Button type="button" size="compact" variant="outline" onClick={stop}>Stop sharing</Button>}
+      {stream && <Button type="button" size="compact" variant="outline" aria-label="Stop preview" onClick={stop}>Stop preview</Button>}
     </div>}
+    {notice && <p className="visual-last-action" role="status">{notice}</p>}
     {error && <p className="visual-error" role="alert">{error}</p>}
   </>;
 }
 
-export function VisualSurface({ scope, chatId, surface, initialMachine, openBrowser, messages, live, stopAgent, attach, mini, resizing }: {
-  scope: string; chatId?: string; surface: Surface; openBrowser: () => void; mini: boolean; resizing: boolean;
-  attach?: AttachCapture; initialMachine?: string; messages?: OmpTranscriptMessage[]; live?: readonly OmpActivity[]; stopAgent?: () => void;
+export function VisualSurface({ scope, chatId, surface, initialMachine, openBrowser, messages, live, stopAgent, attach, addResult, mini, resizing, browserLock }: {
+  scope: string; chatId?: string; surface: Surface; browserLock?: string; openBrowser: () => void; mini: boolean; resizing: boolean;
+  attach?: AttachCapture; addResult?: (text: string) => void; initialMachine?: string; messages?: OmpTranscriptMessage[]; live?: readonly OmpActivity[]; stopAgent?: () => void;
 }) {
   const [selection, setSelection] = useState<{ initial?: string; name: string }>();
   const { machines } = useRyokuHost();
@@ -313,7 +364,7 @@ export function VisualSurface({ scope, chatId, surface, initialMachine, openBrow
   }
   const images = [...captures.values()].slice(-12).reverse();
   return <>
-    {surface === "browser" ? <BrowserView scope={scope} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView recent={ongoing} stopAgent={stopAgent} />
+    {surface === "browser" ? <BrowserView scope={scope} browserLock={browserLock} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView addResult={addResult} recent={ongoing} stopAgent={stopAgent} attach={attach} />
       : !machines ? <p className="visual-desktop-status p-4">Enable Ryoport in Settings → Ryoku to access this panel.</p>
       : <MachineWorkspace selection={machine} select={name => setSelection({ initial: initialMachine, name })} browse={async port => {
         const browser = await window.ryoni?.engine({ op: "visual-browser-state", scope });

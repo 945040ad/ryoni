@@ -6,9 +6,10 @@ export interface TimelineMessage { id: string; text: string; files?: readonly { 
 const label = (message: TimelineMessage) => message.text.replace(/\s+/g, " ").trim().slice(0, 170)
   || [...(message.images ?? []), ...(message.files ?? [])].map(file => file.name).join(", ") || "Attachment";
 
-export function MessageTimeline({ messages, viewport, jump }: {
-  messages: readonly TimelineMessage[]; viewport: RefObject<HTMLDivElement | null>; jump: () => void;
+export function MessageTimeline({ messages, viewport, content, jump }: {
+  messages: readonly TimelineMessage[]; viewport: RefObject<HTMLDivElement | null>; content: RefObject<HTMLDivElement | null>; jump: () => void;
 }) {
+  const [scrollable, setScrollable] = useState(false);
   const [active, setActive] = useState<number>();
   const [hovered, setHovered] = useState<number>();
   const [focused, setFocused] = useState(false);
@@ -26,7 +27,25 @@ export function MessageTimeline({ messages, viewport, jump }: {
 
   useEffect(() => {
     const pane = viewport.current;
-    if (!pane || !count) return;
+    const body = content.current;
+    if (!pane || !body) return;
+    const resize = new ResizeObserver(() => {
+      const overflow = pane.scrollHeight > pane.clientHeight + 1;
+      setScrollable(overflow);
+      if (!overflow) {
+        jumpOffset.current = undefined;
+        setHovered(undefined);
+        setFocused(false);
+      }
+    });
+    resize.observe(body);
+    resize.observe(pane);
+    return () => resize.disconnect();
+  }, [content, viewport]);
+
+  useEffect(() => {
+    const pane = viewport.current;
+    if (!pane || !count || !scrollable) return;
     let frame = 0;
     function update() {
       frame = 0;
@@ -48,9 +67,9 @@ export function MessageTimeline({ messages, viewport, jump }: {
     pane.addEventListener("scroll", scroll, { passive: true });
     scroll();
     return () => { pane.removeEventListener("scroll", scroll); cancelAnimationFrame(frame); };
-  }, [count, messages, viewport]);
+  }, [count, messages, scrollable, viewport]);
 
-  if (count === 0) return null;
+  if (!count || !scrollable) return null;
 
   function pick(index: number) {
     const pane = viewport.current;

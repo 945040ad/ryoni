@@ -1,13 +1,19 @@
 import { ArrowCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { readRecovery, writeRecovery } from "../chat-recovery";
 import type { EngineCall } from "../engine-api";
 import { addContext } from "../lib/context-drag";
-import type { Message } from "../model";
+import { chatMessageLimit, type Message } from "../model";
 import type { ComposerInputHandle } from "./chat-composer-input";
 import "./composer-comfort.css";
 
-const draftLimit = 24_000;
+export function DraftWarning({ text }: { text: string }) {
+  const excess = text.length - chatMessageLimit;
+  return excess > 0 && <p className="composer-draft-warning" role="alert">
+    Shorten your draft by {excess.toLocaleString()} {excess === 1 ? "character" : "characters"} to send it. The full text stays here.
+  </p>;
+}
+
 const occupied = ["input", "textarea", "select", "[contenteditable=true]", "[role=textbox]", "button", "a[href]", "summary", "video", "audio",
   "[role=button]", "[role=menuitem]", "[role=option]", "[role=tab]", "[role=application]", ".terminal-panel"].join(",");
 const floating = '[data-app-modal], [role="dialog"], [role="alertdialog"], [role="menu"]';
@@ -19,6 +25,12 @@ export function useComposerComfort({ identity, value, change, messages, input, c
 }) {
   const recalled = useRef<{ at: number; text: string }>(undefined);
   const inline = useRef(false);
+  const pasteSession = useRef(0);
+  useLayoutEffect(() => () => {
+    pasteSession.current++;
+    inline.current = false;
+    recalled.current = undefined;
+  }, [identity, enabled]);
   const stashKey = `stash.${identity}`;
   const [, refresh] = useState(0);
   const stash = identity ? readRecovery(stashKey) : null;
@@ -61,10 +73,11 @@ export function useComposerComfort({ identity, value, change, messages, input, c
 
   function paste(event: ClipboardEvent) {
     const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (!enabled || inline.current || !text || value.length + text.length <= draftLimit) return false;
+    if (!enabled || inline.current || !text || value.length + text.length <= chatMessageLimit) return false;
     event.preventDefault();
+    const session = pasteSession.current;
     void call({ op: "paste-file", text }).then(reply => {
-      if (reply?.pastedFile) addContext({ kind: "file", id: reply.pastedFile, label: reply.pastedFile.split("/").at(-1)!, detail: `${text.length.toLocaleString()} characters` });
+      if (session === pasteSession.current && reply?.pastedFile) addContext({ kind: "file", id: reply.pastedFile, label: reply.pastedFile.split("/").at(-1)!, detail: `${text.length.toLocaleString()} characters` });
     });
     return true;
   }

@@ -1,3 +1,4 @@
+import { captureSources } from "./capture-sources.mjs";
 import { registerUpdates } from "./runtime-updates.mjs";
 import { registerDesktopUpdates } from "./desktop-updates.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, shell, type WebContents } from "electron";
 import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
-import { oniHelper } from "./oni-helper.mjs";
+import { oniHelper, oniQuestionBody } from "./oni-helper.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
 import { githubAssetUrl } from "./github-asset-url.mjs";
@@ -82,8 +83,8 @@ function directRequest<T>(socketPath: string | undefined, body: string, timeout:
   });
 }
 
-function watchEngine(sender: WebContents, channel: string, key: number, args: string[]) {
-  if (restarting) return;
+function watchEngine(sender: WebContents, channel: string, key: number, args: string[], localInput?: () => Promise<string | undefined>) {
+  if (restarting) { sender.send(channel, key, undefined); return; }
   watchers.get(channel)?.cancel();
   let stop = () => {};
   const watcher = { key, cancel: () => stop() };
@@ -95,9 +96,11 @@ function watchEngine(sender: WebContents, channel: string, key: number, args: st
     forward();
     if (watchers.get(channel) === watcher) watchers.delete(channel);
   }
-  void ssh.socket().then(socket => {
+  void Promise.all([ssh.socket(), localInput?.()]).then(([socket, input]) => {
     if (watchers.get(channel) !== watcher || sender.isDestroyed()) return;
-    const child = spawn(launcher, args, { stdio: ["ignore", "pipe", "ignore"], env: launchEnvironment(socket) });
+    if (localInput && (!input || ssh.active)) { finish(); return; }
+    const child = spawn(launcher, args, { stdio: ["pipe", "pipe", "ignore"], env: launchEnvironment(socket) });
+    child.stdin.on("error", () => {}).end(input);
     const lines = createInterface({ input: child.stdout });
     stop = () => { lines.close(); child.kill(); };
     lines.on("line", line => {
@@ -176,7 +179,7 @@ function presentTarget(target?: RyoniLaunchTarget) {
 const vaultOwners = new Map<string, string>();
 let unlockedWorkspace: { id?: string; socket?: string } | undefined;
 
-type EngineReply = { ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
+type EngineReply = { computerSettings?: { enabled?: boolean }; ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
   botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string; vault?: { status?: string } };
 
 async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
@@ -184,6 +187,11 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
   if (restarting) await restarting;
   const environment = scope ? scope.id : ssh.active;
   const remote = !!environment;
+  if (request?.op === "computer-task" || request?.op === "computer-control" || request?.op === "computer-status") {
+    if (remote) throw new Error("Open This computer to work on desktop tasks.");
+    const stopping = request.op === "computer-control" && (request.action === "pause" || request.action === "cancel");
+    if (!stopping && request.op !== "computer-status" && !ryokuComputerUse()) throw new Error("Enable computer use in Ryoku first.");
+  }
   if (request?.op === "agent-vault" || request?.op?.startsWith("bot-apps-") || request?.op === "conversation-approval") {
     const key = environment ?? "";
     const vaultOwner = vaultOwners.get(key) ?? randomUUID();
@@ -199,6 +207,7 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
   const socket = remote ? scope?.socket ?? await ssh.socket() : undefined;
   if (environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");
   const handled = (reply: EngineReply) => {
+    if (reply.computerSettings) reply.computerSettings.enabled = !remote && ryokuComputerUse();
     if (request.op === "agent-vault" && reply.vault && environment === ssh.active) {
       unlockedWorkspace = reply.vault.status === "open" ? { id: environment, socket } : undefined;
     }
@@ -278,14 +287,13 @@ function openWindow() {
       return;
     }
     async function choose(owner: BrowserWindow) {
-      const sourcesForDisplay = () => desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } });
-      let sources = await sourcesForDisplay().catch(() => []);
-      if (!sources.length && !process.env.WAYLAND_DISPLAY) {
-        await delay(200);
-        sources = await sourcesForDisplay();
-      }
+      const x11 = process.platform === "linux" && !!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY &&
+        process.env.XDG_SESSION_TYPE !== "wayland";
+      const sources = await captureSources(types => desktopCapturer.getSources({
+        types, thumbnailSize: { width: 0, height: 0 },
+      }), x11);
       if (!sources.length || owner.isDestroyed()) return;
-      if (sources.length === 1) return sources[0];
+      if (sources.length === 1 && !x11) return sources[0];
       const choices = sources.slice(0, 12);
       const { response } = await dialog.showMessageBox(owner, { title: "Share desktop with Ryoni", type: "question",
         message: "Choose a window or display", detail: "Ryoni will show a local live preview in this chat.",
@@ -358,6 +366,15 @@ if (!app.requestSingleInstanceLock()) {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent) throw new Error("Oni Helper request denied.");
     return oniHelper(action, patch);
   });
+  ipcMain.on("ryoni:watch-oni-question", (event, request: unknown, key: unknown) => {
+    if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || typeof key !== "number" || !Number.isSafeInteger(key)) return;
+    if (ssh.active) { event.sender.send("ryoni:oni-answer", key, undefined); return; }
+    watchEngine(event.sender, "ryoni:oni-answer", key, ["oni-helper"], async () =>
+      oniQuestionBody(request, (await oniHelper("preferences")).preferences));
+  });
+  ipcMain.on("ryoni:unwatch-oni-question", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl && !event.senderFrame.parent) unwatchEngine("ryoni:oni-answer", key);
+  });
   // Prowl for the terminal is the Ryoku app "prowl"; Ryoni's own copy needs nothing installed
   ipcMain.handle("ryoni:terminal-prowl", async (event, action: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || (action !== "status" && action !== "install")) throw new Error("Prowl request denied.");
@@ -388,6 +405,13 @@ if (!app.requestSingleInstanceLock()) {
   });
   ipcMain.on("ryoni:unwatch-workspace", (event, key: unknown) => {
     if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:workspace-live", key);
+  });
+  ipcMain.on("ryoni:watch-computer", (event, _id: unknown, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl && !ssh.active && typeof key === "number" && Number.isSafeInteger(key))
+      watchEngine(event.sender, "ryoni:computer-live", key, ["watch-computer"]);
+  });
+  ipcMain.on("ryoni:unwatch-computer", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:computer-live", key);
   });
   ipcMain.on("ryoni:watch-visual", (event, scope: unknown, key: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || typeof scope !== "string" || !/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(scope) ||

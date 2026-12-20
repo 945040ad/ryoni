@@ -1,11 +1,11 @@
-import { botAccess, controllerBotId, permissionLabels, providerName } from "../model";
+import { modelLabel } from "../harness/pool-api";
 import {
-  CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight, ClockIcon as Clock3,
+  BrainIcon, CpuIcon, ShieldCheckIcon, CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight, ClockIcon as Clock3,
   FolderOpenIcon as FolderOpen, HouseIcon, PlugIcon, ChatTeardropTextIcon, SlidersHorizontalIcon as SlidersHorizontal,
-  PauseIcon, PlayIcon, PlusIcon, WarningCircleIcon,
+  BooksIcon, PauseIcon, PlayIcon, PlusIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useState } from "react";
-import { formatTime, routineLabel, type Bot, type Routine, type Run, type Task } from "../model";
+import { botAccess, controllerBotId, permissionLabels, providerName, formatTime, routineLabel, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPanelSection } from "../ui/bot-panel-section";
@@ -15,13 +15,16 @@ import type { UserTimer } from "../bot-automation-api";
 import type { EngineCall } from "../engine-api";
 import { BotConnectors } from "./bot-connectors";
 import { BotFileBrowser } from "./bot-file-browser";
+import { BotLibrary } from "./bot-library";
 import { BotTimerRow } from "./bot-timer";
 import "./bot-home.css";
 
 interface HomeProps {
   bot: Bot;
+  inherited: ModelSelection;
   call: EngineCall;
-  openThread: (id: string) => void;
+  threads: Thread[];
+  openThread: (id: string, message?: string) => void;
   openChats: () => void;
   view: Activity;
   tasks: Task[];
@@ -31,7 +34,7 @@ interface HomeProps {
   timerPending: boolean;
   changeTimer: (active: boolean) => void;
   addAutomation: () => void;
-  configure: () => void;
+  configure: (section?: string) => void;
   workspaceConnectors: () => void;
   openFolder: () => void;
   openFile: (path: string) => void;
@@ -44,32 +47,39 @@ interface HomeProps {
 
 type Section = "work" | "routines" | "runs";
 
-export function BotHome({ bot, call, openThread, openChats, view, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, togglePause }: HomeProps) {
+export function BotHome({ bot, inherited, call, threads, openThread, openChats, view, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, togglePause }: HomeProps) {
   const [closed, setClosed] = useState<Section[]>([]);
   const fold = (name: Section) => ({
     open: !closed.includes(name),
     onOpenChange: (open: boolean) => setClosed(value => open ? value.filter(item => item !== name) : [...value, name]),
   });
-  const [panel, setPanel] = useState<"home" | "connectors" | "files">("home");
+  const [panel, setPanel] = useState<"home" | "library" | "connectors" | "files">("home");
   const manager = bot.id === controllerBotId;
+  const model = bot.provider === "auto" ? inherited : bot;
 
   return <>
     <nav className="bot-home-tabs" aria-label="Bot workspace">
       <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "home" ? "page" : undefined} onClick={() => setPanel("home")}><HouseIcon /> Home</Button>
+      <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "library" ? "page" : undefined} onClick={() => setPanel("library")}><BooksIcon /> Library</Button>
       <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "connectors" ? "page" : undefined} onClick={() => setPanel("connectors")}><PlugIcon /> Connectors</Button>
       <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "files" ? "page" : undefined} onClick={() => setPanel("files")}><FolderOpen /> Files</Button>
     </nav>
-    {panel === "files" ? <BotFileBrowser botId={bot.id} call={call} current={currentFile} open={openFile} reveal={openFolder} /> :
+    {panel === "library" ? <BotLibrary botId={bot.id} threads={threads} open={openThread} /> :
+      panel === "files" ? <BotFileBrowser botId={bot.id} call={call} current={currentFile} open={openFile} reveal={openFolder} /> :
       panel === "connectors" ? <BotConnectors botId={bot.id} call={call} openThread={openThread} workspaceConnectors={workspaceConnectors} /> : <div className="home-content">
       <section className="home-identity" data-manager={manager || undefined}>
         <div className="home-title"><BotPortrait character={characterOf(bot)} icon={bot.icon} animate />
           <div><strong>{bot.name}</strong><span>{manager ? "Manager" : bot.jobTitle || "Worker"}{bot.paused && <b className="home-paused">Paused</b>}</span></div>
         </div>
         {bot.purpose && <p>{bot.purpose}</p>}
-        <div className="home-profile"><span title={bot.model}>{bot.model || (bot.provider === "auto" ? "Default for bots" : providerName(bot.provider))}</span><span>{permissionLabels[botAccess(bot)]}</span></div>
+        <div className="home-profile">
+          <button type="button" onClick={() => configure("model")}><CpuIcon /><span>Model</span><small>{modelLabel(model.provider, model.model) || providerName(model.provider)}</small><ChevronRight /></button>
+          <button type="button" onClick={() => configure("access")}><ShieldCheckIcon /><span>Default access</span><small>{permissionLabels[botAccess(bot)]}</small><ChevronRight /></button>
+        </div>
         <div className="home-quick-actions">
-          <Button size="xs" type="button" onClick={openChats}><ChatTeardropTextIcon /> Open chat</Button>
-          <Button variant="outline" size="xs" aria-label="Bot settings" onClick={configure}><SlidersHorizontal /> Settings</Button>
+          {view === "chats" ? <Button size="xs" variant="outline" onClick={() => configure("memory")}><BrainIcon /> Memory</Button>
+            : <Button size="xs" type="button" onClick={openChats}><ChatTeardropTextIcon /> Open chat</Button>}
+          <Button variant="outline" size="xs" aria-label="Bot settings" onClick={() => configure()}><SlidersHorizontal /> Settings</Button>
           {!manager && <Button variant="outline" size="xs" aria-pressed={!!bot.paused} title={bot.paused ? "Let this bot take work again" : "Hold scheduled and assigned work"} onClick={togglePause}>
             {bot.paused ? <PlayIcon weight="fill" /> : <PauseIcon weight="fill" />} {bot.paused ? "Resume" : "Pause"}</Button>}
         </div>
@@ -93,7 +103,7 @@ export function BotHome({ bot, call, openThread, openChats, view, tasks, routine
               <CalendarClock size={13} /><span>{task.title}</span><small>{routine.completed ? "Complete" : routine.paused ? "Paused" : routineLabel(routine)}</small>
             </button>;
           })}
-          {!routines.length && !timer && <p className="home-empty">No automations scheduled.</p>}
+          {!routines.length && !timer && <button className="home-row home-start" onClick={addAutomation}><CalendarClock size={14} /><span>Schedule a task</span><ChevronRight size={12} /></button>}
         </BotPanelSection>
       )}
       {runs.length > 0 && (

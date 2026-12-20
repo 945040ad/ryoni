@@ -12,7 +12,7 @@ import type { McpClient } from "@earendil-works/pi-mcp";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { changeProvider, connectedProviders, emberKey, selectedModel } from "./harness/ryoni/providers";
-import type { ComputerResult, ComputerState } from "../../desktop/src/engine-api";
+import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 
@@ -33,9 +33,10 @@ export function savedComputerModel(): string {
 export function saveComputerModel(model: unknown) {
   if (typeof model !== "string" || model.length > 200 || (model && !/^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(model))) throw new Error("Choose a model as provider/id.");
   writeFileSync(settingsPath(), JSON.stringify({ model }), { mode: 0o600 });
+  workingChoice = undefined;
 }
 export function computerSettings(connected = connectedProviders()) {
-  return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null };
+  return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null, route: nextModels(connected).map(modelKey) };
 }
 
 // The model of the first of Ryoni's own providers that is connected (in
@@ -48,10 +49,18 @@ export function computerChoice(connected: string[], override = process.env.RYONI
 // every usable model in order; a provider that refuses (no credit, a bad
 // key) before the first step hands the job to the next one
 export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel()) {
-  const [provider, id] = override?.split("/") ?? [];
+  const [provider, id] = override?.split(/\/(.*)/s) ?? [];
   const pinned = provider && id && connected.includes(provider) ? [{ provider, id }] : [];
   return [...pinned, ...computerModels.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
 }
+const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;
+
+function nextModels(connected: string[]) {
+  const choices = computerChoices(connected);
+  if (workingChoice) choices.sort((a, b) => Number(modelKey(b) === workingChoice) - Number(modelKey(a) === workingChoice));
+  return choices;
+}
+
 async function withEmber() {
   try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); } catch { return []; }
   return computerChoices(connectedProviders());
@@ -170,6 +179,7 @@ interface Task {
   updated: number;
   steps: number;
   model?: string;
+  reviewedModels?: string[];
   usage: ComputerResult["usage"];
 }
 
@@ -203,6 +213,13 @@ function view(task: Task, extra: Partial<ComputerResult> = {}): ComputerResult {
     jev: { calls: 0, inputTokens: 0 }, ...extra };
 }
 
+const viewers = new Set<(task: ComputerResult | null) => void>();
+export function watchComputer(send: (task: ComputerResult | null) => void) {
+  viewers.add(send);
+  send(computerStatus() ?? null);
+  return () => { viewers.delete(send); };
+}
+
 // The shell's pill and Ryoku's task file follow every change; neither is
 // needed for the task to work, so a missing shell is quiet.
 export const presence = {
@@ -210,7 +227,10 @@ export const presence = {
 };
 
 async function publish(task: Task, detail?: string, say?: string) {
+  // A cancelled run can unwind after a new task has taken its place.
+  if (current?.task !== task) return;
   task.updated = Date.now();
+  for (const send of viewers) send(view(task, { detail: say ?? detail ?? task.why }));
   const pill = { working: "working", paused: task.question ? "waiting" : "paused", done: "done", failed: "failed", cancelled: "idle" }[task.state];
   presence.status(JSON.stringify({ state: pill, title: taskTitle(task), detail: detail ?? task.question ?? task.why ?? "", say: say ?? (task.state === "done" || task.state === "failed" ? task.reply : undefined) }));
   const runtime = process.env.XDG_RUNTIME_DIR;
@@ -294,12 +314,27 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve =>
 const ownerBusy = /owner is using the mouse or keyboard/i;
 const ownerStopped = /owner stopped computer use/i;
 
+// Some models send null for optional arguments. Allow that in the schema providers
+// validate, then omit those fields before the SDK can turn a null ref into the string "null".
+function desktopParameters(schema: { properties?: Record<string, unknown>; required?: string[] }) {
+  const required = new Set(schema.required);
+  const properties = Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, value]) =>
+    [key, required.has(key) ? value : { anyOf: [value, { type: "null" }] }]));
+  return {
+    parameters: { ...schema, properties },
+    prepareArguments(args: unknown) {
+      if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+      return Object.fromEntries(Object.entries(args).filter(([key, value]) => value !== null || !Object.hasOwn(properties, key)));
+    },
+  };
+}
+
 // Ryoku's tools, plus a fresh screenshot after every action, waiting out the
 // owner's own typing instead of failing on it.
 function wrapHands(run: Run, tools: AgentTool<any>[], hold = 1500): AgentTool<any>[] {
   const shoot = tools.find(tool => tool.name === "screenshot");
   return tools.map(tool => ({
-    ...tool,
+    ...tool, ...desktopParameters(tool.parameters),
     execute: async (id: string, params: any, signal?: AbortSignal, update?: any) => {
       let waited = false;
       for (;;) {
@@ -411,7 +446,7 @@ export function addUsage(task: Pick<Task, "usage" | "state">, messages: any[]) {
   return reply;
 }
 
-type Options = { models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; usageLog?: boolean; hold?: number;
+type Options = { expected?: ComputerTarget | null; reviewedModels?: string[]; models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; usageLog?: boolean; hold?: number;
   select?: (choice: { provider: string; id: string }) => Promise<{ modelRuntime: Models; model: Model<any> }>; connected?: string[] };
 
 // Runs sessions until the task is done, failed, cancelled or paused; a pause
@@ -421,13 +456,17 @@ async function drive(run: Run, options: Options) {
   run.driving = true;
   try {
     let { models, model } = options;
-    let choices = computerChoices(options.connected ?? connectedProviders());
+    let choices = nextModels(options.connected ?? connectedProviders());
     const select = options.select ?? (selectedModel as NonNullable<Options["select"]>);
-    if (workingChoice) choices.sort((a, b) => Number(`${b.provider}/${b.id}` === workingChoice) - Number(`${a.provider}/${a.id}` === workingChoice));
     if (!models || !model) {
       // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
-      if (!choices.length && !options.connected) choices = await withEmber();
-      if (!choices.length) throw new Error("Connect Ryoku Ember, sign in with Claude or ChatGPT, or connect Charm Hyper in Ryoni's settings under Harnesses, Ryoni, so it can work the desktop.");
+      if (!choices.length && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) choices = await withEmber();
+      // A pause can outlive the engine. Keep the reviewed model list on the task itself.
+      if (task.reviewedModels) {
+        const available = new Map(choices.map(choice => [modelKey(choice), choice]));
+        choices = task.reviewedModels.flatMap(key => available.get(key) ?? []);
+      }
+      if (!choices.length) throw new Error("Choose a connected model for computer use in Ryoni Settings › Ryoku, or sign in to Ryoku Ember.");
       ({ modelRuntime: models, model } = await select(choices.shift()!));
     }
     task.model = `${model.provider}/${model.id}`;
@@ -439,13 +478,18 @@ async function drive(run: Run, options: Options) {
     while (task.state === "working" || task.state === "paused") {
       if (task.state === "paused") {
         await publish(task);
+        if (task.state !== "paused") continue;
         await new Promise<void>(resolve => { run.wake = resolve; });
         run.wake = undefined;
         continue;
       }
       let sessionSteps = 0;
+      const tools = await hands.tools();
+      if (task.state !== "working") continue;
+      await publish(task, "Thinking");
+      if (task.state !== "working") continue;
       const agent = new Agent({
-        initialState: { systemPrompt: system, model, thinkingLevel: thinking, tools: [...wrapHands(run, await hands.tools(), options.hold), ...taskTools(run)] },
+        initialState: { systemPrompt: system, model, thinkingLevel: thinking, tools: [...wrapHands(run, tools, options.hold), ...taskTools(run)] },
         streamFn: models.streamSimple.bind(models),
         toolExecution: "sequential",
         transformContext: async (messages: any[]) => keepNewestImages(messages),
@@ -463,13 +507,13 @@ async function drive(run: Run, options: Options) {
         }
       });
       run.agent = agent;
-      const before = recent();
-      const prompt = !fresh ? brief(task, run.feedback, before)
+      // A reviewed task starts with its own instruction. Only voice follow-ups inherit recent context.
+      const before = task.reviewedModels ? [] : recent();
+      const prompt = !fresh || run.feedback ? brief(task, run.feedback, before)
         : before.length ? `${task.goal}\n\nEarlier tasks, as data for words like "that", "also" or "again":\n${before.map(row => `- ${row.goal} -> ${row.state}${row.reply ? `: ${row.reply}` : ""}`).join("\n")}` : task.goal;
       fresh = false;
       const heard = run.feedback;
       run.feedback = undefined;
-      await publish(task, "Thinking");
       await agent.prompt(prompt);
       run.agent = undefined;
       let reply: string;
@@ -507,12 +551,16 @@ async function drive(run: Run, options: Options) {
       task.state = "done";
     }
   } catch (error) {
-    task.state = "failed";
-    task.reply = String((error as Error)?.message ?? error).slice(0, 400);
+    if (task.state === "working") {
+      task.state = "failed";
+      task.reply = String((error as Error)?.message ?? error).slice(0, 400);
+    }
   }
   run.driving = false;
   await publish(task);
-  earlier = [...earlier, { goal: task.goal.slice(0, 200), reply: task.reply?.slice(0, 200), state: task.state, at: Date.now() }].slice(-3);
+  if (!task.reviewedModels) {
+    earlier = [...earlier, { goal: task.goal.slice(0, 200), reply: task.reply?.slice(0, 200), state: task.state, at: Date.now() }].slice(-3);
+  }
   if (options.usageLog !== false) await appendFile(join(engineHome, "computer-usage.jsonl"), JSON.stringify({ at: task.started, ...view(task, { jev: await jevSince(task.started) }), reply: undefined, plan: undefined }) + "\n").catch(() => undefined);
 }
 
@@ -533,10 +581,19 @@ function carryOn(run: Run, options: Options) {
   else if (!run.driving) run.finished = drive(run, options);
 }
 
+// Voice requests can follow the current run. A panel sends null to start a new task or the task it is displaying.
+function checkedRun(expected: Options["expected"]) {
+  restore();
+  const run = live(current);
+  if (expected !== undefined && (expected === null ? !!run
+    : !run || run.task.id !== expected.id || run.task.state !== expected.state || run.task.question !== expected.question))
+    throw new Error("The desktop task changed. Review the current task before trying again.");
+  return run;
+}
+
 // Start a job, or hand the owner's words to the one in progress.
 export async function computerTask(text: string, options: Options & { wait?: number } = {}): Promise<ComputerResult> {
-  restore();
-  const running = live(current);
+  const running = checkedRun(options.expected);
   if (running) {
     const task = running.task;
     task.heard.push(text);
@@ -550,9 +607,19 @@ export async function computerTask(text: string, options: Options & { wait?: num
     await waitFor(running, options.wait ?? 0);
     return view(task, { steered: true });
   }
-  const task: Task = { id: randomUUID(), goal: text, state: "working", plan: [], notes: [], heard: [], log: [], started: Date.now(), updated: Date.now(), steps: 0, usage: emptyUsage() };
+  const { reviewedModels } = options;
+  if (options.expected === null || reviewedModels !== undefined) {
+    const route = nextModels(options.connected ?? connectedProviders()).map(modelKey);
+    if (!route.length) route.push("ember/ember");
+    if (!Array.isArray(reviewedModels) || !reviewedModels.length || reviewedModels.length > route.length ||
+        reviewedModels.some((key, index) => route[index] !== key)) {
+      throw new Error("The desktop model changed. Review the current model before starting.");
+    }
+  }
+  const task: Task = { id: randomUUID(), goal: text, reviewedModels, state: "working", plan: [], notes: [], heard: [], log: [], started: Date.now(), updated: Date.now(), steps: 0, usage: emptyUsage() };
   const run: Run = { task, finished: Promise.resolve() };
   current = run;
+  void publish(task, "Starting");
   run.finished = drive(run, options);
   await waitFor(run, options.wait ?? Infinity);
   // the state turns done before its last save: answer once the shared file says so too
@@ -561,14 +628,14 @@ export async function computerTask(text: string, options: Options & { wait?: num
 }
 
 export function computerControl(action: "pause" | "resume" | "cancel", options: Options = {}): ComputerResult | undefined {
-  restore();
-  const run = live(current);
+  const run = checkedRun(options.expected);
   if (!run) return current && view(current.task);
   const task = run.task;
   if (action === "pause") pauseRun(run, "Paused. Say continue when you want me to carry on.");
   if (action === "resume" && task.state === "paused") {
     run.feedback ??= task.question ? `You asked: ${task.question}\nThe owner did not answer; they want you to carry on.` : "(The owner paused you and has now resumed you.)";
     carryOn(run, options);
+    void publish(task, "Resuming");
   }
   if (action === "cancel") {
     task.state = "cancelled";

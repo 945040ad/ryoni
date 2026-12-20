@@ -8,6 +8,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
 import { updateVoicePreferences, useVoiceCapture, useVoicePreferences, voiceTranslationModel } from "../voice-input";
 import { VoiceTake } from "./voice-composer-control";
+import { SpokenReplies } from "./spoken-replies";
 import { VoiceProjectDictionary } from "./voice-project-dictionary";
 import { CloudVoiceSettings, cloudVoiceLabels } from "./cloud-voice-settings";
 
@@ -164,6 +165,7 @@ export function VoiceSettings({ project, projects }: { project?: string; project
         </label>
       </SettingsGroup>
     </section>
+    <SpokenReplies />
     <section className="voice-settings-section" aria-labelledby="voice-model-heading">
       <h3 id="voice-model-heading">Speech recognition</h3>
       <SettingsGroup>
