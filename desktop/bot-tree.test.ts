@@ -157,6 +157,29 @@ test("A routine run says so on the row, a chat does not", () => {
   assert.match(routine.line, /^Routine/);
 });
 
+test("The header counts the routines that can run, and a week out it gives a date", () => {
+  const ws = initialWorkspace();
+  const bot = ws.bots.find(row => row.id === "demo:disk")!;
+  const day = 86_400_000, now = Date.now();
+  const week = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const dated = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const step = (id: string, status: Task["status"]) => ({ ...newTask("demo:disk"), id, botId: "demo:disk", title: id, status });
+  const live = step("run me", "planned"), dead = step("took it back", "canceled");
+  ws.tasks.push(live, dead);
+  ws.routines.push(
+    { ...newRoutine("demo:disk", live.id), nextAt: now + 2 * day },
+    { ...newRoutine("demo:disk", dead.id), nextAt: now + day },
+    { ...newRoutine("demo:disk", "no such task"), nextAt: now + day },
+    { ...newRoutine("demo:memory", live.id), nextAt: now + day, goalId: "goal-1" },
+  );
+  // The system timer runs sooner than the routine. It is not a routine, so the header must not name it.
+  const timers = { "demo:disk": { unit: "focus.timer", title: "Focus", active: true, nextAt: now + day } };
+  assert.equal(runNote(ws, bot, undefined, timers).note, `1 routine, next ${week.format(now + 2 * day)}`);
+  assert.deepEqual(botSchedules(ws, timers).filter(row => row.kind === "routine").map(row => row.title), ["run me"]);
+  ws.routines[0] = { ...ws.routines[0], nextAt: now + 10 * day };
+  assert.equal(runNote(ws, bot, undefined, timers).note, `1 routine, next ${dated.format(now + 10 * day)}`);
+});
+
 test("A paused bot says paused in the header, never a next run", () => {
   const ws = initialWorkspace();
   const bot = ws.bots.find(row => row.id === "demo:disk")!;
@@ -222,18 +245,21 @@ test("The controller line matches the controller kit: no shell, no web, no scree
 test("Run words come from the kit's own grants, so a row never promises more than a turn can do", () => {
   for (const permission of ["full", "ask", "read-only"] as Permission[]) {
     const chat = botKit(botRun(false, false, true, false), permission);
-    const said = chatWords(permission);
-    assert.equal(said.includes("commands"), chat.shell, `chat shell ${permission}`);
+    const said = chatWords(permission, true);
+    assert.equal(/command/.test(said), chat.shell, `chat command ${permission}`);
+    assert.equal(said.includes("before each command"), chat.approval === "always-ask", `chat approval ${permission}`);
     assert.equal(said.includes("web"), chat.web, `chat web ${permission}`);
     assert.equal(/screen/i.test(said), chat.screen === "ask", `chat screen ${permission}`);
+    assert.ok(!/screen/i.test(chatWords(permission)), `screen without the desktop ${permission}`);
     const own = botKit(botRun(false, false, false, false), permission);
     const ran = routineWords(permission);
-    assert.equal(ran.includes("commands"), own.shell, `routine shell ${permission}`);
+    assert.equal(/command/.test(ran), own.shell, `routine shell ${permission}`);
     assert.equal(ran.includes("web"), own.web, `routine web ${permission}`);
     assert.match(ran, /never the screen/);
     assert.equal(own.screen, "off");
     assert.match(ran, /^Routine:/);
     assert.match(said, /^Chat:/);
+    assert.ok(!/ and [A-Z]/.test(ran), ran);
   }
 });
 

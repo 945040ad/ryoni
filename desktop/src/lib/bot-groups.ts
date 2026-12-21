@@ -6,6 +6,8 @@ export type BotTimers = Record<string, UserTimer | undefined>;
 export interface BotSchedule {
   id: string;
   botId: string;
+  /** Only a routine is work the scheduler starts. A system timer is something else the bot watches. */
+  kind: "routine" | "timer";
   title: string;
   label: string;
   paused: boolean;
@@ -20,12 +22,12 @@ export function botSchedules(ws: Workspace, timers: BotTimers = {}) {
   for (const routine of ws.routines) {
     const task = tasks.get(routine.taskId);
     if (routine.completed || routine.goalId || !task || !workers.has(routine.botId) || task.botId !== routine.botId) continue;
-    schedules.push({ id: routine.id, botId: routine.botId, task, title: task.title, label: routine.expression || routineLabel(routine),
+    schedules.push({ id: routine.id, botId: routine.botId, kind: "routine", task, title: task.title, label: routine.expression || routineLabel(routine),
       paused: routine.paused, nextAt: routine.nextAt });
   }
   for (const botId of workers) {
     const timer = timers[botId];
-    if (timer) schedules.push({ id: timer.unit, botId, title: timer.title,
+    if (timer) schedules.push({ id: timer.unit, botId, kind: "timer", title: timer.title,
       label: timer.rule || "System timer", paused: !timer.active, nextAt: timer.nextAt });
   }
   return schedules.sort((a, b) => Number(a.paused) - Number(b.paused) || (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));

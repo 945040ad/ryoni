@@ -7,7 +7,7 @@ import { ContextMenu } from "radix-ui";
 import type { ComposerMentionOption } from "../composer-mentions-api";
 import { addContext, startContextDrag } from "../lib/context-drag";
 import { botSections } from "../lib/bot-rows";
-import { runWords } from "../lib/bot-runs";
+import { desktopOn, runWords } from "../lib/bot-runs";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { controllerBotId, type Thread, type Workspace } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -45,6 +45,7 @@ function AddToChat({ item, children }: { item: ComposerMentionOption; children: 
 export function BotSidebarGroup({ workspace, working, approvals, thread, openTask, openBot, openThread, openTeam, newChat, search }: BotSidebarActions) {
   const [expanded, setExpanded] = useState<string[]>([]);
   const sections = botSections(workspace, { working, approvals });
+  const desktop = desktopOn(workspace);
   return <section className="bot-sidebar-group" aria-label="Bots">
     {!!sections.teams.length && <>
       <header className="sidebar-section-heading"><h2>Team chats</h2><span>{sections.teams.length}</span></header>
@@ -71,7 +72,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
         return <div className="bot-sidebar-item" key={bot.id}>
           <div className="bot-sidebar-card" data-active={active || undefined} data-manager={bot.id === controllerBotId || undefined}>
             <AddToChat item={reference}><button type="button" className="bot-sidebar-open" aria-label={`Open ${bot.name}`}
-              title={`${bot.name} · ${runWords(bot, run)}`}
+              title={`${bot.name} · ${runWords(bot, run, desktop)}`}
               onPointerDown={event => startContextDrag(event, reference)} onClick={() => current ? openThread(current.id) : openBot(bot)}>
               <BotPortrait character={characterOf(bot)} working={busy || !!task?.running} />
               <span className="bot-sidebar-copy">
