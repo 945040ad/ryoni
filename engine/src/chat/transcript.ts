@@ -114,9 +114,20 @@ function resultState(result: Record<string, unknown>, fallback: OmpActivityState
   return result.isError === true ? "error" : fallback;
 }
 
-function prowlOutput(result: Record<string, unknown>) {
+function textOutput(result: Record<string, unknown>) {
   const block = items(result.content).map(record).find(item => item.type === "text" && typeof item.text === "string");
-  return typeof block?.text === "string" ? block.text.slice(0, 8400) : undefined;
+  return typeof block?.text === "string" ? block.text : undefined;
+}
+
+function prowlOutput(result: Record<string, unknown>) {
+  return textOutput(result)?.slice(0, 8400);
+}
+
+/** Why a tool failed, as one line. `summary` drops control codes, long blobs and secrets. */
+function failureReason(result: Record<string, unknown>) {
+  const nested = summary(record(result.error).message ?? result.error, 220);
+  if (nested) return nested;
+  return summary(textOutput(result)?.split("\n").map(line => line.trim()).find(Boolean), 220);
 }
 
 function visualActivity(name: string, args: Record<string, unknown>): OmpActivity["visual"] {
@@ -142,10 +153,11 @@ function toolImages(content: unknown, visual?: OmpActivity["visual"], cache = fa
   return images.length ? images : undefined;
 }
 
-function projection(id: string, name: string, status: OmpActivityState, details: unknown, args?: unknown, output?: string): OmpActivity {
+function projection(id: string, name: string, status: OmpActivityState, details: unknown, args?: unknown, output?: string, reason?: string): OmpActivity {
   const activity: OmpActivity = { id, name, kind: "tool", state: status };
   const meta = record(details);
   const input = record(args);
+  if (status === "error" && reason) activity.error = reason;
   activity.visual = visualActivity(name, input);
   if (name === "ryoni_ryoport") {
     const action = input.action === "guest-exec" ? "Guest shell" : input.action;
@@ -214,7 +226,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   const next = rows.slice();
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
-    summary: value.summary ?? current.summary, sources: value.sources ?? current.sources,
+    summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
     picks: value.picks ?? current.picks,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
@@ -230,7 +242,8 @@ function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const complete = frame.type === "tool_execution_end";
   const result = record(complete ? frame.result : frame.partialResult ?? frame.update);
   const status = complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
-  const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined);
+  const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined,
+    status === "error" ? failureReason(result) : undefined);
   activity.visual ??= prior.find(row => row.id === id)?.visual;
   activity.images = toolImages(result.content, activity.visual, true);
   return activity;
@@ -305,7 +318,9 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
   if (row.role === "toolResult") {
     const id = toolId(row.toolCallId), name = identifier(row.toolName);
     if (id && name) {
-      const value = projection(id, name, resultState(row, "complete"), row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined);
+      const failed = resultState(row, "complete") === "error";
+      const value = projection(id, name, resultState(row, "complete"), row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined,
+        failed ? failureReason(row) : undefined);
       value.images = toolImages(row.content, value.visual);
       return { type: "result", value };
     }

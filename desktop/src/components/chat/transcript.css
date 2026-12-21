@@ -23,6 +23,10 @@ summary.omp-activity-line:is(:hover, :focus-visible) { background: var(--hover);
 .omp-activity-line strong { flex: 0 1 auto; min-width: 0; color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .omp-activity-line > svg { flex: none; }
 .omp-activity-summary { min-width: 0; max-width: min(65%, 54ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A failed step says why in one muted line, so a red row is not a mystery. */
+.omp-activity-reason { min-width: 0; max-width: min(45%, 40ch); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.omp-activity-target { min-width: 0; max-width: min(40%, 34ch); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.omp-activity-item[data-state=error] .omp-activity-reason { color: color-mix(in srgb, var(--danger) 72%, var(--muted)); }
 .omp-activity-count { font-size: 12px; white-space: nowrap; }
 .omp-activity-status { margin-inline-start: auto; }
 .omp-activity-status-text { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; }
@@ -56,6 +60,10 @@ summary.omp-prowl-line:is(:hover, :focus-visible) { background: var(--hover); }
 }
 .omp-activity-item[data-state=error] > .omp-activity-line .omp-activity-status,
 .omp-activity-item[data-state=error] > details > summary .omp-activity-status { color: var(--color-destructive); }
+/* A run of the same step reads as one line that counts it. */
+.omp-repeat-row > details > summary .omp-activity-status { color: var(--muted); }
+.omp-repeat-row[data-state=error] > details > summary .omp-activity-status { color: var(--color-destructive); }
+.omp-repeat-row > details > summary strong { color: var(--ink); }
 .omp-activity-chevron { transition: transform 140ms ease; }
 .omp-activity-item > details[open] > summary .omp-activity-chevron { transform: rotate(90deg); }
 .omp-activity-detail { margin: 1px 0 4px 13px; padding: 3px 0 3px 9px; border-inline-start: 1px solid var(--line); min-width: 0; }
@@ -229,6 +237,9 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
   .omp-activity-item[data-state=running] > .omp-activity-line .omp-activity-status,
   .omp-activity-item[data-state=running] > details > summary .omp-activity-status { animation: omp-activity-spin 1.25s linear infinite; }
   @keyframes omp-activity-spin { to { transform: rotate(360deg); } }
+  /* A running step breathes by opacity only. No shimmer, no moving text. */
+  .omp-activity-item[data-state=running] > .omp-activity-line :is(strong, .omp-activity-summary) { animation: omp-live-breathe 1.7s ease-in-out infinite; }
+  @keyframes omp-live-breathe { 50% { opacity: .5; } }
 }
 @media (max-width: 540px) {
   .omp-activity-line:not(:has(.omp-source-marks)) .omp-activity-count { display: none; }

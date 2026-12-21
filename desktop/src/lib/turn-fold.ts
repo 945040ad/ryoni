@@ -1,11 +1,15 @@
 import type { OmpActivity, OmpOutputPart, OmpTranscriptMessage } from "../chat/transcript-api";
+import { actionPhrase, reportsAnAction } from "./tool-phrase";
 
 export type TimelineRow = { key: string; message: OmpTranscriptMessage } | { key: string; activity: OmpActivity[] } | { key: "fork-origin" };
-export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number };
+export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number; failed: number };
+/** Several identical steps in a row, shown as one line that opens back into them. */
+export type RepeatRow = { key: string; tool: OmpActivity; items: OmpActivity[]; failed: number; cancelled: number; action: string };
 
 /** Results the user came for, and anything that went wrong, stay on screen. */
-export const stays = (row: OmpActivity): boolean => row.state !== "complete" || row.name === "ryoni_show" || row.name === "ryoni_secret"
+export const shows = (row: OmpActivity): boolean => row.name === "ryoni_show" || row.name === "ryoni_secret"
   || !!(row.shown || row.images?.length || row.sources?.length || row.picks?.length || row.children?.some(stays));
+export const stays = (row: OmpActivity): boolean => row.state !== "complete" || shows(row);
 
 type ResponsePart = Exclude<OmpOutputPart, { kind: "prompt" }>;
 type LiveSteps = { kind: "steps"; id: string; parts: ResponsePart[]; items: OmpActivity[] };
@@ -30,8 +34,8 @@ export function foldLiveSteps(parts: readonly ResponsePart[], thinking: boolean)
   return rows;
 }
 
-export function labelsForActivity(items: readonly OmpActivity[]) {
-  if (items.length === 1) {
+export function labelsForActivity(items: readonly OmpActivity[], failed = 0) {
+  if (items.length === 1 && !failed) {
     const item = items[0];
     if (item.name === "todo") return "Updated tasks";
     if (item.name === "web_search" && item.summary) return "Searched for " + item.summary;
@@ -54,7 +58,43 @@ export function labelsForActivity(items: readonly OmpActivity[]) {
     if (visible.length === 2) break;
   }
   if (other) visible.push({ phrase: visible.length ? "% other action" : "% tool action", count: other });
-  return visible.map(({ phrase, count }) => phrase.replace("%", String(count)) + (count === 1 ? "" : phrase.endsWith("search") ? "es" : "s")).join(" · ");
+  const line = visible.map(({ phrase, count }) => phrase.replace("%", String(count)) + (count === 1 ? "" : phrase.endsWith("search") ? "es" : "s")).join(" · ");
+  return failed ? `${line}${line ? ", " : ""}${failed} failed` : line;
+}
+
+/** A step whose summary is the action it took can be counted as that action. */
+function actionOf(row: OmpActivity) {
+  return reportsAnAction(row.name, row.visual) ? actionPhrase(row.summary, false) : "";
+}
+
+const sameStep = (a: OmpActivity, b: OmpActivity) => a.name === b.name && a.visual === b.visual && a.summary === b.summary;
+
+/**
+ * Fold runs of the same tool doing the same thing, so a turn that clicked 22 times reads as one line.
+ * A step still running, or one carrying a result, stays on its own row.
+ */
+export function foldRepeated(items: readonly OmpActivity[], least = 3): (OmpActivity | RepeatRow)[] {
+  const rows: (OmpActivity | RepeatRow)[] = [];
+  for (let at = 0; at < items.length;) {
+    const first = items[at];
+    let end = at + 1;
+    while (end < items.length && first.kind === "tool" && first.name !== "ryoni_prowl" && sameStep(first, items[end])) end++;
+    const run = items.slice(at, end);
+    at = end;
+    if (run.length < least || run.some(row => shows(row) || row.children?.length || row.state === "running")) {
+      rows.push(...run);
+      continue;
+    }
+    const tool = run[run.length - 1];
+    rows.push({ key: tool.id, tool, items: run, action: actionOf(tool),
+      failed: run.filter(row => row.state === "error").length, cancelled: run.filter(row => row.state === "cancelled").length });
+  }
+  return rows;
+}
+
+/** "clicked 22 times", or "22 times" when the step has no action word of its own. */
+export function repeatPhrase(count: number, action: string) {
+  return `${action ? `${action} ` : ""}${count} ${count === 1 ? "time" : "times"}`;
 }
 
 export function splitWork(items: readonly OmpActivity[] = []) {
@@ -99,5 +139,8 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
     return [{ ...row, message: { ...row.message, sequence, activity: split.work } }];
   });
   if (!worked.length) return turn;
-  return [asked, { key: `${asked.key}:worked`, worked, ms }, ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: answer }];
+  const failed = kept.reduce((total, row) => total + (row.state === "error" ? 1
+    : row.children?.filter(child => child.state === "error").length ?? 0), 0);
+  return [asked, { key: `${asked.key}:worked`, worked, ms, failed },
+    ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: answer }];
 }

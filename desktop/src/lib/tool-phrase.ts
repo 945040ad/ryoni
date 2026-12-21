@@ -1,13 +1,58 @@
-const phrases: Record<string, string> = {
-  ryoni_ask_owner: "Asking for your input", ryoni_tasks: "Checking assignments", ryoni_bots: "Managing bots", ryoni_workspace: "Checking Ryoni",
-  ryoni_ryoport: "Using Ryoport", ryoni_ryoku: "Using Ryoku desktop controls", ryoni_prowl: "Using Prowl",
-  web_search: "Searching the web", web_fetch: "Reading a web page", bash: "Running a command", read: "Reading a file",
-  edit: "Editing files", write: "Editing files", grep: "Searching files", find: "Searching files",
+type Phrase = [live: string, done: string];
+
+const tools: Record<string, Phrase> = {
+  ryoni_ask_owner: ["Asking for your input", "Asked for your input"], ryoni_tasks: ["Checking assignments", "Checked assignments"],
+  ryoni_bots: ["Managing bots", "Managed bots"], ryoni_automations: ["Managing bot automations", "Managed bot automations"],
+  ryoni_workspace: ["Checking Ryoni", "Checked Ryoni"], ryoni_ryoport: ["Using Ryoport", "Used Ryoport"],
+  ryoni_ryoku: ["Using Ryoku desktop controls", "Used Ryoku desktop controls"], ryoni_prowl: ["Searching the code", "Searched the code"],
+  ryoni_show: ["Showing a result", "Showed a result"], ryoni_secret: ["Asking for a secret", "Asked for a secret"],
+  ryoni_doctor: ["Checking Ryoku", "Checked Ryoku"], ryoni_inspect_conversation: ["Reading another chat", "Read another chat"],
+  ryoni_create_conversation: ["Creating a chat", "Created a chat"], ryoni_manage_conversation: ["Changing another chat", "Changed another chat"],
+  ryoni_connected_apps: ["Checking connected apps", "Checked connected apps"], ryoni_remember: ["Saving a note", "Saved a note"],
+  web_search: ["Searching the web", "Searched the web"], show_picks: ["Showing the picks", "Showed the picks"], web_fetch: ["Reading a web page", "Read a web page"],
+  ryoni_browser: ["Using the browser", "Used the browser"], browser: ["Using the browser", "Used the browser"],
+  review_downloads_storage: ["Reviewing Downloads", "Reviewed Downloads"],
+  bash: ["Running a command", "Ran a command"], read: ["Reading a file", "Read a file"],
+  edit: ["Editing a file", "Edited a file"], write: ["Writing a file", "Wrote a file"],
+  grep: ["Searching files", "Searched files"], find: ["Finding files", "Found files"],
+  todo: ["Updating tasks", "Updated tasks"], task: ["Launching a subagent", "Launched a subagent"],
+  spawn_agent: ["Launching a subagent", "Launched a subagent"], ask: ["Asking for input", "Asked for input"],
 };
 
-/** What a running tool is doing, in words. */
-export function toolPhrase(name: string, visual?: string) {
-  if (visual === "browser") return "Using the browser";
-  if (visual === "computer") return "Using the desktop";
-  return phrases[name] ?? `Tool · ${name.replaceAll("_", " ")}`;
+const surfaces: Record<string, Phrase> = {
+  browser: ["Using the browser", "Used the browser"], computer: ["Using the desktop", "Used the desktop"],
+  machine: ["Using the machine", "Used the machine"],
+};
+
+/** The one-word actions a browser or desktop step reports, in the tense the row needs. */
+const actions: Record<string, Phrase> = {
+  click: ["clicking", "clicked"], open: ["opening", "opened"], new: ["opening", "opened"],
+  navigate: ["opening", "opened"], reload: ["reloading", "reloaded"], back: ["going back", "went back"],
+  forward: ["going forward", "went forward"], scroll: ["scrolling", "scrolled"], type: ["typing", "typed"],
+  key: ["pressing a key", "pressed a key"], select: ["switching tabs", "switched tabs"], close: ["closing", "closed"],
+  screenshot: ["capturing the page", "captured the page"], snapshot: ["reading the page", "read the page"],
+  tabs: ["listing tabs", "listed tabs"], viewport: ["resizing the page", "resized the page"],
+  take: ["taking control", "took control"], release: ["giving control back", "gave control back"],
+  stop: ["stopping", "stopped"],
+};
+
+const actionWord = /^(?:[a-z][a-z0-9_-]{1,15})$/i;
+
+/** True when a row's summary is the action it took rather than the file, path or query it acted on. */
+export function reportsAnAction(name: string, visual?: string) {
+  return !!visual || name === "ryoni_ryoku" || name === "ryoni_ryoport" || name === "ryoni_bots"
+    || name === "ryoni_automations" || name === "ryoni_doctor";
+}
+
+/** A single browser or desktop action in words, or "" when it is not one we can phrase. */
+export function actionPhrase(word: string | undefined, live: boolean) {
+  const known = word && actionWord.test(word) ? actions[word.toLowerCase()] : undefined;
+  return known ? known[live ? 0 : 1] : "";
+}
+
+/** What a tool is doing, in words. `live` keeps the present tense a running step reads in. */
+export function toolPhrase(name: string, visual?: string, live = true) {
+  const step = live ? 0 : 1;
+  if (visual && surfaces[visual]) return surfaces[visual][step];
+  return tools[name]?.[step] ?? `Tool · ${name.replaceAll("_", " ")}`;
 }

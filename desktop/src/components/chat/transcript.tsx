@@ -13,7 +13,8 @@ import { parseRyoniChatLink } from "../../chat-links-api";
 import { CopyControl, MessageCode } from "./message-code";
 import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
-import { foldLiveSteps, labelsForActivity, stays, type TimelineRow } from "../../lib/turn-fold";
+import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
+import { actionPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -30,29 +31,30 @@ import "./transcript.css";
 
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
   "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td"];
-const toolNames = new Map([
-  ["ryoni_prowl", "Prowl"], ["ryoni_ask_owner", "Ask for your input"], ["ryoni_tasks", "Bot assignments"],
-  ["ryoni_bots", "Manage bots"], ["ryoni_automations", "Manage bot automations"], ["review_downloads_storage", "Review Downloads"], ["ryoni_connected_apps", "Connected apps"],
-  ["web_search", "Searched the web"], ["show_picks", "Showed the picks"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
-  ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
-  ["ryoni_workspace", "Ryoni workspace"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
-  ["todo", "Update tasks"], ["ask", "Ask for input"],
-  ["ryoni_remember", "Memory note"], ["ryoni_doctor", "Ryoku doctor"], ["ryoni_show", "Show"], ["ryoni_secret", "Ask for a secret"],
-]);
+
 const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
+// A step that reports the action it took is named by its surface, and the action carries the tense.
+const surfaces = new Map([["ryoni_ryoku", "Ryoku"], ["ryoni_ryoport", "Ryoport"], ["ryoni_bots", "Bots"],
+  ["ryoni_automations", "Automations"], ["ryoni_doctor", "Ryoku doctor"]]);
+
+/** True when the row's summary is the action word, and we can say it in words. */
+function stepAction(row: OmpActivity, live: boolean) {
+  return reportsAnAction(row.name, row.visual) ? actionPhrase(row.summary, live) : "";
+}
 
 function name(row: OmpActivity) {
-  if (row.kind === "reasoning") return row.state === "running" ? "Thinking" : "Reasoning";
+  const live = row.state === "running";
+  if (row.kind === "reasoning") return live ? "Thinking" : "Reasoning";
   if (row.kind === "subagent") return agentLabel(row.name);
-  if (row.visual === "browser") return row.name === "ryoni_browser" ? "Visual browser" : "Browser";
-  if (row.visual === "computer") return "Desktop";
-  if (row.name === "ryoni_ryoport") return "Ryoport";
-  if (row.name === "ryoni_ryoku") return "Ryoku";
-  if (row.name === "web_search" && row.state === "running") return "Searching the web";
-  if (row.name === "show_picks" && row.state === "running") return "Showing the picks";
-  if (row.name === "bash" && row.state === "running") return "Running command";
-  if (row.name === "bash" && row.children?.length) return "Tool commands";
-  return toolNames.get(row.name) ?? row.name.replaceAll("_", " ");
+  if (stepAction(row, live)) return surfaces.get(row.name)
+    ?? (row.visual === "computer" ? "Desktop" : row.visual === "machine" ? "Ryoport" : row.name === "ryoni_browser" ? "Visual browser" : "Browser");
+  if (row.name === "bash" && row.children?.length) return live ? "Running commands" : "Ran commands";
+  return toolPhrase(row.name, row.visual, live);
+}
+
+/** The muted part of a step line: the action in the tense it reads in, or what it acted on. */
+function target(row: OmpActivity) {
+  return stepAction(row, row.state === "running") || row.summary || "";
 }
 
 function ProwlMark() {
@@ -104,7 +106,7 @@ function SubagentActivity({ row, chatId }: { row: OmpActivity; chatId?: string }
   const agent = context?.agents.find(item => item.id === id);
   const provider = agent?.model?.provider ?? row.provider ?? context?.provider;
   const latest = row.children?.at(-1);
-  const description = agent?.activity || (latest ? [name(latest), latest.summary].filter(Boolean).join(" · ") : undefined)
+  const description = agent?.activity || (latest ? [name(latest), target(latest)].filter(Boolean).join(" · ") : undefined)
     || agent?.assignment || row.summary || agent?.model?.id;
   const status = agent ? runningAgent(agent.status) ? "running" : agent.status === "failed" ? "error" :
     agent.status === "aborted" ? "cancelled" : "complete" : row.state === "running" && context && !context.busy ? "complete" : row.state;
@@ -255,7 +257,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const Icon = row.name === "ryoni_ryoport" ? HardDrivesIcon : row.name === "ryoni_ryoku" ? DesktopTowerIcon
     : row.visual === "browser" ? BrowserIcon : row.visual === "computer" ? MonitorIcon : row.name === "task" ? Users : row.name === "web_search" ? Globe2 : row.kind === "reasoning" ? Braces : row.name === "bash" ? Terminal : Wrench;
   const Status = row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : Check;
-  const label = name(row), count = row.sources?.length ?? 0;
+  const label = name(row), count = row.sources?.length ?? 0, step = target(row);
   const cards = row.name === "web_search" ? listingSources(row.sources) : [];
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
@@ -264,7 +266,8 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
-    {row.summary && <span className="omp-activity-summary" title={row.summary}>{row.summary}</span>}
+    {step && <span className="omp-activity-summary" title={step}>{step}</span>}
+    {row.error && <span className="omp-activity-reason" title={row.error}>{row.error}</span>}
     {!!count && row.name === "web_search" && <span className="omp-source-marks" aria-hidden="true">
       {row.sources!.slice(0, 3).map(source => <SourceMark key={source.url} image={source.favicon} letter={sourceLetter(source.url)} />)}
     </span>}
@@ -279,6 +282,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
       <summary className="omp-activity-line">{line}</summary>
       <div className="omp-activity-detail">
         {row.summary && row.summary.length > 72 && <p className="omp-activity-expanded-summary">{row.summary}</p>}
+        {row.error && <p className="omp-activity-expanded-summary">{row.error}</p>}
         {!!row.sources?.length && <SourceList sources={row.sources} cards={cards} label={label} />}
         <OmpTranscriptActivity items={row.children} chatId={chatId} nested />
       </div>
@@ -290,12 +294,38 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   </li>;
 }
 
+/** Several identical steps, on one line that opens back into them. */
+function RepeatedSteps({ row, chatId }: { row: RepeatRow; chatId?: string }) {
+  const tool = row.tool;
+  const Icon = tool.visual === "browser" ? BrowserIcon : tool.visual === "computer" ? MonitorIcon : tool.name === "bash" ? Terminal : Wrench;
+  const state = row.failed ? "error" : row.cancelled === row.items.length ? "cancelled" : "complete";
+  const detail = state === "error" ? `${row.failed} ${row.failed === 1 ? "attempt" : "attempts"} failed`
+    : state === "cancelled" ? "Interrupted" : "Complete";
+  return <li className="omp-activity-item omp-repeat-row" data-state={state}>
+    <details>
+      <summary className="omp-activity-line">
+        <Icon size={13} className="omp-activity-icon" />
+        <strong>{name(tool)}</strong>
+        <span className="omp-activity-summary">{repeatPhrase(row.items.length, row.action)}</span>
+        {!!tool.summary && !row.action && <span className="omp-activity-target" title={tool.summary}>{tool.summary}</span>}
+        <small className="omp-activity-status omp-activity-status-text">
+          {state === "error" ? <CircleAlert size={13} aria-hidden="true" /> : state === "cancelled" ? <CircleStop size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
+          {detail}
+        </small>
+        <ChevronRight size={12} className="omp-activity-chevron" />
+      </summary>
+      <div className="omp-activity-detail"><OmpTranscriptActivity items={row.items} chatId={chatId} nested /></div>
+    </details>
+  </li>;
+}
+
 export function OmpTranscriptActivity({ items, chatId, live = false, nested = false }: {
   items?: readonly OmpActivity[]; chatId?: string; live?: boolean; nested?: boolean;
 }) {
   if (!items?.length) return null;
   return <ul className={`omp-activity-list${nested ? " omp-activity-nested" : ""}`} aria-label={nested ? "Subactivities" : live ? "Current response activity" : "Response activity"}>
-    {items.map(row => {
+    {foldRepeated(items).map(row => {
+      if ("items" in row) return <RepeatedSteps row={row} chatId={chatId} key={row.key} />;
       if (row.kind === "subagent") return <SubagentActivity row={row} chatId={chatId} key={row.id} />;
       if (row.name === "ryoni_prowl") return <ProwlActivityRow row={row} key={row.id} />;
       if (row.name === "show_picks" && row.picks?.length) return <PickCards row={row} key={row.id} />;
@@ -332,10 +362,10 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
 }
 
 /** The steps of a finished turn, behind one row. */
-export function WorkedFor({ ms, items, children }: { ms: number; items: readonly OmpActivity[]; children: ReactNode }) {
+export function WorkedFor({ ms, items, failed = 0, children }: { ms: number; items: readonly OmpActivity[]; failed?: number; children: ReactNode }) {
   const { activity } = useContext(ReadingContext);
   return <details className="turn-fold" open={activity === "expanded" || undefined}><summary><ChevronRight size={13} />Worked for {elapsed(Math.max(1, Math.round(ms / 1000)))}
-    {!!items.length && <small>{labelsForActivity(items)}</small>}</summary>
+    {(items.length || failed) && <small>{labelsForActivity(items, failed)}</small>}</summary>
     <div className="turn-fold-body">{children}</div></details>;
 }
 

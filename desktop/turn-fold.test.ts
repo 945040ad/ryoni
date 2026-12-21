@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { foldLiveSteps, foldTurns, labelsForActivity, type TimelineRow } from "./src/lib/turn-fold";
+import { foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
+import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -102,4 +103,55 @@ test("a finished turn keeps its recommended picks on screen, above the answer", 
   assert.deepEqual(kept && "activity" in kept ? kept.activity[0].picks : undefined, cards);
   assert.deepEqual(foldLiveSteps([{ id: "p", kind: "activity", activity: picks }, { id: "t", kind: "text", text: "Go early." }], false)
     .map(part => part.kind === "steps" ? part.parts.map(step => step.id) : part.id), ["p", "t"], "live too");
+});
+
+test("a wall of the same failed step folds into one counted line", () => {
+  const click = (id: string, state: OmpActivity["state"]): OmpActivity =>
+    ({ id, name: "ryoni_browser", kind: "tool", state, visual: "browser", summary: "click" }) as OmpActivity;
+  const rows = [...Array.from({ length: 20 }, (_, index) => click(`c${index}`, "error")), click("c20", "complete"), click("c21", "complete")];
+  const folded = foldRepeated(rows);
+  assert.equal(folded.length, 1, "the whole run of the same step folds into one line");
+  const group = folded[0];
+  assert.ok("items" in group);
+  if (!("items" in group)) return;
+  assert.equal(group.items.length, 22);
+  assert.equal(group.failed, 20);
+  assert.equal(group.action, "clicked");
+  assert.equal(repeatPhrase(group.items.length, group.action), "clicked 22 times");
+  assert.deepEqual(foldRepeated([click("a", "error"), click("b", "error")]).length, 2, "two failures stay two rows");
+  const shown = { ...click("s", "complete"), shown: { kind: "page", url: "https://example.org" } } as unknown as OmpActivity;
+  assert.equal(foldRepeated([shown, shown, shown]).length, 3, "a step that shows a result never folds away");
+});
+
+test("a folded group keeps its target when the step has no action word", () => {
+  const run = (id: string): OmpActivity => ({ id, name: "bash", kind: "tool", state: "complete", summary: "npm test" }) as OmpActivity;
+  const [group] = foldRepeated([run("1"), run("2"), run("3")]);
+  assert.ok("items" in group);
+  if (!("items" in group)) return;
+  assert.equal(group.action, "");
+  assert.equal(repeatPhrase(3, group.action), "3 times");
+});
+
+test("the turn header counts the steps that failed", () => {
+  assert.equal(labelsForActivity([tool("a"), tool("b")], 3), "Ran 2 commands, 3 failed");
+  const browser = (id: string, state: OmpActivity["state"]): OmpActivity =>
+    ({ id, name: "ryoni_browser", kind: "tool", state, visual: "browser", summary: "click" }) as OmpActivity;
+  const rows: TimelineRow[] = [row("ask", "user", 1_000), { key: "a", activity: [browser("b1", "complete"), browser("b2", "error")] },
+    row("done", "bot", 9_000, { endedAt: 11_000 })];
+  const [asked, worked] = foldTurns(rows);
+  assert.equal((asked as { key: string }).key, "ask");
+  assert.ok("worked" in worked);
+  if (!("worked" in worked)) return;
+  assert.equal(worked.failed, 1);
+  assert.equal(worked.ms, 10_000);
+});
+
+test("a running step reads in the present tense and a finished one in the past", () => {
+  assert.equal(toolPhrase("bash", undefined, true), "Running a command");
+  assert.equal(toolPhrase("bash", undefined, false), "Ran a command");
+  assert.equal(toolPhrase("web_search", undefined, true), "Searching the web");
+  assert.equal(actionPhrase("click", true), "clicking");
+  assert.equal(actionPhrase("click", false), "clicked");
+  assert.equal(actionPhrase("reload", false), "reloaded");
+  assert.equal(actionPhrase("src/app.tsx", false), "");
 });

@@ -57,6 +57,8 @@ export interface OmpActivity {
   name: string;
   state: OmpActivityState;
   summary?: string;
+  /** One line of the tool's own failure text, kept so a red row says why. */
+  error?: string;
   provider?: string;
   startedAt?: number;
   endedAt?: number;
