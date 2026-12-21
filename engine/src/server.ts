@@ -17,6 +17,7 @@ import { harnessOf } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { botKit, botRun } from "./bot-kit";
+import { stopBotClients, watchBotClients } from "./bot-session";
 import { openBotConnectors } from "./bot-connectors";
 import { githubOpenTool, withGitHubAttachments } from "./bot-connector-sources";
 import { openBotApps } from "./bot-apps";
@@ -383,9 +384,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...ownTools,
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, keep: true, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : ownTools.length ? { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
+          : { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, keep: true });
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     answered = !!reply && !question;
@@ -1037,6 +1038,7 @@ await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), resul
 if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: withDoctor(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
+watchBotClients(id => store.read().workspace.threads.some(thread => thread.id === id));
 
 let stopping = false;
 async function shutdown(code = 0) {
@@ -1051,6 +1053,7 @@ async function shutdown(code = 0) {
   connectors.close();
   botApps.close();
   stopOmpChats();
+  await stopBotClients();
   stopClones();
   closeOmpAuth();
   await closeVisualBrowsers();

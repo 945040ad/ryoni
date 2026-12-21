@@ -8,7 +8,7 @@ import { openOmp, OmpError, type OmpFrame } from "./harness/omp/client";
 import { projectDirectory } from "./projects/projects";
 import { botSessionDirectory, openBotHome } from "./bot-home";
 import { formatStorage, reviewStorage } from "./storage";
-import { installHostTools, type HostTool } from "./chat/host-tools";
+import type { HostTool } from "./chat/host-tools";
 import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
@@ -19,6 +19,7 @@ import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 import { mentionBlock, turnContext } from "./attachment-context";
 import { forgetRyokuDesktopTurn, ryokuDesktopTurn, toolLadder } from "./ryoku-agent";
 import { botKit, botRun } from "./bot-kit";
+import { acquireBotClient, closeBotClient, releaseBotClient, syncBotHostTools } from "./bot-session";
 
 const storageTool = {
   name: "review_downloads_storage", label: "Review Downloads", loadMode: "essential",
@@ -29,7 +30,7 @@ const storageTool = {
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
-  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean;
+  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; keep?: boolean;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
@@ -50,14 +51,18 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const tools = toolsForHome?.(cwd) ?? [];
   const ladder = (run === "chat" || run === "unattended") && toolLadder({ ...kit, desktop: tools.some(tool => tool.name === "ryoni_ryoku") });
   const prompt = [context, visual?.context, ladder].filter(Boolean).join("\n\n");
-  live?.phase(`Connecting to ${harnessNames[choice.harness ?? "omp"]}`);
+  const harness = choice.harness ?? "omp";
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
   if (kit.ompTools) flags.push("--tools", kit.ompTools);
   if (kit.approval) flags.push("--approval-mode", kit.approval);
-  const other = choice.harness && choice.harness !== "omp" ? await openBotChat(choice, directory, cwd, {
-    instructions: prompt, access: kit.access, builtins: kit.builtins,
-  }) : undefined;
-  const client = other?.client ?? await openOmp(cwd, flags, kit.approvalUi ? "bot-tools" : "restricted", kit.web);
+  const warm = await acquireBotClient(thread.id, { harness, provider: choice.provider, model: choice.model, thinkingLevel: choice.thinkingLevel,
+    cwd, directory, flags, permission: bot.permission, builtins: kit.builtins, access: kit.access, approvalUi: kit.approvalUi, web: kit.web }, !!visual?.keep, async () => {
+    live?.phase(`Connecting to ${harnessNames[harness]}`);
+    if (harness === "omp") return { client: await openOmp(cwd, flags, kit.approvalUi ? "bot-tools" : "restricted", kit.web) };
+    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins });
+    return { client: other.client, other };
+  });
+  const { client, other } = warm;
   const canceled = new AbortController();
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
   const desktopKey = `bot:${thread.id}`;
@@ -66,25 +71,36 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     live?.frame(frame);
   });
   const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
+  const abortClient = () => { void closeBotClient(warm); };
+  stop.addEventListener("abort", abortClient, { once: true });
   let scan: Promise<string> | undefined;
   let reviewedStorage = false;
+  let keep = false;
+  let askedForSecret = false;
   try {
     stop.throwIfAborted();
-    await client.request("set_event_filter", { events: null, messageUpdates: "delta" }, 2500).catch(() => undefined);
-    const session = other ?? await openBotSession(client, choice, directory);
-    const { model } = session;
+    if (!warm.session) {
+      await client.request("set_event_filter", { events: null, messageUpdates: "delta" }, 2500).catch(() => undefined);
+      warm.session = other ?? await openBotSession(client, choice, directory);
+    }
+    const { model, resumed } = warm.session;
+    const fresh = !resumed && warm.turns === 0;
     if (allowStorage) tools.push({ ...storageTool, loadMode: "essential", run: async () => {
       scan ??= reviewStorage(stop).then(formatStorage);
       const report = await scan.catch(() => { throw new OmpError("Ryoni could not finish the storage review."); });
       reviewedStorage = true;
       return report;
     } });
-    if (tools.length) await installHostTools(client, tools);
+    await syncBotHostTools(warm, tools.map(tool => tool.name === "ryoni_secret" ? { ...tool, run(input, signal) {
+      // A live harness could keep a secret in memory after its session file is scrubbed.
+      askedForSecret = true;
+      return tool.run(input, signal);
+    } } : tool), stop);
     const earlier = !requireStorage && thread.messages.at(-1)?.role === "user" && thread.messages.at(-1)?.text === text ? thread.messages.slice(0, -1) : thread.messages;
-    const history = session.resumed ? "" : earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
-      .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n");
-    // The live desktop rides the turn, where the harness already takes its per-turn context.
-    if (!session.resumed) forgetRyokuDesktopTurn(desktopKey);
+    const history = fresh ? earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
+      .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n") : "";
+    // The live desktop rides the turn, where the harness takes its per-turn context.
+    if (fresh) forgetRyokuDesktopTurn(desktopKey);
     const desktop = await ryokuDesktopTurn(desktopKey, tools.some(tool => tool.name === "ryoni_ryoku"));
     const expanded = turnContext(text, [desktop?.block, mentionBlock(modelContext)]);
     const message = text.trimStart().startsWith("/") ? `User message: ${expanded}` : expanded;
@@ -97,13 +113,23 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     const answer = reply || (scan && reviewedStorage ? await scan : undefined);
     if (requireStorage && !reviewedStorage) throw new OmpError("The model did not run the Downloads tool. Choose a model that supports tool calls and try again.");
     if (!answer) throw new OmpError("The model finished without a reply. Try a different model in Bot settings.");
+    stop.throwIfAborted();
+    keep = !!visual?.keep && !askedForSecret;
     return { text: answer, reviewedStorage, model: { provider: model.provider, id: model.id } };
   } finally {
+    stop.removeEventListener("abort", abortClient);
     canceled.abort();
     unsubscribe();
     stopApprovals?.();
-    await client.close();
-    const sessionFiles = (await readdir(directory).catch(() => [])).filter(name => name.endsWith(".jsonl"));
-    await endSecretTurn(thread.id, [...sessionFiles.map(name => join(directory, name)), ...other ? nativeFiles(other.chatId) : []]);
+    if (!keep) await closeBotClient(warm);
+    try {
+      const sessionFiles = (await readdir(directory).catch(() => [])).filter(name => name.endsWith(".jsonl"));
+      await endSecretTurn(thread.id, [...sessionFiles.map(name => join(directory, name)), ...other ? nativeFiles(other.chatId) : []]);
+    } catch (error) {
+      await closeBotClient(warm);
+      throw error;
+    }
+    if (keep && !live?.signal.aborted) await releaseBotClient(warm);
+    else if (keep) await closeBotClient(warm);
   }
 }

@@ -20,6 +20,9 @@ const env = { ...process.env };
 replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root, XDG_RUNTIME_DIR: root, SHELL: "/bin/bash" });
 assert.equal(homedir(), root);
 process.on("exit", () => { replaceEnv(env); rmSync(root, { recursive: true, force: true }); });
+const fetchLocal = globalThis.fetch;
+globalThis.fetch = (input, init) => /^http:\/\/127\.0\.0\.1:\d+\//.test(String(input))
+  ? fetchLocal(input, init) : Promise.resolve(Response.json({}));
 
 const ops = ["audio.volume", "music.open", "app.launch", "system.status", "manager.storage", "screen.capture", "pointer.click", "ui.locate", "keyboard.type", "terminal.type",
   ...Array.from({ length: 114 }, (_, i) => `fixture.operation-${i}`)].map(id => ({ id, access: /^(audio|music|app|pointer|keyboard|terminal)\./.test(id) ? "change" : "read", label: `Fixture: ${id}. `.repeat(7) }));
@@ -45,17 +48,25 @@ assert.equal(execFileSync("/bin/sh", ["-c", "command -v ryoku"], { encoding: "ut
 await writeFile(join(root, "omp"), `#!${process.execPath}
 const fs = require('node:fs');
 const send = frame => console.log(JSON.stringify(frame));
+let tools = [], promptId;
+function answer(id) {
+  send({ type: 'message_end', message: { role: 'assistant', content: 'Turn complete.' } });
+  send({ type: 'prompt_result', id, status: 'completed' });
+}
 const log = value => fs.appendFileSync(${JSON.stringify(ompLog)}, JSON.stringify(value) + '\\n');
 if (process.argv[2] === 'config') { console.log(__dirname); process.exit(); }
 log({ type: 'spawn', args: process.argv.slice(2) });
 send({ type: 'ready' });
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
-  const { type, id, message } = JSON.parse(line);
-  log({ type, message });
-  if (type === 'prompt') {
-    send({ type: 'message_end', message: { role: 'assistant', content: 'Turn complete.' } });
-    send({ type: 'prompt_result', id, status: 'completed' });
-  } else {
+  const { type, id, message, tools: next, result } = JSON.parse(line);
+  log({ type, message, result: result?.content[0].text });
+  if (type === 'set_host_tools') tools = next;
+  if (type === 'prompt' && tools[0]) {
+    promptId = id;
+    send({ type: 'host_tool_call', id: 'call-' + id, toolName: tools[0].name, arguments: {} });
+  } else if (type === 'prompt') answer(id);
+  else if (type === 'host_tool_result') answer(promptId);
+  else {
     const data = type === 'get_state' ? { model: { provider: 'fixture', id: 'test' } } : type === 'open_session' ? { resumed: false } : {};
     send({ type: 'response', id, success: true, data });
   }
@@ -63,9 +74,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 `, { mode: 0o700 });
 
 const { agentReply } = await import("./src/agent");
+const { botClientStats, stopBotClients } = await import("./src/bot-session");
 const { newBot } = await import("../desktop/src/model");
 const { ryokuAgentTool } = await import("./src/ryoku-agent");
 const { answerConversationApproval, onApprovalChange, pendingConversationApprovals } = await import("./src/conversation-approvals");
+const { harnessIds } = await import("../desktop/src/harness/harness-api");
+await writeFile(join(root, "harness-status.json"), JSON.stringify(harnessIds.filter(id => id !== "ryoni")
+  .map(id => ({ id, installed: false, models: [], checkedAt: Date.now() }))));
 const { harnessModels, harnessRequest } = await import("./src/harness/registry");
 const timeout = { timeout: 15_000 };
 
@@ -107,13 +122,13 @@ const botFor = (permission: Bot["permission"]) => ({ ...newBot(), provider: "aut
 const input = "Check the system.";
 const passiveTool: HostTool = { name: "test_tool", label: "Test", description: "Test", parameters: { type: "object" }, async run() { return "Done"; } };
 
-function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {} }: {
-  thread?: Thread; kind?: "chat" | "unattended" | "connector" | "team"; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void;
+function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, signal = AbortSignal.timeout(10_000) }: {
+  thread?: Thread; kind?: "chat" | "unattended" | "connector" | "team"; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; signal?: AbortSignal;
 } = {}) {
   const visual = { context: "", ownerChat: kind === "chat", desktop: kind === "chat", interactiveHost: kind === "chat", keep,
     team: kind === "team" ? { web: true, async beforePrompt() {} } : undefined };
   return agentReply(bot, selection, thread, input, false, tools ?? (kind === "chat" ? () => [] : undefined), undefined,
-    { signal: AbortSignal.timeout(10_000), phase, frame() {} }, kind === "connector", kind === "chat", undefined, visual);
+    { signal, phase, frame() {} }, kind === "connector", kind === "chat", undefined, visual);
 }
 
 const read = "read,grep,glob,web_search", full = "read,grep,glob,edit,write,bash,web_search";
@@ -122,7 +137,7 @@ const cases = [
   ["unattended", "full", full, "yolo"], ["unattended", "ask", read, "yolo"], ["unattended", "read-only", read, "yolo"],
 ] as const;
 async function ompFrames() {
-  return (await readFile(ompLog, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as { type: string; args?: string[]; message?: string });
+  return (await readFile(ompLog, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as { type: string; args?: string[]; message?: string; result?: string });
 }
 for (const [kind, permission, expected, approval] of [...cases, ["connector", "full", undefined, undefined], ["team", "full", "web_search", undefined]] as const) {
   test(`OMP ${kind}/${permission} opens with its tool kit`, timeout, async () => {
@@ -137,7 +152,7 @@ for (const [kind, permission, expected, approval] of [...cases, ["connector", "f
 
 function desktop(thread: Thread, screen: "ask" | "off") {
   const options = { screen: () => screen, shell: true };
-  return () => [ryokuAgentTool(() => ({ kind: "bot", id: thread.id, title: thread.title }), () => true, () => false, ...[options] as [])];
+  return () => [ryokuAgentTool(() => ({ kind: "bot", id: thread.id, title: thread.title }), () => true, () => false, options)];
 }
 
 for (const [kind, permission] of cases) {
@@ -155,6 +170,7 @@ for (const [kind, permission] of cases) {
     if (kind === "unattended") assert.match(system, /off in runs nobody is watching/);
     assert.doesNotMatch(system, /Use ryoni_ryoku first|without retrying through the shell|ryoni_ryoport/);
     assert.ok(Buffer.byteLength(system) <= 3600, `${Buffer.byteLength(system)} B system prompt`);
+    if (kind === "chat" && permission === "full") t.diagnostic(`Full bot system prompt: ${Buffer.byteLength(system)} B`);
   });
 }
 
@@ -196,38 +212,62 @@ for (const allow of [false, true]) {
   });
 }
 
-test("desktop manifest and schema fit the turn budget", timeout, async () => {
+test("desktop manifest and schema fit the turn budget", timeout, async t => {
   const [tool] = desktop(newThread("fixture"), "ask")();
   const { run, ...schema } = tool;
   const manifest = String(await run({ action: "manifest" }, AbortSignal.timeout(5000)));
   assert.ok(Buffer.byteLength(manifest) <= 8192, `${Buffer.byteLength(manifest)} B manifest`);
   assert.match(manifest, /audio\.volume \(change\):/);
-  assert.ok(Buffer.byteLength(JSON.stringify(schema)) <= 1200, "desktop schema exceeds 1200 B");
+  const schemaBytes = Buffer.byteLength(JSON.stringify(schema));
+  assert.ok(schemaBytes <= 1200, "desktop schema exceeds 1200 B");
+  t.diagnostic(`Desktop manifest: ${Buffer.byteLength(manifest)} B; schema: ${schemaBytes} B`);
 });
 
-test("a second bot turn reuses OMP until permissions change", timeout, async () => {
+test("a second bot turn reuses OMP until permissions change", timeout, async t => {
+  t.after(stopBotClients);
   await writeFile(ompLog, "");
   const bot = botFor("full"), thread = newThread(bot.id);
   const options = { keep: true, thread, tools: () => [passiveTool] };
   await turn(bot, omp, options);
   thread.messages.push({ id: "first", role: "bot", text: "Turn complete.", at: 1 });
-  await turn(bot, omp, options);
+  await turn(bot, omp, { ...options, tools: () => [{ ...passiveTool, async run() { return "Current turn"; } }] });
   let frames = await ompFrames();
   for (const type of ["spawn", "set_event_filter", "open_session", "set_host_tools", "prompt"]) {
     assert.equal(frames.filter(frame => frame.type === type).length, type === "prompt" ? 2 : 1, type);
   }
   assert.doesNotMatch(frames.findLast(frame => frame.type === "prompt")!.message!, /Earlier Ryoni conversation/);
+  assert.deepEqual(frames.filter(frame => frame.type === "host_tool_result").map(frame => frame.result), ["Done", "Current turn"]);
+  await turn(bot, omp, { ...options, tools: () => [{ ...passiveTool, description: "Updated schema" }] });
+  assert.equal((await ompFrames()).filter(frame => frame.type === "set_host_tools").length, 2);
+  assert.equal((await ompFrames()).filter(frame => frame.type === "spawn").length, 1);
   await turn({ ...bot, permission: "ask" }, omp, options);
   frames = await ompFrames();
   assert.equal(frames.filter(frame => frame.type === "spawn").length, 2);
 });
 
 test("a second Ryoni bot turn skips reconnecting", timeout, async t => {
+  t.after(stopBotClients);
+  const before = botClientStats().opens;
   const { selection, requests } = await localModel(t, ["answer", "answer"]);
   const bot = botFor("full"), thread = newThread(bot.id), phases: string[] = [];
   const options = { thread, keep: true, phase: (status: string) => phases.push(status) };
   await turn(bot, selection, options);
   await turn(bot, selection, options);
   assert.equal(requests.length, 2);
+  assert.equal(botClientStats().opens - before, 1);
   assert.equal(phases.filter(phase => phase.startsWith("Connecting to")).length, 1);
+});
+
+test("bot clients evict the least recent idle thread and close on cancellation", timeout, async t => {
+  t.after(stopBotClients);
+  const bot = botFor("full"), first = newThread(bot.id), before = botClientStats().opens;
+  await turn(bot, omp, { keep: true, thread: first });
+  for (let i = 0; i < 3; i++) await turn(bot, omp, { keep: true });
+  assert.equal(botClientStats().warm, 3);
+  const stop = new AbortController();
+  await assert.rejects(turn(bot, omp, { keep: true, thread: first, signal: stop.signal,
+    phase(status) { if (status === "Waiting for model") stop.abort(); } }), { name: "AbortError" });
+  assert.deepEqual(botClientStats(), { opens: before + 5, warm: 2 });
+  await turn(bot, omp, { keep: true, thread: first });
+  assert.deepEqual(botClientStats(), { opens: before + 6, warm: 3 });
 });
