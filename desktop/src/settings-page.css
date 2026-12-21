@@ -135,9 +135,9 @@
 .credential-row > span { flex: 1; min-width: 0; }
 .credential-row strong, .credential-row small { display: block; overflow-wrap: anywhere; }
 .credential-row strong { font-size: 13px; font-weight: 610; }
-.credential-row small, .credential-empty { color: var(--muted); font-size: 12px; }
+.credential-row small, .credential-empty, .settings-empty { color: var(--muted); font-size: 12px; }
 .credential-row svg { color: var(--muted); flex: none; }
-.credential-empty { padding: 12px 15px; }
+.credential-empty, .settings-empty { padding: 12px 15px; }
 .credential-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 6px; padding-inline: 11px; color: var(--muted); }
 .credential-search input { flex: 1; min-width: 0; min-height: 32px; outline: none; }
 .credential-search:focus-within { border-color: var(--focus); }

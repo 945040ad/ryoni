@@ -111,6 +111,29 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         if (seen.querySelectorAll("button").length !== 1) throw Error("A seen row has more than one action");
         const wolf = [...document.querySelectorAll(".oni-browser")].find(el => el.textContent.startsWith("LibreWolf"));
         if (wolf.textContent.includes("Palette only")) throw Error("A row was called palette only without a state");
+        // The settings page repeats the helper's own words, including what an
+        // action sends on the click and how much of it is kept.
+        const words = document.body.textContent;
+        if (!words.includes("Nothing leaves this computer until you press Send or pick an action"))
+          throw Error("Settings still promises a Send-only gate");
+        if (!words.includes("the newest 500") || !words.includes("dropped the next time you ask"))
+          throw Error("Retention copy is narrower than what the helper keeps");
+        // A notice between the groups lines up with the other pages' notes.
+        const note = await getElement(".settings-fields > .oni-setup-note");
+        if (getComputedStyle(note).paddingInlineStart !== "14px") throw Error("Setup note ignores the settings notice spacing");
+        // The Remove confirm carries the promise once, in the destructive tone, at
+        // the width every settings dialog uses.
+        [...document.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Remove Oni Helper").click();
+        const dialog = await getElement("[data-app-modal].settings-confirm-popup");
+        const repeated = [...document.querySelectorAll(".settings-row")]
+          .find(el => el.textContent.includes("Remove Oni Helper")).querySelector("small").textContent.trim();
+        if (dialog.querySelector(".overlay-body")?.textContent.trim()) throw Error("The Remove confirm repeats itself");
+        if (dialog.textContent.includes(repeated)) throw Error("The confirm repeats the row's promise");
+        if ([...dialog.querySelectorAll("button")].find(el => el.textContent === "Remove Oni Helper").dataset.variant !== "destructive")
+          throw Error("Remove confirm is not destructive");
+        if (dialog.getBoundingClientRect().width < 400) throw Error("Remove confirm is narrower than a settings dialog");
+        dialog.querySelector('[aria-label="Close"]').click();
+        await wait(80);
         const repair = [...document.querySelectorAll("button")].find(el => el.textContent === "Repair");
         repair.click();
         await wait(60);
@@ -248,6 +271,7 @@ const installFixture = `
     currentEnvironment: () => null,
     oniHelper: async (action) => {
       if (action === "preferences") return state;
+      if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
       if (action === "install") {
         window.__installs++;
         await new Promise(r => { release = r; });
@@ -304,7 +328,13 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         window.__release();
         await el("#oni-enabled");
         const notice = [...document.querySelectorAll('[role="status"]')].map(e => e.textContent).find(t => /did not add these shortcuts/.test(t)) || "";
-        return { busyText, spinner, calls, errorText, notice };
+        // With nothing excluded the group keeps the settings empty-row part, not a
+        // bold row that reads like a setting.
+        const empty = await el(".settings-empty");
+        const emptyStyle = getComputedStyle(empty);
+        return { busyText, spinner, calls, errorText, notice,
+          emptyText: empty.textContent, emptyRole: empty.getAttribute("role"),
+          emptyInk: emptyStyle.color, emptyWeight: emptyStyle.fontWeight };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -313,10 +343,14 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
-  const { busyText, spinner, calls, errorText, notice } = JSON.parse(output.trim());
+  const { busyText, spinner, calls, errorText, notice, emptyText, emptyRole, emptyInk, emptyWeight } = JSON.parse(output.trim());
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
   assert.match(errorText, /^Oni Helper did not finish installing\. Restart Ryoni and try again\.$/);
   assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
+  assert.equal(emptyText, "No exclusions.");
+  assert.equal(emptyRole, "status");
+  assert.equal(emptyWeight, "400", "an empty row is not a row label");
+  assert.notEqual(emptyInk, "rgb(255, 255, 255)", "an empty row reads muted");
 });

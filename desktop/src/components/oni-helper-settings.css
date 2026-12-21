@@ -7,7 +7,10 @@
 .oni-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; padding-inline-end: 0; }
 .oni-choice p, .oni-exclusion > span { overflow-wrap: anywhere; min-width: 0; }
 
-.oni-setup-note { color: var(--muted); font-size: 12px; }
+.oni-setup-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+/* A notice that stands between the groups lines up with the other settings
+   pages' notes instead of the page edge. */
+.settings-fields > .oni-setup-note { padding-inline: 14px; }
 .oni-setup-note[data-tone="error"] { color: var(--danger); }
 .oni-setup-note[data-tone="attention"] { color: var(--warning); }
 /* The base row is a two-column grid. A browser row has an icon, a label and

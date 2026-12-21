@@ -158,17 +158,18 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
 
   const removeControls = <>
     <div className="field settings-row">
-      <span>Remove Oni Helper<small>Remove the service, shortcuts and browser connections. Settings and saved excerpts stay here.</small></span>
+      <span>Remove Oni Helper<small>Stops Oni in every app on this computer.</small></span>
       <Button size="sm" variant="outline" aria-label="Remove Oni Helper"
         disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
     </div>
     <Overlay aboveSettings open={confirmRemove} close={() => { if (!removing) setConfirmRemove(false); }}
-      title="Remove Oni Helper?" description="This stops Oni Helper and removes its shortcuts and browser connections."
+      title="Remove Oni Helper?"
+      description="This removes its service, shortcuts and browser connections. Settings and saved excerpts stay on this computer."
       footer={<>
         <Button data-initial-focus size="sm" variant="outline" disabled={removing} onClick={() => setConfirmRemove(false)}>Cancel</Button>
         <Button size="sm" variant="destructive" disabled={removing} onClick={() => void remove()}>{removing ? "Removing…" : "Remove Oni Helper"}</Button>
       </>}>
-      <p>Settings and saved excerpts stay on this computer.</p>
+      <></>
     </Overlay>
   </>;
 
@@ -246,7 +247,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       <div className="settings-section-heading oni-heading">
         <div><h2 id="oni-default">Default model</h2>
           <p>Only Oni uses this default. Sends: your question · your selected text · site name, plus the
-            chips you turn on. Nothing leaves this computer until you press Send.</p>
+            chips you turn on. Nothing leaves this computer until you press Send or pick an action.</p>
         </div>
         {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}
           aria-label="Refresh agents and models" title="Refresh agents and models" onClick={retry}>
@@ -296,9 +297,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     {!remote && exclusions && <section className="settings-subsection" aria-labelledby="oni-exclusions">
       <div className="settings-section-heading"><h2 id="oni-exclusions">Excluded sites and apps</h2>
         <p>Oni reads nothing in these sites and apps. Answers stay in memory for two hours after their last
-          use. Text you keep is saved on this computer until you remove it.</p></div>
+          use and are dropped the next time you ask. Text you keep is saved on this computer with its page
+          title and address, the newest 500, until you remove it.</p></div>
       <SettingsGroup>
-        {!exclusions.sites.length && !exclusions.apps.length && <div className="field settings-row">No exclusions</div>}
+        {!exclusions.sites.length && !exclusions.apps.length && <p className="settings-empty" role="status">No exclusions.</p>}
         {(["sites", "apps"] as const).flatMap(kind => exclusions[kind].map(value => <div key={`${kind}:${value}`} className="field settings-row oni-exclusion">
           <span>{value}<small>{kind === "sites" ? "Site" : "App"}</small></span>
           <Button size="sm" variant="outline" aria-label={`Remove exclusion for ${value}`} disabled={busy}
