@@ -91,8 +91,9 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
                 onClick={() => setExpanded(items => all ? items.filter(id => id !== bot.id) : [...items, bot.id])}><ChevronRight /></Button>}
             </span>
           </div>
-          {all && <div className="bot-sidebar-threads" id={`bot-chats-${bot.id}`}>
-            {chats.map(item => {
+          {/* The list node stays for aria-controls; the rows mount on open so they still reveal. */}
+          {chats.length > 1 && <div className="bot-sidebar-threads" id={`bot-chats-${bot.id}`} hidden={!all}>
+            {all && chats.map(item => {
               const chat: ComposerMentionOption = { kind: "chat", id: item.id, botId: bot.id,
                 label: item.title === "Home Chat" ? `${bot.name} Home Chat` : item.title, detail: bot.name };
               const row = <button className="bot-sidebar-thread" type="button" key={item.id}

@@ -65,7 +65,7 @@
 .goal-phases .goal-empty { flex: none; align-content: start; justify-items: start; gap: 6px; text-align: start; min-height: 0; padding: 14px 4px 2px; }
 .goal-empty strong { font-size: 13px; font-weight: 600; }
 .goal-empty p { color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 44ch; }
-.goal-phases .goal-empty p { margin-top: 0; }
+.goal-phases .goal-empty p { margin: 0; }
 .goal-recent { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 10px; }
 .goal-recent h3 { font-size: 12px; font-weight: 620; color: var(--muted); margin-bottom: 4px; }
 .goal-recent .goal-nav-item time { margin-inline-start: auto; flex: none; color: var(--subtle); font-size: 11px; }

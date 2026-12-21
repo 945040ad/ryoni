@@ -189,6 +189,8 @@
 .bot-sidebar-card:is(:hover,:focus-within) .bot-sidebar-actions > button, .bot-sidebar-card[data-active] .bot-sidebar-new { opacity: 1; }
 .bot-sidebar-actions > .bot-sidebar-ask { opacity: 1; }
 .bot-sidebar-threads { display: grid; padding-inline-start: 43px; }
+/* The list stays in the DOM so the toggle's aria-controls always names a real element. */
+.bot-sidebar-threads[hidden] { display: none; }
 .bot-sidebar-thread { min-height: 28px; display: flex; align-items: center; gap: 5px; text-align: start; min-width: 0; color: var(--muted);
   padding-inline: 8px; border-radius: 6px; font-size: 12px; }
 .bot-sidebar-thread > svg { flex: none; }

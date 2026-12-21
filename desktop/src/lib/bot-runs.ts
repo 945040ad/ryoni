@@ -22,7 +22,7 @@ export const routineAccess = (permission: Permission): RunAccess => ({
   shell: permission === "full", web: true, screen: "off", asks: false,
 });
 
-const use = (access: RunAccess) => [
+const can = (access: RunAccess) => [
   access.shell ? (access.asks ? "asks before each command" : "runs commands") : "reads files",
   access.web ? "searches the web" : "",
 ].filter(Boolean).join(" and ");
@@ -35,13 +35,13 @@ const screenWords = (screen: RunAccess["screen"]) => screen === "off" ? ""
 /** What a chat with this bot can use, in one plain line. */
 export function chatWords(permission: Permission, desktop = false) {
   const access = chatAccess(permission, desktop);
-  return `Chat: ${use(access)}.${screenWords(access.screen)}`;
+  return `Chat: ${can(access)}.${screenWords(access.screen)}`;
 }
 
 /** What a routine run can use. Nobody is there to answer it, so the screen is off. */
 export function routineWords(permission: Permission) {
   const access = routineAccess(permission);
-  return `Routine: runs on its own. ${cap(use(access))}, never the screen.`;
+  return `Routine: runs on its own. ${cap(can(access))}, never the screen.`;
 }
 
 /**
@@ -52,7 +52,7 @@ export const controllerUse = "plans the steps and hands them to the team";
 export const controllerWords = () => `Controller: ${controllerUse}.`;
 
 /** The engine builds a direct chat's kit from the chat's own permission when it has one. */
-export const chatPermission = (bot: Bot, chat?: Thread): Permission => chat?.permission ?? botAccess(bot);
+const chatPermission = (bot: Bot, chat?: Thread): Permission => chat?.permission ?? botAccess(bot);
 
 /** The engine gives a run desktop tools only while this connection is on. */
 export const desktopOn = (ws: Workspace) => ws.preferences.ryoku?.agentDesktop === true;
@@ -61,7 +61,7 @@ const week = 604_800_000;
 const soon = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const dated = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 /** A run further off than a week is a date: a bare weekday reads as the coming one. */
-export const nextWords = (at: number, now = Date.now()) => `next ${(at - now < week ? soon : dated).format(at)}`;
+const nextWords = (at: number, now = Date.now()) => `next ${(at - now < week ? soon : dated).format(at)}`;
 
 export function runWords(bot: Bot, run: "chat" | "routine", desktop = false) {
   if (bot.id === controllerBotId) return controllerWords();
@@ -84,11 +84,12 @@ export function runNote(ws: Workspace, bot: Bot, chat?: Thread, timers: BotTimer
   // cannot keep. The count stays: the routines exist, they just wait for the owner.
   const state = bot.paused ? "paused" : next?.nextAt ? nextWords(next.nextAt) : "";
   const note = [own, state].filter(Boolean).join(", ");
-  const access = chatPermission(bot, chat), desktop = desktopOn(ws);
+  const access = chatPermission(bot, chat);
+  const desktop = desktopOn(ws);
   // A routine is not this chat: it keeps the permission saved on the bot.
   const words = manager ? controllerWords() : `${chatWords(access, desktop)} ${routineWords(botAccess(bot))}`;
   return {
-    use: manager ? controllerUse : use(chatAccess(access, desktop)),
+    use: manager ? controllerUse : can(chatAccess(access, desktop)),
     note,
     title: `${words}${note ? ` ${note}.` : ""}`,
   };

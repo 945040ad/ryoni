@@ -62,7 +62,7 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
   const run: RunKind = isRoutine(ws, job) ? "routine" : "chat";
   const lead = run === "routine" ? "Routine: " : "";
   const needsYou = !!approval || !!asking;
-  const held = bot.paused ? "Paused, it takes no work until you resume it" : "";
+  const pauseLine = "Paused, it takes no work until you resume it";
   // The time has to belong to what the line says: an approval thread's last message, the task's own
   // moment when the line is a task, and the chat only when the line is the chat.
   const at = job && !approval ? taskAt(job) || (job.running?.at ?? 0) : recent?.at ?? lastAt(open);
@@ -72,7 +72,7 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
       : approval?.target && approval.target !== bot.name ? approval.target : job?.title || "an answer"
     : job ? lead + (taskLine(ws, job, undefined, approvals) || job.title)
       : busy ? `Working: ${snippet(recent?.text ?? "") || "on your message"}`
-        : held ? held
+        : bot.paused ? pauseLine
           : draft ? `Draft: ${snippet(draft) || "code"}`
             : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
               : next ? `Next: ${next.title}`
@@ -80,7 +80,7 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
                   : bot.jobTitle && bot.jobTitle !== bot.name ? bot.jobTitle : bot.purpose || "New bot";
   return {
     bot, chats, current: chats.find(chat => chat.id === open?.id), run, working: busy, needsYou, task: job,
-    line: bot.paused && said !== held ? `${said} · Paused` : said,
+    line: bot.paused && said !== pauseLine ? `${said} · Paused` : said,
     ago: ago(at, now),
   };
 }
