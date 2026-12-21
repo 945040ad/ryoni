@@ -135,7 +135,10 @@ const text = await reply.text();
 assert.match(text, /hello from|"ok"/);
 assert.match(text, /\[DONE\]/);
 assert.match(text.split("\n")[0], /"model":"pool:groq\/[^"]+","choices":\[\]/, "the first chunk names the route that answered");
-assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · GPT-OSS 120B");
+assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · free", "a free route says it costs nothing");
+assert.equal(routeLabel("pool:kilo/kilo-auto/free"), "Kilo Gateway · free");
+assert.equal(routeLabel("pool:deepseek/deepseek-flash"), "DeepSeek · paid key", "a route outside the free catalog is one of the owner's keys");
+assert.equal(routeLabel("pool:ember/ember"), "Ryoku Ember · your plan", "Ember is the plan, not a key the owner pays per reply");
 // a saved reply shows the route that answered, while the chat keeps Ryoni Free as its model
 const saved = transcriptEntry({ type: "message", id: "r", message: { role: "assistant", provider: "ryoni", model: "pool/free", responseModel: "pool:groq/openai/gpt-oss-120b",
   content: [{ type: "text", text: "hi" }], timestamp: 1 } }, "test", 0);

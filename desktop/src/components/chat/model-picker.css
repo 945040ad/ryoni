@@ -1,3 +1,5 @@
+/* The pool rows explain what an answer can cost, so that line wraps instead of being cut short. */
+.omp-popup-list .omp-popup-option small.omp-pool-cost { white-space: normal; }
 .omp-model-trigger.omp-composer-chip { min-width: 0; gap: 6px; font-size: 11px; font-weight: 620; }
 .field > .omp-model-trigger { align-self: start; max-width: 100%; }
 .harness-rail { flex: none; display: flex; flex-direction: column; gap: 2px; width: 42px; padding: 5px; overflow: auto; border-inline-end: 1px solid var(--line); scrollbar-width: none; }

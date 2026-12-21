@@ -208,10 +208,12 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
             : `Sign in first. Run ${shown.signIn} in a terminal.`) : "No matching available models."}</p>}
         {rows.map((row, index) => {
           const current = harness !== inUse ? false : model ? row.provider === model.provider && row.id === model.id && !row.role : !!chatId && row.current;
+          const pool = row.provider === "pool" && Object.hasOwn(poolModels, row.id) ? poolModels[row.id as PoolModelId] : undefined;
           return <button type="button" id={`${resultId}-option-${index}`} key={`${row.provider}/${row.id}/${row.role ?? ""}`}
             className="omp-popup-option" data-highlight={index === cursor || undefined} onMouseMove={() => setCursor(index)}
             onClick={() => void pick(row)} disabled={loading || changingModel || changingEffort || modelLocked} aria-current={current || undefined}>
-            <span><strong>{row.name || row.id}</strong><small>{providerName(row.provider)}{row.role ? ` · ${row.role}` : ""}{row.overContext ? " · requires compaction" : ""}</small></span>
+            <span><strong>{row.name || row.id}</strong><small>{providerName(row.provider)}{row.role ? ` · ${row.role}` : ""}{row.overContext ? " · requires compaction" : ""}</small>
+              {pool && <small className="omp-pool-cost">{pool.blurb}</small>}</span>
             {current && <Check size={15} />}
           </button>;
         })}

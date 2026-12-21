@@ -72,12 +72,16 @@ export const poolCatalog: PoolCatalogProvider[] = [
 
 // names of paid members, learned from the pool's status, for routes the static catalog lacks
 export const learnedNames = new Map<string, string>();
-/** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as "Cerebras · GPT-OSS 120B". */
+/** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as "Cerebras · free". */
 export function routeLabel(id: string) {
-  const [providerId, ...rest] = id.replace(/^pool:/, "").split("/"), model = rest.join("/");
+  const [providerId] = id.replace(/^pool:/, "").split("/");
   const provider = poolCatalog.find(item => item.id === providerId);
   const name = provider?.name ?? learnedNames.get(providerId) ?? ryoniProviders[providerId as keyof typeof ryoniProviders] ?? providerId;
-  return providerId && `${name} · ${provider?.models.find(item => item.id === model)?.name ?? model}`;
+  // pool.ts takes its free members from this catalog and nothing else: any other member is one of
+  // the owner's own accounts. The reply line names what the answer cost, not a model the owner
+  // never chose, so it stays readable when the line is cut short.
+  const cost = provider ? "free" : providerId === "ember" ? "your plan" : "paid key";
+  return providerId && `${name} · ${cost}`;
 }
 
 /** Pickers show the chosen pool. A completed reply may also name the actual provider and model. */
@@ -89,9 +93,9 @@ export function modelLabel(provider: string, id: string) {
 }
 
 export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; blurb: string }> = {
-  free: { name: "Ryoni Free", tiers: ["free"], blurb: "Free providers only" },
-  auto: { name: "Ryoni Auto", tiers: ["free", "paid"], blurb: "Free first, then your paid keys" },
-  paid: { name: "Ryoni Paid", tiers: ["paid"], blurb: "Your paid keys, one after another" },
+  free: { name: "Ryoni Free", tiers: ["free"], blurb: "Free providers only. Never charges you." },
+  auto: { name: "Ryoni Auto", tiers: ["free", "paid"], blurb: "Free providers first. Uses your paid keys only when no free one can answer." },
+  paid: { name: "Ryoni Paid", tiers: ["paid"], blurb: "Your paid keys, in your order." },
 };
 
 export interface PoolMemberStatus {
