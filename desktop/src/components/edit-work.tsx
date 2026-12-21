@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeftIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, PlayIcon } from "@phosphor-icons/react";
 import { cadences, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
 import { nextRoutineOccurrence, scheduleError } from "../lib/automation-timing";
+import { pausedRunWords } from "../lib/bot-runs";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
@@ -18,9 +19,11 @@ function nextRun(draft: Routine, owner?: Bot) {
     hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "Choose a future run time.";
 }
 
-export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "", existing, close, save, remove }: {
+export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "", existing, close, save, remove, run, resume }: {
   routine: Routine; tasks: Task[]; owner?: Bot; owners?: Bot[]; initialPrompt?: string; existing: boolean; close: () => void;
   save: (routine: Routine, title?: string, prompt?: string) => Promise<boolean>; remove: () => void;
+  /** Start this routine now. Only offered once the automation has a task of its own to run. */
+  run?: () => void; resume?: () => void;
 }) {
   const [draft, setDraft] = useState(routine);
   const initialTitle = initialPrompt.trim().split("\n", 1)[0].slice(0, 80);
@@ -54,6 +57,12 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
     <Overlay title={existing ? "Edit automation" : fromChat ? "Schedule this prompt" : "New automation"} open close={() => { if (!saving) close(); }} footer={
       <>
         <Button variant="ghost-muted" className="mr-auto" disabled={saving} onClick={close}><ArrowLeftIcon /> Back</Button>
+        {/* A routine with a task can be proved cheaply, and a grey button has to say what unblocks it. */}
+        {existing && selected && <>
+          {assigned?.paused && <span className="routine-run-note">{pausedRunWords(assigned.name)}</span>}
+          {assigned?.paused && resume && <Button variant="outline" size="sm" onClick={resume}><PlayIcon weight="fill" /> Resume</Button>}
+          <Button variant="outline" disabled={!!assigned?.paused} onClick={run}><PlayIcon weight="fill" /> Run now</Button>
+        </>}
         {existing && <Button variant="ghost-destructive" disabled={saving} onClick={remove}>Delete automation</Button>}
         <Button form="routine-editor" type="submit" disabled={saving || tooLong || !draft.botId || (editablePrompt && (!title.trim() || !prompt.trim()))}>{saving ? "Saving…" : "Save automation"}</Button>
       </>

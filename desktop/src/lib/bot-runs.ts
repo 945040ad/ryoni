@@ -113,3 +113,6 @@ export function runResult(bot: Bot, activities: { kind?: string; name?: string; 
 
 /** A routine's answer lands in the same thread as the owner's messages, so it says where it came from. */
 export const scheduleMark = (name?: string) => name ? `From schedule: ${name}` : "From schedule";
+
+/** A greyed-out Run now needs the reason beside it, not a tooltip nobody opens. */
+export const pausedRunWords = (name: string) => `${name} is paused. Resume it to run this now.`;

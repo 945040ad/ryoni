@@ -5,7 +5,7 @@ import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { chatWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
+import { chatWords, pausedRunWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
 import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -312,4 +312,8 @@ test("A goal says its status in plain words, with no bare fraction", () => {
 test("a scheduled answer is marked with the routine the owner named", () => {
   assert.equal(scheduleMark("Check nightly builds"), "From schedule: Check nightly builds");
   assert.equal(scheduleMark(), "From schedule", "a run saved before the name existed still says where it came from");
+});
+
+test("a held bot names itself and the way out", () => {
+  assert.equal(pausedRunWords("Otto"), "Otto is paused. Resume it to run this now.");
 });

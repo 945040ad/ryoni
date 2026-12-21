@@ -2,6 +2,7 @@
 import { ArrowUpIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckIcon, PlayIcon, SquareIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { ago, clock } from "../lib/relative-time";
+import { pausedRunWords } from "../lib/bot-runs";
 import { controllerBotId, routineLabel, taskStatusLabels, type Task, type TaskStatus, type Workspace } from "../model";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -12,9 +13,11 @@ import { Textarea } from "../ui/textarea";
 import { OmpAnswerBody } from "./chat/transcript";
 import "./task-detail.css";
 
-export function TaskDetail({ workspace, task, close, change, remove, start, stop, schedule, openThread }: {
+export function TaskDetail({ workspace, task, close, change, remove, start, stop, schedule, openThread, resume }: {
   workspace: Workspace; task: Task; close: () => void; change: (update: Partial<Task>) => void; remove: () => void;
   start: (note?: string) => Promise<boolean>; stop: (threadId: string) => void; schedule: () => void; openThread: (id: string, message?: string) => void;
+  /** Lets this task's bot take work again. */
+  resume?: () => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [detail, setDetail] = useState(task.detail);
@@ -52,6 +55,11 @@ export function TaskDetail({ workspace, task, close, change, remove, start, stop
     {running ? <Button variant="outline" size="sm" onClick={() => stop(running.threadId)}><SquareIcon weight="fill" /> Stop</Button>
       : task.status === "review" ? <Button size="sm" onClick={() => { change({ status: "done" }); close(); }}><CheckIcon /> Mark done</Button>
         : <Button size="sm" disabled={starting || owner?.paused || !title.trim()} onClick={() => void begin()}><PlayIcon weight="fill" /> Run now</Button>}
+    {/* A grey button with no reason reads as a broken app, so the pause says itself. */}
+    {owner?.paused && !running && task.status !== "review" && <>
+      <span className="task-run-note">{pausedRunWords(owner.name)}</span>
+      {resume && <Button size="sm" variant="outline" onClick={resume}><PlayIcon weight="fill" /> Resume</Button>}
+    </>}
   </>}>
     <div className="task-detail">
       <Textarea unstyled aria-label="Title" className="task-title" rows={1} maxLength={100} value={title} onChange={event => setTitle(event.target.value.replace(/\n/g, " "))} onBlur={save} />

@@ -9,7 +9,7 @@ import { build } from "vite";
 
 const fixture = String.raw`
   import { initialWorkspace } from "./src/fixtures";
-  import { doctorBotId, newBot, newThread } from "./src/model";
+  import { doctorBotId, newBot, newRoutine, newTask, newThread } from "./src/model";
 
   const [mode, style] = location.search.slice(1).split(","), now = Date.now();
   const view = mode === "delete-solo" ? "delete" : mode;
@@ -91,6 +91,14 @@ const fixture = String.raw`
       { id: "ask", at: now - 300, role: "user", text: "Set my wallpaper to the mountain picture." },
       { id: "down", at: now - 200, role: "event", failed: true, text: "Ryoni could not start its agent on this computer." },
     ] });
+  }
+  if (view === "paused-run") {
+    // The bot is held, so every Run now has to say what unblocks it and offer the way on.
+    bot.paused = true;
+    ws.tasks.push({ ...newTask(bot.id), id: "watch-task", title: "Check nightly builds", detail: "Report ARM image failures.", threadId: thread.id });
+    ws.routines.push({ ...newRoutine(bot.id, "watch-task"), id: "nightly", cadence: "Daily", time: "07:30" });
+    ws.runs.push({ id: "run-1", at: now - 60_000, botId: bot.id, taskId: "watch-task", threadId: thread.id, routineId: "nightly" });
+    thread.messages[1].taskId = "watch-task";
   }
   if (view === "schedule-mark") {
     // A timer's answer lands in the same thread as the owner's own messages.
@@ -346,7 +354,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "schedule-mark"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1465,6 +1473,44 @@ async function check(capture) {
     await picture("agent-failure-paused");
   }
 
+  // A greyed-out Run now says who is holding it, and gives the way out.
+  async function pausedRun() {
+    await load("paused-run,lithic-dark");
+    await click(".message-task .text-link");
+    await find(".task-detail");
+    const drawer = await read(() => ({ text: document.querySelector(".overlay-footer").innerText,
+      buttons: [...document.querySelectorAll(".overlay-footer button")].map(b => ({ t: b.textContent.trim(), d: b.disabled })) }));
+    assert.match(drawer.text, /Scout is paused\. Resume it to run this now\./, "the drawer says why Run now is off");
+    assert.equal(drawer.buttons.find(b => b.t === "Run now").d, true);
+    assert.ok(drawer.buttons.some(b => b.t === "Resume"), "and offers the way on");
+    await picture("task-run-paused");
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => !document.querySelector(".task-detail"));
+    // The automation editor can prove a routine without leaving the chat, under the same rule.
+    await click('.message-task [aria-label^="Schedule"]');
+    await find("#routine-editor");
+    const editor = await read(() => ({ text: document.querySelector(".overlay-footer").innerText,
+      buttons: [...document.querySelectorAll(".overlay-footer button")].map(b => ({ t: b.textContent.trim(), d: b.disabled })) }));
+    assert.match(editor.text, /Scout is paused\. Resume it to run this now\./);
+    assert.equal(editor.buttons.find(b => b.t === "Run now").d, true, "Run now is there, held like the task one");
+    await picture("automation-run-paused");
+    await read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Resume").click());
+    await until(() => window.state.bots.find(b => b.id === "scout")?.paused === undefined);
+    assert.equal(await read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Run now").disabled), false,
+      "resuming puts Run now back");
+    assert.equal(await read(() => !!document.querySelector(".routine-run-note")), false, "and the reason leaves with it");
+    await read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Run now").click());
+    await until(() => window.actions.some(a => a.op === "automation-run" && a.id === "nightly"));
+    await picture("automation-run");
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => !document.querySelector("#routine-editor"));
+    await click(".message-task .text-link");
+    await find(".task-detail");
+    assert.equal(await read(() => !!document.querySelector(".task-run-note")), false, "the task drawer follows the same bot");
+    assert.equal(await read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Run now").disabled), false);
+    await picture("task-run-ready");
+  }
+
   // A scheduled run says it came from the schedule, in the thread where it landed.
   async function scheduleMarker() {
     await load("schedule-mark,lithic-dark");
@@ -2045,6 +2091,7 @@ async function check(capture) {
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
+  await pausedRun();
   await scheduleMarker();
   await actionChip();
   await agentFailure();

@@ -21,3 +21,5 @@
 .task-runs li > button[aria-pressed=true] { background: var(--selection); }
 .task-runs li time { margin-inline-start: auto; color: var(--subtle); font-size: 12px; }
 .task-run-failed { color: var(--danger); }
+/* A disabled Run now says what unblocks it, beside the button. */
+.task-run-note, .routine-run-note { color: var(--muted); font-size: 12px; text-align: end; min-width: 0; }

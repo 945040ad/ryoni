@@ -803,6 +803,7 @@ export function App() {
         } : undefined} />}
       {openedTask && <TaskDetail key={openedTask.id} workspace={workspace} task={openedTask} close={closeEditor} change={update => changeTask(openedTask.id, update)}
         start={note => startTask(openedTask, note)} stop={threadId => void call({ op: "bot-cancel", threadId })} schedule={() => scheduleTask(openedTask)} openThread={selectThread}
+        resume={(() => { const held = workspace.bots.find(item => item.id === openedTask.botId && item.paused); return held ? () => pauseBot(held) : undefined; })()}
         remove={() => setConfirm({ title: "Delete this task?", description: "Its linked routines will also be removed.", accept: () => {
           const id = openedTask.id;
           setWorkspace(state => ({ ...state, tasks: state.tasks.filter(item => item.id !== id), routines: state.routines.filter(item => item.taskId !== id) }));
@@ -812,6 +813,8 @@ export function App() {
         owner={workspace.bots.find(item => item.id === editor.routine.botId)} initialPrompt={editor.prompt}
         tasks={workspace.tasks.filter(task => !task.assignment && !task.flow && task.botId !== controllerBotId && (editor.chooseBot || task.botId === editor.routine.botId) && (task.action || task.detail.trim()))}
         existing={workspace.routines.some(item => item.id === editor.routine.id)} close={closeEditor} save={saveRoutine}
+        run={() => void runAutomation(editor.routine)}
+        resume={(() => { const held = workspace.bots.find(item => item.id === editor.routine.botId && item.paused); return held ? () => pauseBot(held) : undefined; })()}
         remove={() => setConfirm({ title: "Delete this routine?", description: "Its task and past runs stay in the workspace.", accept: () => {
           setWorkspace(state => ({ ...state, routines: state.routines.filter(item => item.id !== editor.routine.id) }));
           closeEditor();
