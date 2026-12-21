@@ -3,6 +3,8 @@
 export const defaultAutoSettleDays = 1;
 const day = 86_400_000;
 export const indefiniteSnooze = Date.UTC(9999, 11, 31, 23, 59, 59);
+/** How long a deleted chat stays in Settings > Chat > Recently deleted. */
+export const chatTrashDays = 30;
 
 export interface OmpThreadState {
   settledAt?: number;

@@ -1,5 +1,5 @@
 import {
-  ArrowsClockwiseIcon, BroomIcon, CaretDownIcon, ClockCounterClockwiseIcon, CopyIcon, ExportIcon, GitForkIcon, PencilSimpleIcon,
+  ArchiveIcon, ArrowsClockwiseIcon, BroomIcon, CaretDownIcon, ClockCounterClockwiseIcon, CopyIcon, ExportIcon, GitForkIcon, PencilSimpleIcon, TrashIcon,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { ThreadCopySubmenu } from "./thread-copy-menu";
@@ -7,8 +7,10 @@ import "./thread-menu.css";
 
 export type ChatHeaderAction = "/rename" | "/tree" | "/fork" | "/copy" | "/export" | "/clear" | "/restart";
 
-export function ChatHeaderMenu({ title, chatId, ready, started, run, copy }: {
-  title: string; chatId: string; ready: boolean; started: boolean; run: (action: ChatHeaderAction) => void; copy: (value: string, label: string) => void;
+export function ChatHeaderMenu({ title, chatId, ready, started, settled, busy, run, settle, remove, copy }: {
+  title: string; chatId: string; ready: boolean; started: boolean; settled: boolean; busy: boolean;
+  run: (action: ChatHeaderAction) => void; settle: () => void; remove: () => void;
+  copy: (value: string, label: string) => void;
 }) {
   return <Menu.Root modal={false}>
     <Menu.Trigger asChild><button type="button" className="chat-title" aria-label={`Actions for ${title}`}><h1>{title}</h1><CaretDownIcon size={11} /></button></Menu.Trigger>
@@ -23,6 +25,11 @@ export function ChatHeaderMenu({ title, chatId, ready, started, run, copy }: {
       <Menu.Separator />
       <Menu.Item onSelect={() => run("/restart")}><ArrowsClockwiseIcon /> Reconnect</Menu.Item>
       <Menu.Item disabled={!ready || !started} onSelect={() => requestAnimationFrame(() => run("/clear"))}><BroomIcon /> Clear context…</Menu.Item>
+      <Menu.Separator />
+      <Menu.Item disabled={busy || settled} onSelect={settle}>{settled ? <><ArchiveIcon /> Settled</> : <><ArchiveIcon /> Settle chat</>}</Menu.Item>
+      <Menu.Item data-destructive="" disabled={busy} onSelect={() => requestAnimationFrame(remove)}>
+        {busy ? <><TrashIcon /> Delete chat <em>Busy</em></> : <><TrashIcon /> Delete chat…</>}
+      </Menu.Item>
     </Menu.Content></Menu.Portal>
   </Menu.Root>;
 }

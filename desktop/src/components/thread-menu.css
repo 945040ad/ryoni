@@ -9,6 +9,10 @@
 .omp-thread-menu [data-highlighted] { background: var(--hover); }
 .omp-thread-menu [data-disabled] { opacity: .5; }
 .omp-thread-menu [role=separator] { margin: 3px 2px; border-top: 1px solid var(--line); }
+.omp-thread-menu :is(kbd, em) { margin-inline-start: auto; font: inherit; font-size: 11px; font-style: normal; color: var(--muted); }
+.omp-thread-menu kbd { font-family: var(--mono, ui-monospace, monospace); letter-spacing: .02em; }
+.omp-thread-menu [data-destructive], .omp-thread-menu [data-destructive] svg { color: var(--danger); }
+.omp-thread-menu [data-destructive][data-highlighted] { background: var(--danger-wash, var(--hover)); }
 .omp-thread-menu svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .omp-thread-menu .omp-thread-menu-arrow { margin-inline-start: auto; }
 .chat-access-trigger { flex: none; color: var(--muted); }

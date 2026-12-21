@@ -15,6 +15,7 @@ const fixture = String.raw`
   localStorage.removeItem("ryoni.right-panel.v1");
   const model = { harness: "ryoni", provider: "pool", id: "auto", name: "Ryoni Auto" };
   const chat = { id: "sample-chat", cwd: "/workspace/garden", title: "Keyboard navigation", updated: now, harness: "ryoni", model };
+  const settled = { id: "settled-chat", cwd: "/workspace/garden", title: "Old notes", updated: now - 6 * 86400000, model };
   const messages = [
     { role: "user", id: "question", at: now - 19000, text: "Could you check the focus order in the new menu? Show me how to fix it." },
     { role: "bot", id: "answer", at: now - 8000, model, text: "The menu loses focus when you close it. **Return focus to the trigger** so the next Tab lands on the next control.\n\n### Keep the trigger in reach\n\n~~~ts\nfunction closeMenu() {\n  setOpen(false);\n  trigger.current?.focus();\n}\n~~~\n\n- [x] Escape closes the menu\n- [ ] Verify with a screen reader\n\nSee [Menu](src/Menu.tsx:2) and the [keyboard guide](https://example.org/keyboard?private=value#part).",
@@ -91,6 +92,7 @@ const fixture = String.raw`
     ] });
     ws.threads[0].messages.push({ id: "other", role: "bot", text: "Other bot only.", at: now });
   }
+  if (view === "delete") ws.ompThreadStates = { "settled-chat": { settledAt: now - 86400000 } };
   ws.selectedThreads[bot.id] = thread.id;
   ws.selectedBot = bot.id;
   if (view === "solo") {
@@ -148,6 +150,8 @@ const fixture = String.raw`
     id: "proposal-1", action: "remember", origin: { kind: "bot", id: thread.id, title: "Scout › Menu" },
     target: "Scout", directOnly: true, detail: "Start with keyboard navigation.",
   }] : [];
+  const shown = () => view === "empty-goal" && !window.created ? []
+    : (view === "delete" ? [chat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
   const engine = async request => {
     if (request.op === "conversation-approval" && request.approvalId === requests[0]?.id) {
       if (window.conflict) {
@@ -167,8 +171,17 @@ const fixture = String.raw`
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
-      ompChats: view === "empty-goal" && !window.created ? [] : [chat], ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
+      ompChats: shown(), ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
+    if (request.op === "omp-chat-delete") {
+      window.gone = [...new Set([...(window.gone ?? []), ...request.chatIds])];
+      return { ...result, ompChats: shown(), ompDeleted: request.chatIds.map(id => ({ id, title: id === "sample-chat" ? chat.title : settled.title,
+        cwd: chat.cwd, deletedAt: now, own: id === "sample-chat" })) };
+    }
+    if (request.op === "omp-chat-restore") {
+      window.gone = (window.gone ?? []).filter(id => !request.chatIds.includes(id));
+      return { ...result, ompChats: shown(), ompRestored: request.chatIds.map(id => ({ id, title: id, cwd: chat.cwd, deletedAt: now, own: true })) };
+    }
     if (request.op === "omp-chat-new") {
       window.created = true;
       window.state = { ...window.state, ompChatAccess: { [chat.id]: request.permission } };
@@ -1574,6 +1587,70 @@ async function check(capture) {
     }
   }
 
+  // Deleting a chat has to be reachable from the row itself, and reversible.
+  async function deleteChats() {
+    win.setContentSize(1440, 900);
+    await load("delete");
+    const row = '.omp-project-chat[aria-label="Keyboard navigation"]';
+    const items = ".omp-thread-menu [role=menuitem]";
+    const pick = async want => {
+      assert.ok(await read((selector, text) => {
+        const item = [...document.querySelectorAll(selector)].find(node => node.textContent.includes(text));
+        if (!item || item.getAttribute("aria-disabled") === "true") return false;
+        item.click();
+        return true;
+      }, items, want), want);
+      await wait(160);
+    };
+    await read(selector => document.querySelector(selector).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), row);
+    await find(items);
+    const menu = await read(selector => [...document.querySelectorAll(selector)].map(node => node.textContent), items);
+    assert.match(menu.join("|"), /Settle chat\s*E/, "the menu names the settle key");
+    assert.match(menu.join("|"), /Delete chat…/);
+    await picture("chat-menu");
+    await pick("Delete chat");
+    await find(".overlay-content");
+    const asked = await read(() => document.querySelector(".overlay-content").innerText);
+    assert.match(asked, /Delete "Keyboard navigation"\?/, "the dialog names the chat");
+    assert.match(asked, /Recently deleted/);
+    await picture("delete-confirm");
+    await click('.overlay-footer [data-variant="destructive"]');
+    await until(() => window.actions.some(action => action.op === "omp-chat-delete" && action.chatIds.join() === "sample-chat"));
+    await until(selector => !document.querySelector(selector), row);
+    await find(".omp-chat-toast");
+    assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Chat deleted/);
+    await picture("deleted-toast");
+    await click(".omp-chat-toast button");
+    await until(() => window.actions.some(action => action.op === "omp-chat-restore" && action.chatIds.join() === "sample-chat"));
+    await until(selector => !!document.querySelector(selector), row);
+
+    await read(selector => document.querySelector(selector).focus(), row);
+    await key("Delete");
+    await find(".overlay-content");
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => !document.querySelector(".overlay-content"));
+    assert.equal(await read(() => window.actions.filter(action => action.op === "omp-chat-delete").length), 1, "cancelling asks for nothing");
+    await read(selector => document.querySelector(selector).focus(), row);
+    await key("e");
+    await until(() => window.actions.some(action => action.op === "omp-chat-organize" && action.action === "settle"));
+    assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Chat settled/);
+
+    await click(".omp-thread-shelf-toggle");
+    assert.ok(await read(() => !!document.querySelector('.omp-thread-row [aria-label="Old notes"]')));
+    const clear = 'section[aria-label="Settled"] .omp-thread-more';
+    assert.match(await read(selector => document.querySelector(selector).innerText, clear), /Delete settled chats/);
+    await click(clear);
+    await find(".overlay-content");
+    const many = await read(() => document.querySelector(".overlay-content").innerText);
+    assert.match(many, /Delete "Old notes"\?/);
+    assert.match(many, /OMP wrote this chat\. Ryoni removes it from your list and keeps the file\./, "another agent's file is not at risk");
+    await picture("delete-settled");
+    await click('.overlay-footer [data-variant="destructive"]');
+    await until(() => window.actions.some(action => action.op === "omp-chat-delete" && action.chatIds.join() === "settled-chat"));
+    await until(() => !document.querySelector('.omp-thread-row [aria-label="Old notes"]'));
+    assert.equal(await read(() => !!document.querySelector('section[aria-label="Settled"]')), false, "an empty Settled group is gone");
+  }
+
   // Opening a task from the service must not import a blank profile over its model.
   await load("welcome-link");
   assert.equal(await read(() => window.actions.find(a => a.op === "init" || a.op === "get")?.op), "get");
@@ -1587,6 +1664,7 @@ async function check(capture) {
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
   await firstDraft();
+  await deleteChats();
   await customBot();
   await firstGoal();
   await interruptedGoal();
@@ -1640,6 +1718,6 @@ test("project and bot conversations preserve drafts, notes, source navigation an
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script>window.looks=' + JSON.stringify(looks) + ';</script><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), "(" + check + ")(" + JSON.stringify(capture) + ").catch(e => { console.error(e); require('electron').app.exit(1); });");
   execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 120_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 200_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
 });

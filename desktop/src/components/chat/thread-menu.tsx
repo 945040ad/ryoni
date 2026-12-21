@@ -1,17 +1,17 @@
 import {
   AlarmIcon as AlarmClock, ChatTeardropTextIcon, ArchiveIcon as Archive, TrayArrowUpIcon as ArchiveRestore,
   BellRingingIcon as BellRing, CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight,
-  DotsThreeIcon as Ellipsis, MoonIcon as Moon, PushPinSlashIcon as PinOff, TimerIcon as TimerReset,
+  DotsThreeIcon as Ellipsis, MoonIcon as Moon, PushPinSlashIcon as PinOff, TimerIcon as TimerReset, TrashIcon,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { snoozeChoices, type OmpThreadAction, type OmpThreadActivity, type OmpThreadSection, type OmpThreadState } from "../../chat/thread-state";
 import { Button } from "../../ui/button";
 import { ThreadCopySubmenu } from "../thread-copy-menu";
 
-export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, activity, action, custom, copy, add }: {
+export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, activity, action, custom, copy, add, remove }: {
   title: string; chatId: string; add?: () => void; open: boolean; setOpen: (value: boolean) => void; section: OmpThreadSection; state?: OmpThreadState;
   activity?: OmpThreadActivity; action: (action: OmpThreadAction, until?: number) => void; custom: () => void;
-  copy: (value: string, label: string) => void;
+  copy: (value: string, label: string) => void; remove?: () => void;
 }) {
   return <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
     <Menu.Trigger asChild><Button size="icon-xs" variant="ghost-muted" className="omp-thread-menu-trigger"
@@ -24,7 +24,8 @@ export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, ac
       {add && <><Menu.Item onSelect={add}><ChatTeardropTextIcon /> Add to this chat</Menu.Item><Menu.Separator /></>}
       {section === "settled" ? <Menu.Item onSelect={() => action("reopen")}><ArchiveRestore /> Reopen chat</Menu.Item>
         : section === "snoozed" ? <Menu.Item onSelect={() => action("wake")}><BellRing /> Wake chat</Menu.Item>
-          : <Menu.Item disabled={activity?.working || activity?.attention} onSelect={() => action("settle")}><Archive /> Settle chat</Menu.Item>}
+          : <Menu.Item disabled={activity?.working || activity?.attention} onSelect={() => action("settle")}>{activity?.working || activity?.attention
+            ? <><Archive /> Settle chat <em>Busy</em></> : <><Archive /> Settle chat <kbd>E</kbd></> }</Menu.Item>}
       <Menu.Sub>
         <Menu.SubTrigger disabled={activity?.attention}><Moon /> Snooze <ChevronRight className="omp-thread-menu-arrow" /></Menu.SubTrigger>
         <Menu.Portal><Menu.SubContent className="omp-thread-menu" sideOffset={4} alignOffset={-3} collisionPadding={8}>
@@ -40,6 +41,12 @@ export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, ac
         : <Menu.Item onSelect={() => action("keep-active")}><PinOff /> Never auto-settle</Menu.Item>}
       <Menu.Separator />
       <ThreadCopySubmenu thread={{ kind: "omp", id: chatId }} copy={copy} />
+      {remove && <><Menu.Separator /><Menu.Item data-destructive="" disabled={activity?.working || activity?.attention}
+        onSelect={() => requestAnimationFrame(remove)}>
+        {activity?.working ? <><TrashIcon /> Delete chat <em>Stop it first</em></>
+          : activity?.attention ? <><TrashIcon /> Delete chat <em>Answer it first</em></>
+            : <><TrashIcon /> Delete chat… <kbd>Delete</kbd></>}
+      </Menu.Item></>}
     </Menu.Content></Menu.Portal>
   </Menu.Root>;
 }

@@ -33,6 +33,7 @@ import { playBoth } from "../lib/alert-sounds";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { RyokuAgentSettings } from "./ryoku-agent-settings";
+import { RecentlyDeleted } from "./recently-deleted";
 
 const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));
 const OmpSkillsPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpSkillsPanel })));
@@ -48,7 +49,8 @@ const sections: SettingsDestination[] = [
   { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
     description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity",
     rows: [["chat-text", "Text and spacing", "font size zoom compact large composer"], ["completed-work", "Completed work", "tools activity steps summary quiet expanded"],
-      ["wrap-code", "Wrap code lines", "line breaks horizontal scroll"], ["settle-chats", "Settle inactive chats", "archive idle history threads days"]] },
+      ["wrap-code", "Wrap code lines", "line breaks horizontal scroll"], ["settle-chats", "Settle inactive chats", "archive idle history threads days"],
+      ["recently-deleted", "Recently deleted", "trash deleted chats restore delete now 30 days"]] },
   { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Ryoni", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary",
     rows: [["dictation", "Dictation in chat", "speech to text enable microphone"], ["transcription", "Transcribe with", "local device remote cloud"],
       ["voice-language", "Language", "transcription locale"], ["voice-input", "Input device", "microphone audio recording"],
@@ -186,6 +188,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               {[1, 3, 7, 14, 30, 90].map(days => <option key={days} value={days}>{days} {days === 1 ? "day" : "days"}</option>)}
             </ChoiceSelect>
           </label>
+          <RecentlyDeleted call={call} />
         </SettingsGroup>
       </TabsContent>
       <TabsContent value="oni-helper" className="settings-fields"><OniHelperSettings call={call} navigate={setSection} /></TabsContent>
