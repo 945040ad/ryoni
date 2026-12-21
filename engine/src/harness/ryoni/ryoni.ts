@@ -16,7 +16,7 @@ import { rewriteShell, rtkEnabled } from "./tooling";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
 import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool } from "./prompt";
-import { poolAvoid } from "./pool";
+import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { showPicksTool } from "./picks";
 import { webImagesTool } from "./images";
@@ -212,8 +212,14 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   events.commands(skills.skills.map(skill => ({ name: "skill:" + skill.name, description: skill.description, source: "skill" })));
   // pi settles a turn before the build nudge's run has started, and the chat closes the turn on that
   // event. Hold it until this send() is over, or the files the nudge writes never reach the chat.
-  let settled: Promise<void> = Promise.resolve();
-  const observe = sessionEvents({ ...events, end: result => { void settled.then(() => events.end(result)); } }, "Ryoni");
+  // A nudged send settles again at the end of its own run, and by then a queued follow-up can be
+  // streaming, so a send releases only the last end it heard, once, as that send finishes.
+  let held: { end?: Parameters<HarnessEvents["end"]>[0], over: Promise<void> } = { over: Promise.resolve() };
+  const observe = sessionEvents({ ...events, end: result => {
+    const send = held;
+    send.end = result;
+    void send.over.then(() => { if (send.end === result) { send.end = undefined; events.end(result); } });
+  } }, "Ryoni");
   const unsubscribe = session.subscribe(event => {
     if (event.type === "message_end" || event.type.startsWith("tool_execution_") || event.type === "auto_retry_start")
       observe(record(parseMasked(JSON.stringify(event))));
@@ -238,13 +244,19 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const replies = session.messages.slice(before).filter(row => row.role === "assistant") as AssistantMessage[];
     if (!proseOnly(replies)) return;
     if (model.provider === "pool") poolAvoid(session.sessionId, replies.at(-1)?.responseModel ?? "", true);
-    await session.sendCustomMessage({ customType: "ryoni-build", content: buildNudge, display: false }, { triggerTurn: true }).catch(failed);
+    try {
+      await session.sendCustomMessage({ customType: "ryoni-build", content: buildNudge, display: false }, { triggerTurn: true });
+    } catch (error) {
+      // The turn never reached the pool, so nothing is left to consume the one forced tool turn.
+      poolForceClear(session.sessionId);
+      failed(error);
+    }
   }
   return {
     stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
     send(message, images, ownerText = "") {
       const run = turn(message, images, ownerText);
-      settled = run.then(() => undefined, () => undefined);
+      held = { over: run.then(() => undefined, () => undefined) };
       return run;
     },
     async steer(message) {

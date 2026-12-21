@@ -165,20 +165,28 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
 }
 
 /**
- * Which replies may open the chat folder: only an answer that wrote or changed a file, or that
- * closed a turn which did. A write kept on screen outside the fold counts the same way.
+ * Which replies may open the chat folder: only an answer that wrote or changed a file inside it, or
+ * that closed a turn which did. A write kept on screen outside the fold counts the same way. Tool
+ * paths are relative to the folder the chat works in; a bash step counts when it carries one.
  */
-export function folderReplies(rows: readonly (TimelineRow | WorkedRow)[]): Set<string> {
-  const wrote = (item: OmpActivity) => item.name === "write" || item.name === "edit";
+export function folderReplies(rows: readonly (TimelineRow | WorkedRow)[], folder: string): Set<string> {
   const steps = (row: TimelineRow) => "activity" in row ? row.activity : "message" in row ? row.message.activity ?? [] : [];
+  // "notes.md" is written in the chat folder; "/home/…" and a climb out with ".." are not.
+  const inside = (path: string) => !!path && (path.startsWith(folder + "/") || path === folder
+    || !/^[~/]/.test(path) && !path.split("/").includes(".."));
+  const wrote = (item: OmpActivity) => (item.name === "write" || item.name === "edit") && inside(item.resultFile ?? item.summary ?? "");
+  const pathish = (token: string) => !token.includes("://") && (token.includes("/") || /^\w[\w-]*\.[a-z]{1,8}$/i.test(token));
+  const built = (item: OmpActivity) => item.name === "bash" && (item.summary ?? "")
+    .split(/[\s"'`;|&()<>]+/).some(token => pathish(token) && inside(token));
   const keys = new Set<string>();
+  if (!folder) return keys;
   let armed = false;
   for (const row of rows) {
-    if ("worked" in row) armed = row.worked.some(step => steps(step).some(wrote));
-    else if ("activity" in row) armed = armed || row.activity.some(wrote);
+    if ("worked" in row) armed = row.worked.some(step => steps(step).some(item => wrote(item) || built(item)));
+    else if ("activity" in row) armed = armed || row.activity.some(item => wrote(item) || built(item));
     else if ("message" in row) {
       // A reply that wrote the files itself, in the same message, opens the folder too.
-      const own = row.message.role === "bot" && (row.message.activity ?? []).some(wrote);
+      const own = row.message.role === "bot" && (row.message.activity ?? []).some(item => wrote(item) || built(item));
       if (row.message.role !== "bot") armed = false;
       else { if ((armed || own) && row.message.text) keys.add(row.key); armed = false; }
     }

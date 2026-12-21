@@ -167,18 +167,37 @@ test("a running step reads in the present tense and a finished one in the past",
 });
 
 test("the reply that ends a turn which wrote files is the one that opens the folder", () => {
+  const folder = "/home/nero/Ryoni/Chats/2026-12-21-ab12cd34";
   const wrote = { ...tool("w1", "complete", "write"), resultFile: "notes.md" };
   const rows = [row("ask", "user", 1_000),
     row("Looked", "bot", 3_000, { activity: [tool("read"), wrote] }),
     row("done", "bot", 9_000, { endedAt: 10_000 })];
   const folded = foldTurns(rows);
-  const keys = folderReplies(folded);
+  const keys = folderReplies(folded, folder);
   const replies = folded.filter(row => "message" in row && row.message.role === "bot" && row.message.text).map(row => row.key);
   assert.deepEqual([...keys], replies.slice(-1), "the answer after the write opens the folder");
   const plain = foldTurns([row("ask2", "user", 20_000), row("quiet", "bot", 22_000, { endedAt: 23_000 })]);
-  assert.deepEqual([...folderReplies(plain)], [], "a turn that only answered gets no folder action");
+  assert.deepEqual([...folderReplies(plain, folder)], [], "a turn that only answered gets no folder action");
   // The live shape: one message that wrote the file and answered in the same breath.
   const single = foldTurns([row("ask3", "user", 40_000),
     row("wrote and said", "bot", 42_000, { endedAt: 44_000, activity: [wrote], sequence: [{ kind: "activity", id: "w1" }, { kind: "text", text: "wrote and said" }] })]);
-  assert.deepEqual([...folderReplies(single)], ["wrote and said"], "the reply that wrote opens the folder");
+  assert.deepEqual([...folderReplies(single, folder)], ["wrote and said"], "the reply that wrote opens the folder");
+});
+
+test("only a write or a command that lands in the chat folder opens it", () => {
+  const folder = "/home/nero/Ryoni/Chats/2026-12-21-ab12cd34";
+  const turn = (steps: OmpActivity[]) => foldTurns([row("ask", "user", 1_000), { key: "a", activity: steps },
+    row("done", "bot", 9_000, { endedAt: 10_000 })]);
+  const ran = (id: string, command: string) => ({ ...tool(id, "complete", "bash"), summary: command });
+  const wrote = (id: string, path: string) => ({ ...tool(id, "complete", "write"), resultFile: path });
+  assert.deepEqual([...folderReplies(turn([wrote("w1", "notes.md")]), folder)], ["done"], "a relative write is in the chat folder");
+  assert.deepEqual([...folderReplies(turn([wrote("w2", `${folder}/notes.md`)]), folder)], ["done"], "and so is the same path written in full");
+  assert.deepEqual([...folderReplies(turn([wrote("w3", "/home/nero/.config/ryoku/shell.json")]), folder)], [], "a write elsewhere opens nothing");
+  assert.deepEqual([...folderReplies(turn([{ ...tool("w4", "complete", "edit"), summary: "../keep/notes.md" }]), folder)], [], "a climb out of the folder opens nothing");
+  assert.deepEqual([...folderReplies(turn([ran("b1", `python3 ${folder}/build.py`)]), folder)], ["done"], "a command naming a file in the folder counts");
+  assert.deepEqual([...folderReplies(turn([ran("b2", "npm test")]), folder)], [], "a command with no path counts as nothing");
+  assert.deepEqual([...folderReplies(turn([ran("b3", "curl -O https://example.org/build.sh")]), folder)], [], "a link is not a file it made");
+  assert.deepEqual([...folderReplies(turn([ran("b4", "cat /etc/hosts")]), folder)], [], "reading elsewhere is not a build");
+  assert.deepEqual([...folderReplies(turn([ran("b5", "sleep 0.5 && echo done")]), folder)], [], "a number is not a file name");
+  assert.deepEqual([...folderReplies(turn([wrote("w5", "notes.md")]), "")], [], "a chat with no folder of its own offers nothing");
 });

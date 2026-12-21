@@ -61,6 +61,9 @@ export const codingRules = [
   "End with the files you made and the command that runs them.",
 ].join("\n");
 export const noProjectRules = "This chat has no project and runs in the home folder. Put new work in a new folder and say where. Never write files into the home folder itself.";
+// Only an ask that names what to produce: a file, a script, an app, a project, or running it.
+// A false positive marks a good route tool-shy for hours, so "write a function that parses X", which
+// is answered correctly with a code block in chat, stays out.
 export const asksToBuild = (text: string) => !/^\s*(how|what|why|which|when|where|is|are|can|could|does|do|should|explain)\b/i.test(text)
-  && /\b(code|write|build|make|create|implement|generate|program)\b[\s\S]{0,80}\b(script|app|bot|program|tool|game|site|website|page|cli|server|project|function|extension|plugin|presence|files?)\b/i.test(text);
+  && /\b(code|write|build|make|create|implement|generate|program)\b[\s\S]{0,80}\b(?:script|apps?|applications?|projects?|files?|[\w.-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|go|rs|sh|bash|html|css|json|ya?ml|toml|md|sql|rb|php|java|swift|kt)|run(?:ning)? (?:it|this|that|them|these))\b/i.test(text);
 export const buildNudge = "You described the work instead of doing it. Create the files in the working folder with write now, run or check them with bash, then reply with the files you made and the command to run them.";

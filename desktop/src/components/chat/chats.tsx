@@ -1203,8 +1203,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     return foldTurns(ompTimeline(messages, forkIndex, !!origin));
   }, [messages, origin]);
   const workdir = current?.workdir;
-  // Only the reply that ends a turn which wrote files offers the folder, not every answer.
-  const wroteHere = useMemo(() => folderReplies(turns), [turns]);
+  // Only the reply that ends a turn which wrote inside this chat's folder offers the folder.
+  const wroteHere = useMemo(() => folderReplies(turns, workdir ?? ""), [turns, workdir]);
   const revealFolder = workdir ? () => { void window.ryoni?.revealWorkspace(workdir); } : undefined;
   const showLive = !!liveOutput && ((liveOutput.busy && !activeDialog) || !!liveOutput.stream ||
     !!liveOutput.streamThinking || !!liveOutput.streamActivity?.length || !!liveOutput.streamParts?.length);

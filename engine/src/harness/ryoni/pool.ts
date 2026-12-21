@@ -481,6 +481,8 @@ export function poolAvoid(session: string | undefined, route: string, force = fa
   if (session && sticky.get(session) === key) sticky.delete(session);
   if (session && force) forceTool.add(session);
 }
+/** Drop the forced tool turn when the nudge never reached the pool; the next reply asks nothing. */
+export function poolForceClear(session: string | undefined) { if (session) forceTool.delete(session); }
 const remember = (session: string | undefined, route: Route) => {
   if (!session) return;
   sticky.delete(session); sticky.set(session, restKey(route, false));
