@@ -7,7 +7,7 @@ import { studioChatReadTools } from "../../card-studio-tools";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { ryokuAgentContext, ryokuAgentSummary } from "../../ryoku-agent";
 import { installed } from "../../ryoku-native";
-import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart } from "../adapter";
+import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "../adapter";
 import { harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
 import { shellEnvironment } from "../omp/environment";
@@ -18,6 +18,7 @@ import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContex
 import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool } from "./prompt";
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
+import { callWriter, writtenTools } from "./calls";
 import { showPicksTool } from "./picks";
 import { webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
@@ -223,11 +224,34 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // A nudged send settles again at the end of its own run, and by then a queued follow-up can be
   // streaming, so a send releases only the last end it heard, once, as that send finishes.
   let held: { end?: Parameters<HarnessEvents["end"]>[0], over: Promise<void> } = { over: Promise.resolve() };
-  const observe = sessionEvents({ ...events, end: result => {
-    const send = held;
-    send.end = result;
-    void send.over.then(() => { if (send.end === result) { send.end = undefined; events.end(result); } });
-  } }, "Ryoni");
+  // A free model that writes `show_picks` into its answer instead of calling it gets the same cards:
+  // the markup comes out of the text and the real tool runs, and the turn ends only once it reported.
+  const writable = new Map(customTools.filter(tool => writtenTools.includes(tool.name)).map(tool => [tool.name, tool]));
+  const writeRun = 25_000;
+  const writer = callWriter(events, [...writable.keys()], async (call, id) => {
+    const tool = writable.get(call.name)!;
+    const done = await tool.execute(id, call.args, AbortSignal.timeout(writeRun), undefined, undefined as never);
+    return { content: done.content as ToolContent[], details: record(done.details), isError: !!done.isError };
+  });
+  const observe = sessionEvents({
+    ...events,
+    step: () => { writer.step(); events.step(); },
+    delta: (kind, block, said) => {
+      if (kind !== "text") return events.delta(kind, block, said);
+      const safe = writer.pour(block, said);
+      if (safe) events.delta("text", block, safe);
+    },
+    block: (kind, block, whole) => {
+      if (kind !== "text") return events.block(kind, block, whole);
+      // An answer that was nothing but a call settles with no text, so the block never opens.
+      events.block("text", block, writer.block(block, whole));
+    },
+    end: result => {
+      const send = held;
+      send.end = result;
+      void Promise.all([send.over, writer.idle()]).then(() => { if (send.end === result) { send.end = undefined; events.end(result); } });
+    },
+  }, "Ryoni");
   const unsubscribe = session.subscribe(event => {
     if (event.type === "message_end" || event.type.startsWith("tool_execution_") || event.type === "auto_retry_start")
       observe(record(parseMasked(JSON.stringify(event))));

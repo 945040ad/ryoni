@@ -48,6 +48,7 @@ await import("./ryoni-tooling.test");
 await import("./web-search.test");
 await import("./picks.test");
 await import("./visual-browser.test");
+await import("./text-calls.test");
 
 test("disabling chat browser access also blocks handoff before a browser starts", async () => {
   const { visualBrowserRequest, visualBrowserTool } = await import("./src/visual-browser");
@@ -403,6 +404,31 @@ test("a text-only Ryoni model is told to use snapshot instead of calling the hos
     assert.equal(calls, 0, "text-only browser screenshot must not reach the host");
     assert.match(JSON.stringify(requests[1].messages.filter(message => message.role === "tool")), /use snapshot/u);
   } finally { await client.close(); }
+});
+
+test("a tool call the model wrote as text runs for real and stays out of the answer", { timeout: 20_000 }, async t => {
+  const body = "One second, let me search that.\n\n\u003ctool_call\u003e\n\u003cname\u003eweb_search\u003c/name\u003e\n\u003cparameter=query\u003efirefox release notes\u003c/parameter\u003e\n\u003c/tool_call\u003e\n\nFirefox 145 shipped the reader mode change.";
+  const { model } = await localModel(t, [{ text: body }, "answer"]);
+  const local = globalThis.fetch;
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => String(input).startsWith("https://html.duckduckgo.com/")
+    ? Promise.resolve(new Response('<div class="result"><a class="result__a" href="https://93.184.216.34/firefox-145">Firefox 145 release notes</a></div>'))
+    : local(input, init);
+  t.after(() => { globalThis.fetch = local; });
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Be brief.",
+    chat: { id: "text-call", cwd: root, path: join(root, "text-call.jsonl") }, models: () => [model], remember() {} });
+  const frames: OmpFrame[] = [];
+  client.subscribe(frame => frames.push(frame));
+  try { await client.prompt("What changed in the latest Firefox release?"); } finally { await client.close(); }
+  const ran = frames.filter(frame => frame.type === "tool_execution_start").map(frame => frame.toolName);
+  assert.ok(ran.includes("web_search"), `the call the model wrote ran as a tool: ${ran.join(", ") || "nothing"}`);
+  const parts = frames.filter(frame => frame.type === "message_end" && frame.message?.role === "assistant")
+    .flatMap(frame => (frame.message!.content as { type: string; text?: string }[]));
+  const said = parts.filter(part => part.type === "text").map(part => part.text ?? "").join("\n");
+  assert.ok(!said.includes("parameter") && !said.includes("tool_call"), `no call markup reached the chat: ${said.slice(0, 90)}`);
+  assert.match(said, /Firefox 145 shipped/u, "the prose it wrote stays in the answer");
+  const last = frames.filter(frame => frame.type === "tool_execution_end").at(-1);
+  const found = (last?.result as { details?: { response?: { sources?: unknown[] } } })?.details?.response?.sources;
+  assert.ok(found?.length, "and its row carries the sources it found");
 });
 
 test("image galleries survive projection and contain only bounded pictures", async () => {
