@@ -12,7 +12,7 @@ import { ompSessionRoots, savedOmpChatIds, type Entry } from "./saved-chats";
 
 /** What Ryoni keeps beside the transcript, so undo returns the chat as the owner left it. */
 export interface ChatRecords { draft?: string; state?: OmpThreadState; access?: ProjectChatAccess; staged?: Entry }
-interface Move { name: string; from: string }
+interface Move { name: string; from: string; object?: string }
 interface Kept extends DeletedChat {
   record?: ChatHarness; data?: ChatRecords; planned?: Move[]; moved: Move[];
   phase?: "moving" | "deleted" | "restoring";
@@ -113,8 +113,8 @@ async function readKept(id: string): Promise<Kept | undefined> {
   if (text === undefined) return;
   let value: Kept;
   try { value = JSON.parse(text); } catch { throw badManifest(); }
-  const valid = (items: Move[]) => Array.isArray(items) && items.every(item =>
-    knownName(item?.name) && typeof item.from === "string" && safe(item.from)) &&
+  const valid = (items: Move[]) => Array.isArray(items) && items.every(item => knownName(item?.name) &&
+    typeof item.from === "string" && safe(item.from) && (item.object === undefined || /^\d+:\d+$/.test(item.object))) &&
     new Set(items.map(item => item.name)).size === items.length && new Set(items.map(item => item.from)).size === items.length;
   if (!value || value.id !== id || typeof value.title !== "string" || typeof value.cwd !== "string" ||
     !Number.isSafeInteger(value.deletedAt) || typeof value.own !== "boolean" || !valid(value.moved) ||
@@ -134,13 +134,15 @@ async function checkPaths(value: Kept, roots: string[]) {
     !inside(staged.path, roots) || roots.includes(staged.path) || !await unlinked(staged.path))) throw badManifest();
 }
 
-const correctType = (item: Move, info: Awaited<ReturnType<typeof stat>>) => item.name === "children" ? info?.isDirectory() : info?.isFile();
+type FileInfo = Awaited<ReturnType<typeof stat>>;
+const correctType = (item: Move, info: FileInfo) => item.name === "children" ? info?.isDirectory() : info?.isFile();
+const fileObject = (info: FileInfo) => info ? `${info.dev}:${info.ino}` : undefined;
 const restoreConflict = () => new OmpError("A file or folder already exists where this chat was saved. The trash copy is still available.");
 
 async function returnMove(id: string, item: Move) {
   const from = join(kept(id), item.name);
   const saved = await stat(from), original = await stat(item.from);
-  if (!saved && correctType(item, original)) return;
+  if (!saved && correctType(item, original) && item.object === fileObject(original)) return;
   if (!correctType(item, saved)) throw new OmpError("A file for this chat is missing. Its trash entry was kept.");
   if (original) {
     if (saved!.isFile() && original.isFile() && saved!.dev === original.dev && saved!.ino === original.ino) {
@@ -234,15 +236,21 @@ async function completed(value: Kept, roots: string[]) {
   if (value.phase !== "deleted" && value.phase !== undefined) return false;
   if (value.planned && value.planned.length !== value.moved.length) return false;
   await checkPaths(value, roots);
-  for (const item of value.moved) if (!correctType(item, await stat(join(kept(value.id), item.name)))) return false;
+  for (const item of value.moved) {
+    const saved = await stat(join(kept(value.id), item.name));
+    if (!correctType(item, saved) || (item.object && item.object !== fileObject(saved))) return false;
+  }
   return hasOnly(value.id, value.moved.map(item => item.name));
 }
 
 async function removeRestored(id: string) {
   const dir = kept(id);
   await rmdir(join(dir, "native")).catch(error => { if (!missing(error)) throw error; });
+  for (const file of await readdir(dir)) {
+    if (/^manifest\.json\.[\da-f-]{36}\.new$/i.test(file)) await unlink(join(dir, file));
+  }
   if (!await hasOnly(id, [])) throw new OmpError("There are still files in this trash entry. Ryoni kept them.");
-  await unlink(manifest(id));
+  await unlink(manifest(id)).catch(error => { if (!missing(error)) throw error; });
   await rmdir(dir);
   changed();
 }
@@ -300,10 +308,16 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
   catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new OmpError("This chat already has a trash entry. Restore it first."); throw error; }
   changed();
   try {
+    for (const item of planned) {
+      const source = await stat(item.from);
+      if (!correctType(item, source)) throw new OmpError("A chat file changed before it could be moved. Try again.");
+      item.object = fileObject(source);
+    }
     await writeKept(value);
     for (const item of planned) {
       const to = join(dir, item.name);
       await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+      if (fileObject(await stat(item.from)) !== item.object) throw new OmpError("A chat file changed before it could be moved. Try again.");
       // An atomic move cannot discard an external writer's changes during a cross-device copy.
       await rename(item.from, to);
       value.moved.push(item);
@@ -336,6 +350,10 @@ export function restoreStoredChat(id: string, reapply?: (data: ChatRecords) => P
     const row = await readKept(id) ?? await recoveryJournal(id, sessionRoots[0]);
     await checkPaths(row, roots);
     const planned = row.planned ?? row.moved;
+    for (const item of planned) {
+      const saved = await stat(join(kept(id), item.name));
+      if (!item.object && correctType(item, saved)) item.object = fileObject(saved);
+    }
     await writeKept({ ...row, planned, phase: "restoring" });
     for (const item of planned) await returnMove(id, item);
     if (row.record) await putChatRecord(id, row.record);

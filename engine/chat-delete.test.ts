@@ -1,6 +1,6 @@
 // Deleting a chat must keep Ryoni's own data recoverable and never touch another agent's files.
 import assert from "node:assert/strict";
-import { chmod, mkdir, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, lstat, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -251,6 +251,24 @@ test("restore keeps both transcripts when the original path was recreated", asyn
   await rm(sessionFile(mine));
   await restoreStoredChat(mine);
   assert.equal(await readFile(sessionFile(mine), "utf8"), before);
+});
+
+test("restore does not mistake a recreated path for a missing trash transcript", async () => {
+  const id = "missing-transcript";
+  const before = await seed(id);
+  await createRyoniChat(id, { harness: "ryoni" });
+  await ompChats(true);
+  await deleteStoredChat(await findOmpChat(id), await roots(), { draft: "still recoverable" });
+  const copy = join(trash, id, "chat.jsonl");
+  const saved = join(root, "retained-copy.jsonl");
+  await rename(copy, saved);
+  await writeFile(sessionFile(id), "new file, not the restored transcript\n");
+  await assert.rejects(restoreStoredChat(id), /missing/i, "restore needs proof that the moved file came back");
+  assert.ok(await kept(id), "records are kept with an incomplete restore");
+  await rename(saved, copy);
+  await rm(sessionFile(id));
+  assert.equal((await restoreStoredChat(id))?.data.draft, "still recoverable");
+  assert.equal(await readFile(sessionFile(id), "utf8"), before);
 });
 
 test("unreadable and invalid journals stay visible and cannot be purged", async () => {
