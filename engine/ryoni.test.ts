@@ -19,7 +19,8 @@ function replaceEnv(values: NodeJS.ProcessEnv) {
   Object.assign(process.env, values);
 }
 const env = { ...process.env };
-replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root, RYONI_POOL_PORT: "9796" });
+replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root, RYONI_POOL_PORT: "9796",
+  ...(env.RYONI_TEST_CHROMIUM && { RYONI_TEST_CHROMIUM: env.RYONI_TEST_CHROMIUM }) });
 assert.equal(homedir(), root);
 webTestHome(root);
 process.on("exit", () => { replaceEnv(env); rmSync(root, { recursive: true, force: true }); });
