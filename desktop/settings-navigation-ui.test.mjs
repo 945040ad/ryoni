@@ -293,7 +293,8 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.equal(privacy.pulsed, true, "marked, so the owner sees where they landed");
   assert.equal(privacy.rows, 3, "three rows a search can point at");
   assert.match(privacy.text, /~\/\.local\/state\/ryoku\/ryoni-engine\/harness\/ryoni/);
-  assert.match(privacy.text, /Folder 700, files 600/);
+  assert.match(privacy.text, /Files 600; a folder Ryoni makes is 700/);
+  assert.match(privacy.text, /Update checks to GitHub/, "the egress row names the update check, not only the model and search");
   assert.match(privacy.text, /Read-only cannot change files/);
   assert.match(privacy.text, /Desktop and screen changes/);
   assert.match(privacy.text, /DuckDuckGo, then Exa/);

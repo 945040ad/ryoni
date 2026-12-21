@@ -78,7 +78,7 @@ export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => voi
           </div>
           <div className="welcome-skip">
             <Button variant="ghost-muted" onClick={() => enter("skip")}>{replay ? "Back to settings" : "Explore first"}</Button>
-            {!replay && <small>You can skip all three. A chat needs one model only: a free provider, a local server, or Ryoku Ember when you are signed in.</small>}
+            {!replay && <small>You can skip these steps. A chat needs one model only: a free provider, a local server, or Ryoku Ember when you are signed in.</small>}
           </div>
         </footer>
       </div>

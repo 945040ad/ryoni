@@ -48,7 +48,7 @@
 .omp-popup > header { font-weight: 620; }
 .omp-popup > header svg, .omp-popup-search svg { color: var(--muted); flex: none; }
 .omp-popup-search input { color: var(--ink); outline: none; width: 100%; min-height: 22px; }
-.omp-popup-filters { display: flex; overflow: auto hidden; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.omp-popup-filters { display: flex; overflow: auto hidden; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); scrollbar-width: none; scroll-padding-inline: 16px; }
 /* The strip shows no scrollbar, and the edge that can still scroll fades out instead of cutting a tab short. */
 .omp-popup-filters::-webkit-scrollbar { display: none; }
 .omp-popup-filters[data-edge~="start"] { mask-image: linear-gradient(to right, transparent, #000 14px); }

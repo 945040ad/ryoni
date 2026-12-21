@@ -27,14 +27,14 @@ function ComputerModel({ call, models }: { call: EngineCall; models: () => void 
   }
   const [provider, id] = settings?.model ? settings.model.split(/\/(.*)/s) : [];
   const chosen = provider && id ? { harness: "ryoni" as const, provider, id } : undefined;
-  const automatic = settings?.automatic ? `Automatic: ${modelText(settings.automatic)}` : "Connect a provider in Models or use your Ryoku Ember account.";
+  const automatic = !settings ? "" : settings.automatic ? `Automatic: ${modelText(settings.automatic)}` : "Connect a provider in Models or use your Ryoku Ember account.";
   return <SettingsGroup>
     <div className="field settings-row" data-setting="computer-model">
       <span>Model for computer use
         <small>{chosen ? modelText(chosen) : automatic}</small>
       </span>
       {/* Nothing to pick from: send the owner to the page that has the keys instead of a dead select. */}
-      {!settings?.model && !settings?.automatic
+      {settings && !settings.model && !settings.automatic
         ? <Button size="sm" variant="outline" onClick={models}>Models and providers</Button>
         : <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
           open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}

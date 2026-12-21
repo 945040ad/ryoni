@@ -46,7 +46,7 @@ const sections: SettingsDestination[] = [
     keywords: "theme dark light color mode daemon background startup autostart notifications sound privacy keys security access permissions agent",
     rows: [["color-mode", "Color mode", "theme dark light appearance"], ["chat-alerts", "Chat alerts", "notifications sound finish needs you"],
       ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"],
-      ["privacy-keys", "Where your model keys are", "provider key token secret sign in stored file folder keyring permissions"],
+      ["privacy-keys", "Your model keys", "provider key token secret sign in stored file folder keyring permissions"],
       ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
       ["privacy-network", "What leaves this computer", "network internet search duckduckgo exa telemetry page fetch privacy"] ] },
   { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
@@ -183,13 +183,13 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             </span></div>
         </SettingsGroup>
         <h2 className="settings-subtitle">Privacy and access</h2>
-        <SettingsGroup title="Privacy and access">
+        <SettingsGroup>
           <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Plain files on this computer, never a cloud vault. Ryoni does not use an OS keyring for them.</small></span></div>
-          <div className="field settings-row"><span>Keys folder<small>~/.local/state/ryoku/ryoni-engine/harness/ryoni, or your RYONI_ENGINE_HOME. Folder 700, files 600.</small></span></div>
+          <div className="field settings-row"><span>Keys folder<small>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700.</small></span></div>
           <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask for approval cards every change. Full access works without asking.</small></span></div>
           <div className="field settings-row"><span>Always asks first<small>Desktop and screen changes, a password you type, and anything a connector or the vault touches.</small></span></div>
-          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>The chat and what the agent read, to the model provider you chose. Searches to DuckDuckGo, then Exa.</small></span></div>
-          <div className="field settings-row"><span>What does not<small>Pages are fetched from this computer by Ryoni itself. Ryoni sends no usage or crash reports.</small></span></div>
+          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>The chat and what the agent read, to the model providers it uses (Ryoni Free and Auto may try several). Searches to DuckDuckGo, then Exa. Update checks to GitHub and the OMP build server. Voice and connectors, once you turn them on, to their own services.</small></span></div>
+          <div className="field settings-row"><span>What stays here<small>Pages are fetched from this computer by Ryoni itself. Ryoni sends no usage or crash reports.</small></span></div>
         </SettingsGroup>
         <h2 className="settings-subtitle">Background service</h2>
         <BackgroundSettings />
