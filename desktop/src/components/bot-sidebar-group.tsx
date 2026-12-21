@@ -49,8 +49,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
     {!!sections.teams.length && <>
       <header className="sidebar-section-heading"><h2>Team chats</h2><span>{sections.teams.length}</span></header>
       <div className="bot-sidebar-rows">
-        {sections.teams.map(team => <button className="bot-sidebar-row" type="button" key={team.id}
-          aria-current={thread?.id === team.id || undefined} onClick={() => openTeam(team.id)}>
+        {sections.teams.map(team => <button className="bot-sidebar-row" type="button" key={team.id} onClick={() => openTeam(team.id)}>
           <UsersThreeIcon size={16} />
           <span className="bot-sidebar-copy"><strong>{team.name}</strong>
             <small><span>{team.line}</span>{team.ago && <time>{team.ago}</time>}</small></span>

@@ -19,7 +19,7 @@ export interface BotRow {
   needsYou: boolean;
   task?: Task;
 }
-export interface TeamRow { id: string; name: string; line: string; ago: string; working: boolean }
+export interface TeamRow { id: string; name: string; line: string; ago: string }
 export interface BotSections { teams: TeamRow[]; bots: BotRow[] }
 
 /** Short relative time, the way a list row reads it. */
@@ -80,7 +80,7 @@ export function botSections(ws: Workspace,
   { working = [], approvals = [], now = Date.now() }: { working?: string[]; approvals?: ConversationApproval[]; now?: number } = {}): BotSections {
   const teams = (ws.teams ?? []).map(team => {
     const last = team.posts.at(-1);
-    return { id: team.id, name: team.name, working: !!team.current,
+    return { id: team.id, name: team.name,
       line: team.current ? "Working" : last ? snippet(last.text) || "A team chat" : `${team.members.length} workers`,
       ago: ago(last?.at, now) };
   });
