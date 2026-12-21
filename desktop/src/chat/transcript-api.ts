@@ -7,6 +7,15 @@ export type OmpActivityState = "running" | "complete" | "error" | "cancelled";
 export interface OmpSource {
   url: string;
   title: string;
+  snippet?: string;
+  /** og:site_name, when the page gave one. */
+  site?: string;
+  /** Cached in the engine, so a result page is never hotlinked from the chat. */
+  image?: ChatImageRef;
+  favicon?: ChatImageRef;
+  price?: number;
+  currency?: string;
+  rating?: number;
 }
 
 export interface ProwlReference {

@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { OmpSource } from "../desktop/src/chat/transcript-api";
+import { applyTranscriptEvent } from "./src/chat/transcript";
+import { engineHome } from "./src/paths";
+import { pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool, type WebSource } from "./src/harness/ryoni/web";
+
+// A real DuckDuckGo HTML answer: one ad, one direct link and one wrapped in the uddg redirect.
+const ddgPage = `<div id="links" class="results">
+  <div class="result results_links results_links_deep result--ad ">
+    <h2 class="result__title"><a rel="nofollow" class="result__a" href="https://duckduckgo.com/y.js?ad_domain=shop.example&amp;rut=9f">Buy keyboards now</a></h2>
+    <a class="result__snippet" href="https://duckduckgo.com/y.js?ad_domain=shop.example">An advert.</a>
+  </div>
+  <div class="result results_links results_links_deep web-result ">
+    <h2 class="result__title"><a rel="nofollow" class="result__a" href="https://www.tomshardware.com/best-picks/best-budget-mechanical-keyboards">Best Budget Mechanical Keyboards &amp; Picks Under $100</a></h2>
+    <div class="result__extras"><a class="result__url" href="https://www.tomshardware.com/best-picks">www.tomshardware.com/best-picks</a></div>
+    <a class="result__snippet" href="https://www.tomshardware.com/best-picks/best-budget-mechanical-keyboards">There are plenty of budget <b>mechanical</b> keyboards for less than $<b>100</b>. Full guide: https://www.tomshardware.com/best-picks/long-path</a>
+  </div>
+  <div class="result results_links results_links_deep web-result ">
+    <h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.keychron.com%2Fpages%2Fc2-pro&amp;rut=1">Keychron C2 Pro</a></h2>
+    <div class="result__snippet">Hot&#8209;swappable &amp; wireless.</div>
+  </div>
+</div>`;
+
+const exaPayload = `Title: Best budget mechanical keyboards\nURL: https://93.184.216.34/best-picks\nPublished: 2023-08-31T17:18:04.000Z\nAuthor: Matt Safford\nHighlights:\nThe Keychron C2 Pro often starts below $55.\n\n---\nTitle: Keychron C2 Pro\nURL: https://93.184.216.35/c2-pro\nText: A full size board with a knob.\n\n---\n`;
+
+// Offline fixtures use literal public addresses, so no enrichment needs a DNS answer.
+const searchPage = (target: string, second: string) => `<div class="result results_links results_links_deep web-result ">
+  <h2 class="result__title"><a class="result__a" href="${target}">Best budget keyboards</a></h2>
+  <a class="result__snippet" href="${target}">Ten tested picks.</a>
+</div>
+<div class="result results_links results_links_deep web-result ">
+  <h2 class="result__title"><a class="result__a" href="${second}">Another board</a></h2>
+</div>`;
+
+const productPage = `<html><head>
+<meta property="og:site_name" content="Keychron">
+<meta property="og:image" content="https://93.184.216.34/thumb.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="icon" type="image/png" href="/icon-32.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Product","name":"Keychron C2 Pro",
+ "offers":{"@type":"Offer","price":"89.99","priceCurrency":"USD"},
+ "aggregateRating":{"@type":"AggregateRating","ratingValue":"4.6","reviewCount":"312"}}]}</script>
+</head><body></body></html>`;
+
+const png = new Uint8Array(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(64, 1)]));
+const icon = new Uint8Array(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(40, 7)]));
+const page = (body: string) => new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+const missing = () => new Response("no", { status: 404 });
+
+const tool = webSearchTool(async () => missing());
+type ToolRun = { content: { type: string; text?: string }[]; details?: Record<string, unknown> };
+const run = (input: unknown, signal: AbortSignal, using = tool) =>
+  using.execute("call-1", input as never, signal, undefined, undefined as never) as Promise<ToolRun>;
+const answer = (value: ToolRun) => JSON.parse(JSON.stringify(value.details ?? {})) as {
+  response: { provider: string; searchQueries: string[]; sources: WebSource[] }
+};
+const body = (value: ToolRun) => value.content.flatMap(part => part.text ?? []).join("\n");
+
+/** Replace fetch for one test. Nothing here reaches the network. */
+function serve(t: TestContext, route: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+  const real = globalThis.fetch, calls: string[] = [];
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    calls.push(url);
+    return route(url, init);
+  }) as unknown as typeof fetch;
+  return calls;
+}
+
+test("DuckDuckGo's HTML gives the target URL, the title and a snippet without markup", () => {
+  const found = parseDuckDuckGo(ddgPage, 8);
+  assert.deepEqual(found.map(row => row.url), ["https://www.tomshardware.com/best-picks/best-budget-mechanical-keyboards",
+    "https://www.keychron.com/pages/c2-pro"], "the ad and its click tracker are skipped and uddg= is unwrapped");
+  assert.equal(found[0].title, "Best Budget Mechanical Keyboards & Picks Under $100");
+  assert.equal(found[0].snippet, "There are plenty of budget mechanical keyboards for less than $100. Full guide:");
+  assert.equal(found[1].snippet, "Hot‑swappable & wireless.");
+  assert.equal(parseDuckDuckGo(ddgPage, 1).length, 1, "max is honored");
+  assert.deepEqual(parseDuckDuckGo('<div class="no-results__message">Nothing</div>', 8), []);
+});
+
+test("Exa's MCP text gives the same fields", () => {
+  const found = parseExa(exaPayload, 8);
+  assert.deepEqual(found.map(row => row.url), ["https://93.184.216.34/best-picks", "https://93.184.216.35/c2-pro"]);
+  assert.equal(found[0].title, "Best budget mechanical keyboards");
+  assert.equal(found[0].snippet, "The Keychron C2 Pro often starts below $55.");
+  assert.equal(found[1].snippet, "A full size board with a knob.");
+  assert.deepEqual(parseExa("no results here", 8), []);
+});
+
+test("a result page gives its site name, product price, rating and icon", () => {
+  assert.deepEqual(pageFacts(productPage), {
+    price: 89.99, currency: "USD", rating: 4.6, site: "Keychron",
+    image: "https://93.184.216.34/thumb.png", icon: "/icon-32.png",
+  }, "a PNG icon wins over the SVG one, and the price comes out of the JSON-LD graph");
+  assert.deepEqual(pageFacts('<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","lowPrice":12,"priceCurrency":"eur"}}</script>'),
+    { price: 12, currency: "EUR" });
+  assert.deepEqual(pageFacts('<meta property="og:price:amount" content="49.99"><meta property="og:price:currency" content="GBP">'),
+    { price: 49.99, currency: "GBP" });
+  assert.deepEqual(pageFacts("<html><body>no structured data</body></html>"), {});
+  assert.deepEqual(pageFacts('<script type="application/ld+json">{broken</script>'), {});
+});
+
+test("a page is only read on a public http or https address", async () => {
+  for (const address of ["127.0.0.1", "10.0.0.5", "0.0.0.0", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "224.0.0.1"]) {
+    assert.equal(privateAddress(address), true, address);
+    assert.equal(await publicUrl(`http://${address}/latest`), undefined, address);
+  }
+  for (const address of ["::1", "::", "fc00::1", "fe80::1", "::ffff:127.0.0.1"]) assert.equal(privateAddress(address), true, address);
+  for (const address of ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"]) assert.equal(privateAddress(address), false, address);
+  for (const href of ["http://localhost/x", "http://printer.local/", "http://nas.internal/", "http://user:pass@93.184.216.34/",
+    "file:///etc/passwd", "gopher://93.184.216.34/", "data:text/html,x", "93.184.216.34/x", ""]) {
+    assert.equal(await publicUrl(href), undefined, href);
+  }
+  assert.equal((await publicUrl("https://93.184.216.34/keys?a=1#top"))?.href, "https://93.184.216.34/keys?a=1#top");
+  assert.equal(publicUrl("/thumb.png", new URL("https://93.184.216.34/keys"))?.href, "https://93.184.216.34/thumb.png");
+});
+
+test("a search that stops is abandoned instead of retried on the second backend", async t => {
+  const stop = new AbortController();
+  // The stub never answers, so only an abort can end it: the same path the ten second timeout takes.
+  const calls = serve(t, (_url, init) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new Error("This operation was aborted")), { once: true });
+  }));
+  const started = Date.now();
+  const pending = run({ query: "slow keyboards" }, stop.signal);
+  stop.abort();
+  await assert.rejects(pending, /interrupted/u);
+  assert.deepEqual(calls, ["https://html.duckduckgo.com/html/"]);
+  assert.ok(Date.now() - started < 2000, "the ten second timeout is not waited out");
+  await assert.rejects(run({ query: "slow keyboards" }, stop.signal), /aborted|interrupted/iu);
+  await assert.rejects(run({ query: "" }, new AbortController().signal), /2 to 240 characters/u);
+});
+
+test("a bot check or an empty page falls through to Exa", async t => {
+  const exa = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: exaPayload }] } })}\n\n`;
+  const bodies: string[] = [];
+  serve(t, (url, init) => {
+    bodies.push(String(init?.body ?? ""));
+    if (url.startsWith("https://html.duckduckgo.com")) return page('<div class="anomaly-modal__box">Are you a human?</div>');
+    if (url.startsWith("https://mcp.exa.ai")) return new Response(exa, { status: 200, headers: { "content-type": "text/event-stream" } });
+    return missing();
+  });
+  const result = await run({ query: "mechanical keyboards", max: 3 }, new AbortController().signal);
+  const { response } = answer(result);
+  assert.equal(response.provider, "exa");
+  assert.deepEqual(response.searchQueries, ["mechanical keyboards"]);
+  assert.deepEqual(response.sources.map(row => row.url), ["https://93.184.216.34/best-picks", "https://93.184.216.35/c2-pro"]);
+  assert.match(bodies[0], /q=mechanical\+keyboards/);
+  assert.match(bodies[1], /"name":"web_search_exa"/);
+  assert.match(body(result), /^1\. Best budget mechanical keyboards\n {3}https:\/\/93\.184\.216\.34\/best-picks/mu);
+});
+
+test("a provider timeout falls back without cancelling the search", async t => {
+  const timeout = t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    assert.equal(ms, 10_000);
+    return AbortSignal.abort(new DOMException("Timed out", "TimeoutError"));
+  });
+  const states: string[] = [];
+  serve(t, (url, init) => {
+    states.push(new URL(url).hostname);
+    init?.signal?.throwIfAborted();
+    throw new Error("The timeout was not applied");
+  });
+  await assert.rejects(run({ query: "slow search" }, new AbortController().signal), /Timed out Timed out/);
+  assert.deepEqual(states, ["html.duckduckgo.com", "mcp.exa.ai"]);
+  assert.equal(timeout.mock.callCount(), 2);
+});
+
+test("Exa's rate limit is reported instead of answered as an empty search", async t => {
+  serve(t, (url) => url.startsWith("https://html.duckduckgo.com") ? page("<div id=\"challenge-form\"></div>")
+    : new Response(`data: ${JSON.stringify({ result: { _meta: { "ai.exa/rateLimited": true } } })}`, { status: 200 }));
+  await assert.rejects(run({ query: "keyboards" }, new AbortController().signal), /Exa's free search is busy/u);
+});
+
+test("the results carry a locally cached thumbnail and icon, and survive enrichment that fails", async t => {
+  serve(t, url => url.startsWith("https://html.duckduckgo.com")
+    ? page(searchPage("https://93.184.216.34/keys", "https://93.184.216.35/other")) : missing());
+  const calls: string[] = [];
+  const enrich = webSearchTool(async url => {
+    calls.push(url.href);
+    if (url.pathname === "/keys") return page(productPage);
+    if (url.pathname === "/thumb.png") return new Response(png, { headers: { "content-type": "image/png" } });
+    if (url.pathname === "/icon-32.png") return new Response(icon, { headers: { "content-type": "image/png" } });
+    return Response.redirect("http://127.0.0.1/");
+  });
+  const result = await run({ query: "mechanical keyboards" }, new AbortController().signal, enrich);
+  const { response } = answer(result);
+  const [first, second] = response.sources;
+  assert.equal(response.provider, "duckduckgo");
+  assert.deepEqual({ price: first.price, currency: first.currency, rating: first.rating, site: first.site },
+    { price: 89.99, currency: "USD", rating: 4.6, site: "Keychron" });
+  assert.match(first.image!.id, /^[a-f0-9]{64}$/u);
+  assert.equal(first.image!.mimeType, "image/png");
+  assert.match(first.favicon!.id, /^[a-f0-9]{64}$/u);
+  assert.notEqual(first.image!.id, first.favicon!.id);
+  assert.deepEqual(second, { url: "https://93.184.216.35/other", title: "Another board" },
+    "a page that redirects to a private address leaves its result untouched");
+  assert.ok(!calls.some(url => url.includes("127.0.0.1") || url.includes("icon.svg")));
+  const cache = join(engineHome, "chat-images");
+  for (const [ref, size] of [[first.image!, png.byteLength], [first.favicon!, icon.byteLength]] as const) {
+    const saved = await stat(join(cache, `${ref.id}.png`));
+    assert.equal(saved.size, size);
+    assert.equal(saved.mode & 0o777, 0o600);
+  }
+  assert.match(body(result), /89\.99 USD · rating 4\.6 of 5/u);
+  assert.match(body(result), /^2\. Another board$/mu);
+});
+
+test("a search with nothing to enrich still answers", async t => {
+  const empty = `data: ${JSON.stringify({ result: { content: [{ type: "text", text: "No results found." }] } })}`;
+  serve(t, url => url.startsWith("https://html.duckduckgo.com") ? page('<div class="no-results__message">No results</div>')
+    : new Response(empty, { status: 200, headers: { "content-type": "text/event-stream" } }));
+  const result = await run({ query: "a thing nobody wrote about" }, new AbortController().signal);
+  assert.equal(body(result), "No web results for “a thing nobody wrote about”. Try different words.");
+  assert.deepEqual(answer(result).response.sources, []);
+});
+
+test("the transcript keeps what a listing needs, up to twelve sources", () => {
+  const detail: Parameters<typeof applyTranscriptEvent>[0] = {};
+  const many = Array.from({ length: 20 }, (_, index): Record<string, unknown> => ({
+    url: `https://93.184.216.34/r${index}`, title: `Result ${index}`, snippet: `Snippet ${index}`, site: "Keychron",
+    price: 10 + index, currency: "usd", rating: 4.65,
+    image: index === 0 ? { id: "a".repeat(64), mimeType: "image/png", name: "thumb" } : { id: "not-a-ref", mimeType: "image/svg+xml", name: "bad" },
+  }));
+  applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_web|fc_web", toolName: "web_search",
+    result: { content: [], details: { response: { provider: "duckduckgo", searchQueries: ["keyboards"], sources: many } } } });
+  const activity = detail.streamActivity![0];
+  assert.equal(activity.summary, "keyboards");
+  assert.equal(activity.sources!.length, 12, "the cap holds");
+  const first: OmpSource = activity.sources![0];
+  assert.deepEqual(first, { url: "https://93.184.216.34/r0", title: "Result 0", snippet: "Snippet 0", site: "Keychron",
+    price: 10, currency: "USD", rating: 4.7, image: { id: "a".repeat(64), mimeType: "image/png", name: "thumb" } });
+  assert.equal(activity.sources![1].image, undefined, "a reference that is not a cached chat image is dropped");
+  const long = "word ".repeat(90);
+  applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_long|fc_long", toolName: "web_search",
+    result: { content: [], details: { response: { provider: "exa", searchQueries: ["long"], sources: [{ url: "https://93.184.216.36/x", title: "T", snippet: long }] } } } });
+  const snippet = detail.streamActivity![1].sources![0].snippet!;
+  assert.ok(snippet.length <= 220 && snippet.endsWith("…"), `a snippet is cut to 220 characters, got ${snippet.length}`);
+});

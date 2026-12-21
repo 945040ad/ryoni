@@ -3,7 +3,7 @@ import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpSource, 
 import type { OmpFrame } from "../harness/omp/client";
 import { prowlOperations } from "../prowl-catalog";
 import { prowlReferences } from "../prowl-references";
-import { cacheChatImage, chatImageBlock, chatImageReference, maxToolImageBytes } from "../chat-images";
+import { cacheChatImage, chatImageBlock, chatImageReference, isChatImageReference, maxToolImageBytes } from "../chat-images";
 import { restoreVideoPaths } from "../attachment-context";
 import { sentReferences } from "../composer-mentions";
 import { isShownMedia } from "../shown-media";
@@ -26,11 +26,40 @@ function summary(value: unknown, limit = 160) {
   return safe.length > limit ? `${safe.slice(0, limit - 1).trimEnd()}…` : safe;
 }
 
+function price(value: unknown) {
+  const amount = typeof value === "number" ? value : typeof value === "string" ? Number.parseFloat(value) : NaN;
+  return Number.isFinite(amount) && amount > 0 && amount < 1e9 ? Math.round(amount * 100) / 100 : undefined;
+}
+
+function rating(value: unknown) {
+  const score = price(value);
+  return score !== undefined && score <= 100 ? Math.round(score * 10) / 10 : undefined;
+}
+
+function imageRef(value: unknown) {
+  if (!isChatImageReference(value)) return;
+  return { id: value.id, mimeType: value.mimeType, name: summary(value.name, 120) ?? "Search result image" };
+}
+
+/** What a result listing needs to read as one: the words, the price and a locally cached image. */
 function sources(response: Record<string, unknown>) {
   const unique = new Map<string, OmpSource>();
   for (const item of [...items(response.sources).slice(0, 30), ...items(response.citations).slice(0, 20)]) {
     const row = record(item), url = ompSourceUrl(row.url);
-    if (url && !unique.has(url)) unique.set(url, { url, title: summary(row.title) ?? new URL(url).hostname });
+    if (!url || unique.has(url)) continue;
+    const source: OmpSource = { url, title: summary(row.title) ?? new URL(url).hostname };
+    const snippet = summary(row.snippet ?? row.text ?? row.description, 220);
+    const site = summary(row.site ?? row.siteName, 60);
+    const image = imageRef(row.image ?? row.thumbnail), favicon = imageRef(row.favicon ?? row.icon);
+    const cost = price(row.price), score = rating(row.rating);
+    const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+    if (snippet) source.snippet = snippet;
+    if (site) source.site = site;
+    if (image) source.image = image;
+    if (favicon) source.favicon = favicon;
+    if (cost !== undefined) { source.price = cost; if (currency) source.currency = currency; }
+    if (score !== undefined) source.rating = score;
+    unique.set(url, source);
   }
   return unique.size ? [...unique.values()].slice(0, 12) : undefined;
 }

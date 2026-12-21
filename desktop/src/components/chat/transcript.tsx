@@ -3,7 +3,7 @@ import {
   WarningCircleIcon as CircleAlert, StopCircleIcon as CircleStop,
   FileCodeIcon as FileCode, BrowserIcon, MonitorIcon, HardDrivesIcon, DesktopTowerIcon,
   GlobeHemisphereWestIcon as Globe2, ListChecksIcon as ListChecks, SpinnerGapIcon as LoaderCircle,
-  TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
+  StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
 import { useContext, isValidElement, memo, useEffect, useState, type ReactNode } from "react";
@@ -16,7 +16,8 @@ import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, labelsForActivity, stays, type TimelineRow } from "../../lib/turn-fold";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
-import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpTranscriptMessage } from "../../chat/transcript-api";
+import type { ChatImageRef } from "../../chat-images-api";
+import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpSource, type OmpTranscriptMessage } from "../../chat/transcript-api";
 import { elapsed } from "../live-turn-status";
 import { PromptActions, PromptText } from "../prompt-actions";
 import { ProviderMark } from "../../ui/provider-mark";
@@ -30,7 +31,7 @@ const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "p
 const toolNames = new Map([
   ["ryoni_prowl", "Prowl"], ["ryoni_ask_owner", "Ask for your input"], ["ryoni_tasks", "Bot assignments"],
   ["ryoni_bots", "Manage bots"], ["ryoni_automations", "Manage bot automations"], ["review_downloads_storage", "Review Downloads"], ["ryoni_connected_apps", "Connected apps"],
-  ["web_search", "Web search"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
+  ["web_search", "Searched the web"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
   ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
   ["ryoni_workspace", "Ryoni workspace"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
   ["todo", "Update tasks"], ["ask", "Ask for input"],
@@ -132,6 +133,118 @@ function SubagentActivity({ row, chatId }: { row: OmpActivity; chatId?: string }
   </li>;
 }
 
+/** A result's own image never loads from its host. The engine cached a copy and the chat reads that. */
+const localImages = new Map<string, Promise<string | undefined>>();
+
+function localImage(image: ChatImageRef) {
+  let load = localImages.get(image.id);
+  if (!load) {
+    load = window.ryoni?.engine({ op: "chat-image", image })
+      .then(reply => reply.chatImage ? `data:${image.mimeType};base64,${reply.chatImage}` : undefined)
+      .catch(() => undefined) ?? Promise.resolve(undefined);
+    localImages.set(image.id, load);
+    if (localImages.size > 36) localImages.delete(localImages.keys().next().value!);
+  }
+  return load;
+}
+
+function useLocalImage(image?: ChatImageRef) {
+  const [loaded, setLoaded] = useState<{ id: string; source: string }>();
+  const id = image?.id;
+  useEffect(() => {
+    if (!image) return;
+    let active = true;
+    void localImage(image).then(source => { if (active && source) setLoaded({ id: image.id, source }); });
+    return () => { active = false; };
+  }, [id]);
+  return loaded?.id === id ? loaded?.source : undefined;
+}
+
+const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
+const sourceLetter = (url: string) => hostOf(url).replace(/^www\./u, "").charAt(0).toUpperCase() || "•";
+
+function SourceMark({ image, letter }: { image?: ChatImageRef; letter: string }) {
+  const source = useLocalImage(image);
+  return <span className="omp-source-mark">
+    {source ? <img src={source} alt="" decoding="async" /> : <b aria-hidden="true">{letter}</b>}
+  </span>;
+}
+
+const money = (source: OmpSource) => {
+  if (source.price === undefined) return undefined;
+  if (source.currency) {
+    // A three letter code is not always a currency, and Intl throws on one it does not know.
+    try { return new Intl.NumberFormat(undefined, { style: "currency", currency: source.currency, maximumFractionDigits: 2 }).format(source.price); }
+    catch { /* fall through to the plain amount */ }
+  }
+  return source.price.toFixed(2);
+};
+
+function SourceFacts({ source }: { source: OmpSource }) {
+  const cost = money(source);
+  if (!cost && source.rating === undefined) return null;
+  return <span className="omp-source-facts">
+    {cost && <strong>{cost}</strong>}
+    {source.rating !== undefined && <span className="omp-source-rating"><Star size={11} aria-hidden="true" />{source.rating.toFixed(1)}</span>}
+  </span>;
+}
+
+function SourceRow({ source }: { source: OmpSource }) {
+  const url = ompSourceUrl(source.url);
+  if (!url) return null;
+  const host = hostOf(url), site = source.site && source.site !== host ? `${source.site} · ` : "";
+  return <li className="source-actions omp-source-row">
+    <SourceLink url={url} title={source.title}>
+      <SourceMark image={source.favicon} letter={sourceLetter(url)} />
+      <span className="omp-source-text">
+        <span className="omp-source-title">{source.title}</span>
+        <small>{site}{host}</small>
+        {source.snippet && <span className="omp-source-snippet">{source.snippet}</span>}
+        <SourceFacts source={source} />
+      </span>
+    </SourceLink>
+  </li>;
+}
+
+function SourceCard({ source }: { source: OmpSource }) {
+  const thumb = useLocalImage(source.image);
+  const url = ompSourceUrl(source.url);
+  if (!url) return null;
+  return <li className="omp-source-card">
+    <SourceLink url={url} title={source.title}>
+      <span className="omp-source-thumb">{thumb
+        ? <img src={thumb} alt="" decoding="async" />
+        : <Globe2 size={18} aria-hidden="true" />}</span>
+      <span className="omp-source-text">
+        <span className="omp-source-title">{source.title}</span>
+        <SourceFacts source={source} />
+        <small>{hostOf(url)}</small>
+      </span>
+    </SourceLink>
+  </li>;
+}
+
+/** Two or more results with a picture or a price read better as cards than as a link list. */
+const listingSources = (sources?: readonly OmpSource[]) => {
+  const rich = (sources ?? []).filter(source => source.image || source.price !== undefined);
+  return rich.length > 1 ? rich.slice(0, 6) : [];
+};
+
+function SourceList({ sources, cards, label }: { sources: readonly OmpSource[]; cards: readonly OmpSource[]; label: string }) {
+  const [all, setAll] = useState(false);
+  const rows = cards.length ? sources.filter(source => !cards.includes(source)) : [...sources];
+  const visible = all ? rows : rows.slice(0, 5);
+  const hidden = rows.length - visible.length;
+  return <>
+    {!!cards.length && <ul className="omp-source-grid" aria-label={`${label} listings`}>
+      {cards.map(source => <SourceCard key={source.url} source={source} />)}</ul>}
+    {!!visible.length && <ul className="omp-activity-sources" aria-label={`${label} sources`}>
+      {visible.map(source => <SourceRow key={source.url} source={source} />)}</ul>}
+    {hidden > 0 && <button type="button" className="omp-source-more" onClick={() => setAll(true)}>
+      Show {hidden} more</button>}
+  </>;
+}
+
 function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const context = useContext(ShownContext);
   const surface = row.name === "ryoni_browser" ? "browser" : row.visual === "computer" ? "computer" : undefined;
@@ -139,13 +252,18 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     : row.visual === "browser" ? BrowserIcon : row.visual === "computer" ? MonitorIcon : row.name === "task" ? Users : row.name === "web_search" ? Globe2 : row.kind === "reasoning" ? Braces : row.name === "bash" ? Terminal : Wrench;
   const Status = row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : Check;
   const label = name(row), count = row.sources?.length ?? 0;
-  const metadata = [row.provider ? providerName(row.provider) : "", count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
+  const cards = row.name === "web_search" ? listingSources(row.sources) : [];
+  const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
+    count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
   const expanded = !!(count || row.children?.length || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
     {row.summary && <span className="omp-activity-summary" title={row.summary}>{row.summary}</span>}
+    {!!count && row.name === "web_search" && <span className="omp-source-marks" aria-hidden="true">
+      {row.sources!.slice(0, 3).map(source => <SourceMark key={source.url} image={source.favicon} letter={sourceLetter(source.url)} />)}
+    </span>}
     {metadata && <small className="omp-activity-count">{metadata}</small>}
     {needsStatusText
       ? <small className="omp-activity-status omp-activity-status-text"><Status size={13} aria-hidden="true" />{statusLabels[row.state]}</small>
@@ -153,16 +271,11 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     {expanded && <ChevronRight size={12} className="omp-activity-chevron" />}
   </>;
   return <li className="omp-activity-item" data-state={row.state}>
-    {expanded ? <details>
+    {expanded ? <details open={!!cards.length || undefined}>
       <summary className="omp-activity-line">{line}</summary>
       <div className="omp-activity-detail">
         {row.summary && row.summary.length > 72 && <p className="omp-activity-expanded-summary">{row.summary}</p>}
-        {!!row.sources?.length && <ul className="omp-activity-sources" aria-label={`${label} sources`}>{row.sources.map(source => {
-          const url = ompSourceUrl(source.url);
-          return url && <li key={url} className="source-actions">
-            <SourceLink url={url} title={source.title}><Globe2 size={12} /><span>{source.title}</span><small>{new URL(url).hostname}</small></SourceLink>
-          </li>;
-        })}</ul>}
+        {!!row.sources?.length && <SourceList sources={row.sources} cards={cards} label={label} />}
         <OmpTranscriptActivity items={row.children} chatId={chatId} nested />
       </div>
     </details> : <div className="omp-activity-line">{line}</div>}

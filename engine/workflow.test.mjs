@@ -262,14 +262,17 @@ export default function(pi) {
         ] } },
       { type: "message", id: "b103", parentId: "b102", timestamp,
         message: { role: "toolResult", toolName: "web_search", toolCallId, timestamp: now + 2, details: {
-          response: { sources: [{ title: "Example citation", url: "https://example.com/citation" }] },
+          response: { sources: Array.from({ length: 14 }, (_, index) => ({ title: "Example citation",
+            url: `https://example.com/citation/${index}`, snippet: "A short excerpt.", price: 45, currency: "USD" })) },
         } } },
     ];
     await writeFile(join(fixtureDirectory, `proof_${responsesId}.jsonl`), records.map(record => JSON.stringify(record)).join("\n") + "\n");
     await rpc({ op: "omp-chats", refresh: true });
     const responseActivity = (await rpc({ op: "omp-chat", chatId: responsesId })).ompChat.messages.at(-1).activity;
     assert.equal(responseActivity[0].state, "complete");
-    assert.equal(responseActivity[0].sources[0].title, "Example citation");
+    assert.equal(responseActivity[0].sources.length, 12);
+    assert.deepEqual(responseActivity[0].sources[0], { url: "https://example.com/citation/0", title: "Example citation",
+      snippet: "A short excerpt.", price: 45, currency: "USD" });
   } finally {
     try { await callEngine(env, "stop"); }
     finally { await rm(root, { recursive: true, force: true }); }

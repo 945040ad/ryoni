@@ -36,6 +36,7 @@ const { harnessAdapter, harnessModels, harnessRequest } = await import("./src/ha
 const { openChatClient } = await import("./src/harness/chat-client");
 const { readChat } = await import("./src/harness/chat-file");
 await import("./ryoni-tooling.test");
+await import("./web-search.test");
 
 test("disabling chat browser access also blocks handoff before a browser starts", async () => {
   const { visualBrowserRequest, visualBrowserTool } = await import("./src/visual-browser");

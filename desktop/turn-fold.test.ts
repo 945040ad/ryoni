@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { foldLiveSteps, foldTurns, labelsForActivity, type TimelineRow } from "./src/lib/turn-fold";
-import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpTranscriptMessage } from "./src/chat/transcript-api";
+import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
 const row = (id: string, role: "user" | "bot", at: number, rest: Partial<OmpTranscriptMessage> = {}): TimelineRow => ({ key: id, message: { id, role, text: id, at, ...rest } });
@@ -77,4 +77,16 @@ test("completed tool parents cannot hide a failed child or visual output behind 
   const items = [{ ...tool("tool"), children: [tool("bad", "error")] }, { ...tool("browser"), images: [{ id: "screen" }] } as OmpActivity];
   const rows = [row("ask", "user", 100), row("done", "bot", 200, { activity: items })];
   assert.deepEqual(foldTurns(rows), rows);
+});
+
+test("a finished web search keeps its listing on screen with the snippet and price", () => {
+  const listing: OmpSource = { title: "Best budget mechanical keyboards", url: "https://example.org/keys",
+    snippet: "Ten tested picks under $100.", site: "Tom's Hardware", price: 89.99, currency: "USD", rating: 4.6,
+    favicon: { id: "a".repeat(64), mimeType: "image/png", name: "Site icon" } };
+  const search: OmpActivity = { ...tool("search", "complete", "web_search"), summary: "keyboards", sources: [listing] };
+  const rows: TimelineRow[] = [row("ask", "user", 100), { key: "a", activity: [tool("read"), search] },
+    row("done", "bot", 900, { endedAt: 1000 })];
+  assert.deepEqual(shape(foldTurns(rows)), ["ask", [900, "read"], "search", "done"]);
+  const kept = foldTurns(rows).find(item => "activity" in item);
+  assert.deepEqual(kept && "activity" in kept ? kept.activity[0].sources : undefined, [listing]);
 });

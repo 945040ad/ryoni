@@ -1,0 +1,415 @@
+import { lookup } from "node:dns/promises";
+import { get as getHttp } from "node:http";
+import { get as getHttps } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import { Readable } from "node:stream";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ChatImageMimeType, ChatImageRef } from "../../../../desktop/src/chat-images-api";
+import { cacheChatImage, chatImageReference, type ChatImageBlock } from "../../chat-images";
+import { maskSecrets, secretLike } from "../../secret-mask";
+import { list, record, text } from "../adapter";
+
+// Keyless search for the built-in harness. DuckDuckGo's HTML endpoint answers first and Exa's
+// public MCP endpoint covers a bot check or an empty page. Result pages are read again only to
+// add a site name, a price and locally cached images, so the renderer never hotlinks a host
+// the user did not choose to visit.
+const agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+const duckDuckGo = "https://html.duckduckgo.com/html/";
+const exaEndpoint = "https://mcp.exa.ai/mcp?tools=web_search_exa";
+const searchTimeout = 10_000, enrichTimeout = 3_000;
+const searchBytes = 1024 * 1024, pageBytes = 200 * 1024, thumbBytes = 400 * 1024, iconBytes = 50 * 1024;
+const mostResults = 10, enrichedResults = 6;
+
+export interface WebSource {
+  url: string;
+  title: string;
+  snippet?: string;
+  /** og:site_name, when the page gave one. */
+  site?: string;
+  price?: number;
+  currency?: string;
+  rating?: number;
+  /** Cached in the engine. The renderer shows these, never the remote URL. */
+  image?: ChatImageRef;
+  favicon?: ChatImageRef;
+}
+
+function codePoint(value: number) {
+  try { return String.fromCodePoint(value); } catch { return " "; }
+}
+
+const named = new Map(Object.entries({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”" }));
+
+/** Markup to one line. URLs go because the transcript reads a long token as a secret. */
+export function plainText(value: string, limit = 300) {
+  const text = value.replace(/<[^>]*>/gu, "")
+    .replace(/&#x([0-9a-f]{1,6});?/giu, (_all, hex: string) => codePoint(parseInt(hex, 16)))
+    .replace(/&#(\d{1,7});?/gu, (_all, digits: string) => codePoint(Number(digits)))
+    .replace(/&([a-z]{2,10});/giu, (all, name: string) => named.get(name.toLowerCase()) ?? all)
+    .replace(/https?:\/\/\S+/giu, " ")
+    .replace(/\s+/gu, " ").trim();
+  return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
+}
+
+function attribute(tag: string, name: string) {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>"']+))`, "i").exec(tag);
+  const value = match?.[1] ?? match?.[2] ?? match?.[3];
+  return value?.trim() || undefined;
+}
+
+/** DuckDuckGo wraps organic links in a /l/?uddg= redirect. Ads stay wrapped and are skipped. */
+export function searchTargetUrl(href?: string) {
+  if (!href) return undefined;
+  try {
+    const link = new URL(href.replaceAll("&amp;", "&"), duckDuckGo);
+    const target = /(?:^|\.)duckduckgo\.com$/.test(link.hostname) && link.pathname === "/l/" ? link.searchParams.get("uddg") : undefined;
+    return publicUrl(target ?? link.href)?.href;
+  } catch { return undefined; }
+}
+
+export function parseDuckDuckGo(html: string, limit: number): WebSource[] {
+  const found: WebSource[] = [], seen = new Set<string>();
+  for (const block of html.split(/<div\s+class="result[\s"]/).slice(1)) {
+    if (found.length >= limit) break;
+    if (/^[^>]*\bresult--ad\b/.test(block)) continue;
+    const anchor = /<a\b([^>]*\bresult__a\b[^>]*)>([\s\S]*?)<\/a>/i.exec(block);
+    const url = searchTargetUrl(anchor ? attribute(anchor[1], "href") : undefined);
+    const title = anchor ? plainText(anchor[2], 180) : "";
+    if (!url || !title || seen.has(url)) continue;
+    const snippet = /<(?:a|div|td)\b[^>]*\bresult__snippet\b[^>]*>([\s\S]*?)<\/(?:a|div|td)>/i.exec(block);
+    found.push({ url, title, ...(snippet?.[1] && { snippet: plainText(snippet[1]) || undefined }) });
+    seen.add(url);
+  }
+  return found;
+}
+
+/** Exa's basic MCP tool answers one "Title: … URL: … Highlights: …" block per result. */
+export function parseExa(payload: string, limit: number): WebSource[] {
+  const found: WebSource[] = [], seen = new Set<string>();
+  for (const block of payload.split(/(?=^Title: )/m)) {
+    if (found.length >= limit) break;
+    const url = publicUrl(/^URL:\s*(\S+)\s*$/m.exec(block)?.[1] ?? "")?.href;
+    const title = plainText(/^Title:\s*(.+)\s*$/m.exec(block)?.[1] ?? "", 180);
+    if (!url || !title || seen.has(url)) continue;
+    const snippet = plainText((block.split(/\n(?:Text|Highlights):\s*/)[1] ?? "").replace(/\n---\s*$/, ""));
+    found.push({ url, title, ...(snippet && { snippet }) });
+    seen.add(url);
+  }
+  return found;
+}
+
+export function privateAddress(ip: string) {
+  if (isIP(ip) === 4) {
+    const [a, b, c] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 168 || b === 0)) || (a === 198 && (b === 18 || b === 19 || b === 51 && c === 100))
+      || (a === 203 && b === 0 && c === 113);
+  }
+  return isIP(ip) !== 6 || !/^[23][\da-f]{3}:/i.test(ip) || /^(?:2002:|2001:(?:0|db8):)/i.test(ip);
+}
+
+export function publicUrl(value: string, base?: URL) {
+  let url: URL;
+  try { url = new URL(value, base); } catch { return; }
+  const host = url.hostname.replace(/^\[|\]$/gu, "").replace(/\.$/, "");
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.port || !host
+    || /(?:^|\.)(?:localhost|local|internal)$/i.test(host) || (isIP(host) ? privateAddress(host) : !host.includes("."))) return;
+  return url;
+}
+
+// Validate the DNS answers in the socket's lookup hook. A separate preflight lookup
+// would let the HTTP client resolve a different address when it opens the socket.
+const publicLookup: LookupFunction = (host, options, done) => {
+  void lookup(host, { all: true, family: options.family }).then(addresses => {
+    if (!addresses.length || addresses.some(({ address }) => privateAddress(address))) {
+      done(new Error("Not a public address"), "", 0);
+    } else if (options.all) done(null, addresses);
+    else done(null, addresses[0].address, addresses[0].family);
+  }, error => done(error, "", 0));
+};
+
+type PageRequest = (url: URL, signal: AbortSignal, accept: string) => Promise<Response>;
+const requestPage: PageRequest = (url, signal, accept) => new Promise((resolve, reject) => {
+  const get = url.protocol === "https:" ? getHttps : getHttp;
+  get(url, { agent: false, signal, lookup: publicLookup,
+    headers: { accept, "accept-language": "en", "accept-encoding": "identity", "user-agent": agent } }, message => {
+    const status = message.statusCode ?? 502;
+    const headers = new Headers();
+    for (const name of ["location", "content-type"]) {
+      const value = message.headers[name];
+      if (typeof value === "string") headers.set(name, value);
+    }
+    const body = status === 200 ? Readable.toWeb(message) as BodyInit : null;
+    if (!body) message.destroy();
+    resolve(new Response(body, { status, headers }));
+  }).on("error", reject);
+});
+
+async function readBody(response: Response, bytes: number) {
+  const reader = response.body?.getReader();
+  if (!reader) return { data: Buffer.alloc(0), overflow: false };
+  const blocks: Uint8Array[] = [];
+  let size = 0, overflow = false;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > bytes) {
+        blocks.push(chunk.value.subarray(0, bytes - (size - chunk.value.byteLength)));
+        overflow = true;
+        break;
+      }
+      blocks.push(chunk.value);
+    }
+  } finally { await reader.cancel().catch(() => undefined); }
+  return { data: Buffer.concat(blocks), overflow };
+}
+
+async function safeFetch(request: PageRequest, href: string, signal: AbortSignal, accept = "text/html,application/xhtml+xml") {
+  let target = publicUrl(href);
+  for (let hop = 0; target && hop < 4; hop++) {
+    signal.throwIfAborted();
+    const response = await request(target, signal, accept);
+    if (response.status === 200) return { response, url: target };
+    await response.body?.cancel().catch(() => undefined);
+    const location = response.headers.get("location");
+    target = response.status >= 300 && response.status < 400 && location ? publicUrl(location, target) : undefined;
+  }
+}
+
+const imageTypes: [ChatImageMimeType, (data: Buffer) => boolean][] = [
+  ["image/png", data => data.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))],
+  ["image/jpeg", data => data.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))],
+  ["image/gif", data => /^GIF8[79]a$/u.test(data.toString("ascii", 0, 6))],
+  ["image/webp", data => data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP"],
+];
+
+/** The chat image cache is the only way an image reaches the renderer. SVG and ICO cannot use it. */
+async function downloadImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal) {
+  if (!href) return;
+  const page = await safeFetch(request, href, signal, "image/webp,image/png,image/jpeg,image/gif");
+  if (!page) return;
+  if (!/^image\//i.test(page.response.headers.get("content-type") ?? "")) {
+    await page.response.body?.cancel().catch(() => undefined);
+    return;
+  }
+  const { data, overflow } = await readBody(page.response, bytes);
+  const mimeType = !overflow && data.length > 24 ? imageTypes.find(([, matches]) => matches(data))?.[0] : undefined;
+  if (!mimeType) return undefined;
+  const block: ChatImageBlock = { type: "image", mimeType, data: data.toString("base64") };
+  const ref = chatImageReference(block, label);
+  await cacheChatImage(block, ref);
+  return ref;
+}
+
+function metaContent(html: string, keys: string[]) {
+  for (const { 0: tag } of html.matchAll(/<meta\b[^>]*>/giu)) {
+    const key = (attribute(tag, "property") ?? attribute(tag, "name") ?? attribute(tag, "itemprop") ?? "").toLowerCase();
+    if (keys.includes(key)) { const content = attribute(tag, "content"); if (content) return content; }
+  }
+  return undefined;
+}
+
+function iconLink(html: string) {
+  let fallback: string | undefined;
+  for (const { 0: tag } of html.matchAll(/<link\b[^>]*>/giu)) {
+    const rel = (attribute(tag, "rel") ?? "").toLowerCase(), href = attribute(tag, "href");
+    if (!href || !/(?:^|\s)(?:shortcut icon|icon|apple-touch-icon)(?:\s|$)/u.test(rel)) continue;
+    const type = (attribute(tag, "type") ?? "").toLowerCase();
+    if (type.includes("svg")) continue;
+    fallback ??= href;
+    if (type === "image/png" || /\.png(?:[?#]|$)/iu.test(href)) return href;
+  }
+  return fallback;
+}
+
+function* nodes(value: unknown, depth = 0): Generator<Record<string, unknown>> {
+  if (depth > 6) return;
+  if (Array.isArray(value)) { for (const item of value.slice(0, 40)) yield* nodes(item, depth + 1); return; }
+  if (!value || typeof value !== "object") return;
+  const node = record(value);
+  yield node;
+  for (const key of Object.keys(node).slice(0, 30)) yield* nodes(node[key], depth + 1);
+}
+
+const typed = (node: Record<string, unknown>, pattern: RegExp) =>
+  [node["@type"]].flat(3).some(value => typeof value === "string" && pattern.test(value));
+
+const amount = (value: unknown) => {
+  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number.parseFloat(value.replace(/[^\d.+-]/gu, "")) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 && parsed < 1e9 ? Math.round(parsed * 100) / 100 : undefined;
+};
+
+const currencyCode = (value: unknown) => {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/u.test(code) ? code : undefined;
+};
+
+/** schema.org Product, Offer and AggregateRating, wherever they sit in the JSON-LD graph. */
+export function productFacts(html: string) {
+  const facts: { price?: number; currency?: string; rating?: number } = {};
+  let walked = 0;
+  for (const { 1: json } of html.matchAll(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/giu)) {
+    let value: unknown;
+    try { value = JSON.parse(json.trim()); } catch { continue; }
+    for (const node of nodes(value)) {
+      if (++walked > 4000) return facts;
+      if (facts.price === undefined && typed(node, /Offer|Product/iu)) {
+        const offer = record(node.price ?? node.lowPrice);
+        const price = amount(node.price ?? node.lowPrice) ?? amount(offer.price ?? offer.value);
+        const currency = currencyCode(node.priceCurrency ?? offer.priceCurrency ?? offer.currency);
+        if (price !== undefined) { facts.price = price; if (currency) facts.currency = currency; }
+      }
+      if (facts.rating === undefined && typed(node, /Rating/iu)) {
+        const rating = amount(node.ratingValue), best = amount(node.bestRating) ?? 5;
+        if (rating !== undefined && rating <= best) facts.rating = Math.round(rating / best * 50) / 10;
+      }
+      if (facts.price !== undefined && facts.rating !== undefined) return facts;
+    }
+  }
+  return facts;
+}
+
+/** Everything one page read can add to a result: the listing facts and where its pictures are. */
+export function pageFacts(html: string) {
+  const facts: { price?: number; currency?: string; rating?: number; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
+  const price = amount(metaContent(html, ["product:price:amount", "og:price:amount"]));
+  if (price !== undefined) {
+    facts.price = price;
+    facts.currency = currencyCode(metaContent(html, ["product:price:currency", "og:price:currency"]));
+  }
+  const site = plainText(metaContent(html, ["og:site_name", "application-name"]) ?? "", 60);
+  const image = metaContent(html, ["og:image:secure_url", "og:image", "twitter:image"]);
+  const icon = iconLink(html);
+  if (site) facts.site = site;
+  if (image) facts.image = image;
+  if (icon) facts.icon = icon;
+  return facts;
+}
+
+function assetUrl(value: string | undefined, base: URL) {
+  try { return value ? new URL(value.replaceAll("&amp;", "&"), base).href : undefined; }
+  catch { return undefined; }
+}
+
+async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal) {
+  await Promise.all(found.slice(0, enrichedResults).map(async source => {
+    const signal = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
+    try {
+      const page = await safeFetch(request, source.url, signal);
+      if (!page) return;
+      if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(page.response.headers.get("content-type") ?? "")) {
+        await page.response.body?.cancel().catch(() => undefined);
+        return;
+      }
+      const { data } = await readBody(page.response, pageBytes);
+      const html = data.toString("utf8"), host = page.url.hostname;
+      const facts = pageFacts(html);
+      if (facts.site) source.site = facts.site;
+      if (facts.price !== undefined) source.price = facts.price;
+      if (facts.currency) source.currency = facts.currency;
+      if (facts.rating !== undefined) source.rating = facts.rating;
+      await Promise.all([
+        downloadImage(request, assetUrl(facts.image, page.url), thumbBytes, `Search result image for ${host}`, signal)
+          .then(image => { if (image) source.image = image; }).catch(() => undefined),
+        downloadImage(request, assetUrl(facts.icon, page.url) ?? `https://${host}/favicon.ico`, iconBytes, `Site icon for ${host}`, signal)
+          .then(favicon => { if (favicon) source.favicon = favicon; }).catch(() => undefined),
+      ]);
+    } catch { /* A missing thumbnail or price never fails the search. */ }
+  }));
+}
+
+async function searchDuckDuckGo(query: string, limit: number, signal: AbortSignal) {
+  const response = await fetch(duckDuckGo, {
+    method: "POST", redirect: "error", body: new URLSearchParams({ q: query }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(searchTimeout)]),
+    headers: { accept: "text/html", "accept-language": "en", "content-type": "application/x-www-form-urlencoded", "user-agent": agent },
+  });
+  if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new Error(`DuckDuckGo answered ${response.status}.`); }
+  const { data } = await readBody(response, searchBytes);
+  const html = data.toString("utf8");
+  // The bot check answers 200 with a challenge instead of results.
+  if (/anomaly-modal__box|challenge-form|id="challenge"/i.test(html)) throw new Error("DuckDuckGo asked for a human check.");
+  return parseDuckDuckGo(html, limit);
+}
+
+function exaPayload(body: string) {
+  for (const line of [...body.split("\n").filter(row => row.startsWith("data:")).map(row => row.slice(5).trim()), body.trim()]) {
+    let value: unknown;
+    try { value = JSON.parse(line); } catch { continue; }
+    const reply = record(value), result = record(reply.result);
+    if (reply.error) throw new Error("Exa could not run this search.");
+    if (result.isError === true || record(result._meta)["ai.exa/rateLimited"] === true) throw new Error("Exa's free search is busy.");
+    const part = list(result.content).map(record).find(item => item.type === "text" && typeof item.text === "string");
+    if (typeof part?.text === "string" && part.text.trim()) return part.text;
+  }
+  return undefined;
+}
+
+async function searchExa(query: string, limit: number, signal: AbortSignal) {
+  const response = await fetch(exaEndpoint, {
+    method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(searchTimeout)]),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "web_search_exa", arguments: { query, numResults: limit } } }),
+    headers: { accept: "application/json, text/event-stream", "content-type": "application/json", "user-agent": agent },
+  });
+  if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new Error(`Exa answered ${response.status}.`); }
+  const { data } = await readBody(response, searchBytes);
+  const payload = exaPayload(data.toString("utf8"));
+  if (!payload) throw new Error("Exa returned nothing to read.");
+  return parseExa(payload, limit);
+}
+
+async function search(query: string, limit: number, signal: AbortSignal) {
+  let first = "";
+  try {
+    const results = await searchDuckDuckGo(query, limit, signal);
+    if (results.length) return { provider: "duckduckgo" as const, results };
+  } catch (error) {
+    if (signal.aborted) throw new Error("The search was interrupted.");
+    first = error instanceof Error ? error.message : String(error);
+  }
+  try {
+    return { provider: "exa" as const, results: await searchExa(query, limit, signal) };
+  } catch (error) {
+    if (signal.aborted) throw new Error("The search was interrupted.");
+    const second = error instanceof Error ? error.message : String(error);
+    throw new Error([first, second].filter(Boolean).join(" ") || "The web search failed.");
+  }
+}
+
+const price = (source: WebSource) => source.price === undefined ? undefined
+  : `${source.price.toFixed(2)} ${source.currency ?? "(currency not listed)"}`;
+
+export function webSearchTool(request = requestPage): ToolDefinition {
+  return {
+    name: "web_search", label: "Search the web",
+    description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni shows the results to the user as cards, so summarize and compare instead of pasting links.",
+    parameters: { type: "object", required: ["query"], properties: {
+      query: { type: "string", minLength: 2, maxLength: 240, description: "What to look for, in words a search engine understands." },
+      max: { type: "integer", minimum: 1, maximum: 10, description: "How many results to return. Defaults to 8." },
+    } },
+    async execute(_id, input, signal) {
+      const { query, max } = record(input);
+      const words = typeof query === "string" ? query.replace(/\s+/gu, " ").trim() : "";
+      if (words.length < 2 || words.length > 240) throw new Error("Use 2 to 240 characters for the search.");
+      if (maskSecrets(words) !== words || secretLike.test(words)) throw new Error("Remove credentials from the search query.");
+      const stop = signal ?? new AbortController().signal;
+      stop.throwIfAborted();
+      const limit = Math.min(mostResults, Math.max(1, Math.trunc(Number(max) || 8)));
+      const { provider, results } = await search(words, limit, stop);
+      const response = { provider, searchQueries: [words], sources: results };
+      if (!results.length) return { content: text(`No web results for “${words}”. Try different words.`), details: { response } };
+      await enrichSources(request, results, stop);
+      stop.throwIfAborted();
+      const listing = results.map((source, index) => [
+        `${index + 1}. ${source.title}`, `   ${source.url}`,
+        source.snippet && `   ${source.snippet}`,
+        (source.price !== undefined || source.rating) && `   ${[price(source), source.rating && `rating ${source.rating} of 5`]
+          .filter(Boolean).join(" · ")}`,
+      ].filter(Boolean).join("\n")).join("\n\n");
+      return { content: text(listing), details: { response } };
+    },
+  };
+}
