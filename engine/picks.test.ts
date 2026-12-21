@@ -166,6 +166,19 @@ test("a pick whose page the search never named is drawn with no request at all",
     "the card is built from the model's own fields, picture and all");
 });
 
+test("an ordinary product slug is kept as a link and read", async () => {
+  // Words that end in -ask-, -desk- or -flask- used to read as an OpenAI key and dropped the whole pick.
+  const urls = ["https://example.com/standing-desk-electric-height-adjustable",
+    "https://example.com/hydro-flask-wide-mouth-32oz", "https://example.com/office-task-chair-ergonomic",
+    "https://www.ikea.com/us/en/p/bekant-desk-white-s19006323/"];
+  const reads: string[] = [];
+  const request = async (href: URL) => { reads.push(href.href); return shop(href); };
+  const result = await run({ title: "Desks and chairs", items: urls.map((url, index) => pick({ name: `Pick ${index}`, url, price: 40 + index })) },
+    showPicksTool(request, new Map(), listed(...urls)));
+  assert.deepEqual(shown(result).picks.map(row => row.url), urls, "every slug stays on the list");
+  for (const url of urls) assert.ok(reads.some(at => at.startsWith(url.replace(/\/$/u, ""))), `${url} is read for its picture`);
+});
+
 test("a pick link holding a credential is dropped and never fetched", async () => {
   rememberSecret("hunter2isharedvalue");
   for (const url of ["https://93.184.216.34/board?token=sk-abcdefghijkl",

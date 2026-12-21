@@ -89,16 +89,23 @@ export interface OmpTranscriptMessage extends Message {
   endedAt?: number;
 }
 
-const secretPath = /(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)/;
+// The token shapes count only at the start of a path or query part, so a product slug such as
+// /standing-desk-electric-height-adjustable stays a link. A `password=` pair is refused wherever it sits.
+const secretPath = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|\b(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)|-----BEGIN/i;
 
 /**
- * A run of 65 or more plain paths characters used to be read as a session token, which also threw away
- * ordinary article links. Words joined by hyphens or underscores are a slug. A run with no separators,
- * one dense with digits, or one mixed the way case is mixed in base64 is still refused.
+ * One path segment at a time. A part of 32 or more characters is never a word, and a long one that
+ * mixes digits with both cases reads like base64 or hex. Words joined by hyphens or underscores are a
+ * slug however long the segment gets, and a whole segment of 65+ still has to look like words.
  */
 function tokenRun(pathname: string) {
+  for (const segment of pathname.split("/")) {
+    for (const part of segment.split(/[-_]+/u)) {
+      if (part.length >= 32 || part.length >= 20 && /\d/u.test(part) && /[a-z]/u.test(part) && /[A-Z]/u.test(part)) return true;
+    }
+  }
   for (const { 0: run } of pathname.matchAll(/[A-Za-z0-9_%=-]{65,}/gu)) {
-    const parts = run.split(/[-_.]+/u).filter(Boolean);
+    const parts = run.split(/[-_]+/u).filter(Boolean);
     const words = parts.filter(part => /^[a-z]{2,}$/iu.test(part)).length;
     const letters = run.replace(/[^A-Za-z]/gu, "").length, upper = run.replace(/[^A-Z]/gu, "").length;
     if (words < 3 || words < parts.length * 0.6 || letters < run.length * 0.5 || upper > letters * 0.6) return true;
@@ -106,12 +113,17 @@ function tokenRun(pathname: string) {
   return false;
 }
 
+/** A link that carries a credential. The address is kept out of the transcript and never fetched. */
+export function credentialInLink(url: URL) {
+  return secretPath.test(url.href) || tokenRun(url.pathname);
+}
+
 function browserLink(value: unknown, preview: boolean) {
   if (typeof value !== "string" || value.length > 2500) return undefined;
   try {
     const url = new URL(value);
     const local = preview && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if ((!local && url.protocol !== "https:") || url.username || url.password || secretPath.test(url.pathname) || tokenRun(url.pathname)) return undefined;
+    if ((!local && url.protocol !== "https:") || url.username || url.password || credentialInLink(url)) return undefined;
     url.search = "";
     url.hash = "";
     return url.href;

@@ -273,9 +273,16 @@ test("a long article slug keeps its link, a long token does not", () => {
   assert.equal(ompSourceUrl(titled), titled, "a title-case slug is still an article");
   const underscored = "https://example.org/blog/under_score_slug_joined_with_underscores_and_running_past_the_sixty_five_mark";
   assert.equal(ompSourceUrl(underscored), underscored);
+  const article = "https://www.tomshardware.com/features/" +
+    "how-to-choose-the-best-mechanical-keyboard-for-a-small-desk-and-what-to-avoid-in-2026";
+  assert.equal(ompSourceUrl(article), article, "a long path of short words is still an article");
   for (const token of ["https://example.org/u/" + "a".repeat(80), "https://example.org/u/" + "word".repeat(20),
     "https://example.org/u/" + "0123456789abcdef".repeat(5), "https://example.org/u/" + "a1b2-c3d4-e5f6-".repeat(5),
-    "https://example.org/u/" + "aB3-xC4-yD5-".repeat(6)]) {
+    "https://example.org/u/" + "aB3-xC4-yD5-".repeat(6),
+    // A short random part after slug words is a token on its own, whatever the rest of the segment says.
+    "https://example.org/reviews/best-budget-mechanical-keyboards-aB3dE4fG5hI6jK7lM8nP9q",
+    "https://example.org/u/" + "aB3dE4fG5hI6jK7lM8nO0pQ2rS4tU6vW8xY0zA2bC4d",
+    "https://example.org/u/" + "0123456789abcdef".repeat(4)]) {
     assert.equal(ompSourceUrl(token), undefined, `${token} reads as a credential`);
   }
 });
