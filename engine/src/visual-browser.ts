@@ -412,6 +412,7 @@ export function visualBrowserTool(scope: () => string, preferences: () => Visual
           }, await page(session));
           if (result.value && blockedPage(result.value)) {
             const reason = `${host} blocked automated browsing.`;
+            changed(session, `Blocked by ${host}`);
             noteProblem(key, { reason, kind: "blocked", url: target ?? current });
             throw new OmpError(`${reason} Tell the owner and offer to let them take over; do not retry or try other sites for the same thing.`);
           }

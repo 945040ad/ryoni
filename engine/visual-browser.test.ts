@@ -97,7 +97,9 @@ test("Chromium keeps a blocked tab, recovers on a new page, and reports a crash"
   process.env.RYONI_CHROMIUM = wrapper;
   const server = createServer((request, response) => {
     response.setHeader("content-type", "text/html");
-    response.end(request.url === "/blocked" ? "<title>Just a moment...</title>Checking your browser" : "<title>Local page</title><h1>Real page</h1>");
+    if (request.url === "/blocked") {
+      void wait(700).then(() => response.end("<title>Just a moment...</title>Checking your browser"));
+    } else response.end("<title>Local page</title><h1>Real page</h1>");
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const scope = "omp-vb-real", origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -112,10 +114,14 @@ test("Chromium keeps a blocked tab, recovers on a new page, and reports a crash"
   await action(scope, { action: "navigate", url: "about:blank" });
   await action(scope, { action: "release" });
   await assert.rejects(tool.run({ action: "snapshot" }, signal), /Open a page first/u);
-  await assert.rejects(tool.run({ action: "open", url: `${origin}/blocked` }, signal), /blocked automated browsing/u);
+  const refused = assert.rejects(tool.run({ action: "open", url: `${origin}/blocked` }, signal), /blocked automated browsing/u);
+  const progress = await viewer.until(reply => !!reply.pending);
+  assert.deepEqual(progress.pending, { action: "open", url: `${origin}/blocked` });
+  await refused;
   const blocked = await viewer.until(reply => !!reply.problem);
   assert.equal(blocked.problem?.kind, "blocked");
   assert.match(blocked.visualBrowser?.tabs[0].url ?? "", /\/blocked$/u);
+  assert.equal(blocked.visualBrowser?.action, "Blocked by 127.0.0.1", "the last action must not say it opened the page");
   const at = viewer.seen.length;
   const step = await tool.run({ action: "open", url: `${origin}/ok` }, signal);
   assert.deepEqual(typeof step !== "string" && step.details?.step, { action: "open", host: "127.0.0.1", title: "Local page" });
