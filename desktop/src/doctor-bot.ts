@@ -12,8 +12,9 @@ export const doctorStart = {
 /** One line on the system check Ryoku already saved, or nothing when there is none to read. */
 export function doctorSaved(findings?: { at: number; checks: number; open: number }) {
   if (!findings) return "";
-  const when = ago(findings.at);
-  const at = when === "Now" ? "" : `, ${when} ago`;
+  const when = Number.isFinite(findings.at) ? ago(findings.at) : "Now";
+  // ago() gives an age under a week ("2h") and a calendar date after it ("Dec 11").
+  const at = when === "Now" ? "" : /^\d+[mhd]$/.test(when) ? `, ${when} ago` : `, on ${when}`;
   return findings.open ? `Last check: ${findings.open} of ${findings.checks} need you${at}.`
     : `Last check: all ${findings.checks} pass${at}.`;
 }

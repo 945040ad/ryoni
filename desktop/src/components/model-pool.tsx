@@ -25,7 +25,7 @@ const until = (at: number) => { const s = Math.max(1, Math.round((at - Date.now(
 const stateWords: Record<PoolMemberStatus["state"], string> = { ready: "Ready", cooling: "Resting", off: "Off", "no-key": "Add a key", rejected: "Key refused" };
 // The diamond only carries the state's colour, so the row says in words what that colour means.
 const stateReason: Record<PoolMemberStatus["state"], string> = {
-  ready: "Answering now", cooling: "Rested after a slow answer, and it comes back",
+  ready: "Answering now", cooling: "Resting after errors or a rate limit, and it comes back",
   off: "Off: Ryoni Auto and Paid skip it", "no-key": "No key saved here yet, so Ryoni cannot use it", rejected: "The provider refused the saved key",
 };
 // "tokens this minute" fits a row as "tok/min", a plan's "% of the 5-hour window" as "% of 5h"
@@ -102,9 +102,9 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const firstReply = pool.log.filter(entry => entry.ok).map(entry => entry.attempts.at(-1)!.ms);
   const typical = firstReply.length ? firstReply.sort((a, b) => a - b)[Math.floor(firstReply.length / 2)] : undefined;
 
-  const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free, no card" : "Your keys"}>
-    {tier === "paid" ? <div className="settings-section-heading"><h2>Your keys</h2>
-      <p>Providers you pay for with a key or a plan you already have. Pick a model from one of these, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
+  const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free, no card" : "Paid"}>
+    {tier === "paid" ? <div className="settings-section-heading"><h2>Paid</h2>
+      <p>Providers you pay for: a key, a plan or an account you already have. Pick a model from one of these, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
       : <><h3 className="pool-group">Free, no card</h3>
         <p className="pool-note">Tried from the top. Drag to change the order. One that fails rests for a while, then comes back. A row that says Add a key needs one from that provider.</p></>}
     <ol className="pool-cards">
@@ -260,7 +260,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       <div className="pool-card-controls"><div className="pool-card-status">
       <Meter member={member} provider={provider} />
       {member.latency !== undefined && member.state === "ready" && <span className="pool-latency">{whole.format(member.latency)} ms</span>}
-      <span className="pool-state" data-state={member.state} title={stateReason[member.state]}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Off for Auto and Paid" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
+      <span className="pool-state" data-state={member.state} title={!paid && member.state === "off" ? "Off: Ryoni Auto and Free skip it" : stateReason[member.state]}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Off for Auto and Paid" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
       {usable && <Switch size="compact" checked={member.on} aria-label={paid ? `Use ${provider.name} for Ryoni Auto and Paid` : `Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
       <Button size="icon-xs" variant="ghost-muted" aria-label={open ? `Close ${provider.name}` : `Open ${provider.name}`} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
       </div>
@@ -306,7 +306,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       </div>
       {member.left && member.left.length > 1 && <ul className="pool-left">{member.left.map(item => <li key={item.label}>
         {item.label.startsWith("%") ? `${item.remaining}${item.label} left` : `${whole.format(item.remaining)}${item.limit ? ` of ${whole.format(item.limit)}` : ""} ${item.label}`}{item.resetAt ? `, refills in ${until(item.resetAt)}` : ""}</li>)}</ul>}
-      <p className="pool-today">Today: {whole.format(member.today.served)} answered, {whole.format(member.today.failures)} handed to the next provider, {number.format(member.today.input + member.today.output)} tokens.</p>
+      <p className="pool-today">Today: {whole.format(member.today.served)} answered, {whole.format(member.today.failures)} failed, {number.format(member.today.input + member.today.output)} tokens.</p>
       <div className="pool-card-actions">
         <Button size="sm" variant="outline" disabled={!usable || result === "running"} onClick={test}><LightningIcon />{result === "running" ? "Testing…" : "Test"}</Button>
         <Button size="sm" variant="ghost-muted" disabled={first} onClick={up} aria-label="Move up"><ArrowUpIcon /></Button>

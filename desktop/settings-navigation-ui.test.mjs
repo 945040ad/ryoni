@@ -297,8 +297,8 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.equal(privacy.rows, 3, "three rows a search can point at");
   assert.equal(privacy.folds, 2, "the storage row and the egress row each keep their detail behind Details");
   assert.deepEqual(privacy.plain, [
-    "Plain files on this computer, never a cloud vault. Ryoni does not use an OS keyring for them.",
-    "Ryoni sends your chat, and what the agent read, to the model providers it answers with. The rest goes only once you turn it on.",
+    "Saved only on this computer, never in the cloud.",
+    "Ryoni sends your chat, and what the agent read, to the model providers it answers with. Web searches and update checks go out too; voice and connectors only once you turn them on.",
   ], "one plain sentence on each row");
   assert.match(privacy.text, /Keys folder/);
   assert.match(privacy.text, /Ryoni keeps them as plain files in one folder on this computer/);
@@ -306,6 +306,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.match(privacy.text, /Files 600; a folder Ryoni makes is 700/);
   assert.match(privacy.text, /Update checks to GitHub/, "the egress row names the update check, not only the model and search");
   assert.match(privacy.text, /Read-only cannot change files/);
+  assert.match(privacy.text, /Plain files, not an OS keyring/, "the keyring fact moved behind Details, not away");
   assert.match(privacy.text, /Desktop and screen changes/);
   assert.match(privacy.text, /DuckDuckGo, then Exa/);
   // Notes that failed to read stay an error the owner can act on, not a loader.

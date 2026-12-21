@@ -489,10 +489,10 @@ export function Conversation(props: Props) {
                 <div className="bot-starter-actions">
                   {doctor && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
                     <StethoscopeIcon /> {doctorStart.check}</Button>}
-                  {bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
-                    : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>}
-                  {!hasDraft && <Button size="sm" variant="outline" onClick={props.newGoal}><ChatTeardropTextIcon /> Start a goal</Button>}
-                  {bot.id !== controllerBotId && <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>}
+                  {!doctor && (bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
+                    : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>)}
+                  {!doctor && !hasDraft && <Button size="sm" variant="outline" onClick={props.newGoal}><ChatTeardropTextIcon /> Start a goal</Button>}
+                  {!doctor && bot.id !== controllerBotId && <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>}
                 </div>}
             </div>
           )}

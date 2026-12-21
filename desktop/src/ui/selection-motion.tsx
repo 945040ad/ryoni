@@ -53,7 +53,7 @@ export function SelectionMotion({ selector }: { selector: string }) {
     // A marker taller than its row reads as two selected rows and clips the label under it, and one
     // that slides clear of its row hides a word it was never marking. So the travel only squeezes,
     // and a jump over other rows settles in place instead of crossing them.
-    const neighbour = Math.abs(delta) <= height + 6;
+    const neighbour = Math.abs(delta) <= to.height + 6;
     const pull = Math.min(Math.abs(delta) * .22, edge ? 10 : 23);
     const start = Math.min(bar(from), height);
     const frame = (offset: number, y: number, h: number) => {

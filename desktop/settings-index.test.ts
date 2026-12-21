@@ -48,3 +48,13 @@ test("the Ryoku page says what Ember is off or on for", () => {
     assert.doesNotMatch(emberLine(state).about, /Not connected to Ryoni/, "never says Ryoni is not connected from inside Ryoni");
   }
 });
+
+test("Doctor's last check reads as an age, then as a date, never as 'Dec 11 ago'", async () => {
+  const { doctorSaved } = await import("./src/doctor-bot");
+  const now = Date.now(), hour = 3_600_000;
+  assert.equal(doctorSaved({ at: now - 2 * hour, checks: 3, open: 2 }), "Last check: 2 of 3 need you, 2h ago.");
+  const old = doctorSaved({ at: now - 10 * 24 * hour, checks: 20, open: 0 });
+  assert.match(old, /^Last check: all 20 pass, on \S+ \S+\.$/);
+  assert.doesNotMatch(old, /ago/);
+  assert.equal(doctorSaved({ at: Number.NaN, checks: 3, open: 0 }), "Last check: all 3 pass.", "a bad time says no time, and does not throw");
+});

@@ -133,13 +133,13 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>
         <h2 className="settings-subtitle">Privacy and access</h2>
         <SettingsGroup>
-          <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Plain files on this computer, never a cloud vault. Ryoni does not use an OS keyring for them.</small></span></div>
+          <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Saved only on this computer, never in the cloud.</small></span></div>
           <div className="field settings-row"><span>Keys folder<small>Ryoni keeps them as plain files in one folder on this computer.</small>
             <details className="settings-fold"><summary>Details</summary>
-              <p>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700.</p></details></span></div>
-          <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask for approval cards every change. Full access works without asking.</small></span></div>
+              <p>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700. Plain files, not an OS keyring.</p></details></span></div>
+          <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask shows you each change to approve first. Full access works without asking.</small></span></div>
           <div className="field settings-row"><span>Always asks first<small>Desktop and screen changes, a password you type, and anything a connector or the vault touches.</small></span></div>
-          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>Ryoni sends your chat, and what the agent read, to the model providers it answers with. The rest goes only once you turn it on.</small>
+          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>Ryoni sends your chat, and what the agent read, to the model providers it answers with. Web searches and update checks go out too; voice and connectors only once you turn them on.</small>
             <details className="settings-fold"><summary>Details</summary>
               <p>The chat and what the agent read, to the model providers it uses (Ryoni Free and Auto may try several). Searches to DuckDuckGo, then Exa. Update checks to GitHub and the OMP build server. Voice and connectors, once you turn them on, to their own services.</p></details></span></div>
           <div className="field settings-row"><span>What stays here<small>Pages are fetched from this computer by Ryoni itself. Ryoni sends no usage or crash reports.</small></span></div>
