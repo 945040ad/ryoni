@@ -1,4 +1,4 @@
-import { CaretDownIcon, CheckIcon, LockOpenIcon, ShieldCheckIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckIcon, LockOpenIcon, QuestionMarkIcon, ShieldCheckIcon } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { permissionLabels, type Permission } from "../model";
 import { Button } from "../ui/button";
@@ -21,9 +21,9 @@ const managerOptions = [
   { value: "full", detail: "Manage workers, models, permissions, teams and schedules without asking." },
 ] as const;
 
-export function ChatAccessMenu({ value, inherited, disabled, change, manager, configure }: {
+export function ChatAccessMenu({ value, inherited, disabled, change, manager, configure, privacy }: {
   value?: Permission; inherited?: Permission; disabled?: boolean; change: (value: ChatAccessChoice) => void;
-  manager?: boolean; configure?: () => void;
+  manager?: boolean; configure?: () => void; privacy?: () => void;
 }) {
   const access = value ?? inherited;
   const label = access ? permissionLabels[access] : "Default access";
@@ -47,6 +47,7 @@ export function ChatAccessMenu({ value, inherited, disabled, change, manager, co
         </Menu.RadioItem>)}
       </Menu.RadioGroup>
       {configure && <><Menu.Separator /><Menu.Item onSelect={configure}><ShieldCheckIcon />Change bot default</Menu.Item></>}
+      {privacy && <><Menu.Separator /><Menu.Item onSelect={privacy}><QuestionMarkIcon />What can agents do?</Menu.Item></>}
     </Menu.Content></Menu.Portal>
   </Menu.Root>;
 }

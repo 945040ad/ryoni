@@ -159,6 +159,17 @@ test("Settings keeps navigation light and opens search results and legacy links"
       web.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
       await wait(400);
       const viewport = { away, found: await read(() => !!document.querySelector('[data-setting="browser-viewport"].settings-search-target-pulse')) };
+      // The access chip's link opens General on the row that answers it.
+      await win.loadFile(__dirname + '/index.html', { search: 'general#privacy-access' });
+      await wait(300);
+      const privacy = await read(() => {
+        const el = document.querySelector('[data-setting="privacy-access"]');
+        if (!el) return null;
+        const box = el.getBoundingClientRect(), page = el.closest('.settings-page-scroll').getBoundingClientRect();
+        return { section: document.querySelector('.settings-navigation [aria-selected=true]')?.ariaLabel,
+          inView: box.top >= page.top && box.bottom <= page.bottom, pulsed: el.classList.contains('settings-search-target-pulse'),
+          text: el.closest('.settings-page-content').innerText };
+      });
       // Activating a focused search result leaves focus inside the page.
       await win.loadFile(__dirname + '/index.html');
       await wait(250);
@@ -254,7 +265,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
           writeFileSync(capture + '/purge-confirm-' + design + '-' + mode + '.png', (await web.capturePage()).toPNG());
         }
       }
-      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
+      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -263,7 +274,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  const { samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
+  const { samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
     cancelledFocus, shown, purged } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
@@ -275,6 +286,13 @@ test("Settings keeps navigation light and opens search results and legacy links"
   // The legacy links above pick their OMP page; a normal visit keeps the last one.
   assert.deepEqual(omp, { first: "Accounts", section: "OMP", tab: "Memory" });
   assert.deepEqual(viewport, { away: false, found: true });
+  assert.equal(privacy.section, "General", "the access chip opens General");
+  assert.equal(privacy.inView, true, "and lands on the access row");
+  assert.equal(privacy.pulsed, true, "the row is marked so the owner sees it");
+  assert.match(privacy.text, /~\/\.local\/state\/ryoku\/ryoni-engine\/harness\/ryoni/);
+  assert.match(privacy.text, /Folder 700, files 600/);
+  assert.match(privacy.text, /DuckDuckGo, then Exa/);
+  assert.match(privacy.text, /Desktop and screen changes/);
   assert.deepEqual(focused, { pressed: true, inPage: true, pulsed: true });
   assert.deepEqual(notes, { failed: "Could not read the shared notes.",
     alert: "Could not read the shared notes.", skeleton: false });

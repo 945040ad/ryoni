@@ -20,14 +20,16 @@ export interface SettingsDestination {
   rows?: readonly (readonly [key: string, label: string, keywords: string])[];
 }
 
-type SearchResult = { id: string; label: string; row?: string };
+type SearchResult = { id: string; label?: string; row?: string };
 
-export function SettingsPage({ title, scope, sections, selected, change, close, beforeClose, formId, submit, actions, children, bot }: {
+export function SettingsPage({ title, scope, sections, selected, change, close, beforeClose, formId, submit, actions, children, bot, initialRow }: {
   title: string;
   scope?: string;
   bot?: boolean;
   sections: readonly SettingsDestination[];
   selected: string;
+  /** Open on this row of this page, the way a search result does. */
+  initialRow?: SearchResult;
   /** `row` is the setting the owner picked from a search, when there was one. */
   change: (id: string, row?: string) => void;
   close: () => void;
@@ -41,7 +43,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(-1);
-  const [target, setTarget] = useState<SearchResult>();
+  const [target, setTarget] = useState<SearchResult | undefined>(initialRow);
   const results = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [compact, setCompact] = useState(() => matchMedia(compactNavigation).matches);
@@ -68,7 +70,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   const matches: readonly SearchResult[] = terms.length ? searchGroups.flatMap(({ id, label, rows, sectionMatch }) => [
     ...(sectionMatch ? [{ id, label }] : []), ...rows,
   ]) : sections;
-  const preferred = matches.findIndex(item => !item.row && item.label.toLocaleLowerCase() === terms.join(" "));
+  const preferred = matches.findIndex(item => !item.row && item.label?.toLocaleLowerCase() === terms.join(" "));
   const index = cursor >= 0 && cursor < matches.length ? cursor : terms.length
     ? preferred >= 0 ? preferred : Math.max(0, matches.findIndex(item => item.row))
     : sections.indexOf(active);

@@ -1489,6 +1489,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 {(composing || current) && <ChatAccessMenu value={composing
                   ? nextChat.permission === "default" ? undefined : nextChat.permission
                   : bots.workspace.ompChatAccess?.[selected]} disabled={creating || busy || !!waiting || changingAccess || commandPending}
+                  privacy={() => onSettings("general#privacy-access")}
                   change={permission => void changeAccess(permission)} />}
                 <div className="omp-composer-end">
                   <VoiceComposerControl key={`${selected}:${intent?.kind ?? "chat"}`} ref={voice} composer={input}

@@ -733,6 +733,7 @@ export function App() {
                   onTask={openTask} onRun={task => void startTask(task)} onSchedule={scheduleTask}
                   key={bot.id} call={call} settingsOpen={editor?.type === "settings"}
                   providers={() => setEditor({ type: "settings", section: "providers" })}
+                  privacy={() => setEditor({ type: "settings", section: "general#privacy-access" })}
                   credentials={() => setEditor({ type: "settings", section: "credentials" })} harnesses={() => setEditor({ type: "settings", section: "harnesses" })}
                   onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
                     profile.id === bot.id ? { ...profile, harness: model?.harness === "omp" ? undefined : model?.harness, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}

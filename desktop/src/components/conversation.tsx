@@ -101,6 +101,8 @@ interface Props {
   onModel: (model?: OmpModelRow) => void;
   settingsOpen: boolean;
   providers: () => void;
+  /** Opens Settings and the part that says what an agent may do. */
+  privacy: () => void;
   credentials: () => void;
   harnesses: () => void;
   voiceSettings?: () => void;
@@ -556,6 +558,7 @@ export function Conversation(props: Props) {
                 modelLocked={busy || props.sending} useDefault={bot.provider === "auto" ? undefined : () => props.onModel()} />
               <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
                 disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}
+                privacy={props.privacy}
                 change={permission => void changeAccess(permission)} />
               <span className="ml-auto" />
               {thread && speech.available && !spoken && !dictating &&

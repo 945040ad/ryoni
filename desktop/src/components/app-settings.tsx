@@ -43,9 +43,12 @@ const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ de
 
 const sections: SettingsDestination[] = [
   { id: "general", label: "General", icon: SlidersHorizontal, group: "Ryoni", heading: "General",
-    keywords: "theme dark light color mode daemon background startup autostart notifications sound",
+    keywords: "theme dark light color mode daemon background startup autostart notifications sound privacy keys security access permissions agent",
     rows: [["color-mode", "Color mode", "theme dark light appearance"], ["chat-alerts", "Chat alerts", "notifications sound finish needs you"],
-      ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"]] },
+      ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"],
+      ["privacy-keys", "Where your model keys are", "provider key token secret sign in stored file folder keyring permissions"],
+      ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
+      ["privacy-network", "What leaves this computer", "network internet search duckduckgo exa telemetry page fetch privacy"] ] },
   { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
     description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity",
     rows: [["chat-text", "Text and spacing", "font size zoom compact large composer"], ["completed-work", "Completed work", "tools activity steps summary quiet expanded"],
@@ -105,8 +108,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   credentialsChanged: () => void;
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
-  const [picked, selectSection] = useState(initialSection && (renamed[initialSection] ?? initialSection));
-  const [ompTab, setOmpTab] = useState((initialSection && ompTabs[initialSection]) || "accounts");
+  const [wanted, wantedRow] = (initialSection ?? "").split("#");
+  const [picked, selectSection] = useState(wanted && (renamed[wanted] ?? wanted));
+  const [ompTab, setOmpTab] = useState((wanted && ompTabs[wanted]) || "accounts");
   const [browserView, setBrowserView] = useState<BrowserView>("visual");
   /** A link from inside the app or an old deep link names the OMP page it wants. */
   function setSection(id: string) {
@@ -143,7 +147,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   };
 
   return (
-    <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}>
+    <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}
+      initialRow={wantedRow && picked ? { id: picked, row: wantedRow } : undefined}>
       <TabsContent value="about" className="settings-fields"><About welcome={welcome} preferRtk={workspace.preferences.preferRtk !== false}
         setRtk={preferRtk => change(value => ({ ...value, preferences: { ...value.preferences, preferRtk } }))} /></TabsContent>
       <TabsContent value="general" className="settings-fields">
@@ -175,6 +180,15 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
                 <option value="off">Off</option><option value="notifications">Notifications</option><option value="sound">Sound</option><option value="both">Both</option>
               </ChoiceSelect>
             </span></div>
+        </SettingsGroup>
+        <h2 className="settings-subtitle">Privacy and access</h2>
+        <SettingsGroup title="Privacy and access">
+          <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Plain files on this computer, never a cloud vault. Ryoni does not use an OS keyring for them.</small></span></div>
+          <div className="field settings-row"><span>Keys folder<small>~/.local/state/ryoku/ryoni-engine/harness/ryoni, or your RYONI_ENGINE_HOME. Folder 700, files 600.</small></span></div>
+          <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask for approval cards every change. Full access works without asking.</small></span></div>
+          <div className="field settings-row"><span>Always asks first<small>Desktop and screen changes, a password you type, and anything a connector or the vault touches.</small></span></div>
+          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>The chat and what the agent read, to the model provider you chose. Searches to DuckDuckGo, then Exa.</small></span></div>
+          <div className="field settings-row"><span>What does not<small>Pages are fetched from this computer by Ryoni itself. Ryoni sends no usage or crash reports.</small></span></div>
         </SettingsGroup>
         <h2 className="settings-subtitle">Background service</h2>
         <BackgroundSettings />
