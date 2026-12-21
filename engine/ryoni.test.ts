@@ -683,12 +683,14 @@ test("only an ask that names what to produce reads as a build ask", async () => 
   const { asksToBuild } = await import("./src/harness/ryoni/prompt");
   for (const ask of ["Code a Discord Rich Presence script for Hollow Knight.", "Build me a todo app",
     "Write a Python project that scrapes quotes", "create the files and run it", "write notes.md with the summary",
-    "write src/app.tsx with the header", "Make me a script that renames photos"])
+    "write src/app.tsx with the header", "Make me a script that renames photos",
+    "Build a Discord bot that posts the weather", "make a browser extension that hides ads", "create a snake game"])
     assert.ok(asksToBuild(ask), `expected a build ask: ${ask}`);
   // A false positive marks a good route tool-shy for hours, so an ask that names nothing to produce stays out.
   for (const ask of ["Write a function that parses a date string", "How do I write a Python script?",
     "What does this function do?", "Explain the pool routing", "write me a poem about a server farm",
-    "build vs run: what is the difference?", "Make it work.\n\n<ryoni-mentions>\n{}\n</ryoni-mentions>"])
+    "build vs run: what is the difference?", "Make it work.\n\n<ryoni-mentions>\n{}\n</ryoni-mentions>",
+    "write a story about a bot that learns to paint", "write an email to the site admin"])
     assert.ok(!asksToBuild(ask), `not a build ask: ${ask}`);
 });
 
