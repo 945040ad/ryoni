@@ -466,7 +466,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
           const nextAt = nextOccurrence(schedule, at);
           next.routines = replaceById(next.routines, { ...schedule, nextAt, completed: !nextAt });
         }
-        if (!stopped) next.runs = [run, ...next.runs];
+        if (!stopped && !skipped) next.runs = [run, ...next.runs];
         if (handed) return { result: undefined, workspace: flows.report(next, task.id, { text: response.text, activity, question, failed: response.failed, stopped }, toolReceipt(activity)) };
         next.tasks = replaceById(next.tasks, settleRun(next, task, { failed: response.failed, stopped, inbound: work.inbound }));
       } else if (task && reply?.reviewedStorage) {
@@ -474,7 +474,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       }
       return { workspace: next, result: !task?.flow && !stopped };
     });
-    if (saved) alerts.send({ kind: "bot", botId: bot.id, id: origin.id }, question ? "attention" : reply ? "finished" : "failed");
+    if (saved && !skipped) alerts.send({ kind: "bot", botId: bot.id, id: origin.id }, question ? "attention" : reply ? "finished" : "failed");
   })().catch(() => console.error("Ryoni could not save a turn.")).finally(() => {
     active.delete(origin.id);
     if (work?.routine) activeRoutines.delete(work.routine.id);

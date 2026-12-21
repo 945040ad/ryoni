@@ -207,7 +207,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const defaultChat = current ?? chats?.find(chat => !bots.workspace.hiddenOmpProjects?.includes(chat.cwd));
   const scope = chosenScope === false ? defaultChat?.local ? null : defaultChat?.cwd ?? bots.workspace.ompProjects?.[0] : chosenScope;
   const activeProject = typeof scope === "string" ? scope : scope === null ? undefined : current?.cwd ?? bots.workspace.ompProjects?.[0];
-  const statusPath = forgeView ? activeProject : current?.cwd ?? activeProject;
+  // A no-project chat works in its own folder, so the status strip and its reveal follow that folder.
+  const statusPath = forgeView ? activeProject : current?.workdir ?? current?.cwd ?? activeProject;
   const statusChat = forgeView ? undefined : current?.id;
   const workspaceStatus = workspaceSnapshot?.path === statusPath && workspaceSnapshot?.chatId === statusChat
     ? workspaceSnapshot?.status : undefined;
@@ -1303,16 +1304,16 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 removeBlocker={busy || threadActivity[current.id]?.working ? "Stop it first" : waiting || threadActivity[current.id]?.attention ? "Answer it first"
                   : detail?.status === "Opening conversation…" ? "Opening…" : undefined} remove={() => askRemove([current])}
                 settle={() => { void organize(current, "settle").then(changed => { if (changed) requestAnimationFrame(() => chatFocus()?.focus()); }); }} /> : <h1>{composing ? "New conversation" : "Sessions"}</h1>}
-                {current && !workspaceStatus && (workdir
+                {current && (workdir
                   ? <Menu.Root modal={false}><Menu.Trigger asChild>
-                    <Button type="button" size="xs" variant="ghost-muted" className="chat-folder-trigger" title={workdir} aria-label={`Chat folder: ${workdir}`}>
+                    <Button type="button" size="xs" variant="ghost-muted" className="chat-folder-trigger" title={workdir} aria-label={`Local, chat folder ${workdir}`}>
                       <Folder size={11} /><span>Local</span><ChevronDown className="chat-access-caret" size={9} />
                     </Button></Menu.Trigger>
                     <Menu.Portal><Menu.Content align="start" side="top" sideOffset={7} collisionPadding={8} className="omp-thread-menu" aria-label="Chat folder">
                       <Menu.Item onSelect={revealFolder}><FolderOpen size={14} /> Open folder</Menu.Item>
                       <Menu.Item onSelect={() => void addFolder(workdir)}><FolderPlus size={14} /> Save as project</Menu.Item>
                     </Menu.Content></Menu.Portal></Menu.Root>
-                  : <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.local ? "Local" : current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />)}
+                  : !workspaceStatus && <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.local ? "Local" : current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />)}
               </div>
               {environment && <Button size="compact" variant="outline" className="omp-ssh-chip" title={environment.target}
                 onClick={() => onSettings("environments")}><span aria-hidden="true" />{environment.name}</Button>}

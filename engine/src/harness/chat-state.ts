@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, open, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, realpath, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { harnessIds, isHarness, type HarnessId } from "../../../desktop/src/harness/harness-api";
@@ -106,9 +106,8 @@ export const chatWorkdir = (id: string) => join(chatWorkdirs(), `${new Date().to
 /** Take a folder back when the chat that made it holds nothing. Written files always stay. */
 async function dropEmpty(path: string) {
   if (dirname(path) !== chatWorkdirs()) return;
-  const inside = await readdir(path).catch(() => undefined);
-  if (inside?.length) return;
-  await rm(path, { recursive: true, force: true }).catch(() => undefined);
+  // rmdir refuses a folder that is not empty, so a write that lands meanwhile is kept.
+  await rmdir(path).catch(() => undefined);
 }
 
 /** A chat delete and an engine start both leave empty folders behind; nothing here touches a file. */
