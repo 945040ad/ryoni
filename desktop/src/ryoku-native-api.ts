@@ -9,6 +9,23 @@ export const defaultRyokuPreferences: RyokuPreferences = { native: true, machine
 // Ryoku's style and colours are the base look of every Ryoku app, so only a stored "off" stops it.
 export const followsDesktop = (preferences?: Partial<RyokuPreferences>) => preferences?.native !== false;
 
+type RyokuChoices = { preferences: { ryoku?: RyokuPreferences }; ryokuDefaults?: number; ryokuInvite?: number };
+
+export function patchRyokuPreferences<T extends RyokuChoices>(state: T, patch: Partial<RyokuPreferences>): T {
+  const ryoku = state.preferences.ryoku;
+  return { ...state, ryokuDefaults: 1, ...("agentDesktop" in patch || "machines" in patch ? { ryokuInvite: 1 } : {}),
+    preferences: { ...state.preferences, ryoku: {
+      machines: false, agentDesktop: false, ...ryoku, native: state.ryokuDefaults === undefined || followsDesktop(ryoku), ...patch,
+  } } };
+}
+
+export function ryokuCompanionOffer(state: RyokuChoices, host: { shell?: boolean; desktop?: boolean; ryoport?: string }) {
+  const ryoku = state.preferences.ryoku;
+  const eligible = !!host.shell && state.ryokuInvite !== 1;
+  return { agentDesktop: eligible && host.desktop === true && ryoku?.agentDesktop !== true,
+    machines: eligible && !!host.ryoport && ryoku?.machines !== true };
+}
+
 /** Only a machine that really runs the shell is worth asking often; a default switch is not. */
 export const nativePollMs = (host: { shell: boolean; follow: boolean }) =>
   host.shell && host.follow ? 1_500 : 18_000;

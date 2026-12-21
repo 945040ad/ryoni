@@ -14,7 +14,7 @@ const { answerConversationApproval, pendingConversationApprovals } = await impor
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
 const { doctorBotId, ryoniAuto } = await import("../desktop/src/model");
-const { followsDesktop, defaultRyokuPreferences } = await import("../desktop/src/ryoku-native-api");
+const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer } = await import("../desktop/src/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
 
 // Stands in for `ryoku doctor`: one finding, whose repair wants the password "open sesame".
@@ -116,6 +116,33 @@ test("a workspace saved by this build is still read by a released Ryoni", () => 
   const olderEngine = { ...saved };
   delete olderEngine.preferences.ryoku;
   assert.equal(normalizeWorkspace(olderEngine)!.ryokuDefaults, 1, "an older engine keeps the marker and does not repair twice");
+});
+
+test("a Settings choice answers the companion offer", () => {
+  const host = { shell: true, desktop: true, ryoport: "1.0" };
+  const changed = patchRyokuPreferences(initialWorkspace(), { agentDesktop: false });
+  assert.deepEqual(ryokuCompanionOffer(changed, host), { agentDesktop: false, machines: false }, "turning desktop control off must not offer it again");
+  assert.equal(patchRyokuPreferences(initialWorkspace(), { machines: false }).ryokuInvite, 1);
+});
+
+test("an integration edit against an older engine repairs the look unless explicitly overridden", () => {
+  // A 0.4.0-style write rebuilds Ryoku switches but preserves unknown workspace fields.
+  const oldWrite = (state: ReturnType<typeof initialWorkspace>) => ({ ...state, preferences: { ...state.preferences, ryoku: {
+    native: state.preferences.ryoku?.native === true, machines: state.preferences.ryoku?.machines === true,
+    agentDesktop: state.preferences.ryoku?.agentDesktop === true,
+  } } });
+  const legacy = oldWrite({ ...initialWorkspace(), preferences: { ...initialWorkspace().preferences, ryoku: undefined } });
+  const saved = oldWrite(patchRyokuPreferences(legacy, { machines: true }));
+  assert.equal(normalizeWorkspace(saved)?.preferences.ryoku?.native, true, "an old-engine integration edit must not freeze the legacy look off");
+  assert.equal(normalizeWorkspace(oldWrite(patchRyokuPreferences(legacy, { native: false })))?.preferences.ryoku?.native, false);
+});
+
+test("the card only offers off switches available on this host", () => {
+  const state = patchRyokuPreferences(initialWorkspace(), { machines: false, agentDesktop: false });
+  const unanswered = { ...state, ryokuInvite: undefined };
+  assert.deepEqual(ryokuCompanionOffer(unanswered, { shell: true, desktop: true }), { agentDesktop: true, machines: false });
+  assert.deepEqual(ryokuCompanionOffer(unanswered, { shell: true, desktop: false, ryoport: "1.0" }), { agentDesktop: false, machines: true });
+  assert.deepEqual(ryokuCompanionOffer(unanswered, { shell: true }), { agentDesktop: false, machines: false });
 });
 
 test("a first engine start has the same integration switches as Settings", async () => {

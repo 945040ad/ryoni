@@ -645,7 +645,7 @@ export function App() {
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
         : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={setOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
         newChat={chatWanted} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
-        secretsAsked={askedHere} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} />}
+        secretsAsked={askedHere} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
         waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
         onSettings={section => setEditor({ type: "settings", section })} /></Suspense>
         : <div className="workspace">
@@ -677,7 +677,7 @@ export function App() {
                   aria-label={homeLabel} title={homeLabel} aria-expanded={homeOpen} onClick={toggleHome}><PanelRight className="-scale-x-100" /><span className="home-toggle-label">{homeLabel}</span></Button>}
               </div>
           </header>
-          {showingChat && <RyokuCompanionCard workspace={workspace} change={setWorkspace} />}
+          {showingChat && <RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
           <div className="workspace-body">
             <main className="workspace-content">
               {file && <BotFileViewer key={`${file.botId}/${file.path}`} botId={file.botId} path={file.path} call={call}

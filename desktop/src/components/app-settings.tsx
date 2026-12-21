@@ -25,7 +25,7 @@ import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
-import { followsDesktop, type RyokuPreferences } from "../ryoku-native-api";
+import { followsDesktop, patchRyokuPreferences, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Switch } from "../ui/switch";
 import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
@@ -90,7 +90,7 @@ const renamed: Record<string, string> = {
 };
 const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp: "settings", "omp-memory": "memory" };
 
-type AppPreferences = Pick<Workspace, "theme" | "preferences" | "ryokuDefaults">;
+type AppPreferences = Pick<Workspace, "theme" | "preferences" | "ryokuDefaults" | "ryokuInvite">;
 
 export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection }: {
   workspace: AppPreferences & Pick<Workspace, "bots" | "ompProjects">;
@@ -130,13 +130,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const ember = ryoni?.connections?.includes("ember");
   const ryoku = workspace.preferences.ryoku;
   const follow = followsDesktop(ryoku);
-  const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
-    // Any explicit choice marks the one-time look repair done, so a workspace written by an
-    // older engine that is still running is not moved back on the next start.
-    ...value, ryokuDefaults: 1, preferences: { ...value.preferences, ryoku: {
-      native: followsDesktop(value.preferences.ryoku), machines: false, agentDesktop: false, ...value.preferences.ryoku, ...patch,
-    } },
-  }));
+  const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));
   const destinations = host.status?.shell
     ? sections.map(row => row.group === "Desktop" ? { ...row, group: "Ryoku" } : row)
     : sections.filter(row => row.id !== "ryoku");

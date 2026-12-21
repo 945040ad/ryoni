@@ -18,7 +18,7 @@ const look = (home, mode) => JSON.parse(execFileSync("go", ["run", "./cmd/lithic
 const fixture = looks => `
   import { useState } from "react";
   import { createRoot } from "react-dom/client";
-  import { initialWorkspace, normalizeWorkspace } from "./src/fixtures";
+  import { initialWorkspace } from "./src/fixtures";
   import { RyokuCompanionCard } from "./src/components/ryoku-companion-card";
   import { AppSettings } from "./src/components/app-settings";
   import { TooltipProvider } from "./src/ui/tooltip";
@@ -29,11 +29,11 @@ const fixture = looks => `
   const card = Boolean(savedVersion);
   const engine = async request => {
     if (request.op === "ryoku-style-settings") window.openedHub = request.op;
-    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode === "light" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
+    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode === "light" && stored !== "no-ryoport" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
   };
   const call = async request => {
     if (request.op === "harnesses") return { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] };
-    if (request.op === "ryoku-agent-info" && mode === "light") return { ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
+    if (request.op === "ryoku-agent-info" && mode === "light" && stored !== "no-agent") return { ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
     return {};
   };
   window.ryoni = new Proxy({ engine }, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
@@ -43,16 +43,21 @@ const fixture = looks => `
       const base = initialWorkspace();
       if (!card) return { ...base, preferences: { ryoku: preferences } };
       const legacy = { ...base, version: Number(savedVersion), preferences: { ryoku: { native: false, machines: false, agentDesktop: false } } };
-      return normalizeWorkspace(JSON.parse(sessionStorage.getItem("workspace") ?? JSON.stringify(legacy)));
+      return JSON.parse(sessionStorage.getItem("workspace") ?? JSON.stringify(legacy));
     });
     const host = useRyokuNative(workspace.preferences.ryoku, "dark");
+    const save = edit => {
+      const next = edit(workspace);
+      const ryoku = next.preferences.ryoku;
+      // The 0.4.0 normalizer wrote these booleans verbatim and kept additional top-level fields.
+      next.preferences.ryoku = { native: ryoku.native === true, machines: ryoku.machines === true, agentDesktop: ryoku.agentDesktop === true };
+      sessionStorage.setItem("workspace", JSON.stringify(next));
+      setWorkspace(next);
+    };
     return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
-      {card ? <RyokuCompanionCard workspace={workspace} change={edit => {
-        const next = normalizeWorkspace(edit(workspace));
-        sessionStorage.setItem("workspace", JSON.stringify(next));
-        setWorkspace(next);
-      }} /> : <AppSettings workspace={workspace}
-        close={() => {}} change={edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
+      {card && <RyokuCompanionCard workspace={workspace} change={save} call={call} />}
+      {(!card || stored === "settings") && <AppSettings workspace={workspace}
+        close={() => {}} change={card ? save : edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
         call={call} welcome={() => {}} credentialsChanged={() => {}} />}
     </TooltipProvider></RyokuHost.Provider>;
   }
@@ -112,12 +117,17 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
-      for (const [name, query, answer] of [["accept", "dark,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"]]) {
+      for (const [name, query, answer] of [
+        ["accept", "light,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"],
+        ["unavailable", "dark,host,2"], ["machinesOnly", "light,no-agent,2", "Turn on"], ["desktopOnly", "light,no-ryoport,2", "Turn on"],
+        ["settings", "light,settings,2"],
+      ]) {
         await win.loadFile(__dirname + "/index.html", { search: query });
         await wait(400);
         const card = '[aria-label="Connect chats to Ryoku"]';
         const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"]')?.textContent;
         const before = await read(inspect);
+        if (name === "settings") await read(() => document.querySelector("#ryoport-integration")?.click());
         if (answer) await web.executeJavaScript("[...document.querySelectorAll(" + JSON.stringify(card + " button") + ")].find(button => button.textContent === " + JSON.stringify(answer) + ")?.click()");
         await wait(100);
         const saved = await read(() => JSON.parse(sessionStorage.getItem("workspace")));
@@ -160,4 +170,14 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
     assert.deepEqual(results[name].saved, [1, 1, { native: true, machines: enabled, agentDesktop: enabled }]);
   }
   assert.equal(results.elsewhere.before, undefined, "the card is not shown without the Ryoku shell");
+  assert.equal(results.unavailable.before, undefined, "the card is not shown when neither tool is available");
+  assert.match(results.machinesOnly.before, /Turn on Ryoport\./);
+  assert.doesNotMatch(results.machinesOnly.before, /desktop control|displays/);
+  assert.deepEqual(results.machinesOnly.saved, [1, 1, { native: true, machines: true, agentDesktop: false }]);
+  assert.match(results.desktopOnly.before, /Turn on desktop control\./);
+  assert.doesNotMatch(results.desktopOnly.before, /Ryoport/);
+  assert.deepEqual(results.desktopOnly.saved, [1, 1, { native: true, machines: false, agentDesktop: true }]);
+  assert.ok(results.settings.before, "the card was offered before the Settings toggle");
+  assert.equal(results.settings.after, undefined, "a Settings choice hides the companion card");
+  assert.deepEqual(results.settings.saved, [1, 1, { native: true, machines: true, agentDesktop: false }]);
 });
