@@ -4,8 +4,12 @@ import { test } from "node:test";
 import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter } from "./src/bot-characters";
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
+import { botSections } from "./src/lib/bot-rows";
+import { chatWords, routineWords } from "./src/lib/bot-runs";
+import { goalAccepted, goalProgress } from "./src/team-api";
+import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
-import { controllerBotId, newRoutine, newTask } from "./src/model";
+import { controllerBotId, newRoutine, newTask, type Permission, type Task } from "./src/model";
 import { saveTeam } from "../engine/src/worker-teams";
 
 const views = [{ width: 486, height: 420 }, { width: 1126, height: 626 }, { width: 1854, height: 1016 }];
@@ -103,4 +107,85 @@ test("Every bot has one place: its teams, or the group for the rest", () => {
   assert.ok(first.botIds.includes("demo:focus") && second.botIds.includes("demo:focus") && !rest.botIds.includes("demo:focus"));
   assert.equal(new Set([first, second, rest].flatMap(team => team.botIds)).size, shared.bots.length - 1);
   assert.ok(![first, second, rest].some(team => team.botIds.includes(controllerBotId)));
+});
+
+const thread = (id: string, botId: string, title: string, at = 0) => ({
+  id, botId, title, draft: "", files: [],
+  messages: at ? [{ id: id + "-m", role: "bot" as const, text: "Done.", at }] : [],
+});
+
+test("The bots list is one row per bot, with its chats nested and team chats in their own group", () => {
+  const ws = initialWorkspace();
+  ws.threads.push(thread("storage-second", "demo:disk", "Second look", 5));
+  ws.threads.push(thread("memory-home", "demo:memory", "Home Chat", 9));
+  ws.teams = [{ id: "team-docs", name: "Docs", members: [{ botId: "demo:memory", research: false }], replies: [], cleanupMinutes: 0,
+    posts: [{ id: "post-1", at: 12, kind: "owner", text: "Ship the guide." }] }];
+  const sections = botSections(ws, {});
+  assert.deepEqual(sections.bots.map(row => row.bot.id).sort(), ws.bots.map(bot => bot.id).sort());
+  assert.equal(new Set(sections.bots.map(row => row.bot.id)).size, ws.bots.length);
+  assert.deepEqual(sections.teams.map(team => team.name), ["Docs"]);
+  const disk = sections.bots.find(row => row.bot.id === "demo:disk")!;
+  assert.deepEqual(disk.chats.map(chat => chat.title), ["Storage review", "Second look"]);
+  assert.ok(!sections.teams.some(team => team.name === "Storage review"));
+  assert.equal(disk.needsYou, false);
+  assert.equal(sections.bots.filter(row => row.needsYou).length, 0);
+});
+
+test("A row shows one muted line with a relative time, and the amber dot only when the bot needs you", () => {
+  const ws = initialWorkspace();
+  const now = Date.now();
+  ws.threads.push({ ...thread("storage-second", "demo:disk", "Second look"), messages: [{ id: "old", role: "bot", text: "Two folders are large.", at: now - 3 * 3_600_000 }] });
+  const approval = { id: "ap-1", action: "tool" as const, target: "Downloads", origin: { kind: "bot" as const, id: "storage-second", title: "Second look" } };
+  const asked = botSections({ ...ws, teams: [] }, { approvals: [approval], now });
+  const disk = asked.bots.find(row => row.bot.id === "demo:disk")!;
+  assert.equal(disk.needsYou, true);
+  assert.equal(asked.bots.filter(row => row.needsYou).length, 1);
+  assert.match(disk.line, /needs you/i);
+  assert.match(`${disk.line} ${disk.ago}`, /3h$/);
+  const quiet = botSections(ws, { now });
+  assert.ok(quiet.bots.every(row => !row.needsYou));
+  assert.ok(quiet.bots.every(row => row.line.trim().length > 0));
+});
+
+test("A routine run says so on the row, a chat does not", () => {
+  const ws = initialWorkspace();
+  ws.tasks[0] = { ...ws.tasks[0], status: "working" };
+  assert.equal(botSections(ws, {}).bots.find(row => row.bot.id === "demo:disk")!.run, "chat");
+  ws.routines.push(newRoutine("demo:disk", ws.tasks[0].id));
+  const routine = botSections(ws, {}).bots.find(row => row.bot.id === "demo:disk")!;
+  assert.equal(routine.run, "routine");
+  assert.match(routine.line, /^Routine/);
+});
+
+test("Run words come from the kit's own grants, so a row never promises more than a turn can do", () => {
+  for (const permission of ["full", "ask", "read-only"] as Permission[]) {
+    const chat = botKit(botRun(false, false, true, false), permission);
+    const said = chatWords(permission);
+    assert.equal(said.includes("commands"), chat.shell, `chat shell ${permission}`);
+    assert.equal(said.includes("web"), chat.web, `chat web ${permission}`);
+    assert.equal(/screen/i.test(said), chat.screen === "ask", `chat screen ${permission}`);
+    const own = botKit(botRun(false, false, false, false), permission);
+    const ran = routineWords(permission);
+    assert.equal(ran.includes("commands"), own.shell, `routine shell ${permission}`);
+    assert.equal(ran.includes("web"), own.web, `routine web ${permission}`);
+    assert.match(ran, /never the screen/);
+    assert.equal(own.screen, "off");
+    assert.match(ran, /^Routine:/);
+    assert.match(said, /^Chat:/);
+  }
+});
+
+test("A goal says its status in plain words, with no bare fraction", () => {
+  const goal = { id: "g", teamId: "t", title: "Ship", brief: "", dueAt: 0, pace: "now" as const, turns: 10, reserve: 0,
+    web: false, members: [], createdAt: 0, status: "paused" as const, usage: { turns: 1, tokens: 1, dollars: 0 } };
+  const steps = ["done", "done", "working", "planned"].map((status, i) => ({
+    id: `s${i}`, botId: "b", title: `Step ${i}`, detail: "", status: status as Task["status"], threadId: "",
+    assignment: { goalId: "g", phase: "Build", research: false, criteria: "", attempts: 0 },
+  }));
+  assert.equal(goalProgress(goal, steps), "Paused, 2 of 4 steps done");
+  assert.equal(goalProgress({ ...goal, status: "done" }, steps), "Completed, 2 of 4 steps done");
+  assert.equal(goalProgress({ ...goal, status: "active" }, []), "Planning, no steps yet");
+  assert.ok(!goalProgress(goal, steps).includes("/"));
+  assert.equal(goalAccepted(steps), "2 of 4 steps accepted");
+  assert.equal(goalAccepted([]), "no steps yet");
 });

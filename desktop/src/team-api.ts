@@ -86,6 +86,18 @@ export const teamRole = (member: TeamMember) => member.research ? "Research" : "
 export const goalTasks = (workspace: Workspace, id: string) => workspace.tasks.filter(task => task.assignment?.goalId === id);
 export const teamBot = (bots: Bot[], id?: string) => bots.find(bot => bot.id === id);
 export const activeGoal = (goal: TeamGoal) => goal.status === "active" || goal.status === "paused";
+/** "Paused, 1 of 4 steps done". A bare fraction on its own reads as a bug, not a status. */
+export function goalAccepted(tasks: Task[]) {
+  const done = tasks.filter(task => task.status === "done").length;
+  return tasks.length ? `${done} of ${tasks.length} ${tasks.length === 1 ? "step" : "steps"} accepted` : "no steps yet";
+}
+
+export function goalProgress(goal: TeamGoal, tasks: Task[]) {
+  const done = tasks.filter(task => task.status === "done").length;
+  const steps = tasks.length ? `${done} of ${tasks.length} ${tasks.length === 1 ? "step" : "steps"} done` : "no steps yet";
+  return `${goalStage(goal, tasks)}, ${steps}`;
+}
+
 export function goalStage(goal: TeamGoal, tasks: Task[]) {
   if (goal.status === "done") return "Completed";
   if (goal.status === "canceled") return "Canceled";
