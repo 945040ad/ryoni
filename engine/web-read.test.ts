@@ -6,7 +6,8 @@ import { test, type TestContext } from "node:test";
 import type { OmpPage } from "../desktop/src/chat/transcript-api";
 import { applyTranscriptEvent } from "./src/chat/transcript";
 import { obscuraBinary, obscuraMarkdown, obscuraVersion } from "./src/harness/ryoni/obscura";
-import { KnownPages, blockedText, htmlToText, readTarget, webReadTool } from "./src/harness/ryoni/read";
+import { blockedText, htmlToText, readTarget, webReadTool } from "./src/harness/ryoni/read";
+import { PageRegistry } from "./src/harness/ryoni/web";
 
 /** A stand-in Obscura on a temporary PATH. It records every argument it was given, one per line. */
 const fakeObscura = (log: string, pid: string) => `#!/bin/sh
@@ -69,10 +70,10 @@ test("obscura's markdown reaches the model with the page facts for the card", as
   t.after(() => void rm(directory, { recursive: true, force: true }));
   const fake_ = await fake(directory);
   onPath(t, directory);
-  const known = new KnownPages();
-  known.noteText("Read https://93.184.216.34/plain please");
+  const pages = new PageRegistry();
+  pages.named("Read https://93.184.216.34/plain please");
   const asked: string[] = [];
-  const result = await run(webReadTool({ request, known, ask: async (_title, detail) => { asked.push(detail); return true; } }),
+  const result = await run(webReadTool({ request, pages, ask: async (_title, detail) => { asked.push(detail); return true; } }),
     { url: "https://93.184.216.34/plain#section" });
   assert.deepEqual(asked, [], "a page the owner named needs no approval");
   assert.deepEqual(await fake_.calls(), [["fetch", "https://93.184.216.34/plain", "--dump", "markdown", "--timeout", "15", "--quiet"]],
@@ -164,10 +165,10 @@ test("without obscura the page is read over HTTP and turned into text", async ()
 });
 
 test("a page this chat has not seen asks the owner first", async () => {
-  const known = new KnownPages();
-  known.noteResults({ response: { sources: [{ url: "https://93.184.216.41/from-search" }] } });
+  const pages = new PageRegistry();
+  pages.listed(["https://93.184.216.41/from-search"]);
   const asked: string[] = [];
-  const tool = webReadTool({ request, known, binary: () => undefined,
+  const tool = webReadTool({ request, pages, binary: () => undefined,
     ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } });
   await assert.rejects(run(tool, { url: "https://93.184.216.42/unknown" }), /declined/iu);
   assert.deepEqual(asked, ["Read a web page https://93.184.216.42/unknown"]);
@@ -175,9 +176,9 @@ test("a page this chat has not seen asks the owner first", async () => {
   assert.equal(asked.length, 1, "a search result is read without asking");
   await assert.rejects(run(tool, { url: "https://93.184.216.41/from-search?variant=2" }), /declined/iu);
   assert.equal(asked.at(-1), "Read a web page https://93.184.216.41/from-search?variant=2", "new query data needs approval");
-  known.noteText("look at http://127.0.0.1:8080/admin and https://example.org/keys");
-  assert.equal(known.known("https://example.org/keys"), true);
-  assert.equal(known.known("http://127.0.0.1:8080/admin"), false, "a loopback address is never a known page");
+  pages.named("look at http://127.0.0.1:8080/admin and https://example.org/keys");
+  assert.equal(pages.exact("https://example.org/keys"), true);
+  assert.equal(pages.exact("http://127.0.0.1:8080/admin"), false, "a loopback address is never a known page");
 });
 
 test("a URL that holds a credential, or is not public, is refused", async () => {

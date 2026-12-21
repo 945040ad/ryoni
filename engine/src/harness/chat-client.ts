@@ -7,6 +7,7 @@ import type { ChatImageBlock } from "../chat-images";
 import { exportChat } from "../chat/export";
 import { maskSecrets } from "../secret-mask";
 import { count, list, record, string, text as textContent, type Choice, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent, type ToolResult } from "./adapter";
+import { displayUserText } from "../chat/transcript";
 import { branchTo, ChatWriter, copyChat, newChatId, readChat, renameChat, type ChatEntry } from "./chat-file";
 import type { NativeSession } from "./chat-state";
 import { handover } from "./handover";
@@ -306,7 +307,10 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const note = pendingNote;
     pendingNote = "";
     if (stopping) throw new OmpError(`${name} stopped this turn.`);
-    await live.send(note ? `${note}\n\n${said}` : said, images, said);
+    // Only what the owner typed themselves names a page the agent may open without asking. The mention
+    // block carries other chats' answers and a bot turn carries Ryoni's own history, where a model can
+    // put a link. A persona, bot or team turn names nothing.
+    await live.send(note ? `${note}\n\n${said}` : said, images, options.persona ? "" : displayUserText(said));
   }
 
   async function begin(said: string, images: ChatImageBlock[] = []) {

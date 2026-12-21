@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { applyTranscriptEvent } from "./src/chat/transcript";
 import { webBrowseTool } from "./src/harness/ryoni/browse";
-import { KnownPages } from "./src/harness/ryoni/read";
+import { PageRegistry } from "./src/harness/ryoni/web";
 
 /** One page as Obscura's MCP server sees it: a text field, a password field, a submit and a link. */
 const snapshot = `URL: https://93.184.216.34/login
@@ -72,15 +72,15 @@ async function rig(t: TestContext) {
   return { directory, path, calls, pidOf: alive };
 }
 
-const known = () => {
-  const pages = new KnownPages();
-  pages.noteText("Start at https://93.184.216.34/login and https://93.184.216.35/shop");
+const listed = () => {
+  const pages = new PageRegistry();
+  pages.named("Start at https://93.184.216.34/login and https://93.184.216.35/shop");
   return pages;
 };
 
 test("one Obscura process serves a whole walk through a page", async t => {
   const fake = await rig(t);
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path })!;
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
   assert.equal(await fake.pidOf(), 0, "nothing starts before the first step");
   await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
@@ -99,7 +99,7 @@ test("one Obscura process serves a whole walk through a page", async t => {
 
 test("the process closes on idle and on close, and a later step starts a new one", async t => {
   const fake = await rig(t);
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path, idleMs: 260 })!;
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path, idleMs: 260 })!;
   await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
   const first = await fake.pidOf();
   await new Promise(resolve => setTimeout(resolve, 520));
@@ -115,7 +115,7 @@ test("the process closes on idle and on close, and a later step starts a new one
 test("a password field and a click that submits a form are asked about first", async t => {
   const fake = await rig(t);
   const asked: string[] = [];
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path,
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path,
     ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } })!;
   t.after(() => browse.close());
   await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
@@ -140,7 +140,7 @@ test("a password field and a click that submits a form are asked about first", a
 test("a step with no snapshot yet still knows what it is about to touch", async t => {
   const fake = await rig(t);
   const asked: string[] = [];
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path,
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path,
     ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } })!;
   t.after(() => browse.close());
   await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
@@ -153,7 +153,7 @@ test("a step with no snapshot yet still knows what it is about to touch", async 
 test("open follows the same page policy as web_read", async t => {
   const fake = await rig(t);
   const asked: string[] = [];
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path,
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path,
     ask: async (_title, detail) => { asked.push(detail); return false; } })!;
   t.after(() => browse.close());
   await assert.rejects(run(browse.tool, { action: "open", url: "https://93.184.216.36/other" }), /declined/iu);
@@ -165,7 +165,7 @@ test("open follows the same page policy as web_read", async t => {
 
 test("a screenshot comes back as an image the chat can show", async t => {
   const fake = await rig(t);
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path })!;
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
   await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
   const shot = await run(browse.tool, { action: "screenshot" });
@@ -183,7 +183,7 @@ test("a screenshot comes back as an image the chat can show", async t => {
 
 test("an error from the page is reported as one line, and the walk can carry on", async t => {
   const fake = await rig(t);
-  const browse = webBrowseTool({ known: known(), binary: () => fake.path })!;
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
   await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
   await assert.rejects(run(browse.tool, { action: "click", selector: "#missing" }), /Element not found: #missing/u);
@@ -194,7 +194,7 @@ test("an error from the page is reported as one line, and the walk can carry on"
 
 test("without Obscura there is no browse tool, and the visible browser stays the only one", () => {
   assert.equal(webBrowseTool({ binary: () => undefined }), undefined);
-  assert.ok(webBrowseTool({ known: known(), binary: () => "/usr/bin/obscura" }), "a binary on disk registers the tool");
+  assert.ok(webBrowseTool({ pages: listed(), binary: () => "/usr/bin/obscura" }), "a binary on disk registers the tool");
 });
 
 test("the transcript row names the step and never the typed text", () => {

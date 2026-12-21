@@ -196,7 +196,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const stale = () => revision !== providerRevision() || harnessOff("ryoni");
   return {
     stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
-    async send(message, images, ownerText = message) {
+    async send(message, images, ownerText = "") {
       if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
       if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
       pages.named(ownerText);

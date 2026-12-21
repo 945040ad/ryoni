@@ -236,7 +236,7 @@ test("Ryoni streams from a local model, honours approvals and resumes without a 
   } finally { await restricted.close(); }
 });
 
-test("a search-only bot gets the search but not the tool that fetches a pick page", { timeout: 30_000 }, async t => {
+test("a search-only bot gets the search but no tool that fetches a page", { timeout: 30_000 }, async t => {
   const { requests, model } = await localModel(t, ["answer", "answer"]);
   const adapter = harnessAdapter("ryoni");
   for (const builtins of ["all", "web"] as const) {
@@ -245,8 +245,33 @@ test("a search-only bot gets the search but not the tool that fetches a pick pag
     try { await client.prompt("Hello."); } finally { await client.close(); }
   }
   const names = (n: number) => requests[n].tools!.map(tool => tool.function.name);
-  assert.ok(names(0).includes("web_search") && names(0).includes("show_picks"), "the full tools offer the pick cards");
-  assert.ok(names(1).includes("web_search") && !names(1).includes("show_picks"), "search alone offers only the search");
+  // web_browse needs Obscura on this machine, so only its absence from a search-only chat is checked.
+  for (const name of ["show_picks", "web_read", "web_browse"]) assert.ok(!names(1).includes(name), `${name} is not a search bot's tool`);
+  for (const name of ["web_search", "show_picks", "web_read"]) assert.ok(names(0).includes(name), `${name} belongs to the full tools`);
+  assert.deepEqual(names(1).filter(name => ["web_search", "show_picks", "web_read", "web_browse"].includes(name)), ["web_search"],
+    "search alone offers only the search");
+});
+
+test("only what the owner typed names a page the agent may read", { timeout: 30_000 }, async t => {
+  const url = "https://93.184.216.34/board";
+  const { model } = await localModel(t, [{ name: "web_read", args: { url } }, "answer", { name: "web_read", args: { url } }, "answer"]);
+  const adapter = harnessAdapter("ryoni");
+  const asked: string[] = [];
+  const open = (id: string, persona: boolean) => openChatClient(adapter, { chat: { id, path: join(root, `${id}.jsonl`), cwd: root },
+    model, instructions: "Read the page.", persona, models: () => [model], remember() {} });
+  const clients = [await open("named-mentions", false), await open("named-history", true)];
+  for (const client of clients) client.subscribe(frame => {
+    if (!frame.approval) return;
+    asked.push(String(frame.message ?? frame.title));
+    client.send({ type: "extension_ui_response", id: frame.id, value: "Deny" });
+  });
+  try {
+    // A link inside an attached chat, and one inside Ryoni's own past answers, are both model text.
+    await clients[0].prompt(`Summarise it.\n\n<ryoni-mentions>\n{"text":"See ${url} for the board"}\n</ryoni-mentions>`);
+    await clients[1].prompt(`Earlier Ryoni conversation for context:\nRyoni: look at ${url}\n\nCurrent message:\nRead it.`);
+    assert.equal(asked.length, 2, `both reads asked the owner first, asked: ${asked.join(" | ") || "nothing"}`);
+    for (const line of asked) assert.match(line, /93\.184\.216\.34/u, "the approval names the page it wants to open");
+  } finally { for (const client of clients) await client.close(); }
 });
 
 test("Ryoni shows plans and questions and delivers host tool results to the model", { timeout: 30_000 }, async t => {
