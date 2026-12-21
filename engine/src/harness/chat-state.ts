@@ -73,6 +73,21 @@ export function updateChatHarness(chatId: string, change: Partial<Omit<ChatHarne
   return save(cleared ? previous?.native?.ryoni : undefined);
 }
 
+/** Delete keeps the record in the chat trash so undo can put it back exactly. Passing nothing restores "no record". */
+export function takeChatRecord(chatId: string): ChatHarness | undefined {
+  const previous = saved.chats[chatId];
+  if (!previous) return;
+  delete saved.chats[chatId];
+  void save();
+  return previous;
+}
+
+export async function putChatRecord(chatId: string, record: ChatHarness | undefined) {
+  if (record) saved.chats[chatId] = record;
+  else delete saved.chats[chatId];
+  return save();
+}
+
 /** Keeps a harness's session for a chat. A fork starts with the model its chat uses now, not the one it was opened with. */
 export function rememberNative(from: string, chatId: string, harness: HarnessId, native: NativeSession | undefined) {
   const now = saved.chats[from];

@@ -144,6 +144,11 @@ export type OmpChatRequest =
   | { op: "omp-chats"; refresh?: boolean }
   | { op: "omp-chat-activity" }
   | { op: "omp-chat-organize"; chatId: string; action: OmpThreadAction; until?: number }
+  | { op: "omp-chat-delete"; chatId: string }
+  | { op: "omp-chat-delete"; chatIds: string[] }
+  | { op: "omp-chat-restore"; chatId: string }
+  | { op: "omp-chat-trash" }
+  | { op: "omp-chat-purge"; chatId: string }
   | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string }
   | { op: "omp-connect"; chatId: string; refresh?: boolean }
   | { op: "omp-send"; chatId: string; text: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
@@ -163,8 +168,14 @@ export type OmpChatRequest =
 
 export interface OmpHistoryEntry { id: string; label: string; depth: number; current: boolean; }
 
+/** A chat the owner deleted. `own` says whether Ryoni moved the data or only dropped the row. */
+export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean }
+
 export interface OmpChatReply {
   ompChats?: OmpChat[];
+  ompDeleted?: DeletedChat[];
+  ompRestored?: DeletedChat[];
+  ompTrash?: DeletedChat[];
   ompLocalHost?: string;
   ompChatActivity?: Record<string, OmpThreadActivity>;
   ompChat?: OmpChatDetail;
