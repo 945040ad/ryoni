@@ -55,13 +55,17 @@
 .goal-split { display: grid; grid-template-columns: minmax(320px, .93fr) minmax(325px, 1.07fr); min-width: 0; flex: 1; min-height: 0; }
 .goal-overview { min-width: 0; overflow: auto; padding: clamp(16px, 2.4vw, 36px); overflow-wrap: anywhere; display: flex; flex-direction: column; }
 .goal-team-line { color: var(--muted); font-size: 12px; line-height: 1.5; margin: -6px 0 14px; max-width: 62ch; }
-/* A pane with nothing in it still says why, and offers the one thing that fills it. */
+/* A pane with nothing in it still says why, and offers the one thing that fills it. No dashed box:
+   an empty state is a note, not somewhere to drop a file. */
 .goal-empty {
   flex: 1; display: grid; align-content: center; justify-items: center; gap: 7px; text-align: center; min-height: 150px;
-  padding: 22px; border: 1px dashed var(--edge); border-radius: var(--control-radius);
+  padding: 22px; border-radius: var(--control-radius);
 }
+/* Inside a goal the steps hold their place under the plan, so it reads as the plan's own line. */
+.goal-phases .goal-empty { flex: none; align-content: start; justify-items: start; gap: 6px; text-align: start; min-height: 0; padding: 14px 4px 2px; }
 .goal-empty strong { font-size: 13px; font-weight: 600; }
 .goal-empty p { color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 44ch; }
+.goal-phases .goal-empty p { margin-top: 0; }
 .goal-recent { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 10px; }
 .goal-recent h3 { font-size: 12px; font-weight: 620; color: var(--muted); margin-bottom: 4px; }
 .goal-recent .goal-nav-item time { margin-inline-start: auto; flex: none; color: var(--subtle); font-size: 11px; }
