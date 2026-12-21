@@ -14,11 +14,11 @@ const fixture = `
   import { TooltipProvider } from "./src/ui/tooltip";
   import "./src/styles.css";
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
-    <AppSettings workspace={{preferences: {}, bots: [], theme: "dark"}} call={() => new Promise(() => {})} close={() => {}} />
+    <AppSettings workspace={{preferences: { sharedModel: { harness: "ryoni", provider: "pool", model: "auto" } }, bots: [], theme: "dark"}} call={() => new Promise(() => {})} close={() => {}} initialSection={location.search.slice(1) || undefined} />
   </TooltipProvider>);
 `;
 
-test("Settings keeps the backdrop cheap and only creates hover tips for icon navigation", async t => {
+test("Settings keeps navigation light and opens search results and legacy links", async t => {
   const home = await mkdtemp(join(tmpdir(), "settings-nav-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const entry = join(import.meta.dirname, "settings-nav-test-entry.tsx");
@@ -81,7 +81,17 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
         return skeleton && { label: skeleton.textContent.trim(), bars: skeleton.querySelectorAll('i').length,
           animations: skeleton.getAnimations({ subtree: true }).length };
       });
-      console.log(JSON.stringify({ samples, result, row, loading }));
+      const links = {};
+      for (const id of ['pool', 'providers', 'harnesses', 'browser', 'vault', 'prowl', 'environments', 'credentials', 'omp', 'omp-memory']) {
+        await win.loadFile(__dirname + '/index.html', { search: id });
+        await wait(250);
+        links[id] = await read(() => {
+          const section = document.querySelector('.settings-navigation [aria-selected=true]')?.ariaLabel;
+          const subpage = document.querySelector('[aria-label="OMP pages"] [aria-selected=true]')?.textContent;
+          return subpage ? section + ' / ' + subpage : section;
+        });
+      }
+      console.log(JSON.stringify({ samples, result, row, loading, links }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -90,9 +100,12 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  const { samples, result, row, loading } = JSON.parse(output.trim());
+  const { samples, result, row, loading, links } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
   assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
   assert.deepEqual(loading, { label: "Loading settings", bars: 6, animations: 0 });
+  assert.deepEqual(links, { pool: "Models", providers: "Models", harnesses: "Other agents", browser: "Browser and computer",
+    vault: "Secrets", prowl: "Code search", environments: "Remote machines", credentials: "OMP / Accounts",
+    omp: "OMP / Settings", "omp-memory": "OMP / Memory" });
 });

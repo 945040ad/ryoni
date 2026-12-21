@@ -78,6 +78,8 @@
 .settings-subtitle { margin: 5px 2px -5px; font-size: 14px; font-weight: 610; }
 .settings-subsection { display: grid; gap: 13px; margin-top: 10px; }
 .settings-page .settings-fields { gap: 14px; }
+.settings-page .settings-subtabs { flex-flow: row wrap; max-width: 100%; height: auto; }
+.settings-page .settings-subtabs [data-slot=tabs-trigger] { flex: none; width: auto; }
 .settings-row, .settings-form-group > .field, .settings-option-row { padding: 11px 15px; }
 .settings-page :is(.settings-row.field, .settings-form-group > .field, .settings-option-row) {
   display: grid; grid-template-columns: minmax(0, 1fr) fit-content(55%); align-items: center;

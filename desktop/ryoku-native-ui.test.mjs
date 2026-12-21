@@ -23,15 +23,18 @@ const fixture = looks => `
   import "./src/styles.css";
   window.addEventListener("error", e => { window.__error = String(e.error?.stack ?? e.message); });
   const [mode, stored] = location.search.slice(1).split(",");
-  // only the look answers; every other bridge call waits forever and every listener is a no-op
-  const engine = async request => ({ ryokuNative: { shell: true, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } });
+  const engine = async request => {
+    if (request.op === "ryoku-style-settings") window.openedHub = request.op;
+    return { ryokuNative: { shell: true, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
+  };
+  const call = async request => request.op === "harnesses" ? { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] } : {};
   window.ryoni = new Proxy({ engine }, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
   const preferences = stored === "off" ? { native: false } : undefined;
   function Harness() {
     const host = useRyokuNative(preferences, "dark");
     return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
-      <AppSettings workspace={{ preferences: { ryoku: preferences }, bots: [], theme: "dark" }} initialSection="ryoku"
-        close={() => {}} change={() => {}} call={async () => ({})} welcome={() => {}} credentialsChanged={() => {}} />
+      <AppSettings workspace={{ preferences: { ryoku: preferences }, bots: [], theme: "dark" }}
+        close={() => {}} change={() => {}} call={call} welcome={() => {}} credentialsChanged={() => {}} />
     </TooltipProvider></RyokuHost.Provider>;
   }
   createRoot(document.getElementById("root")).render(<Harness />);
@@ -65,7 +68,14 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         results[name] = await read(() => {
           const button = document.querySelector('.settings-modal-popup [data-slot="button"]');
           if (!button) return { error: window.__error ?? "nothing rendered" };
+          const status = document.querySelector('[aria-label="Ryoku status"]');
+          const hub = [...status.querySelectorAll('button')].find(item => item.textContent === 'Open Ryoku Hub');
+          hub?.click();
           return {
+            section: document.querySelector('h1')?.textContent,
+            connected: status.textContent.includes('Connected to Ryoni.'),
+            follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
+            hub: window.openedHub,
             look: document.documentElement.dataset.ryokuLook ?? null,
             corner: getComputedStyle(button).borderTopLeftRadius,
             moves: getComputedStyle(button).transitionDuration,
@@ -82,7 +92,9 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   // Material's button is a pill (capped at 20) and its corner moves on the style's press time
-  assert.deepEqual(results.dark, { look: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+  assert.deepEqual(results.dark, { section: "Ryoku", connected: true, follows: true, hub: "ryoku-style-settings",
+    look: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
   assert.equal(results.light.look, "material");
   assert.equal(results["dark,off"].look, null);
+  assert.equal(results["dark,off"].follows, false);
 });

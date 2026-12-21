@@ -5,9 +5,10 @@ import {
   BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
   PlayIcon, StackIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
 } from "@phosphor-icons/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { HarnessSettings } from "../harness/harness-settings";
+import { useHarnesses } from "../harness/use-harnesses";
 import { SharedNotes } from "./shared-notes";
 import { ProviderConnections } from "./provider-connections";
 import { VoiceSettings } from "./voice-settings";
@@ -91,7 +92,7 @@ const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp:
 
 type AppPreferences = Pick<Workspace, "theme" | "preferences">;
 
-export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection = "general" }: {
+export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection }: {
   workspace: AppPreferences & Pick<Workspace, "bots" | "ompProjects">;
   welcome: () => void;
   close: () => void;
@@ -101,8 +102,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   credentialsChanged: () => void;
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
-  const [section, selectSection] = useState(renamed[initialSection] ?? initialSection);
-  const [ompTab, setOmpTab] = useState(ompTabs[initialSection] ?? "accounts");
+  const [picked, selectSection] = useState(initialSection && (renamed[initialSection] ?? initialSection));
+  const [ompTab, setOmpTab] = useState((initialSection && ompTabs[initialSection]) || "accounts");
   function setSection(id: string) {
     const tab = ompTabs[id];
     if (tab) setOmpTab(tab);
@@ -111,6 +112,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const [notify, setNotify] = useState(alertMode);
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
+  const section = picked ?? (host.status?.shell ? "ryoku" : "general");
+  const ryokuOpen = section === "ryoku" && !!host.status?.shell;
+  const { harnesses, request } = useHarnesses(call, false);
+  useEffect(() => {
+    if (ryokuOpen) void request({ op: "harnesses" }).catch(() => false);
+  }, [request, ryokuOpen]);
+  const ryoni = harnesses.find(row => row.id === "ryoni");
+  const ember = ryoni?.connections?.includes("ember");
   const ryoku = { ...defaultRyokuPreferences, ...workspace.preferences.ryoku };
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
     ...value, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
@@ -176,15 +185,19 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="remote-machines" className="settings-fields"><EnvironmentSettings /></TabsContent>
       <TabsContent value="voice" className="settings-fields"><VoiceSettings project={project} projects={workspace.ompProjects} /></TabsContent>
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">
-        <RyokuAgentSettings call={call} enabled={ryoku.agentDesktop} change={agentDesktop => setRyoku({ agentDesktop })} />
-        <SettingsGroup>
-          <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>Use the design, colors, and motion selected in Ryoku Settings.</small></label>
+        <SettingsGroup aria-label="Ryoku status">
+          <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!ryoku.native
+            ? "Ryoni uses its own look." : host.status.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
             <Switch id="ryoku-look" checked={ryoku.native} onCheckedChange={native => setRyoku({ native })} /></div>
-          {ryoku.native && !host.status.look && <p className="field settings-row" role="status">Waiting for the local Ryoku appearance bridge.</p>}
-          {ryoku.native && <div className="field settings-row"><span>Desktop style<small>Change the look for Ryoku apps.</small></span>
+          <div className="field settings-row"><span>Ryoku Ember<small>{!ryoni ? "Connection status unavailable." : ember ? "Connected to Ryoni." : "Not connected to Ryoni."}</small></span>
+            <Button size="sm" variant="outline" onClick={() => setSection("models")}>Models and providers</Button></div>
+          {window.ryoni && <div className="field settings-row"><span>Ryoku Hub<small>Opens the desktop’s Style settings.</small></span>
             <Button type="button" size="sm" variant="outline" onClick={() => {
               void window.ryoni?.engine({ op: "ryoku-style-settings" }).then(() => setLaunchError(false), () => setLaunchError(true));
-            }}>Open Style settings</Button></div>}
+            }}>Open Ryoku Hub</Button></div>}
+        </SettingsGroup>
+        <RyokuAgentSettings call={call} enabled={ryoku.agentDesktop} change={agentDesktop => setRyoku({ agentDesktop })} />
+        <SettingsGroup>
           <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
             ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel and enable agent access.`
             : "Ryoport is unavailable on this machine."}</small></label>
@@ -213,19 +226,23 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="models" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><ModelPool call={call} /></Suspense></TabsContent>
       <TabsContent value="agents" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openProviders={() => setSection("providers")}
         changeShared={patch => change(value => ({ ...value, preferences: { ...value.preferences, sharedModel: { ...value.preferences.sharedModel, ...patch } } }))} /></TabsContent>
+      <TabsContent value="omp" className="settings-fields">
+        <Tabs value={ompTab} onValueChange={setOmpTab}>
+          <TabsList className="settings-subtabs" aria-label="OMP pages">
+            <TabsTrigger value="accounts">Accounts</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+            <TabsTrigger value="memory">Memory</TabsTrigger>
+          </TabsList>
+          <TabsContent value="accounts" className="settings-fields"><ProviderConnections call={call} credentialsChanged={credentialsChanged} /></TabsContent>
+          <TabsContent value="settings" className="settings-fields"><OmpRuntime />
+            <Suspense fallback={<SettingsSkeleton />}><OmpSettingsPanel call={call} project={project} /></Suspense>
+          </TabsContent>
+          <TabsContent value="memory" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}>
+            <OmpMemoryPanel call={call} cwd={project} />
+          </Suspense></TabsContent>
+        </Tabs>
+      </TabsContent>
       <Suspense fallback={<SettingsSkeleton />}>
-        <TabsContent value="omp" className="settings-fields">
-          <Tabs value={ompTab} onValueChange={setOmpTab}>
-            <TabsList aria-label="OMP pages">
-              <TabsTrigger value="accounts">Accounts</TabsTrigger>
-              <TabsTrigger value="settings">Settings</TabsTrigger>
-              <TabsTrigger value="memory">Memory</TabsTrigger>
-            </TabsList>
-            <TabsContent value="accounts" className="settings-fields"><ProviderConnections call={call} credentialsChanged={credentialsChanged} /></TabsContent>
-            <TabsContent value="settings" className="settings-fields"><OmpRuntime /><OmpSettingsPanel call={call} project={project} /></TabsContent>
-            <TabsContent value="memory" className="settings-fields"><OmpMemoryPanel call={call} cwd={project} /></TabsContent>
-          </Tabs>
-        </TabsContent>
         <TabsContent value="code-search" className="settings-fields"><ProwlSettings call={call} project={project} enabled={workspace.preferences.prowlEnabled !== false}
           change={prowlEnabled => change(value => ({ ...value, preferences: { ...value.preferences, prowlEnabled } }))} /></TabsContent>
         <TabsContent value="skills" className="settings-fields"><OmpSkillsPanel call={call} cwd={project} /></TabsContent>
