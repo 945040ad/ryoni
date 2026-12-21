@@ -45,13 +45,24 @@ export function obscuraEnvironment() {
 
 export interface ObscuraPage { markdown: string; truncated: boolean }
 
-/** One page as markdown. The child is killed on abort, on the cap, and once too much has arrived. */
+// A full-page dump can spend the whole model budget on menus. Read the main region and drop
+// navigation landmarks before the cap; fall back to the body on pages without a main region.
+const readableText = `(() => {
+  const root = document.querySelector("[itemprop=articleBody], main article, [role=main] article") ||
+    document.querySelector("main, [role=main], article") || document.body;
+  if (!root) return "";
+  root.querySelectorAll("nav, aside, header, footer, [role=navigation], [role=complementary], [role=doc-toc], [aria-hidden=true]")
+    .forEach(node => node.remove());
+  return root.innerText.split("\\n").map(line => line.trim()).filter(Boolean).join("\\n");
+})()`;
+
+/** The child is killed on abort, on the cap, and once too much has arrived. */
 export function obscuraMarkdown(url: string, options: { signal: AbortSignal; binary?: string; ms?: number; bytes?: number } = { signal: new AbortController().signal }): Promise<ObscuraPage> {
   const binary = options.binary ?? obscuraBinary();
   if (!binary) return Promise.reject(new Error("Obscura is not installed."));
   if (options.signal.aborted) return Promise.reject(new Error("The read was interrupted."));
   return new Promise<ObscuraPage>((resolve, reject) => {
-    const child = spawn(binary, ["fetch", url, "--dump", "markdown", "--timeout", String(pageTimeout), "--quiet"],
+    const child = spawn(binary, ["fetch", url, "--eval", readableText, "--timeout", String(pageTimeout), "--quiet"],
       { env: obscuraEnvironment(), stdio: ["ignore", "pipe", "ignore"] });
     const blocks: Buffer[] = [];
     let size = 0, truncated = false, settled = false;

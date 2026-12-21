@@ -53,11 +53,15 @@ export const untrusted = (host: string, body: string) =>
 /** The plain text pass for a page read without Obscura. Block tags keep the shape of the page. */
 export function htmlToText(html: string, limit = modelChars) {
   const markup = html.slice(0, 400_000), lower = markup.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  const region = /<(main|article)\b[^>]{0,2048}>/u.exec(lower);
+  const startAt = region ? region.index + region[0].length : 0;
+  const endAt = region ? lower.indexOf(`</${region[1]}>`, startAt) : -1;
+  const endOfPage = endAt < 0 ? markup.length : endAt;
   const parts: string[] = [];
-  for (let pos = 0; pos < markup.length;) {
+  for (let pos = startAt; pos < endOfPage;) {
     const start = markup.indexOf("<", pos);
-    parts.push(markup.slice(pos, start < 0 ? undefined : start));
-    if (start < 0) break;
+    parts.push(markup.slice(pos, start < 0 ? endOfPage : Math.min(start, endOfPage)));
+    if (start < 0 || start >= endOfPage) break;
     const comment = markup.startsWith("<!--", start);
     const end = markup.indexOf(comment ? "-->" : ">", start + 1);
     if (end < 0) break;
@@ -65,7 +69,7 @@ export function htmlToText(html: string, limit = modelChars) {
     if (comment) continue;
     const tag = /^<(\/?)([a-z0-9]+)\b/u.exec(lower.slice(start, Math.min(pos, start + 32)));
     const closing = tag?.[1], name = tag?.[2] ?? "";
-    if (!closing && /^(?:script|style|noscript|template|svg)$/u.test(name)) {
+    if (!closing && /^(?:script|style|noscript|template|svg|nav|aside)$/u.test(name)) {
       const close = lower.indexOf(`</${name}>`, pos);
       if (close < 0) break;
       pos = close + name.length + 3;
@@ -139,7 +143,7 @@ export function webReadTool(options: {
 
   return {
     name: "web_read", label: "Read a web page",
-    description: "Read one public web page and return its text as markdown. Read-only. Use it on the best web_search results before you answer. Ryoni shows the page to the user as a card, so write what the page adds instead of pasting it back. When a site blocks automated reading, say so and offer the browser; do not retry it.",
+    description: "Read one public web page and return its readable text. Read-only. Use it on the best web_search results before you answer. Ryoni shows the page to the user as a card, so write what the page adds instead of pasting it back. When a site blocks automated reading, say so and offer the browser; do not retry it.",
     parameters: { type: "object", required: ["url"], properties: {
       url: { type: "string", minLength: 8, maxLength: 2000, description: "The http or https page to read." },
     } },
