@@ -7,6 +7,7 @@ export const useRyokuHost = () => useContext(RyokuHost);
 
 export function useRyokuNative(preferences: RyokuPreferences | undefined, theme: "light" | "dark") {
   const [status, setStatus] = useState<RyokuNativeStatus>();
+  const [ready, setReady] = useState(false);
   const follow = followsDesktop(preferences);
   useEffect(() => {
     let canceled = false;
@@ -14,7 +15,10 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
     let streaming = false;
     let timer: number | undefined;
     function update(next?: RyokuNativeStatus) {
-      if (!canceled) setStatus(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+      if (!canceled) {
+        setStatus(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+        setReady(true);
+      }
     }
     async function refresh() {
       if (pending || streaming || document.hidden) return;
@@ -62,5 +66,5 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
       delete root.dataset.ryokuReducedMotion;
     };
   }, [look, theme]);
-  return { status, machines: !!(preferences?.machines && status?.shell && status.ryoport) };
+  return { status, ready, machines: !!(preferences?.machines && status?.shell && status.ryoport) };
 }

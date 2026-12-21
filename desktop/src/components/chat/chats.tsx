@@ -105,8 +105,8 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, secretsAsked, approvedGuestView, companionCard }: {
-  call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, secretsAsked, approvedGuestView, companionCard, desktopWelcome }: {
+  call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; desktopWelcome?: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
   schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; secretsAsked: ConversationApproval[];
   approvedGuestView?: ConversationApproval;
   companionCard?: ReactNode;
@@ -1368,7 +1368,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             setPromptHistory(undefined); setLinkedPrompt(undefined); jumpToLatest();
           }}><ArrowDown /> {historyRows ? "Back to live chat" : "Jump to latest"}</Button>}
           </div>
-          {welcome && <NewChatArt />}
+          {welcome && <NewChatArt draft={desktopWelcome && composing ? text => { void openDraft(text); } : undefined} />}
           {composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">
             <CircleAlert size={14} />{nextChat.missingModel
               ? "Choose an available model or add a provider under Ryoni."

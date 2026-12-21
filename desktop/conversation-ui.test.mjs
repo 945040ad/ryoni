@@ -232,7 +232,7 @@ const fixture = String.raw`
       window.computer({ ...task });
       return { ...result, computerTask: { ...task } };
     }
-    if (request.op === "ryoku-native" && !style) return { ...result, ryokuNative: { shell: true } };
+    if (request.op === "ryoku-native" && !style) return { ...result, ryokuNative: { shell: !view.startsWith("welcome") || view === "welcome-ryoku" } };
     if (request.op === "ryoku-native" && style) {
       const look = window.looks[style];
       // Keep the fallback distinct so the dialog test fails if it stops using the style's paint.
@@ -306,7 +306,8 @@ const fixture = String.raw`
     ws.ompDrafts = { [chat.id]: "Independent message" };
   }
   window.ryoni = new Proxy({ currentEnvironment: () => undefined, isFirstLaunch: welcome,
-    initialTarget: async () => view === "welcome-link" ? { kind: "bot", id: thread.id, botId: bot.id } : undefined,
+    initialTarget: async () => view === "welcome-link" ? { kind: "bot", id: thread.id, botId: bot.id }
+      : view === "welcome-new-chat" ? { kind: "view", view: "new-chat" } : undefined,
     askOni: (request, receive) => {
       window.oniRequest = request;
       window.oniReply = receive;
@@ -378,7 +379,7 @@ async function check(capture) {
   };
   async function load(view) {
     await win.loadFile(joinPath("index.html"), { search: view });
-    await find(view.startsWith("welcome") && view !== "welcome-link" ? ".welcome-paths" : ".reading-thread");
+    await find(["welcome", "welcome-blocked"].includes(view) ? ".welcome-paths" : ".reading-thread");
     await read(async () => { await document.fonts.ready; });
     await wait(415);
   }
@@ -647,6 +648,16 @@ async function check(capture) {
   }
 
   async function welcome() {
+    await load("welcome-ryoku");
+    await find(".new-chat-welcome li:nth-child(3)");
+    assert.equal(await read(() => document.querySelector(".welcome-paths")), null);
+    await until(() => document.activeElement?.classList.contains("ProseMirror"));
+    await click(".new-chat-welcome li:first-child button");
+    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /What look is my desktop using/);
+    assert.equal(await read(() => window.actions.some(a => a.op === "omp-send")), false);
+    await load("welcome-new-chat");
+    await until(() => document.activeElement?.classList.contains("ProseMirror"));
+    assert.equal(await read(() => document.querySelector(".welcome-paths")), null);
     await load("welcome-blocked");
     await click(".welcome-other button:first-of-type");
     await find(".bot-starters");
@@ -1851,7 +1862,7 @@ test("project and bot conversations preserve drafts, notes, source navigation an
   }
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script>window.looks=' + JSON.stringify(looks) + ';</script><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), "(" + check + ")(" + JSON.stringify(capture) + ").catch(e => { console.error(e); require('electron').app.exit(1); });");
-  execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+  execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--disable-dev-shm-usage", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 200_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
 });

@@ -20,6 +20,11 @@ export function showWelcome() {
   catch { return true; }
 }
 
+export function rememberWelcome() {
+  try { localStorage.setItem(key, "done"); }
+  catch { /* The first-launch marker is optional. */ }
+}
+
 function UpdateSwitch({ value, set, busy }: { value: boolean; set: (value: boolean) => void; busy: boolean }) {
   return <div className="field settings-row">
     <label htmlFor="omp-auto">Update OMP automatically<small>{value
@@ -45,8 +50,7 @@ type WelcomePath = typeof steps[number]["id"] | typeof startingPoints[number]["i
 
 export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => void; replay: boolean }) {
   function enter(path: WelcomePath) {
-    try { localStorage.setItem(key, "done"); }
-    catch { /* The first-launch marker is optional. Keep the chosen path usable. */ }
+    rememberWelcome();
     finish(path);
   }
   return <main className="ry-welcome">

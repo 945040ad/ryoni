@@ -83,10 +83,14 @@ export function useNewChat(call: EngineCall, active: boolean) {
   };
 }
 
-export function NewChatArt() {
+export function NewChatArt({ draft }: { draft?: (text: string) => void }) {
   return <div className="new-chat-intro">
     <img src={garden} alt="" width={1152} height={576} draggable={false} />
-    <h2>What are we working on?</h2>
+    <h2>{draft ? "Welcome to Ryoni" : "What are we working on?"}</h2>
+    {draft && <ol className="new-chat-welcome" aria-label="Try a question">
+      {["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "How can you help me with a project?"].map(text =>
+        <li key={text}><Button type="button" variant="ghost-muted" size="sm" onClick={() => draft(text)}>{text}</Button></li>)}
+    </ol>}
   </div>;
 }
 

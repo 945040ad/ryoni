@@ -4,7 +4,7 @@ import {
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { RemoteFolderPicker } from "./components/remote-folder-picker";
-import { showWelcome, Welcome } from "./components/release-settings";
+import { rememberWelcome, showWelcome, Welcome } from "./components/release-settings";
 import { AppSettings } from "./components/app-settings";
 import { RyokuCompanionCard } from "./components/ryoku-companion-card";
 import { BotCanvas } from "./components/bot-canvas";
@@ -79,6 +79,11 @@ export function App() {
   const [ompChat, setOmpChat] = useState(() => readLastView().chat);
   useLayoutEffect(() => { saveLastView(activity, ompChat); }, [activity, ompChat]);
   const [chatWanted, setChatWanted] = useState(false);
+  const [desktopWelcome, setDesktopWelcome] = useState(false);
+  const selectOmpChat = useCallback((id: string) => {
+    setOmpChat(id);
+    if (id) setDesktopWelcome(false);
+  }, []);
   const chatCreated = useCallback(() => setChatWanted(false), []);
   const [linkedChat, setLinkedChat] = useState<Extract<RyoniLaunchTarget, { kind: "omp" }>>();
   const [ompProject, setOmpProject] = useState<string>();
@@ -176,6 +181,8 @@ export function App() {
       if (!active || !link) return;
       const request = ++generation;
       showIntro(null);
+      setDesktopWelcome(false);
+      setChatWanted(false);
       if (link.kind === "view") {
         setEditor(undefined);
         openView(link.view, request);
@@ -216,6 +223,16 @@ export function App() {
     window.addEventListener("ryoni:open-thread", openLocal);
     return () => { active = false; unsubscribe?.(); window.removeEventListener("ryoni:open-thread", openLocal); };
   }, [call, setWorkspace]);
+
+  const skipDesktopSetup = welcome === "first" && host.status?.shell && !environment;
+  useEffect(() => {
+    if (!skipDesktopSetup) return;
+    rememberWelcome();
+    showIntro(null);
+    setActivity("omp");
+    setChatWanted(true);
+    setDesktopWelcome(true);
+  }, [skipDesktopSetup]);
 
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
@@ -603,6 +620,7 @@ export function App() {
     setBoardGoal(id);
   }
 
+  if (welcome === "first" && (!host.ready || skipDesktopSetup)) return <main className="empty-workspace" role="status">Opening Ryoni…</main>;
   if (welcome) return <RyokuHost value={host}><Welcome replay={welcome === "replay"} finish={path => {
     showIntro(null);
     if (path === "skip") return;
@@ -649,7 +667,7 @@ export function App() {
       {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
       {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
-        : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={setOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
+        : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={selectOmpChat} desktopWelcome={desktopWelcome} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
         newChat={chatWanted} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
         secretsAsked={askedHere} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
         waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
