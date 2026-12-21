@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { followsDesktop, type RyokuNativeStatus, type RyokuPreferences } from "./ryoku-native-api";
+import { followsDesktop, nativePollMs, type RyokuNativeStatus, type RyokuPreferences } from "./ryoku-native-api";
 import "./ryoku-native.css";
 
 export const RyokuHost = createContext<{ status?: RyokuNativeStatus; machines: boolean }>({ machines: false });
@@ -23,7 +23,7 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
     }
     void refresh();
     // following is the default, so only a machine that runs the shell asks often
-    const timer = window.setInterval(() => void refresh(), (follow && shell) || preferences?.machines ? 1500 : 18_000);
+    const timer = window.setInterval(() => void refresh(), nativePollMs({ shell, follow, machines: !!preferences?.machines }));
     document.addEventListener("visibilitychange", refresh);
     return () => { canceled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [follow, shell, preferences?.machines]);

@@ -9,6 +9,10 @@ export const defaultRyokuPreferences: RyokuPreferences = { native: true, machine
 // Ryoku's style and colours are the base look of every Ryoku app, so only a stored "off" stops it.
 export const followsDesktop = (preferences?: Partial<RyokuPreferences>) => preferences?.native !== false;
 
+/** Only a machine that really runs the shell is worth asking often; a default switch is not. */
+export const nativePollMs = (host: { shell: boolean; follow: boolean; machines: boolean }) =>
+  host.shell && (host.follow || host.machines) ? 1_500 : 18_000;
+
 export interface RyokuLook {
   design: "lithic" | "material" | "adwaita" | "fluent";
   dark: boolean;
