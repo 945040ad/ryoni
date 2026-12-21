@@ -169,6 +169,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     disabled: !!modelLocked, change: modelEffort.change } : undefined;
   const selectedThinking = effort ?? modelOptions;
   const currentEffort = selectedThinking?.value ?? modelEffort?.value;
+  const modelName = model ? options?.name || model.name
+    || (model.provider === "pool" ? poolModels[model.id as PoolModelId]?.name : undefined) || model.id : undefined;
   const hasEffort = !!selectedThinking?.levels.some(level => level !== "off");
   const effortAvailable = harness === inUse && hasEffort;
   const label = (level: string) => effortLabels[level] ?? level;
@@ -279,9 +281,9 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     <Popover.Trigger render={<Button ref={trigger} size="sm" disabled={!!triggerHarness && modelLocked}
       className={inSettings ? "omp-model-trigger" : "omp-composer-chip omp-model-trigger"}
       variant={inSettings || placement === "bottom" ? "outline" : "ghost-muted"}
-      aria-label={triggerHarness ? `Choose model for ${harnessNames[triggerHarness]}` : "Choose harness and model"}
-      title={model && initialHarness === inUse ? `${harnessNames[inUse]} · ${providerName(model.provider)}` : undefined} />}>
-      {triggerText ?? (model ? <>{!forHarness && <HarnessMark harness={inUse} size={14} />}<span className="omp-model-name">{options?.name || model.name || (model.provider === "pool" ? poolModels[model.id as PoolModelId]?.name : undefined) || model.id}</span></> : useDefault || forHarness ? <span className="omp-model-name">{defaultLabel}</span> : "Choose model")}
+      aria-label={`Model: ${modelName ?? defaultLabel}`}
+      title={`Model: ${modelName ?? defaultLabel}${model && initialHarness === inUse ? ` · ${providerName(model.provider)}` : ""}`} />}>
+      {triggerText ?? (model ? <>{!forHarness && <HarnessMark harness={inUse} size={14} />}<span className="omp-model-name">{modelName}</span></> : useDefault || forHarness ? <span className="omp-model-name">{defaultLabel}</span> : "Choose model")}
       {!triggerText && currentEffort && (hasEffort || configurableModel) && <span className="omp-effort-label">{label(currentEffort)}</span>}
       <ChevronDown />
     </Popover.Trigger>

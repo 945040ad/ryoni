@@ -12,6 +12,10 @@ const accessOptions = [
   { value: "full", detail: "Use files, shell commands and authorized connectors without asking." },
 ] as const;
 
+/** What each access level lets the agent do, in the words the chip's label uses. */
+const accessHints = { "read-only": "can only read", ask: "asks before using local tools",
+  full: "can run commands and edit files" } as const satisfies Record<Permission, string>;
+
 const managerOptions = [
   { value: "ask", detail: "Review team changes in this chat." },
   { value: "full", detail: "Manage workers, models, permissions, teams and schedules without asking." },
@@ -23,10 +27,11 @@ export function ChatAccessMenu({ value, inherited, disabled, change, manager, co
 }) {
   const access = value ?? inherited;
   const label = access ? permissionLabels[access] : "Default access";
+  const hint = access ? accessHints[access] : "follows the approvals you set in the harness";
   const Icon = access === "full" ? LockOpenIcon : ShieldCheckIcon;
   return <Menu.Root modal={false}>
     <Menu.Trigger asChild><Button type="button" size="xs" variant="ghost-muted" className="chat-access-trigger" data-full={access === "full" || undefined}
-      aria-label="Chat access" title={`Chat access · ${label}`} disabled={disabled}>
+      aria-label={`Access: ${label}, ${hint}`} title={`Access: ${label}, ${hint}`} disabled={disabled}>
       <Icon /><span>{label}</span><CaretDownIcon className="chat-access-caret" />
     </Button></Menu.Trigger>
     <Menu.Portal><Menu.Content side="top" align="end" sideOffset={7} collisionPadding={8} className="omp-thread-menu chat-access-menu" aria-label="Chat access">
