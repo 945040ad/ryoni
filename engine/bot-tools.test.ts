@@ -178,8 +178,11 @@ for (const [kind, permission] of cases) {
     if (tools.includes("bash")) assert.match(system, /When search finds no operation/);
     if (kind === "unattended") assert.match(system, /off in runs nobody is watching/);
     assert.doesNotMatch(system, /Use ryoni_ryoku first|without retrying through the shell|ryoni_ryoport/);
-    assert.ok(Buffer.byteLength(system) <= 3600, `${Buffer.byteLength(system)} B system prompt`);
-    if (kind === "chat" && permission === "full") t.diagnostic(`Full bot system prompt: ${Buffer.byteLength(system)} B`);
+    // The budget is for our words: the bot's folder path depends on the machine, so a fixed
+    // 100-byte stand-in (about a real install's path) takes its place.
+    const sized = Buffer.byteLength(system.replace(/(<cwd>\n)[^\n]*(\n<\/cwd>)/, `$1${"x".repeat(100)}$2`));
+    assert.ok(sized <= 3600, `${sized} B system prompt`);
+    if (kind === "chat" && permission === "full") t.diagnostic(`Full bot system prompt: ${sized} B`);
   });
 }
 
