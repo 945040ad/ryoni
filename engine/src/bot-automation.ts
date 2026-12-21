@@ -89,7 +89,7 @@ function botHome(workspace: Workspace, bot: Bot, catalog?: WorkerModels) {
     ?? workspace.threads.find(row => row.botId === bot.id);
   return { id: bot.id, name: bot.name, character: botCharacters[characterOf(bot)].name, jobTitle: bot.jobTitle, purpose: bot.purpose, permission: bot.permission,
     harness: botHarness(choice.harness), followsDefault: bot.provider === "auto", project: bot.project, provider: bot.provider, model: bot.model, thinkingLevel: bot.thinkingLevel,
-    effectiveModel: effective ? { harness: effective.harness ?? "omp", provider: effective.provider, id: effective.id, name: effective.name, thinkingLevel: effective.thinkingLevel } : null,
+    effectiveModel: effective ? { harness: botHarness(effective.harness), provider: effective.provider, id: effective.id, name: effective.name, thinkingLevel: effective.thinkingLevel } : null,
     role: bot.id === controllerBotId ? "manager" : "worker", reportsTo: bot.id === controllerBotId ? "owner" : controllerBotId,
     url: thread && ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id }) };
 }

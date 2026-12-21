@@ -375,8 +375,12 @@ export function Conversation(props: Props) {
         <div className="message-event" data-failed={message.failed || undefined}>
           {message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
           {message.failed ? <div>{message.run && <strong>{message.run === "connector" ? "Connector run failed" : message.run === "scheduled" ? "Scheduled run failed" : "Task run failed"}</strong>}
-            <RunFailure text={message.text} paused={bot.paused} retry={asked?.text.trim() && !props.busy
-              ? () => { void props.onSend(asked!.text, [], [], false); } : undefined} resume={props.resume} doctor={props.doctor} /></div> : <span>{message.text}</span>}
+            <RunFailure text={message.text} {...(message.id === messages?.at(-1)?.id && !message.run ? {
+              // Only the newest failure of a chat turn gets a way on: an older card, or a timed,
+              // connector or task run, would re-send the wrong words or blame a later pause.
+              paused: bot.paused, resume: props.resume, doctor: props.doctor,
+              retry: asked?.text.trim() && !props.busy ? () => { void props.onSend(asked!.text, [], [], false); } : undefined,
+            } : {})} /></div> : <span>{message.text}</span>}
           {task && <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(task)}>View task</Button>}
         </div>
       </div>

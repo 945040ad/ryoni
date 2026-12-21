@@ -213,17 +213,29 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(defaultHarness(), "codex");
 });
 
-test("a bot with no harness of its own runs on the default, not on a harness it never asked for", async () => {
-  const { botHarness } = await import("./src/harness/registry");
+test("a bot with no harness of its own keeps OMP where it is installed, and answers on the default where it is not", async () => {
+  const { botHarness, harnesses, runBotHarness } = await import("./src/harness/registry");
   const { defaultHarness, setDefaultHarness } = await import("./src/harness/chat-state");
-  const was = defaultHarness();
+  const was = defaultHarness(), path = process.env.PATH, home = process.env.HOME;
+  const bin = await mkdtemp(join(tmpdir(), "ryoni-omp-bin-"));
   try {
     await setDefaultHarness("ryoni");
-    assert.equal(botHarness(undefined), "ryoni", "a seeded bot with no harness answers instead of failing on OMP");
+    // The harness PATH also adds ~/.local/bin, so the home has to be empty too.
+    process.env.PATH = bin;
+    process.env.HOME = bin;
+    await harnesses(true);
+    assert.equal(await runBotHarness(undefined), "ryoni", "a seeded bot with no harness answers instead of failing on OMP");
     assert.equal(botHarness("omp"), "omp", "a bot set to OMP still runs OMP");
-    await setDefaultHarness("omp");
-    assert.equal(botHarness(undefined), "omp", "the owner choosing OMP as the default is still honoured");
-  } finally { await setDefaultHarness(was); }
+    await writeFile(join(bin, "omp"), "#!/bin/sh\necho omp 1.0.0\n", { mode: 0o755 });
+    await harnesses(true);
+    assert.equal(await runBotHarness(undefined), "omp", "a bot that has always run on OMP keeps it, with its own provider and model");
+  } finally {
+    process.env.PATH = path;
+    process.env.HOME = home;
+    await setDefaultHarness(was);
+    await harnesses(true).catch(() => undefined);
+    await rm(bin, { recursive: true, force: true });
+  }
 });
 
 test("a turn whose agent cannot start says it in one plain sentence", async () => {

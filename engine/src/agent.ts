@@ -12,7 +12,7 @@ import type { HostTool } from "./chat/host-tools";
 import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
-import { botHarness } from "./harness/registry";
+import { runBotHarness } from "./harness/registry";
 import { watchBotToolApprovals } from "./bot-tool-approval";
 import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
@@ -36,7 +36,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
   const asked = botModelSelection(bot, shared);
-  const choice = { ...asked, harness: botHarness(asked.harness) };
+  const choice = { ...asked, harness: await runBotHarness(asked.harness) };
   // An assigned worker may have interactive tools. Only a direct user message opts in to personal chat notes.
   const conversational = toolsForHome && !visual?.automation;
   const mode = inbound ? "connector" : (conversational ? "chat" : "automation");

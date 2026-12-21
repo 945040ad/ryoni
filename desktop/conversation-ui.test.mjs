@@ -90,6 +90,9 @@ const fixture = String.raw`
     Object.assign(thread, { title: "Nightly builds", messages: [
       { id: "ask", at: now - 300, role: "user", text: "Set my wallpaper to the mountain picture." },
       { id: "down", at: now - 200, role: "event", failed: true, text: "Ryoni could not start its agent on this computer." },
+      // An older failure, or a timed run that failed, offers nothing: Try again would re-send the wrong words.
+      ...view === "agent-fail-old" ? [{ id: "later", at: now - 100, role: "assistant", text: "Done, the wallpaper is set." },
+        { id: "timed", at: now - 50, role: "event", failed: true, run: "scheduled", text: "Ryoni could not start its agent on this computer." }] : [],
     ] });
   }
   if (view === "paused-run") {
@@ -356,7 +359,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1480,6 +1483,10 @@ async function check(capture) {
     await until(() => window.state.bots.find(b => b.id === "scout")?.paused === undefined);
     assert.equal(await read(() => window.state.bots.find(b => b.id === "scout").paused), undefined, "Resume puts the bot back at work");
     await picture("agent-failure-paused");
+    await load("agent-fail-old,lithic-dark");
+    await until(() => document.querySelectorAll(".run-failure").length === 2);
+    assert.equal(await read(() => document.querySelectorAll(".run-failure button").length), 0,
+      "an older failure and a timed run's failure give no Try again that would re-send the wrong words");
   }
 
   // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
