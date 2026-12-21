@@ -194,7 +194,8 @@ test("Settings keeps navigation light and opens search results and legacy links"
       await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Delete now').click());
       await wait(150);
       const prompt = await read(() => ({ text: document.querySelector('[role=alertdialog]')?.innerText,
-        actions: window.trashActions.length, focus: document.activeElement?.innerText }));
+        actions: window.trashActions.length, focus: document.activeElement?.innerText,
+        onTop: !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('[role=alertdialog]') }));
       const pending = prompt.actions === 0 && await read(() => {
         const dialog = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1);
         const button = dialog.querySelector('[data-variant="destructive"]');
@@ -280,6 +281,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.equal(prompt.actions, 0, "Delete now asks before contacting the engine");
   assert.match(prompt.text, /Delete “Plan the beds” for good\?\s+This cannot be undone\./);
   assert.equal(prompt.focus, "Cancel");
+  assert.equal(prompt.onTop, true, "the permanent-delete prompt is painted above Recently deleted");
   assert.ok(disabled, "the pending confirmation cannot submit twice");
   assert.equal(failedPurge, "The trash entry was kept.");
   assert.match(trash, /Plan the beds/);

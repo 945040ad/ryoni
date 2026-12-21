@@ -108,9 +108,8 @@ export function RecentlyDeleted({ call, hiddenProjects }: { call: EngineCall; hi
           <label className="omp-trash-label">
             {rows.length > 1 && <input type="checkbox" disabled={busy} checked={picked.includes(row.id)} aria-label={`Select ${name(row)}`}
               onChange={event => setPicked(current => event.target.checked ? [...current, row.id] : current.filter(id => id !== row.id))} />}
-            <span><strong>{name(row)}</strong><small>{[row.cwd.split("/").filter(Boolean).at(-1),
-              row.attention ? "Needs attention" : remaining(row.deletedAt)].filter(Boolean).join(" · ")}</small>
-              {row.attention && <small>{row.attentionReason ?? "An earlier change did not finish. Check this chat’s files."}</small>}</span>
+            <span><strong>{name(row)}</strong><small>{row.cwd.split("/").filter(Boolean).at(-1)}{row.cwd && " · "}
+              {row.attention ? <span className="omp-trash-attention">Needs attention</span> : remaining(row.deletedAt)}</small></span>
           </label>
           <span className="row-actions">
             {row.attention && <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => void showFiles(row.id)}>Show files</Button>}
@@ -122,6 +121,7 @@ export function RecentlyDeleted({ call, hiddenProjects }: { call: EngineCall; hi
             <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => void restore([row.id])}
               ref={button => { if (button) restoreButtons.current.set(row.id, button); else restoreButtons.current.delete(row.id); }}>Restore</Button>
           </span>
+          {row.attention && <small className="omp-trash-reason">{row.attentionReason ?? "An earlier change did not finish. Check this chat’s files."}</small>}
         </li>)}</ul> : !error && <p>{rows ? `Nothing was deleted in the last ${chatTrashDays} days.` : "Reading Recently deleted…"}</p>}
       {confirm && <AlertDialog.Root open onOpenChange={value => { if (!value && !busy) { setError(""); setConfirm(undefined); } }}>
         <AlertDialog.Portal>

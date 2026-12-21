@@ -158,12 +158,15 @@
 .settings-page .settings-row small[role=status] { color: var(--muted); font-size: 12px; }
 
 .omp-trash { display: grid; gap: 2px; max-height: 55vh; overflow-y: auto; font-size: 13px; }
-.omp-trash li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 4px 0; }
+.omp-trash li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 4px 0; }
 .omp-trash-label { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .omp-trash-label > span { display: grid; min-width: 0; }
 .omp-trash-label input { accent-color: var(--action); }
 .omp-trash strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .omp-trash small { color: var(--muted); font-size: 11.5px; }
 .omp-trash .row-actions { flex: none; flex-wrap: wrap; justify-content: end; }
-.trash-confirm-scrim { z-index: 62; }
-.trash-confirm-popup { z-index: 63; }
+.omp-trash-attention { color: var(--warning); }
+.omp-trash-reason { grid-column: 1 / -1; }
+.omp-trash li:has(input) .omp-trash-reason { margin-inline-start: 23px; }
+.overlay-scrim.trash-confirm-scrim { z-index: 62; }
+.overlay-content.trash-confirm-popup { z-index: 63; }

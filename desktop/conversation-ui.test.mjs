@@ -1703,11 +1703,9 @@ async function check(capture) {
     assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Deleted “Plan the beds”/);
     await click(".omp-chat-toast button");
     await find(next);
-    assert.ok(await read(selector => {
-      const trigger = document.querySelector(selector).closest(".omp-thread-row").querySelector(".omp-thread-menu-trigger");
-      trigger.focus();
-      return trigger === document.activeElement && getComputedStyle(trigger).opacity === "1";
-    }, row), "the row menu button is reachable by keyboard");
+    await until(selector => document.activeElement === document.querySelector(selector), next);
+    await read(selector => document.querySelector(selector).closest('.omp-thread-row').querySelector('.omp-thread-menu-trigger').focus(), row);
+    await until(() => document.activeElement?.matches('.omp-thread-menu-trigger') && getComputedStyle(document.activeElement).opacity === '1');
 
     await read(selector => document.querySelector(selector).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), row);
     await find(items);
