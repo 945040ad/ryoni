@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { OmpSource } from "../desktop/src/chat/transcript-api";
+import { ompSourceUrl } from "../desktop/src/chat/transcript-api";
 import { applyTranscriptEvent } from "./src/chat/transcript";
+import { trimImageCache } from "./src/chat-images";
 import { engineHome } from "./src/paths";
 import { pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool, type WebSource } from "./src/harness/ryoni/web";
 
@@ -102,6 +105,30 @@ test("a result page gives its site name, product price, rating and icon", () => 
     { price: 49.99, currency: "GBP" });
   assert.deepEqual(pageFacts("<html><body>no structured data</body></html>"), {});
   assert.deepEqual(pageFacts('<script type="application/ld+json">{broken</script>'), {});
+});
+
+// A page an author never closed. Every tag is read whole or skipped, with a cap per tag and per page.
+const floodBytes = 200 * 1024;
+const flood = (tag: string) => tag.repeat(Math.ceil(floodBytes / tag.length)).slice(0, floodBytes);
+
+test("a page that never closes a tag is read within a short time bound", () => {
+  for (const tag of ['<script type="application/ld+json" ', "<meta ", "<link "]) {
+    const started = performance.now();
+    assert.deepEqual(pageFacts(flood(tag)), {}, `a page of only ${tag.trim()} lists no price`);
+    const took = performance.now() - started;
+    assert.ok(took < 200, `pageFacts took ${took.toFixed(0)} ms on a 200 KB page of ${tag.trim()}`);
+  }
+});
+
+test("a crafted page still gives up its facts, and a tag nobody can read is skipped", () => {
+  const long = `<meta property="og:site_name" content="${"k".repeat(30_000)}">`;
+  const started = performance.now();
+  assert.deepEqual(pageFacts(flood(long) + productPage), { price: 89.99, currency: "USD", rating: 4.6, site: "Keychron",
+    image: "https://93.184.216.34/thumb.png", icon: "/icon-32.png" }, "the oversized tags are skipped and the rest still reads");
+  assert.ok(performance.now() - started < 200, "a page of tags over the cap is skipped, not scanned");
+  const padded = `<script type="application/ld+json" data-a="${"z".repeat(1200)}">`
+    + '{"@type":"Product","offers":{"@type":"Offer","price":"89.99","priceCurrency":"USD"}}</script>';
+  assert.deepEqual(pageFacts(padded), { price: 89.99, currency: "USD" }, "a long attribute inside one tag is still read");
 });
 
 test("a page is only read on a public http or https address", async () => {
@@ -218,12 +245,14 @@ test("the results carry a locally cached thumbnail and icon, and survive enrichm
   assert.deepEqual(second, { url: "https://93.184.216.35/other", title: "Another board" },
     "a page that redirects to a private address leaves its result untouched");
   assert.ok(!calls.some(url => url.includes("127.0.0.1") || url.includes("icon.svg")));
-  const cache = join(engineHome, "chat-images");
+  const cache = join(engineHome, "listing-images");
   for (const [ref, size] of [[first.image!, png.byteLength], [first.favicon!, icon.byteLength]] as const) {
     const saved = await stat(join(cache, `${ref.id}.png`));
     assert.equal(saved.size, size);
     assert.equal(saved.mode & 0o777, 0o600);
   }
+  await assert.rejects(stat(join(engineHome, "chat-images", `${first.image!.id}.png`)), { code: "ENOENT" },
+    "a search picture is not written where the chat's own attachments live");
   assert.match(body(result), /89\.99 USD · rating 4\.6 of 5/u);
   assert.match(body(result), /^2\. Another board$/mu);
 });
@@ -235,6 +264,35 @@ test("a search with nothing to enrich still answers", async t => {
   const result = await run({ query: "a thing nobody wrote about" }, new AbortController().signal);
   assert.equal(body(result), "No web results for “a thing nobody wrote about”. Try different words.");
   assert.deepEqual(answer(result).response.sources, []);
+});
+
+test("a long article slug keeps its link, a long token does not", () => {
+  const slug = "https://www.tomshardware.com/reviews/wobkey-rainv-75-review-the-best-100-mechanical-keyboard-2000130445";
+  assert.equal(ompSourceUrl(slug), slug, "words joined by hyphens, with a trailing id, are an article");
+  const titled = "https://example.org/blog/Best-Mechanical-Keyboards-Under-One-Hundred-Dollars-For-Desktop-Use-2025";
+  assert.equal(ompSourceUrl(titled), titled, "a title-case slug is still an article");
+  const underscored = "https://example.org/blog/under_score_slug_joined_with_underscores_and_running_past_the_sixty_five_mark";
+  assert.equal(ompSourceUrl(underscored), underscored);
+  for (const token of ["https://example.org/u/" + "a".repeat(80), "https://example.org/u/" + "word".repeat(20),
+    "https://example.org/u/" + "0123456789abcdef".repeat(5), "https://example.org/u/" + "a1b2-c3d4-e5f6-".repeat(5),
+    "https://example.org/u/" + "aB3-xC4-yD5-".repeat(6)]) {
+    assert.equal(ompSourceUrl(token), undefined, `${token} reads as a credential`);
+  }
+});
+
+test("a picture cache is capped, oldest first, and never reaches the chat's own attachments", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ryoni-cache-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const names = ["a", "b", "c", "d", "e"];
+  for (const [index, name] of names.entries()) {
+    const file = join(dir, `${name}.png`);
+    await writeFile(file, Buffer.alloc(300));
+    const when = new Date(1_700_000_000_000 + index * 60_000);
+    await utimes(file, when, when);
+  }
+  await trimImageCache(dir, 900, 3);
+  assert.deepEqual((await readdir(dir)).sort(), ["c.png", "d.png", "e.png"], "the oldest files go until both caps hold");
+  await trimImageCache(join(dir, "never-created"), 1, 1), "a cache that does not exist yet is not an error";
 });
 
 test("the transcript keeps what a listing needs, up to twelve sources", () => {

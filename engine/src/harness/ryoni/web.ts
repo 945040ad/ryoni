@@ -5,7 +5,7 @@ import { isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ChatImageMimeType, ChatImageRef } from "../../../../desktop/src/chat-images-api";
-import { cacheChatImage, chatImageReference, type ChatImageBlock } from "../../chat-images";
+import { cacheListingImage, chatImageReference, type ChatImageBlock } from "../../chat-images";
 import { maskSecrets, secretLike } from "../../secret-mask";
 import { list, record, text } from "../adapter";
 
@@ -206,12 +206,60 @@ async function downloadImage(request: PageRequest, href: string | undefined, byt
   if (!mimeType) return undefined;
   const block: ChatImageBlock = { type: "image", mimeType, data: data.toString("base64") };
   const ref = chatImageReference(block, label);
-  await cacheChatImage(block, ref);
+  await cacheListingImage(block, ref);
   return ref;
 }
 
+/**
+ * The tags of one name in a page, read with a bounded scan instead of a pattern like `<meta\b[^>]*>`,
+ * which costs quadratic time on markup that never closes a tag and worse for a JSON-LD body. This runs
+ * synchronously on the engine's event loop, where no timeout can interrupt it. A tag is taken whole or
+ * skipped, so a page costs about its own size however a host writes it.
+ */
+const tagBytes = 2_048, mostTags = 400, mostJson = 8;
+
+const nameAt = (html: string, at: number, name: string) => html.slice(at, at + name.length).toLowerCase() === name;
+
+function* tags(html: string, name: string): Generator<{ tag: string; after: number }> {
+  const open = `<${name}`;
+  let at = html.indexOf("<"), taken = 0;
+  while (at >= 0 && taken < mostTags) {
+    const start = at;
+    // Most brackets open some other tag, so the first letter is tried before the whole name.
+    if (html.charAt(at + 1).toLowerCase() !== name.charAt(0) || !nameAt(html, start, open)
+      || /\w/u.test(html.charAt(start + open.length))) { at = html.indexOf("<", at + 1); continue; }
+    const close = html.indexOf(">", start);
+    if (close < 0) return;                                    // no tag after this one is closed either
+    at = close + 1;
+    // A tag longer than the cap is markup no reader can use, so it is skipped and never cut in half.
+    if (at - start <= tagBytes) {
+      taken += 1;
+      yield { tag: html.slice(start, at), after: at };
+    }
+  }
+}
+
+/** Where the next `</name>` begins at or after `from`, or -1 when the block is never closed. */
+function closingTag(html: string, name: string, from: number) {
+  for (let at = html.indexOf("</", from); at >= 0; at = html.indexOf("</", at + 1))
+    if (nameAt(html, at + 2, name) && /[\s>]/u.test(html.charAt(at + 2 + name.length))) return at;
+  return -1;
+}
+
+/** The bodies of a page's JSON-LD blocks, a few per page and each one bounded by the page itself. */
+function* jsonLd(html: string): Generator<string> {
+  let taken = 0;
+  for (const { tag, after } of tags(html, "script")) {
+    if ((attribute(tag, "type") ?? "").toLowerCase() !== "application/ld+json") continue;
+    const stop = closingTag(html, "script", after);
+    if (stop < 0) return;
+    if (++taken > mostJson) return;
+    yield html.slice(after, stop);
+  }
+}
+
 function metaContent(html: string, keys: string[]) {
-  for (const { 0: tag } of html.matchAll(/<meta\b[^>]*>/giu)) {
+  for (const { tag } of tags(html, "meta")) {
     const key = (attribute(tag, "property") ?? attribute(tag, "name") ?? attribute(tag, "itemprop") ?? "").toLowerCase();
     if (keys.includes(key)) { const content = attribute(tag, "content"); if (content) return content; }
   }
@@ -220,7 +268,7 @@ function metaContent(html: string, keys: string[]) {
 
 function iconLink(html: string) {
   let fallback: string | undefined;
-  for (const { 0: tag } of html.matchAll(/<link\b[^>]*>/giu)) {
+  for (const { tag } of tags(html, "link")) {
     const rel = (attribute(tag, "rel") ?? "").toLowerCase(), href = attribute(tag, "href");
     if (!href || !/(?:^|\s)(?:shortcut icon|icon|apple-touch-icon)(?:\s|$)/u.test(rel)) continue;
     const type = (attribute(tag, "type") ?? "").toLowerCase();
@@ -257,7 +305,7 @@ export const currencyCode = (value: unknown) => {
 export function productFacts(html: string) {
   const facts: { price?: number; currency?: string; rating?: number } = {};
   let walked = 0;
-  for (const { 1: json } of html.matchAll(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/giu)) {
+  for (const json of jsonLd(html)) {
     let value: unknown;
     try { value = JSON.parse(json.trim()); } catch { continue; }
     for (const node of nodes(value)) {
@@ -331,7 +379,36 @@ export function rememberListing(seen: ListingImages, url: string, image: ChatIma
   if (seen.size > 60) seen.delete(seen.keys().next().value!);
 }
 
-async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal, seen: ListingImages) {
+/** Site icons this session already fetched, by host. A card with no picture still has one of these. */
+export type SiteIcons = Map<string, ChatImageRef>;
+
+export function rememberIcon(icons: SiteIcons, host: string, icon: ChatImageRef) {
+  icons.set(host, icon);
+  if (icons.size > 60) icons.delete(icons.keys().next().value!);
+}
+
+/** Pages a session's web_search handed to the model, by read target. show_picks fetches nothing else. */
+export type ListingKeys = Set<string>;
+
+/**
+ * The address a listing can be read at: the page itself, with nothing a query or a fragment can hide.
+ */
+export function pageKey(value: string) {
+  try {
+    const url = new URL(value);
+    url.search = "";
+    url.hash = "";
+    return listingKey(url.href);
+  } catch { return value; }
+}
+
+export function rememberPages(listed: ListingKeys, urls: string[]) {
+  for (const url of urls) listed.add(pageKey(url));
+  if (listed.size > 200) for (const old of [...listed].slice(0, listed.size - 200)) listed.delete(old);
+}
+
+async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal, seen: ListingImages,
+  icons: SiteIcons) {
   await Promise.all(found.slice(0, enrichedResults).map(async source => {
     const signal = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
     try {
@@ -347,7 +424,12 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
         listingImage(request, facts.image, page.url, `Search result image for ${host}`, signal)
           .then(image => { if (image) { source.image = image; rememberListing(seen, source.url, image); } }).catch(() => undefined),
         siteIcon(request, facts.icon, page.url, `Site icon for ${host}`, signal)
-          .then(favicon => { if (favicon) source.favicon = favicon; }).catch(() => undefined),
+          .then(favicon => {
+            if (!favicon) return;
+            source.favicon = favicon;
+            rememberIcon(icons, host, favicon);
+            rememberIcon(icons, new URL(source.url).hostname, favicon);
+          }).catch(() => undefined),
       ]);
     } catch { /* A missing thumbnail or price never fails the search. */ }
   }));
@@ -414,10 +496,11 @@ async function search(query: string, limit: number, signal: AbortSignal) {
 const price = (source: WebSource) => source.price === undefined ? undefined
   : `${source.price.toFixed(2)} ${source.currency ?? "(currency not listed)"}`;
 
-export function webSearchTool(request = requestPage, seen: ListingImages = new Map()): ToolDefinition {
+export function webSearchTool(request = requestPage, seen: ListingImages = new Map(), listed: ListingKeys = new Set(),
+  icons: SiteIcons = new Map()): ToolDefinition {
   return {
     name: "web_search", label: "Search the web",
-    description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni shows the results to the user as cards, so summarize and compare instead of pasting links.",
+    description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni lists the sources under the search step, and shows results that have a picture or a price as cards. Cite the sources you rely on instead of pasting long link lists.",
     parameters: { type: "object", required: ["query"], properties: {
       query: { type: "string", minLength: 2, maxLength: 240, description: "What to look for, in words a search engine understands." },
       max: { type: "integer", minimum: 1, maximum: 10, description: "How many results to return. Defaults to 8." },
@@ -432,8 +515,10 @@ export function webSearchTool(request = requestPage, seen: ListingImages = new M
       const limit = Math.min(mostResults, Math.max(1, Math.trunc(Number(max) || 8)));
       const { provider, results } = await search(words, limit, stop);
       const response = { provider, searchQueries: [words], sources: results };
+      // Whatever the model is shown here is the only thing show_picks may go on and read.
+      rememberPages(listed, results.map(source => source.url));
       if (!results.length) return { content: text(`No web results for “${words}”. Try different words.`), details: { response } };
-      await enrichSources(request, results, stop, seen);
+      await enrichSources(request, results, stop, seen, icons);
       stop.throwIfAborted();
       const listing = results.map((source, index) => [
         `${index + 1}. ${source.title}`, `   ${source.url}`,

@@ -27,12 +27,23 @@
   border-block-end: 1px solid var(--line); background: var(--surface); color: var(--subtle);
 }
 .omp-pick-shot img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+/* No picture: one short row with the site's own mark, so the card stays the shape of its content. */
+.omp-pick-top {
+  display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 9px 0;
+  color: var(--subtle);
+}
+.omp-pick-top small {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--subtle); font-size: 10.5px;
+}
+.omp-pick-mark { flex: none; inline-size: 13px; block-size: 13px; object-fit: contain; }
 .omp-pick-badge {
-  position: absolute; inset-block-start: 6px; inset-inline-start: 6px; max-inline-size: calc(100% - 12px);
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 6px;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper);
   color: var(--muted); font-size: 10px; font-weight: 550; line-height: 1.4;
 }
+.omp-pick-shot .omp-pick-badge { position: absolute; inset-block-start: 6px; inset-inline-start: 6px; max-inline-size: calc(100% - 12px); }
+.omp-pick-top .omp-pick-badge { flex: none; margin-inline-start: auto; }
 .omp-pick-text { display: grid; gap: 3px; align-content: start; min-width: 0; padding: 8px 9px 9px; }
 .omp-pick-name {
   color: var(--ink); font-size: 12.5px; font-weight: 550; line-height: 1.35;
@@ -42,6 +53,11 @@
 .omp-pick-facts strong {
   color: var(--ink); font-size: 15px; font-weight: 620; letter-spacing: -.01em; font-variant-numeric: tabular-nums;
 }
+/* A price only the model remembered is a guess, so it reads quieter and says so. */
+.omp-pick-facts strong.omp-pick-guess {
+  color: var(--muted); font-size: 13.5px; font-weight: 550;
+}
+.omp-pick-note { color: var(--subtle); font-size: 11.5px; }
 .omp-pick-rating {
   display: inline-flex; align-items: center; gap: 3px; color: var(--muted);
   font-size: 11.5px; font-variant-numeric: tabular-nums;

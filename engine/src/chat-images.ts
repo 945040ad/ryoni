@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isChatImageMimeType, maxChatImageBytes, maxChatImages, type ChatImageMimeType, type ChatImageRef, type OmpImage } from "../../desktop/src/chat-images-api";
 import type { Message } from "../../desktop/src/model";
@@ -15,6 +15,13 @@ export interface ChatImageBlock {
 }
 
 const root = join(engineHome, "chat-images");
+/**
+ * Pictures fetched from a search result or a pick page are not the chat's own attachments: nobody asked
+ * for them, a hostile host can return different bytes every time, and nothing in a session needs them
+ * later. They get a folder of their own, capped, with the oldest written off on every save.
+ */
+const listingRoot = join(engineHome, "listing-images");
+const listingMaxBytes = 64 * 1024 * 1024, listingMaxFiles = 500;
 const chatImageId = /^[a-f0-9]{64}$/;
 const base64 = /^[a-z0-9+/]+={0,2}$/i;
 const saving = new Map<string, Promise<void>>();
@@ -39,24 +46,58 @@ export function messageTextWithImages(message: Pick<Message, "text" | "images" |
   return [...previews, ...files, message.text].filter(Boolean).join("\n");
 }
 
-function filename({ id, mimeType }: ChatImageRef) {
-  return join(root, `${id}.${mimeType.slice(6)}`);
+function filename({ id, mimeType }: ChatImageRef, at = root) {
+  return join(at, `${id}.${mimeType.slice(6)}`);
 }
 
-export function cacheChatImage(block: ChatImageBlock, ref: ChatImageRef) {
-  const current = saving.get(ref.id);
+function save(block: ChatImageBlock, ref: ChatImageRef, at: string) {
+  const job = `${at}\n${ref.id}`;
+  const current = saving.get(job);
   if (current) return current;
   const write = (async () => {
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const path = filename(ref);
+    await mkdir(at, { recursive: true, mode: 0o700 });
+    const path = filename(ref, at);
     const temporary = `${path}.${randomUUID()}.new`;
     try {
       await writeFile(temporary, block.data, { encoding: "base64", mode: 0o600, flag: "wx" });
       await rename(temporary, path);
     } finally { await rm(temporary, { force: true }); }
-  })().finally(() => saving.delete(ref.id));
-  saving.set(ref.id, write);
+  })().finally(() => saving.delete(job));
+  saving.set(job, write);
   return write;
+}
+
+export function cacheChatImage(block: ChatImageBlock, ref: ChatImageRef) {
+  return save(block, ref, root);
+}
+
+/** A picture from a search result or a pick page, kept inside the listing cache and its cap. */
+export async function cacheListingImage(block: ChatImageBlock, ref: ChatImageRef) {
+  await save(block, ref, listingRoot);
+  await trimImageCache(listingRoot, listingMaxBytes, listingMaxFiles);
+}
+
+/** Oldest first, until the folder is back inside both caps. A missing folder is nothing to trim. */
+export async function trimImageCache(at: string, maxBytes: number, maxFiles: number) {
+  const rows = await readdir(at, { withFileTypes: true }).catch(() => []);
+  const files: { path: string; bytes: number; read: number }[] = [];
+  let bytes = 0;
+  for (const row of rows) {
+    if (!row.isFile() && !row.isSymbolicLink()) continue;
+    const path = join(at, row.name);
+    const info = await stat(path).catch(() => undefined);
+    if (!info) continue;
+    bytes += info.size;
+    files.push({ path, bytes: info.size, read: info.mtimeMs });
+  }
+  if (files.length <= maxFiles && bytes <= maxBytes) return;
+  files.sort((a, b) => a.read - b.read || (a.path < b.path ? -1 : 1));
+  let gone = 0;
+  while (gone < files.length && (files.length - gone > maxFiles || bytes > maxBytes)) {
+    bytes -= files[gone].bytes;
+    gone += 1;
+  }
+  await Promise.all(files.slice(0, gone).map(file => rm(file.path, { force: true }).catch(() => undefined)));
 }
 
 export async function saveChatImages(images: OmpImage[] = []) {
@@ -79,12 +120,14 @@ export function isChatImageReference(value: unknown): value is ChatImageRef {
 }
 
 export async function savedChatImage(ref: ChatImageRef) {
-  await saving.get(ref.id)?.catch(() => undefined);
-  const handle = await open(filename(ref), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
-  if (!handle) return;
-  try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > maxToolImageBytes) return;
-    return await handle.readFile({ encoding: "base64" });
-  } finally { await handle.close(); }
+  for (const at of [root, listingRoot]) {
+    await saving.get(`${at}\n${ref.id}`)?.catch(() => undefined);
+    const handle = await open(filename(ref, at), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
+    if (!handle) continue;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > maxToolImageBytes) continue;
+      return await handle.readFile({ encoding: "base64" });
+    } finally { await handle.close(); }
+  }
 }

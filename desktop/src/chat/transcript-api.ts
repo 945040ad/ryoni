@@ -30,11 +30,15 @@ export interface OmpPick {
   /** Missing when the page is not one the chat may open. The card still shows. */
   url?: string;
   price?: number;
+  /** How the price on the card is known: "model" when only the model gave one, else the page's host. */
+  priceSource?: string;
   currency?: string;
   rating?: number;
   badge?: string;
   /** Cached in the engine, so a shop page is never hotlinked from the chat. */
   image?: ChatImageRef;
+  /** The site's own mark, shown on a short card that has no picture of its product. */
+  favicon?: ChatImageRef;
 }
 
 export interface ProwlReference {
@@ -85,14 +89,29 @@ export interface OmpTranscriptMessage extends Message {
   endedAt?: number;
 }
 
-const secretPath = /(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+|[A-Za-z0-9_%=-]{65,})/;
+const secretPath = /(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)/;
+
+/**
+ * A run of 65 or more plain paths characters used to be read as a session token, which also threw away
+ * ordinary article links. Words joined by hyphens or underscores are a slug. A run with no separators,
+ * one dense with digits, or one mixed the way case is mixed in base64 is still refused.
+ */
+function tokenRun(pathname: string) {
+  for (const { 0: run } of pathname.matchAll(/[A-Za-z0-9_%=-]{65,}/gu)) {
+    const parts = run.split(/[-_.]+/u).filter(Boolean);
+    const words = parts.filter(part => /^[a-z]{2,}$/iu.test(part)).length;
+    const letters = run.replace(/[^A-Za-z]/gu, "").length, upper = run.replace(/[^A-Z]/gu, "").length;
+    if (words < 3 || words < parts.length * 0.6 || letters < run.length * 0.5 || upper > letters * 0.6) return true;
+  }
+  return false;
+}
 
 function browserLink(value: unknown, preview: boolean) {
   if (typeof value !== "string" || value.length > 2500) return undefined;
   try {
     const url = new URL(value);
     const local = preview && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if ((!local && url.protocol !== "https:") || url.username || url.password || secretPath.test(url.pathname)) return undefined;
+    if ((!local && url.protocol !== "https:") || url.username || url.password || secretPath.test(url.pathname) || tokenRun(url.pathname)) return undefined;
     url.search = "";
     url.hash = "";
     return url.href;

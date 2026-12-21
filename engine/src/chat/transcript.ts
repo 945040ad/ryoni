@@ -45,6 +45,13 @@ function imageRef(value: unknown, fallback = "Search result image") {
   return { id: value.id, mimeType: value.mimeType, name: summary(value.name, 120) ?? fallback };
 }
 
+/** Where a price came from: the word model, or the bare host of the page it was read off. */
+function priceOrigin(value: unknown) {
+  const text = (typeof value === "string" ? value : "").trim().toLowerCase().replace(/^[a-z]+:\/\//u, "").split("/")[0];
+  if (text.length > 253) return undefined;
+  return text === "model" || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9-]{1,63})+$/u.test(text) ? text : undefined;
+}
+
 /** What a result listing needs to read as one: the words, the price and a locally cached image. */
 function sources(response: Record<string, unknown>) {
   const unique = new Map<string, OmpSource>();
@@ -79,14 +86,15 @@ function picks(value: unknown) {
   for (const item of items(value).slice(0, 8)) {
     const row = record(item), name = summary(row.name, 120), why = summary(row.why, 220);
     if (!name || !why) continue;
-    const url = ompSourceUrl(row.url), image = imageRef(row.image, "Pick image");
-    const cost = price(row.price), score = rating(row.rating), badge = summary(row.badge, 28);
+    const url = ompSourceUrl(row.url), image = imageRef(row.image, "Pick image"), icon = imageRef(row.favicon, "Site icon");
+    const cost = price(row.price), score = rating(row.rating), badge = summary(row.badge, 28), from = priceOrigin(row.priceSource);
     const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
     const pick: OmpPick = { name, why };
     if (url) pick.url = url;
     if (image) pick.image = image;
+    if (icon) pick.favicon = icon;
     if (badge) pick.badge = badge;
-    if (cost !== undefined) { pick.price = cost; if (currency) pick.currency = currency; }
+    if (cost !== undefined) { pick.price = cost; if (currency) pick.currency = currency; if (from) pick.priceSource = from; }
     // The card reads “4.6 of 5”, so a score above that scale is not one.
     if (score !== undefined && score <= 5) pick.rating = score;
     found.push(pick);

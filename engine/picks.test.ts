@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { OmpPick } from "../desktop/src/chat/transcript-api";
 import { applyTranscriptEvent } from "./src/chat/transcript";
+import { rememberSecret } from "./src/secret-mask";
 import { showPicksTool, type ListedPick } from "./src/harness/ryoni/picks";
-import { listingKey, webSearchTool, type ListingImages } from "./src/harness/ryoni/web";
+import { listingKey, rememberPages, webSearchTool, type ListingImages, type ListingKeys, type SiteIcons } from "./src/harness/ryoni/web";
 
 // Offline fixtures use literal public addresses, so no page or picture read needs a DNS answer.
 const png = new Uint8Array(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(64, 1)]));
@@ -16,13 +17,23 @@ const shopPage = `<html><head>
 /** A page with a price and no picture at all. */
 const plainPage = '<html><head><meta property="og:price:amount" content="1200">'
   + '<meta property="og:price:currency" content="jpy"></head><body></body></html>';
+/** A page with a site icon and no listing picture at all. */
+const iconPage = '<html><head><link rel="icon" type="image/png" href="/i.png">'
+  + '<meta property="og:site_name" content="Keychron"></head><body></body></html>';
 const searchResults = `<div class="result results_links results_links_deep web-result ">
   <h2 class="result__title"><a class="result__a" href="https://93.184.216.34/board">Keychron C2 Pro</a></h2>
+</div>`;
+const twoResults = `<div class="result results_links results_links_deep web-result ">
+  <h2 class="result__title"><a class="result__a" href="https://93.184.216.40/icon">Keychron C2 Pro</a></h2>
+</div>
+<div class="result results_links results_links_deep web-result ">
+  <h2 class="result__title"><a class="result__a" href="https://93.184.216.41/page">Another board</a></h2>
 </div>`;
 
 const shop = async (url: URL) => url.pathname.endsWith(".png")
   ? new Response(png, { headers: { "content-type": "image/png" } })
-  : url.pathname === "/plain" ? html(plainPage) : html(shopPage);
+  : url.pathname === "/plain" ? html(plainPage)
+    : url.pathname === "/icon" || url.pathname === "/page" ? html(iconPage) : html(shopPage);
 
 type Tool = ReturnType<typeof showPicksTool>;
 type ToolRun = { content: { type: string; text?: string }[]; details?: Record<string, unknown> };
@@ -33,6 +44,15 @@ const shown = (value: ToolRun) => JSON.parse(JSON.stringify(value.details ?? {})
 const pick = (rest: Record<string, unknown> = {}) => ({ name: "Keychron C2 Pro",
   url: "https://93.184.216.34/board", why: "Hot swappable and wireless under the budget.", ...rest });
 
+/** The pages this run pretends web_search handed the model. show_picks reads no other address. */
+function listed(...urls: string[]): ListingKeys {
+  const keys: ListingKeys = new Set();
+  rememberPages(keys, urls);
+  return keys;
+}
+const boards = () => listed("https://93.184.216.34/board", "https://93.184.216.35/board",
+  "https://93.184.216.36/plain", "https://93.184.216.37/plain", "https://93.184.216.36/board");
+
 /** Replace fetch for one test. Nothing here reaches the network. */
 function serve(t: TestContext, route: (url: string) => Response) {
   const real = globalThis.fetch;
@@ -41,37 +61,64 @@ function serve(t: TestContext, route: (url: string) => Response) {
     route(String(input instanceof Request ? input.url : input))) as unknown as typeof fetch;
 }
 
+const reply = (n: number, title: string) => `Showing ${n} picks for “${title}”. Each card already shows its name, price and reason, so write two or three sentences that compare them. Do not list the picks again and do not repeat their prices.`;
+
+test("the tool copy says what the user will actually see", async () => {
+  // Cards only appear for listings with a picture or a price, so the description must not promise them always.
+  assert.match(webSearchTool().description, /lists the sources under the search step/u);
+  assert.doesNotMatch(webSearchTool().description, /shows the results to the user as cards/u);
+  assert.match(showPicksTool().description, /instead of listing them again/u);
+  const shape = showPicksTool().parameters as unknown as { properties: { items: { items: { properties: { url: { description: string } } } } } };
+  assert.match(shape.properties.items.items.properties.url.description, /exactly as web_search returned it/u,
+    "the gate is useless if the model writes its own link");
+});
+
 test("a pick keeps its price, rating, badge and the picture its page gave", async () => {
   const result = await run({ title: "  Mechanical\nkeyboards under $100 ", items: [
     pick({ price: "74.504", currency: "usd", rating: 4.44, badge: "  Best value " }),
     pick({ name: "Royal Kludge RK84", url: "https://93.184.216.35/board", price: 0, currency: "USDD", rating: 6 }),
-  ] }, showPicksTool(shop));
+  ] }, showPicksTool(shop, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board")));
   assert.equal(shown(result).title, "Mechanical keyboards under $100");
-  assert.equal(body(result), "Showing 2 picks for “Mechanical keyboards under $100”. "
-    + "Write a short answer that compares them; do not repeat every price.");
+  assert.equal(body(result), reply(2, "Mechanical keyboards under $100"));
   const [first, second] = shown(result).picks;
-  const { image, ...facts } = first;
+  const { image, priceSource, ...facts } = first;
   assert.deepEqual(facts, { name: "Keychron C2 Pro", url: "https://93.184.216.34/board",
     why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", rating: 4.4, badge: "Best value" });
+  assert.equal(priceSource, "93.184.216.34");
   assert.match(image!.id, /^[a-f0-9]{64}$/u);
   assert.equal(image!.mimeType, "image/png");
   assert.equal(image!.name, "Pick image for 93.184.216.34");
   assert.deepEqual({ ...second, image: undefined }, { name: "Royal Kludge RK84", url: "https://93.184.216.35/board",
-    why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", image: undefined },
+    why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", priceSource: "93.184.216.35", image: undefined },
     "a price of zero, a four letter currency and a rating above five are dropped, and the page’s own price fills the gap");
 });
 
 test("a pick with no price takes the one its page lists", async () => {
+  const pages = listed("https://93.184.216.36/plain", "https://93.184.216.37/plain");
   const result = await run({ title: "Ramen in Shinjuku", items: [
     pick({ name: "Fuunji", url: "https://93.184.216.36/plain" }), pick({ name: "Nagi", url: "https://93.184.216.37/plain" }),
-  ] }, showPicksTool(shop));
+  ] }, showPicksTool(shop, new Map(), pages));
   assert.deepEqual(shown(result).picks.map(row => [row.price, row.currency, row.image]),
     [[1200, "JPY", undefined], [1200, "JPY", undefined]], "no picture and still a card");
   const given = await run({ title: "Ramen in Shinjuku", items: [
     pick({ name: "Fuunji", url: "https://93.184.216.36/plain", price: 950, currency: "JPY" }),
     pick({ name: "Nagi", url: "https://93.184.216.37/plain" }),
-  ] }, showPicksTool(shop));
-  assert.equal(shown(given).picks[0].price, 950, "a price the model gave is not overwritten by the page");
+  ] }, showPicksTool(shop, new Map(), pages));
+  assert.equal(shown(given).picks[0].price, 1200, "the price on the page wins over the one the model remembered");
+});
+
+test("a price on the card says where it came from", async () => {
+  const reads: string[] = [];
+  const request = async (url: URL) => { reads.push(url.href); return shop(url); };
+  const result = await run({ title: "Boards", items: [
+    pick({ price: 950, currency: "usd" }),                                    // page has 74.50 USD
+    pick({ name: "Fuunji", url: "https://93.184.216.36/plain" }),              // page only
+    pick({ name: "Zoom", url: "https://93.184.216.77/board", price: 39 }),      // never read
+    pick({ name: "No price", url: "https://93.184.216.78/plain" }),            // none anywhere
+  ] }, showPicksTool(request, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.36/plain")));
+  assert.deepEqual(shown(result).picks.map(row => [row.price, row.currency, row.priceSource]), [
+    [74.5, "USD", "93.184.216.34"], [1200, "JPY", "93.184.216.36"], [39, undefined, "model"], [undefined, undefined, undefined],
+  ], "a page price carries its host and a model-only price says it was not checked");
 });
 
 test("every pick gets its own three second budget, and one slow page does not fail the rest", async t => {
@@ -80,12 +127,13 @@ test("every pick gets its own three second budget, and one slow page does not fa
     budgets.push(ms);
     return AbortSignal.abort(new DOMException("Timed out", "TimeoutError"));
   });
-  const result = await run({ title: "Boards", items: [pick(), pick({ url: "https://93.184.216.35/board" })] }, showPicksTool(shop));
+  const result = await run({ title: "Boards", items: [pick(), pick({ url: "https://93.184.216.35/board" })] },
+    showPicksTool(shop, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board")));
   assert.deepEqual(budgets, [3_000, 3_000], "one budget per pick");
   assert.equal(timeout.mock.callCount(), 2);
   assert.deepEqual(shown(result).picks.map(row => [row.image, row.price]), [[undefined, undefined], [undefined, undefined]],
     "a page that runs out of time leaves its card standing");
-  assert.equal(body(result), "Showing 2 picks for “Boards”. Write a short answer that compares them; do not repeat every price.");
+  assert.equal(body(result), reply(2, "Boards"));
 });
 
 test("the picks are read at the same time", async () => {
@@ -98,52 +146,115 @@ test("the picks are read at the same time", async () => {
     return shop(url);
   };
   const result = await run({ title: "Three boards", items: [pick(),
-    pick({ url: "https://93.184.216.35/board" }), pick({ url: "https://93.184.216.36/board" })] }, showPicksTool(slow));
+    pick({ url: "https://93.184.216.35/board" }), pick({ url: "https://93.184.216.36/board" })] },
+    showPicksTool(slow, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/board")));
   assert.equal(shown(result).picks.length, 3);
   assert.equal(peak, 3, "all three pages are open at once");
 });
 
+test("a pick whose page the search never named is drawn with no request at all", async () => {
+  const reads: string[] = [];
+  const request = async (url: URL) => { reads.push(url.href); return shop(url); };
+  const result = await run({ title: "Boards", items: [
+    pick({ price: 61, currency: "usd", rating: 4.3, badge: "Best value" }),
+    pick({ name: "Royal Kludge RK84", url: "https://93.184.216.99/board", price: 39, why: "Cheap and hot swappable." }),
+  ] }, showPicksTool(request, new Map(), listed()));
+  assert.equal(reads.length, 0, `no page and no picture is fetched for a link the search never handed out, got ${reads.join(" ")}`);
+  assert.deepEqual(shown(result).picks.map(row => [row.name, row.url, row.price, row.currency, row.rating, row.badge, row.image]),
+    [["Keychron C2 Pro", "https://93.184.216.34/board", 61, "USD", 4.3, "Best value", undefined],
+      ["Royal Kludge RK84", "https://93.184.216.99/board", 39, undefined, undefined, undefined, undefined]],
+    "the card is built from the model's own fields, picture and all");
+});
+
+test("a pick link holding a credential is dropped and never fetched", async () => {
+  rememberSecret("hunter2isharedvalue");
+  for (const url of ["https://93.184.216.34/board?token=sk-abcdefghijkl",
+    "https://93.184.216.34/board?next=https://evil.example/p?password=secret12345678",
+    "https://93.184.216.34/board?ref=hunter2isharedvalue"]) {
+    const reads: string[] = [];
+    const request = async (href: URL) => { reads.push(href.href); return shop(href); };
+    const result = await run({ title: "Boards", items: [pick({ url }),
+      pick({ name: "RK84", url: "https://93.184.216.35/board" }), pick({ name: "Zoom", url: "https://93.184.216.36/plain" })] },
+      showPicksTool(request, new Map(), listed(url, "https://93.184.216.35/board", "https://93.184.216.36/plain")));
+    assert.deepEqual(shown(result).picks.map(row => row.url), ["https://93.184.216.35/board", "https://93.184.216.36/plain"], url);
+    assert.deepEqual(reads.filter(at => at.includes("93.184.216.34")), [], `${url} is never fetched`);
+  }
+});
+
+test("a query string or a fragment never reaches the request function", async () => {
+  const reads: string[] = [];
+  const request = async (url: URL) => { reads.push(url.href); return shop(url); };
+  const result = await run({ title: "Boards", items: [pick({ url: "https://93.184.216.34/board?utm_source=newsletter" }),
+    pick({ name: "RK84", url: "https://93.184.216.35/board#reviews" })] },
+    showPicksTool(request, new Map(), listed("https://93.184.216.34/board?utm_source=newsletter", "https://93.184.216.35/board")));
+  assert.equal(shown(result).picks.length, 2);
+  assert.ok(reads.length, "a searched page is still read for its picture");
+  for (const at of reads) assert.ok(!at.includes("?") && !at.includes("#"), `a query or fragment reached the request: ${at}`);
+});
+
 test("a pick only points at a public http or https page", async () => {
+  const pages = boards();
   for (const url of ["http://127.0.0.1/board", "http://10.0.0.5/", "http://169.254.169.254/latest", "http://nas.local/b",
     "http://printer.internal/", "file:///etc/passwd", "gopher://93.184.216.34/", "data:text/html,x",
     "https://user:pass@93.184.216.34/board", "93.184.216.34/board", "", "https://"]) {
-    await assert.rejects(run({ title: "Boards", items: [pick({ url }), pick({ url })] }, showPicksTool(shop)),
+    await assert.rejects(run({ title: "Boards", items: [pick({ url }), pick({ url })] }, showPicksTool(shop, new Map(), pages)),
       /public http or https link/u, url);
   }
   const mixed = await run({ title: "Boards", items: [pick(), pick({ url: "http://10.0.0.5/x" }),
-    pick({ url: "http://93.184.216.35/board" })] }, showPicksTool(shop));
+    pick({ url: "http://93.184.216.35/board" })] }, showPicksTool(shop, new Map(), pages));
   assert.deepEqual(shown(mixed).picks.map(row => row.url), ["https://93.184.216.34/board", "http://93.184.216.35/board"],
     "a private address drops that pick, and a plain http page is still allowed");
 });
 
 test("the list needs a title and two complete picks, and stops at eight", async () => {
-  await assert.rejects(run({ items: [pick(), pick()] }, showPicksTool(shop)), /short title/u);
-  await assert.rejects(run({ title: "Boards", items: [pick()] }, showPicksTool(shop)), /2 to 8 picks/u);
+  const pages = boards();
+  await assert.rejects(run({ items: [pick(), pick()] }, showPicksTool(shop, new Map(), pages)), /short title/u);
+  await assert.rejects(run({ title: "Boards", items: [pick()] }, showPicksTool(shop, new Map(), pages)), /2 to 8 picks/u);
   await assert.rejects(run({ title: "Boards", items: [pick(), { name: "No reason", url: "https://93.184.216.35/b" },
-    pick({ why: "The password: hunter2 board" }), pick({ name: "   " })] }, showPicksTool(shop)),
+    pick({ why: "The password: hunter2 board" }), pick({ name: "   " })] }, showPicksTool(shop, new Map(), pages)),
     /2 to 8 picks/u, "a pick with no reason, one whose reason holds a credential and one with no name are all refused");
   const many = Array.from({ length: 12 }, (_, index) => pick({ name: `Board ${index}`, url: `https://93.184.216.3${index % 6}/b${index}` }));
-  assert.equal(shown(await run({ title: "Boards", items: many }, showPicksTool(shop))).picks.length, 8, "the cap holds");
+  assert.equal(shown(await run({ title: "Boards", items: many }, showPicksTool(shop, new Map(), pages))).picks.length, 8, "the cap holds");
 });
 
 test("a pick reuses the picture an earlier search in this session already fetched", async t => {
-  const seen: ListingImages = new Map();
+  const seen: ListingImages = new Map(), pages: ListingKeys = new Set();
   const reads: string[] = [];
   const request = async (url: URL) => { reads.push(url.href); return shop(url); };
   serve(t, address => address.startsWith("https://html.duckduckgo.com") ? html(searchResults) : new Response("no", { status: 404 }));
-  await run({ query: "mechanical keyboards" }, webSearchTool(request, seen));
+  await run({ query: "mechanical keyboards" }, webSearchTool(request, seen, pages));
   assert.deepEqual([...seen.keys()], [listingKey("https://93.184.216.34/board")], "the search remembered the picture");
+  assert.deepEqual([...pages], [listingKey("https://93.184.216.34/board")], "and remembered the page it handed out");
   assert.equal(listingKey("https://93.184.216.34/board#reviews"), listingKey("https://93.184.216.34/board/"),
     "a fragment or a trailing slash is the same page");
   reads.length = 0;
   const result = await run({ title: "Boards", items: [pick({ url: "https://93.184.216.34/board#reviews" }),
-    pick({ url: "https://93.184.216.35/board" })] }, showPicksTool(request, seen));
-  const [reused, fetched] = shown(result).picks;
+    pick({ url: "https://93.184.216.99/board" })] }, showPicksTool(request, seen, pages));
+  const [reused, quiet] = shown(result).picks;
   assert.deepEqual(reads.filter(url => url.includes("93.184.216.34")), [], "a page the search read is not read again");
   assert.equal(reused.image?.id, seen.get(listingKey("https://93.184.216.34/board"))?.id);
-  assert.match(fetched.image!.id, /^[a-f0-9]{64}$/u);
-  assert.deepEqual(reads.filter(url => url.includes("93.184.216.35")).length, 2, "a page nobody read yet is fetched once");
-  assert.equal(seen.size, 2, "and remembered for the next pick list");
+  assert.deepEqual(reads.filter(url => url.includes("93.184.216.99")), [], "a page the search never named is left alone");
+  assert.equal(quiet.image, undefined, "and its card stands without a picture");
+  assert.equal(seen.size, 1, "only the searched page is remembered");
+});
+
+test("a pick with no picture carries the site icon the search already cached", async t => {
+  const seen: ListingImages = new Map(), pages: ListingKeys = new Set(), icons: SiteIcons = new Map();
+  const reads: string[] = [];
+  const request = async (url: URL) => { reads.push(url.href); return shop(url); };
+  serve(t, address => address.startsWith("https://html.duckduckgo.com") ? html(twoResults) : new Response("no", { status: 404 }));
+  await run({ query: "mechanical keyboards" }, webSearchTool(request, seen, pages, icons));
+  assert.deepEqual([...icons.keys()].sort(), ["93.184.216.40", "93.184.216.41"], "the search cached one icon per host");
+  reads.length = 0;
+  const result = await run({ title: "Boards", items: [
+    pick({ name: "Keychron C2 Pro", url: "https://93.184.216.40/icon" }),
+    pick({ name: "Royal Kludge RK84", url: "https://93.184.216.42/deep/page", price: 39 }),
+  ] }, showPicksTool(request, seen, pages, icons));
+  const [withIcon, otherHost] = shown(result).picks;
+  assert.equal(withIcon.image, undefined, "a page with no og:image leaves the card without a picture");
+  assert.equal(withIcon.favicon?.id, icons.get("93.184.216.40")?.id, "but it keeps the icon of its site");
+  assert.equal(otherHost.favicon, undefined, "a host nobody cached an icon for has no mark to show");
+  assert.equal(otherHost.price, 39, "and its card still stands on the model's own fields");
 });
 
 test("the transcript keeps what a pick card needs, up to eight picks", () => {
@@ -174,4 +285,17 @@ test("the transcript keeps what a pick card needs, up to eight picks", () => {
   const live = detail.streamActivity!.find(row => row.id === "call_live|fc_live")!;
   assert.equal(live.summary, "Ramen in Shinjuku", "the title is known before the pictures are");
   assert.equal(live.picks, undefined, "the cards wait for the result");
+  applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_src|fc_src", toolName: "show_picks",
+    result: { content: [], details: { title: "Boards", picks: [
+      { name: "A", why: "Reason", url: "https://93.184.216.34/a", price: 61, priceSource: "model",
+        favicon: { id: "b".repeat(64), mimeType: "image/png", name: "Site icon" } },
+      { name: "B", why: "Reason", url: "https://93.184.216.34/b", price: 61, priceSource: "https://evil.example/x?y=1",
+        favicon: { id: "not-a-ref", mimeType: "image/svg+xml", name: "bad" } },
+      { name: "C", why: "Reason", url: "https://93.184.216.34/c", price: 61, priceSource: "has spaces and words" },
+    ] } } });
+  assert.deepEqual(detail.streamActivity!.find(row => row.id === "call_src|fc_src")!.picks!.map(row => row.priceSource),
+    ["model", "evil.example", undefined], "a card carries only the word model or a bare host");
+  const marks = detail.streamActivity!.find(row => row.id === "call_src|fc_src")!.picks!;
+  assert.deepEqual(marks[0].favicon, { id: "b".repeat(64), mimeType: "image/png", name: "Site icon" });
+  assert.equal(marks[1].favicon, undefined, "a reference that is not a cached chat image is dropped");
 });

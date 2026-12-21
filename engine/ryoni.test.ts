@@ -236,6 +236,19 @@ test("Ryoni streams from a local model, honours approvals and resumes without a 
   } finally { await restricted.close(); }
 });
 
+test("a search-only bot gets the search but not the tool that fetches a pick page", { timeout: 30_000 }, async t => {
+  const { requests, model } = await localModel(t, ["answer", "answer"]);
+  const adapter = harnessAdapter("ryoni");
+  for (const builtins of ["all", "web"] as const) {
+    const client = await openChatClient(adapter, { chat: { id: `chat-${builtins}`, path: join(root, `${builtins}.jsonl`), cwd: root },
+      model, instructions: "Answer only.", builtins, models: () => [model], remember() {} });
+    try { await client.prompt("Hello."); } finally { await client.close(); }
+  }
+  const names = (n: number) => requests[n].tools!.map(tool => tool.function.name);
+  assert.ok(names(0).includes("web_search") && names(0).includes("show_picks"), "the full tools offer the pick cards");
+  assert.ok(names(1).includes("web_search") && !names(1).includes("show_picks"), "search alone offers only the search");
+});
+
 test("Ryoni shows plans and questions and delivers host tool results to the model", { timeout: 30_000 }, async t => {
   const tasks = [{ content: "Choose a colour", status: "in_progress" }];
   const { model, requests } = await localModel(t, [
