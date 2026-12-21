@@ -14,6 +14,35 @@ import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
 import { applyTranscriptEvent, nativeTranscript } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
 
+test("a command that ran reports its exit code instead of a red failure", () => {
+  const turn: { streamActivity: OmpActivity[] } = { streamActivity: [] };
+  const ran = (id: string, command: string, exit: number) => {
+    applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "bash", toolCallId: id, args: { command } });
+    applyTranscriptEvent(turn, { type: "tool_execution_end", toolName: "bash", toolCallId: id, isError: exit !== 0,
+      args: { command }, result: { content: [{ type: "text", text: exit ? `Command exited with code ${exit}` : "ok" }], details: { exitCode: exit } } });
+  };
+  ran("grep", "grep -rl orpheus ~/.config/ryoku", 1);
+  ran("list", "ls ~/.local/state/ryoku/subshells", 2);
+  // A tool that never ran has no exit code to report, and stays red with its reason.
+  applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "bash", toolCallId: "missing", args: { command: "ryoku-shell bar list --json" } });
+  applyTranscriptEvent(turn, { type: "tool_execution_end", toolName: "bash", toolCallId: "missing", isError: true,
+    args: { command: "ryoku-shell bar list --json" }, result: { content: [{ type: "text", text: "command not found" }] } });
+  const rows = turn.streamActivity;
+  assert.deepEqual(rows.map(row => [row.summary, row.state, row.exit]), [
+    ["grep -rl orpheus ~/.config/ryoku", "complete", 1], ["ls ~/.local/state/ryoku/subshells", "complete", 2],
+    ["ryoku-shell bar list --json", "error", undefined],
+  ]);
+  assert.equal(rows[0].error, undefined, "a command that found nothing has no failure line");
+  assert.match(rows[2].error ?? "", /command not found/);
+  // A long command keeps its beginning, and the row is the verb plus the command.
+  const long = `grep -rn "${"needle ".repeat(40)}" ~/.config/ryoku`;
+  applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "bash", toolCallId: "long", args: { command: long } });
+  applyTranscriptEvent(turn, { type: "tool_execution_end", toolName: "bash", toolCallId: "long", args: { command: long },
+    result: { content: [{ type: "text", text: "1 hit" }], details: { exitCode: 0 } } });
+  const kept = turn.streamActivity.at(-1)!.summary!;
+  assert.ok(kept.startsWith("grep -rn \"needle") && kept.length <= 400, `kept ${kept.length} chars`);
+});
+
 test("conversation titles keep the first question intact and truncate gracefully", () => {
   assert.equal(titleFromPrompt("Which heading do I prefer for my weekly report? Give just the heading."), "Which heading do I prefer for my weekly report?");
   assert.equal(titleFromPrompt("Review Menu.tsx and preserve focus on Escape.\nThen check the shortcut."), "Review Menu.tsx and preserve focus on Escape.");

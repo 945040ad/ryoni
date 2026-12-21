@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, toolPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -164,6 +164,19 @@ test("a running step reads in the present tense and a finished one in the past",
   assert.equal(actionPhrase("click", false), "clicked");
   assert.equal(actionPhrase("reload", false), "reloaded");
   assert.equal(actionPhrase("src/app.tsx", false), "");
+});
+
+// m5: "Ran a comma..." cut the command, which is the half the owner reads for.
+test("a command row is the verb plus the command, and a run exit code is not a failure", () => {
+  assert.equal(commandPhrase(false, "ryoku-shell bar list --json"), "Ran");
+  assert.equal(commandPhrase(true, "ryoku-shell bar list --json"), "Running");
+  assert.equal(commandPhrase(false), "Ran a command", "with no command to show the words stay whole");
+  assert.equal(commandExit("bash", "complete", 1), "exit 1");
+  assert.equal(commandExit("bash", "complete", 137), "exit 137");
+  assert.equal(commandExit("bash", "complete", 0), "", "a clean run needs no note");
+  assert.equal(commandExit("bash", "error", undefined), "", "a tool that could not run is shown as failed");
+  assert.equal(commandExit("bash", "cancelled", 2), "", "an interrupted command says interrupted");
+  assert.equal(commandExit("read", "complete", 1), "", "only a command has an exit code");
 });
 
 test("the reply that ends a turn which wrote files is the one that opens the folder", () => {

@@ -246,7 +246,7 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     const file = input.path ?? input.file_path;
     if (typeof file === "string" && file.trim() && file.length <= 4096 && !/[\p{Cc}\p{Cf}]/u.test(file)) activity.resultFile = file;
   }
-  if (name === "bash") activity.summary = summary(input.command);
+  if (name === "bash") activity.summary = summary(input.command, 400);
   if (name === "read" || name === "edit" || name === "write") activity.summary = summary(input.path ?? input.file_path);
   if (name === "grep" || name === "find") activity.summary = summary(input.pattern ?? input.query);
   if (name === "ryoni_bots" || name === "ryoni_automations") activity.summary = summary([input.action, input.name ?? input.title ?? input.botId].filter(value => typeof value === "string").join(" "));
@@ -314,6 +314,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
+    exit: value.exit ?? current.exit,
     picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile, gallery: value.gallery ?? current.gallery,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
@@ -323,14 +324,24 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   return next;
 }
 
+/** The exit code a shell tool reported, from either shape Ryoni keeps it in. */
+function exitCode(result: Record<string, unknown>) {
+  const code = record(result.details).exitCode ?? record(result.structuredContent).exit_code;
+  return typeof code === "number" && Number.isInteger(code) ? code : undefined;
+}
+
 function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const id = toolId(frame.toolCallId), name = identifier(frame.toolName);
   if (!id || !name) return undefined;
   const complete = frame.type === "tool_execution_end";
   const result = record(complete ? frame.result : frame.partialResult ?? frame.update);
-  const status = complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
+  // A command that reported an exit code ran. Only a tool that could not run is a failure.
+  const exit = name === "bash" && complete ? exitCode(result) : undefined;
+  const status = exit !== undefined && exit !== 0 ? "complete"
+    : complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
   const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined,
     status === "error" ? failureReason(result) : undefined);
+  if (exit !== undefined) activity.exit = exit;
   if (frame.type === "tool_execution_start") activity.startedAt = Date.now();
   activity.visual ??= prior.find(row => row.id === id)?.visual;
   activity.images = toolImages(result.content, activity.visual, true);

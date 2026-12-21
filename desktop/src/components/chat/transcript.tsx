@@ -16,7 +16,7 @@ import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, linksOwnAnswer } from "../../lib/answer-sources";
-import { actionPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -53,7 +53,7 @@ function name(row: OmpActivity) {
   if (row.kind === "subagent") return agentLabel(row.name);
   if (stepAction(row, live)) return surfaces.get(row.name)
     ?? (row.visual === "computer" ? "Desktop" : row.visual === "machine" ? "Ryoport" : row.name === "ryoni_browser" ? "Visual browser" : "Browser");
-  if (row.name === "bash" && row.children?.length) return live ? "Running commands" : "Ran commands";
+  if (row.name === "bash") return row.children?.length ? (live ? "Running commands" : "Ran commands") : commandPhrase(live, row.summary);
   return toolPhrase(row.name, row.visual, live);
 }
 
@@ -283,12 +283,14 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const cards = row.name === "web_search" ? listingSources(row.sources) : [];
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
+  const exit = commandExit(row.name, row.state, row.exit);
   const expanded = !!(count || row.error || row.children?.length || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
     {step && <span className="omp-activity-summary" title={step}>{step}</span>}
+    {exit && <small className="omp-activity-exit">{exit}</small>}
     {row.error && <span className="omp-activity-reason" title={row.error}>{row.error}</span>}
     {!!count && row.name === "web_search" && <span className="omp-source-marks" aria-hidden="true">
       {row.sources!.slice(0, 3).map(source => <SourceMark key={source.url} image={source.favicon} letter={sourceLetter(source.url)} />)}

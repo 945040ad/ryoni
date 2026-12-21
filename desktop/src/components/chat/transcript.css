@@ -20,9 +20,11 @@
 .omp-activity-line::-webkit-details-marker { display: none; }
 summary.omp-activity-line { cursor: pointer; }
 summary.omp-activity-line:is(:hover, :focus-visible) { background: var(--hover); }
-.omp-activity-line strong { flex: 0 1 auto; min-width: 0; color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.omp-activity-line strong { flex: none; min-width: 0; color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .omp-activity-line > svg { flex: none; }
 .omp-activity-summary { min-width: 0; max-width: min(65%, 54ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A command that ran reports its code here, muted, instead of a red failure. */
+.omp-activity-exit { flex: none; color: var(--subtle); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A failed step says why in one muted line, so a red row is not a mystery. */
 .omp-activity-reason { min-width: 0; max-width: min(45%, 40ch); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .omp-activity-target { min-width: 0; max-width: min(40%, 34ch); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

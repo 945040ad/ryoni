@@ -57,6 +57,11 @@ function interactiveTools(events: HarnessEvents): ToolDefinition[] {
   }];
 }
 
+const exitOf = (result: { structuredContent?: unknown }) => {
+  const code = record(result.structuredContent).exit_code;
+  return typeof code === "number" && Number.isInteger(code) ? code : undefined;
+};
+
 const textOf = (message: AssistantMessage) => message.content.filter(part => part.type === "text").map(part => part.text).join("\n");
 /** Steps and pasted code, and no file written: what a weak route returns for a build ask. */
 const proseOnly = (replies: AssistantMessage[]) => {
@@ -222,8 +227,11 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const changes = await after?.(context, signal);
     const content = changes?.content ?? context.result.content;
     const details = changes?.details ?? context.result.details;
+    // Replacing content drops structured content, and a command's exit code lives there. The row needs
+    // it to tell a command that ran and found nothing from a tool that could not run at all.
+    const code = context.toolCall.name === "bash" ? exitOf(context.result) : undefined;
     // SDK edit metadata can contain surrounding lines that the text response never shows.
-    return { ...changes, details: details === undefined ? undefined : parseMasked(JSON.stringify(details)),
+    return { ...changes, details: parseMasked(JSON.stringify({ ...(details ?? {}), ...(code === undefined ? {} : { exitCode: code }) })),
       content: content.map(part => part.type === "text" ? { ...part, text: limitToolText(maskSecrets(part.text), model.contextWindow) } : part) };
   };
 

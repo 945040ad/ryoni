@@ -94,6 +94,8 @@ export interface OmpActivity {
   summary?: string;
   /** One line of the tool's own failure text, kept so a red row says why. */
   error?: string;
+  /** Exit code a command reported. Set means it ran, so a non-zero one is not a failed tool. */
+  exit?: number;
   provider?: string;
   startedAt?: number;
   endedAt?: number;

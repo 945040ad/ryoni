@@ -1,3 +1,5 @@
+import type { OmpActivityState } from "../chat/transcript-api";
+
 type Phrase = [live: string, done: string];
 
 const tools: Record<string, Phrase> = {
@@ -57,6 +59,19 @@ export function actionPhrase(summary: string | undefined, live: boolean) {
   const known = word && actionWord.test(word) && Object.hasOwn(actions, word.toLowerCase()) ? actions[word.toLowerCase()] : undefined;
   const host = actionHost(summary);
   return known ? `${known[live ? 0 : 1]}${host ? ` ${host}` : ""}` : "";
+}
+
+/**
+ * The verb of a command row. The command itself sits next to it, so "a command" only gets in the
+ * way of the part that matters when the row runs out of room.
+ */
+export function commandPhrase(live: boolean, command?: string) {
+  return command ? (live ? "Running" : "Ran") : toolPhrase("bash", undefined, live);
+}
+
+/** A command that ran and gave an exit code says so quietly; red is only for a tool that could not run. */
+export function commandExit(name: string, state: OmpActivityState, exit?: number) {
+  return name === "bash" && exit !== undefined && exit !== 0 && state !== "running" && state !== "cancelled" ? `exit ${exit}` : "";
 }
 
 /** What a tool is doing, in words. `live` keeps the present tense a running step reads in. */
