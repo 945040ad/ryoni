@@ -27,10 +27,13 @@ export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
 export type OniSetup = "install" | "update" | "start" | "remove";
 export type OniAction = "exclusions" | "include" | "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
-  "browser-install" | "browser-remove" | "browser-open" | "system-remove";
+  "browser-install" | "browser-remove" | "browser-open" | "browser-check" | "system-remove";
 // left: the system browsers that still hold the Ryoku policy, from the read after
 // the privileged verb, so a row can offer the one action that finishes it.
-export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; needsUpdate?: boolean };
+// foreign: a policy file that holds a Ryoku entry Ryoku never wrote. It is left as it
+// is, so the page says who can remove it and offers no button that prompts.
+export type OniStray = { id: string; path: string };
+export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; foreign?: OniStray[]; needsUpdate?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -72,8 +75,94 @@ const systemBrowsers: Record<string, string> = { firefox: "Firefox", zen: "Zen" 
 // survive, so with two browsers left the person heard about one of them.
 const oniLines = (stderr: string) => [...new Set(stderr.trim().split("\n")
   .map(line => line.trim()).filter(line => /ryoku browser remove [a-z-]+/.test(line)))].join(" ").slice(0, 600);
+// Ryoku's own answer for one system browser. A status read is the person's command,
+// so it never opens an administrator prompt.
+const oniSystemRead = (id: string) => new Promise<Record<string, unknown> | undefined>(resolve =>
+  execFile("ryoku", ["browser", "status", id], { timeout: 10_000 }, (error, stdout) => {
+    if (error) return resolve(undefined);
+    try { resolve(JSON.parse(stdout)); } catch { resolve(undefined); }
+  }));
+const oniStray = (answer: Record<string, unknown> | undefined) =>
+  answer && typeof answer.foreign === "string" && answer.foreign ? String(answer.foreign) : "";
 const oniLeftovers = (stderr: string) => [...new Set([...stderr.matchAll(/ryoku browser remove ([a-z-]+)/g)]
   .map(match => match[1]).filter(id => id in systemBrowsers))];
+
+// The controls a browser row really shows, in the order the page shows them. Both the
+// buttons and the sentence under them are picked from this one answer, so a notice
+// cannot point at a step the owner cannot press.
+const oniControls = ["Check again", "Disconnect", "Connect", "Install", "Open"];
+
+export function oniBrowserControls(row?: OniBrowser): string[] {
+  if (!row || row.reason) return [];
+  // A row nobody could read is not an invitation to install: the one thing that
+  // finishes it is another read, and that read is the person's own command.
+  if (row.unknown === true) return ["Check again"];
+  const connect = !row.registered || (!row.installed && !!row.automatic);
+  const manual = row.registered && !row.connected && !row.installed && !row.automatic;
+  return [
+    ...(row.registered && !connect ? ["Disconnect"] : []),
+    ...(connect ? ["Connect"] : []),
+    ...(manual ? ["Open"] : []),
+  ];
+}
+
+// The helper ends its browser lines with the terminal verb. Where the row shows the
+// control that runs it, saying both is the step twice.
+export const oniNoCommand = (line: string) => line
+  .replace(/\s*Run `?ryoku browser remove [a-z-]+`? to take it back\./gi, "")
+  .replace(/,?\s*or run `?ryoku browser remove [a-z-]+`?\./gi, ".")
+  .replace(/\.\.+/g, ".");
+
+// The sentence a browser verb ends with, picked from the controls the row really
+// shows. A step the owner cannot press on this page is not a next step.
+function oniBrowserNotice(verb: "install" | "remove", row: OniBrowser | undefined, name: string, plain: string): string {
+  const shown = oniBrowserControls(row);
+  if (shown.includes("Check again"))
+    return `${name} was not read, so it may still hold the Ryoku extension. Press Check again to read it again.`;
+  const line = plain;
+  // The helper's own words say what really failed, as long as they point at a control
+  // this row has.
+  if (line && oniNamedControls(line).every(control => shown.includes(control))) return line;
+  if (!row) return `${name} was not answered. Restart Ryoni and try again.`;
+  if (verb === "install")
+    return shown.includes("Connect")
+      ? `${name} still lacks the Ryoku extension. Press Connect again and allow the administrator prompt.`
+      : `${name} still lacks the Ryoku extension.`;
+  if (shown.includes("Disconnect"))
+    return row.automatic
+      ? `${name} is still connected to Oni. Finish the administrator prompt, then press Disconnect again.`
+      : `Open ${name} and remove the Ryoku extension, or press Disconnect again.`;
+  return row.installed ? `${name} still holds the Ryoku extension that Ryoku's system setup added.`
+    : `${name} is not connected to Oni any more.`;
+}
+
+// The controls a sentence points at. The guard test and the notice chooser both use
+// this, so they read the same words the same way.
+export function oniNamedControls(line: string) {
+  return oniControls.filter(name => new RegExp(`\bpress ${name}\b`, "i").test(line));
+}
+
+// One sentence per state, and only what the helper really saw. It lives beside the
+// controls it may name, so a row never tells the owner to press something the page
+// does not show.
+export function oniBrowserInstruction(row: OniBrowser) {
+  if (row.reason) return row.reason;
+  if (row.unknown === true)
+    return `${row.name} was not read, so it may still hold the Ryoku extension. Press Check again to read it again.`;
+  if (!row.registered)
+    return row.automatic ? `Install the signed Ryoku extension in ${row.name}.` : "Connect this browser to the desktop.";
+  if (row.state === "ready") return "Ready. Oni received a selection from this browser.";
+  if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
+  if (row.state === "awaiting-selection") return "Connected. Select text on a web page to check that Oni receives it.";
+  if (row.state === "palette-only") return `Palette only. Open the Ryoku menu in ${row.name} and turn on Help with selections.`;
+  if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
+  if (row.installed) return `Open or restart ${row.name} to reconnect.`;
+  // A system Firefox or Zen is registered with the host but has no add-on yet.
+  if (row.automatic) return `${row.name} is connected to Oni but has no Ryoku extension. Press Connect to add it.`;
+  if (row.signed && row.gecko)
+    return "Open the signed extension to approve installation. Sends: your selected text · site name.";
+  return row.gecko ? "Choose Load Temporary Add-on, then select this manifest." : "Enable Developer mode, then choose Load unpacked.";
+}
 
 function setup(action: OniSetup): Promise<OniReply> {
   const installer = bundled();
@@ -225,7 +314,7 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
   }
   if (action === "browser-install" || action === "browser-open" || action === "browser-remove") {
     if (typeof patch !== "string" || !browsers.includes(patch)) throw new Error("Invalid browser.");
-    const verb = action.slice("browser-".length);
+    const verb = action.slice("browser-".length) as "install" | "remove" | "open";
     const done = await integrations(false, [verb, patch], verb === "open" ? undefined : oniAdminBound);
     if (verb === "open") return done;
     // A pending admin prompt outlives the call and a refused one changes nothing,
@@ -238,16 +327,35 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
       ? !row || (!row.registered && !row.installed && !row.pending)
       : !!row && (row.installed || row.pending);
     if (finished && !row?.unknown) return { ...state, notice: done.notice };
-    const plain = (done.notice || done.error || "").trim();
-    if (row?.unknown)
-      return { ...state, noticeRole: "attention", notice: plain ||
-        `${name} may still hold the Ryoku extension. Press ${verb === "remove" ? "Disconnect" : "Connect"} again and allow the administrator prompt.` };
-    // An administrator prompt only stands behind a system policy row. A manual
-    // browser is finished in the browser, and the helper already said how.
-    if (!row?.automatic && plain) return { ...state, noticeRole: "attention", notice: plain };
-    return { ...state, noticeRole: "attention", notice: verb === "remove"
-      ? `${name} is still connected to Oni. ${row?.automatic ? "Finish the administrator prompt, then press Disconnect again." : `Open ${name} and remove the Ryoku extension, or press Disconnect again.`}`
-      : `${name} still lacks the Ryoku extension. Press Connect again and allow the administrator prompt.` };
+    return { ...state, noticeRole: "attention",
+      notice: oniBrowserNotice(verb, row, name, (done.notice || done.error || "").trim()) };
+  }
+  if (action === "browser-check") {
+    // The row nobody could read asks Ryoku again with the person's own status read,
+    // then the list is read again so the row gets the action its real state has.
+    if (typeof patch !== "string" || !(patch in systemBrowsers)) throw new Error("Invalid browser.");
+    const answer = await oniSystemRead(patch);
+    const state = await integrations(false);
+    const row = (state.browsers ?? []).find(entry => entry.id === patch);
+    const name = row?.name ?? systemBrowsers[patch];
+    if (!answer)
+      return { ...state, noticeRole: "attention", notice: oniBrowserNotice("install", row, name, "") };
+    const stray = oniStray(answer);
+    if (stray)
+      return { ...state, notice: `${name} holds a Ryoku policy in ${stray} that Ryoku did not write. Removing it needs the administrator.`,
+        left: [], foreign: [{ id: patch, path: stray }] };
+    // Ryoni read the browser itself, so the row is no longer an unread one.
+    const holds = answer.held === true || answer.installed === true;
+    if (row) {
+      row.unknown = false;
+      if (answer.installed === true) row.installed = true;
+    }
+    const shown = oniBrowserControls(row);
+    const next = holds ? (shown.includes("Disconnect") ? " Press Disconnect to take it back." : "")
+      : shown.includes("Connect") ? " Press Connect to add it." : "";
+    const said = holds ? `${name} still holds the Ryoku extension that Ryoku's system setup added.`
+      : `${name} holds no Ryoku extension.`;
+    return { ...state, notice: said + next, left: holds ? [patch] : [], foreign: [] };
   }
   if (action === "system-remove") {
     // Oni Helper is usually gone when this is asked: Ryoni itself was removed.
@@ -257,17 +365,17 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
     const name = systemBrowsers[patch];
     await new Promise<void>(resolve => execFile("ryoku", ["browser", "remove", patch], { timeout: oniAdminBound },
       () => resolve()));
-    const answer = await new Promise<Record<string, unknown> | undefined>(resolve => execFile("ryoku", ["browser", "status", patch],
-      { timeout: 10_000 }, (error, stdout) => {
-        if (error) return resolve(undefined);
-        try { resolve(JSON.parse(stdout)); } catch { resolve(undefined); }
-      }));
+    const answer = await oniSystemRead(patch);
     if (!answer) return { notice: `${name} was not answered. It may still hold the Ryoku extension. Try again, or restart Ryoni.`,
       noticeRole: "error", left: [patch] };
+    const stray = oniStray(answer);
+    if (stray)
+      return { notice: `${name} holds a Ryoku policy in ${stray} that Ryoku did not write. Removing it needs the administrator.`,
+        left: [], foreign: [{ id: patch, path: stray }] };
     return answer.held === true || answer.installed === true
       ? { notice: `${name} still holds the Ryoku extension. Allow the administrator prompt, or remove it in ${name}.`,
         noticeRole: "error", left: [patch] }
-      : { notice: `${name} no longer holds the Ryoku extension.`, left: [] };
+      : { notice: `${name} no longer holds the Ryoku extension.`, left: [], foreign: [] };
   }
   if (action === "install" || action === "start" || action === "remove") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");

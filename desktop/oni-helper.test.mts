@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniHelper, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
+import { oniBrowserControls, oniBrowserInstruction, oniHelper, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
 import { oniChoice, oniEmberRow } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -317,52 +317,100 @@ else process.exit(1);
   } finally { delete process.env.RYONI_ONI_HELPER; }
 });
 
-test("a status read that did not answer is never called clear", async () => {
+test("a status read that did not answer is read again, not installed over", async () => {
   await writeFile(helper, browserStub);
   const set = async rows => { await writeFile(join(home, "rows.json"), JSON.stringify(rows));
     await writeFile(join(home, "climessage"), ""); await writeFile(join(home, "failremove"), ""); };
-  // A system policy the read could not answer for is still Ryoku's to take back.
+  // A system policy the read could not answer for is still Ryoku's to take back, and
+  // the one control on that row is the read itself.
   await set([browserRow("zen", "Zen", { registered: false, unknown: true, automatic: true, system: true })]);
   const reply = await oniHelper("browser-remove", "zen");
-  assert.match(reply.notice ?? "", /Zen may still hold the Ryoku extension/);
-  assert.match(reply.notice ?? "", /press Disconnect again/i);
-  assert.equal(reply.noticeRole, "attention");
-  // The row keeps the unknown flag, so the list cannot read as a clean disconnect.
+  assert.match(reply.notice ?? "", /Zen was not read, so it may still hold the Ryoku extension/);
+  assert.match(reply.notice ?? "", /Press Check again/i);
+  assert.doesNotMatch(reply.notice ?? "", /Disconnect again|Connect again|ryoku browser remove/);
+  assert.deepEqual(oniBrowserControls(reply.browsers?.find(row => row.id === "zen")), ["Check again"]);
   assert.equal(reply.browsers?.find(row => row.id === "zen")?.unknown, true);
   await set([browserRow("zen", "Zen", { automatic: true, system: true })]);
   assert.doesNotMatch((await oniHelper("browser-remove", "zen")).notice ?? "", /may still hold/);
 });
 
-test("a notice names the control the row really shows", async () => {
+// The guard: the buttons a row renders and the sentence chosen for that row come from
+// the same row object, and every control the sentence names is among those buttons.
+test("no browser notice names a control its own row does not show", async () => {
   await writeFile(helper, browserStub);
-  const set = async (rows, message = "", fail = "") => { await writeFile(join(home, "rows.json"), JSON.stringify(rows));
-    await writeFile(join(home, "climessage"), message); await writeFile(join(home, "failremove"), fail); };
-  // A manual browser is finished by the person in the browser: the helper's own
-  // line says where, and no administrator prompt is promised for a row with Open.
-  await set([browserRow("librewolf", "LibreWolf", { automatic: false })],
-    "Open the signed Ryoku extension in LibreWolf to approve it.");
-  let reply = await oniHelper("browser-install", "librewolf");
-  assert.equal(reply.notice, "Open the signed Ryoku extension in LibreWolf to approve it.");
-  assert.doesNotMatch(reply.notice ?? "", /administrator prompt|Press Connect again/);
-  // A system policy row waits on the root helper, so it names Connect and the prompt.
-  await set([browserRow("firefox", "Firefox", { automatic: true, system: true })]);
-  reply = await oniHelper("browser-install", "firefox");
-  assert.match(reply.notice ?? "", /^Firefox still lacks the Ryoku extension\. Press Connect again and allow the administrator prompt\.$/);
-  // A manual row that is still there carries the CLI's own words, not a prompt.
-  await set([browserRow("librewolf", "LibreWolf", { automatic: false, installed: true })],
-    "Oni reads nothing more from this browser. Restart it to finish disconnecting.");
-  reply = await oniHelper("browser-remove", "librewolf");
-  assert.equal(reply.notice, "Oni reads nothing more from this browser. Restart it to finish disconnecting.");
-  await set([browserRow("librewolf", "LibreWolf", { automatic: false, installed: true })],
-    "LibreWolf refused the host registration. Try again.", "1");
-  reply = await oniHelper("browser-remove", "librewolf");
-  assert.equal(reply.notice, "LibreWolf refused the host registration. Try again.");
-  assert.doesNotMatch(reply.notice ?? "", /administrator/);
-  // With no sentence from the helper, a manual row still names the control it has.
-  await set([browserRow("librewolf", "LibreWolf", { automatic: false, installed: true })]);
-  reply = await oniHelper("browser-remove", "librewolf");
-  assert.match(reply.notice ?? "", /Open LibreWolf and remove the Ryoku extension/);
-  assert.doesNotMatch(reply.notice ?? "", /administrator/);
+  const kinds = {
+    manual: browserRow("librewolf", "LibreWolf", { automatic: false }),
+    system: browserRow("firefox", "Firefox", { registered: false, automatic: true, system: true }),
+    unknown: browserRow("zen", "Zen", { unknown: true, automatic: true, system: true }),
+    installed: browserRow("firefox", "Firefox", { installed: true, automatic: true, system: true }),
+    absent: browserRow("brave", "Brave", { gecko: false, family: "chromium", registered: false, automatic: false }),
+  };
+  for (const [kind, row] of Object.entries(kinds)) {
+    for (const verb of ["install", "remove"]) {
+      for (const [message, fail] of [["", ""],
+        ["Ryoku did not answer whether this browser holds the signed extension. Press Connect again and allow the administrator prompt.", "1"],
+        ["This browser is still connected to Oni. Press Disconnect again and allow the administrator prompt, or run ryoku browser remove firefox.", "1"]]) {
+        await writeFile(join(home, "rows.json"), JSON.stringify([row]));
+        await writeFile(join(home, "climessage"), message);
+        await writeFile(join(home, "failremove"), fail);
+        const reply = await oniHelper(`browser-${verb}`, row.id);
+        const shown = oniBrowserControls(reply.browsers?.find(entry => entry.id === row.id));
+        // The line under the row's name is a notice too, and it is picked from the
+        // same row object.
+        const named = oniNamedControls(reply.notice ?? "").concat(oniNamedControls(oniBrowserInstruction(row)));
+        for (const control of named)
+          assert.ok(shown.includes(control),
+            `${kind} after ${verb}: "${reply.notice}" names ${control}, the row shows ${shown.join(", ") || "nothing"}`);
+      }
+    }
+  }
+});
+
+// An unread row answers with a plain read of Ryoku's own status, which is not the
+// person's root half, and then shows the row its real action.
+test("Check again reads the browser again and tells the row what it holds", async () => {
+  await writeFile(helper, browserStub);
+  await writeFile(join(home, "rows.json"), JSON.stringify(
+    [browserRow("zen", "Zen", { unknown: true, automatic: true, system: true })]));
+  await writeFile(join(home, "climessage"), "");
+  await writeFile(join(home, "ryoku"), `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "browser status zen") console.log(process.env.CHECK_ANSWER || '{"available":true,"installed":false,"held":false}');
+else process.exit(1);
+`, { mode: 0o755 });
+  process.env.CHECK_ANSWER = "";
+  let reply = await oniHelper("browser-check", "zen");
+  let shown = oniBrowserControls(reply.browsers?.find(entry => entry.id === "zen"));
+  assert.deepEqual(shown, ["Connect"]);
+  assert.match(reply.notice ?? "", /Zen holds no Ryoku extension/);
+  for (const control of oniNamedControls(reply.notice ?? ""))
+    assert.ok(shown.includes(control), `a clear read named ${control} beside ${shown}`);
+  assert.deepEqual(reply.left, []);
+  process.env.CHECK_ANSWER = JSON.stringify({ available: true, installed: true, held: true });
+  reply = await oniHelper("browser-check", "zen");
+  assert.match(reply.notice ?? "", /Zen still holds the Ryoku extension/);
+  shown = oniBrowserControls(reply.browsers?.find(entry => entry.id === "zen"));
+  assert.deepEqual(shown, ["Disconnect"]);
+  for (const control of oniNamedControls(reply.notice ?? ""))
+    assert.ok(shown.includes(control), `a held policy named ${control} beside ${shown}`);
+  assert.deepEqual(reply.left, ["zen"]);
+  process.env.CHECK_ANSWER = JSON.stringify({ available: true, held: false, foreign: "/usr/lib/firefox/distribution/policies.json" });
+  reply = await oniHelper("browser-check", "zen");
+  assert.match(reply.notice ?? "", /Ryoku did not write/);
+  assert.match(reply.notice ?? "", /administrator/);
+  assert.deepEqual(oniNamedControls(reply.notice ?? ""), [], "a file with no button of ours names one");
+  assert.deepEqual(reply.foreign, [{ id: "zen", path: "/usr/lib/firefox/distribution/policies.json" }]);
+  assert.equal(reply.left?.length, 0);
+  // A read that does not answer again leaves the row unread and its control there.
+  await rm(join(home, "ryoku"));
+  reply = await oniHelper("browser-check", "zen");
+  assert.match(reply.notice ?? "", /was not read/i);
+  shown = oniBrowserControls(reply.browsers?.find(entry => entry.id === "zen"));
+  assert.deepEqual(shown, ["Check again"]);
+  for (const control of oniNamedControls(reply.notice ?? ""))
+    assert.ok(shown.includes(control), `an unread row named ${control} beside ${shown}`);
+  await assert.rejects(oniHelper("browser-check", "brave"));
+  await assert.rejects(oniHelper("browser-check", undefined));
 });
 
 test("toggles leave the selection alone, choices are atomic, and only preferences cross IPC", async () => {
