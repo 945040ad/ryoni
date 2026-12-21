@@ -294,8 +294,9 @@ async function nativeChat(request: HarnessChatRequest) {
     ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
   const ryoku = request.op === "omp-send" && await installed("ryoku-shell");
   // Ryoni has to know it cannot see the screen, or it describes shortcuts it has never looked at.
-  const desktopOff = ryoku && await ryokuDesktopState(ryokuDesktopEnabled()) === "off";
-  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text, { ryoku }), ryoku && ryokuSettingsContext, desktopOff && ryokuDesktopOff].filter(Boolean).join("\n\n") : undefined;
+  const desktop = ryoku ? await ryokuDesktopState(ryokuDesktopEnabled()) : undefined;
+  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked,
+    productContext(request.text, { ryoku, desktop: desktop && desktop === "on" }), ryoku && ryokuSettingsContext, desktop === "off" && ryokuDesktopOff].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);

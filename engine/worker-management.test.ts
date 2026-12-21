@@ -331,6 +331,11 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.match(standalone, /work in project chats/);
     assert.doesNotMatch(standalone, /desktop|Ryoku/);
     assert.match(productContext("What can you do in Ryoku?", { ryoku: true })!, /work in project chats[\s\S]*live desktop summary/);
+    // The desktop help names the selection shortcut. A chat that cannot use it must not be fed it.
+    const off = productContext("What can you do on my Ryoku desktop?", { ryoku: true, desktop: false })!;
+    assert.doesNotMatch(off, /Super \+ Alt \+ Space|selection assistant/, "no shortcut the chat cannot reach");
+    assert.match(off, /Do not assume desktop control is on/, "and the guard still goes with it");
+    assert.match(productContext("What can you do on my Ryoku desktop?", { ryoku: true, desktop: true })!, /Super \+ Alt \+ Space/);
     const goal = productContext("What can Ryoni do with goals?", { ryoku: true })!;
     assert.match(goal, /New goal/);
     assert.doesNotMatch(goal, /live desktop summary/);
