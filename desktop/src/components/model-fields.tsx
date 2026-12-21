@@ -78,7 +78,7 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
         <span className="bot-model-now">
           <small>Model</small>
           <strong>{displayModel || (resolved.loading ? "Checking available model…" : "Choose a model")}</strong>
-          {displayProvider && displayProvider !== "auto" && <span>{harnessNames[harness ?? "omp"]} · {providerName(displayProvider)}{displayProvider !== "pool" && resolved.model?.name && resolved.model.name !== resolved.model.id ? ` / ${resolved.model.id}` : ""}</span>}
+          {displayProvider && displayProvider !== "auto" && <span>{[...new Set([harnessNames[harness ?? "omp"], providerName(displayProvider)])].join(" · ")}{displayProvider !== "pool" && resolved.model?.name && resolved.model.name !== resolved.model.id ? ` / ${resolved.model.id}` : ""}</span>}
         </span>
         {!inline && picker}
       </div>

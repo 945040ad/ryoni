@@ -48,7 +48,12 @@
 .omp-popup > header { font-weight: 620; }
 .omp-popup > header svg, .omp-popup-search svg { color: var(--muted); flex: none; }
 .omp-popup-search input { color: var(--ink); outline: none; width: 100%; min-height: 22px; }
-.omp-popup-filters { display: flex; overflow: auto; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
+.omp-popup-filters { display: flex; overflow: auto hidden; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+/* The strip shows no scrollbar, and the edge that can still scroll fades out instead of cutting a tab short. */
+.omp-popup-filters::-webkit-scrollbar { display: none; }
+.omp-popup-filters[data-edge~="start"] { mask-image: linear-gradient(to right, transparent, #000 14px); }
+.omp-popup-filters[data-edge~="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
+.omp-popup-filters[data-edge="start end"] { mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent); }
 .omp-popup-filters button { flex: none; border: 1px solid transparent; border-radius: 5px; padding: 2px 6px; color: var(--muted); }
 .omp-popup-filters button[aria-pressed=true], .omp-popup-filters button:hover { background: var(--hover); color: var(--ink); }
 .omp-popup-filters button[aria-pressed=true] { border-color: var(--edge); }

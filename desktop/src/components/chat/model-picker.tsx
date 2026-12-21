@@ -53,6 +53,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const [changingEffort, setChangingEffort] = useState(false);
   const [changingModel, setChangingModel] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const filters = useRef<HTMLDivElement>(null);
+  const [filterEdge, setFilterEdge] = useState("");
   const resultId = useId();
   const [selectedRow, setSelectedRow] = useState<OmpModelRow>();
   const modelProvider = model?.provider, modelId = model?.id, inUse = forHarness ?? model?.harness ?? "omp";
@@ -127,6 +129,21 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     }
   }, [inSettings, resultId, rows]);
 
+  // The provider strip shows no scrollbar and no cut-off tab: only an edge that can still scroll fades out.
+  const measureFilters = useEffectEvent(() => {
+    const strip = filters.current;
+    if (!strip) return;
+    const left = strip.scrollLeft > 1, right = strip.scrollWidth - strip.scrollLeft - strip.clientWidth > 1;
+    setFilterEdge(`${left ? "start " : ""}${right ? "end" : ""}`.trim());
+  });
+  useEffect(() => {
+    if (!open) return;
+    measureFilters();
+    const observer = new ResizeObserver(measureFilters);
+    if (filters.current) observer.observe(filters.current);
+    return () => observer.disconnect();
+  }, [open, harness, providers.join(","), measureFilters]);
+
   useEffect(() => {
     if (!open || !configurableModel || !modelProvider || !modelId) return;
     let live = true;
@@ -198,7 +215,9 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
             }
           }} />
       </label>
-      {!inSettings && (providers.length > 1 || (!!useProviderDefault && providers.length > 0)) && <div className="omp-popup-filters" aria-label="Filter providers">
+      {!inSettings && (providers.length > 1 || (!!useProviderDefault && providers.length > 0)) && <div className="omp-popup-filters" ref={filters} data-edge={filterEdge || undefined} aria-label="Filter providers"
+        onScroll={measureFilters}
+        onWheel={event => { if (filters.current && event.deltaY) filters.current.scrollLeft += event.deltaY; }}>
         <button type="button" aria-pressed={!provider} onClick={() => setProvider("")}>All providers</button>
         {providers.map(id => <button type="button" key={id} aria-pressed={provider === id} onClick={() => setProvider(id)}>{providerName(id)}</button>)}
       </div>}
