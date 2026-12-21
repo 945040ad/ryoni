@@ -1080,6 +1080,12 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   });
   const tracked = workspaceStatus?.git?.changes;
   const changes = tracked?.count ? tracked : undefined;
+  // An opened but empty chat offers a way in instead of a blank page.
+  const emptyStarters = [
+    activeProject ? "Explain how this project is organized, where it starts, and how to run its tests." : "",
+    changes ? "Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references." : "",
+    "What can you help me with in this chat?",
+  ].filter(Boolean).slice(0, 3);
   const editedLast = !!messages.slice(messages.map(message => message.role).lastIndexOf("user") + 1)
     .some(message => message.activity?.some(row => row.name === "edit" || row.name === "write"));
   const cwd = current?.cwd ?? "";
@@ -1191,7 +1197,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                   <span><Target size={13} /> Goal</span><PromptText text={goalPrompt} />
                 </div></div>}
               {turns.map(function renderRow(row): React.ReactNode {
-                if ("worked" in row) return <WorkedFor key={row.key} ms={row.ms}
+                if ("worked" in row) return <WorkedFor key={row.key} ms={row.ms} failed={row.failed}
                   items={row.worked.flatMap(step => "activity" in step ? step.activity : "message" in step ? step.message.activity ?? [] : [])}>{row.worked.map(renderRow)}</WorkedFor>;
                 if ("activity" in row) return <div className="omp-activity-between" key={row.key}><OmpActivityGroup items={row.activity} chatId={selected} /></div>;
                 if (!("message" in row)) return forkDivider;
@@ -1223,7 +1229,13 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               {!historyRows && !busy && !!changes && editedLast && <button type="button" className="changes-card" onClick={() => panel.show("diff")}>
                 <GitDiffIcon size={15} /><strong>{changes.count} {changes.count === 1 ? "file" : "files"} changed</strong><DiffNumbers {...changes} /><span>View diff</span></button>}
               {!welcome && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
-                <h2>{detail?.error ? "Connection unavailable" : "Opening conversation…"}</h2>
+                {detail?.error ? <h2>Connection unavailable</h2> : <>
+                  <h2>What should this chat do?</h2>
+                  <p>Ask a question, or start from one of these.</p>
+                  <div className="empty-chat-starters">
+                    {emptyStarters.map(text => <Button key={text} size="sm" variant="outline" onClick={() => draftRequest(text)}>{text}</Button>)}
+                  </div>
+                </>}
               </div>}
             </div>
           </div>
