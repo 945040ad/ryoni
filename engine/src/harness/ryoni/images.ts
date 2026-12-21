@@ -62,6 +62,25 @@ export function parseBingImages(html: string, limit = mostResults): BingPicture[
 
 const unavailable = (reason: string) => new Error(`Image search is unavailable right now (${reason}). Say so in one sentence; do not open the browser.`);
 
+const queryFiller = new Set("a an and for from me my of on some the to real find show image images picture pictures photo photos screenshot screenshots game wallpaper wallpapers".split(" "));
+const terms = (value: string) => value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+
+// Bing can return an ordinary results page for a different query. Check the named subject before
+// downloading any picture, rather than filling the gallery with unrelated but valid images.
+function forSubject(query: string, pictures: BingPicture[]) {
+  const wanted = [...new Set(terms(query).filter(word => !queryFiller.has(word)))];
+  const minimum = Math.min(wanted.length, 2);
+  return pictures.filter(picture => {
+    if (!minimum) return true;
+    const clues = [picture.title, ...[picture.page, picture.original].map(href => {
+      const { hostname, pathname } = new URL(href);
+      return hostname + " " + decodeURIComponent(pathname);
+    })];
+    const found = new Set(terms(clues.join(" ")));
+    return wanted.filter(word => found.has(word)).length >= minimum;
+  });
+}
+
 async function searchBingImages(request: PageRequest, query: string, stop: AbortSignal) {
   const href = new URL(endpoint);
   href.search = new URLSearchParams({ q: query, first: "0", count: String(mostResults), mmasync: "1", adlt: "strict" }).toString();
@@ -83,7 +102,7 @@ async function searchBingImages(request: PageRequest, query: string, stop: Abort
   if (blockedPage({ url: address.href, frames, ...(!results.length && { title, text: htmlToText(page.html, 1500) }) })) {
     throw unavailable("Bing answered 200 with a challenge");
   }
-  return results;
+  return forSubject(query, results);
 }
 
 const bingThumbnail = (request: PageRequest, picture: BingPicture, signal: AbortSignal) =>
@@ -124,7 +143,11 @@ export function webImagesTool(request = requestPage, seen: ReadFacts = new Map()
       const limit = typeof max === "number" && Number.isFinite(max) ? Math.min(mostPictures, Math.max(1, Math.trunc(max))) : 8;
       const search = AbortSignal.any([stop, AbortSignal.timeout(searchTimeout)]);
       let found: BingPicture[];
-      try { found = await searchBingImages(request, query, search); }
+      try {
+        found = await searchBingImages(request, query, search);
+        const subject = query.replace(/(?:\s+(?:game|images?|pictures?|photos?|screenshots?|wallpapers?))+$/iu, "");
+        if (!found.length && subject !== query) found = await searchBingImages(request, subject, search);
+      }
       catch (error) {
         stop.throwIfAborted();
         if (search.aborted) throw unavailable("Bing did not answer in time");
@@ -153,7 +176,7 @@ export function webImagesTool(request = requestPage, seen: ReadFacts = new Map()
       stop.throwIfAborted();
       pages.listed(images.map(picture => picture.page));
       const details = { query, provider: "bing", images };
-      if (!images.length) return { details, content: text(`No pictures could be loaded for “${query}”. Say so; do not open the browser.`) };
+      if (!images.length) return { details, content: text(`No matching pictures could be loaded for “${query}”. Say so; do not open the browser.`) };
       const listing = images.map(({ title, page, site, width, height }, i) =>
         [`${i + 1}. ${title}`, site, width && height && `${width}×${height}`, page].filter(Boolean).join(" · ")).join("\n");
       return { details, content: text(`Found ${images.length} pictures for “${query}”. Ryoni shows them to the user as a gallery above your answer; you cannot see them.\n${listing}\nWrite one or two sentences on where they come from. Do not describe a picture beyond its title, list them again, open a browser or write image addresses.`) };

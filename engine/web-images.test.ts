@@ -14,7 +14,7 @@ const origin = (n: number) => `https://cdn.example/scene-${n}.jpg`;
 const thumbUrl = (n: number) => `https://ts3.mm.bing.net/th?id=OIP.Scene${n}&pid=15.1`;
 const quote = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 function row(n: number, overrides: Record<string, unknown> = {}, dimensions = "expw=1920&amp;exph=1080") {
-  const meta = { t: `\ue000Scene\ue001 ${n} <b>&amp; sky</b>`, purl: source(n), murl: origin(n), turl: thumbUrl(n), ...overrides };
+  const meta = { t: `\ue000Hollow Knight scene\ue001 ${n} <b>&amp; sky</b>`, purl: source(n), murl: origin(n), turl: thumbUrl(n), ...overrides };
   return `<div class="imgpt"><a class="iusc isv" href="/images/search?view=detailV2&amp;${dimensions}" m="${quote(JSON.stringify(meta))}"><img class="mimg"></a></div>`;
 }
 const rows = (start: number, count: number) => Array.from({ length: count }, (_, index) => row(start + index)).join("");
@@ -46,7 +46,7 @@ test("Bing metadata gives a clean title and only public, credential-free, dedupl
     + row(7, { purl: "https://studio.example/game?%74oken=fixture" }) + row(8, {}, "expw=3.5&amp;exph=20001")
     + row(9, { t: 9 }) + '<a class="iusc" m="not-json"></a>' + row(10).replace("iusc isv", "not-iusc"));
   assert.deepEqual(found.map(({ title, page, site, width, height }) => [title, page, site, width, height]), [
-    ["Scene 1 & sky", source(1), "studio.example", 1920, 1080], ["Scene 8 & sky", source(8), "studio.example", undefined, undefined],
+    ["Hollow Knight scene 1 & sky", source(1), "studio.example", 1920, 1080], ["Hollow Knight scene 8 & sky", source(8), "studio.example", undefined, undefined],
   ]);
   assert.equal(parseBingImages(rows(1, 40), 100).length, 35, "the parser is capped even for callers that ask for more");
   assert.equal(parseBingImages(rows(1, 6), 2).length, 2);
@@ -63,11 +63,11 @@ test("the gallery only fetches Bing, caches thumbnails and lists their source pa
   assert.equal(result.details.provider, "bing");
   assert.equal(result.details.images.length, 6);
   const { thumb, ...info } = result.details.images[0];
-  assert.deepEqual(info, { title: "Scene 11 & sky", page: source(11), site: "studio.example", width: 1920, height: 1080 });
+  assert.deepEqual(info, { title: "Hollow Knight scene 11 & sky", page: source(11), site: "studio.example", width: 1920, height: 1080 });
   assert.equal(await savedChatImage(thumb), Buffer.from(png(11)).toString("base64"));
   assert.ok(pages.exact(source(11)) && !pages.exact(thumbUrl(11)) && !pages.exact(origin(11)));
   assert.equal(factsFor(seen, source(11)).image?.id, thumb.id);
-  assert.match(body(result), /Scene 11 & sky.*studio\.example.*1920×1080.*https:\/\/studio\.example\/game\/11/u);
+  assert.match(body(result), /Hollow Knight scene 11 & sky.*studio\.example.*1920×1080.*https:\/\/studio\.example\/game\/11/u);
   assert.doesNotMatch(body(result), /cdn\.example|mm\.bing\.net/u);
   assert.ok(result.content.every(part => part.type === "text"));
   assert.doesNotMatch(JSON.stringify(result.details), /cdn\.example|mm\.bing\.net/u);
@@ -75,7 +75,7 @@ test("the gallery only fetches Bing, caches thumbnails and lists their source pa
 
 test("an image search does not claim it rechecked a page's price", async () => {
   const seen = new Map([[source(18), { price: 10, host: "shop.example", readAt: "2026-12-01T00:00:00.000Z" }]]);
-  const { request } = fixture(row(18));
+  const { request } = fixture(row(18, { t: "Captcha diagrams" }));
   const result = await run(webImagesTool(request, seen), { query: "captcha diagrams" });
   assert.equal(result.details.images.length, 1, "a challenge word in the search query does not make a wall");
   const { price, host, readAt, image: cached } = factsFor(seen, source(18));
@@ -139,6 +139,26 @@ test("Bing refusals and challenges do not trigger another host or a browser", as
     await assert.rejects(run(tool), error => reason.test(String(error)) && /do not open the browser/u.test(String(error)));
     assert.deepEqual(contacted, ["www.bing.com"]);
   }
+});
+
+test("unrelated Bing results cannot become gallery pictures", async () => {
+  const { request, calls } = fixture(row(91, { t: "Seaside summer rentals" }) + row(92, { t: "Happy Winter Solstice" }) + row(93));
+  const result = await run(webImagesTool(request), { query: "Real screenshots of the game Hollow Knight" });
+  assert.deepEqual(result.details.images.map(pic => pic.page), [source(93)], "images unrelated to the named game stay out of the gallery");
+  assert.deepEqual(calls.slice(1).map(numberOf), [93], "unrelated thumbs are not downloaded");
+});
+
+test("if a detailed search has no matching pictures, try its subject once", async () => {
+  const queries: (string | null)[] = [];
+  const tool = webImagesTool(async url => {
+    if (url.hostname !== "www.bing.com") return image(png(94));
+    const q = url.searchParams.get("q");
+    queries.push(q);
+    return html(q === "Hollow Knight" ? row(94) : row(95, { t: "Summer rentals" }));
+  });
+  const result = await run(tool, { query: "Hollow Knight game screenshots" });
+  assert.deepEqual(queries, ["Hollow Knight game screenshots", "Hollow Knight"], "retry only the subject, on the same provider");
+  assert.deepEqual(result.details.images.map(pic => pic.page), [source(94)]);
 });
 
 test("invalid and credential-shaped queries make no request", async () => {

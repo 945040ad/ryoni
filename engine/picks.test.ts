@@ -369,8 +369,8 @@ test("a pick with no picture carries the site icon the search already cached", a
   assert.equal(otherHost.price, 39, "and its card still stands on the model's own fields");
 });
 
-const picture = (id: string, source = `https://maker.example/${id}`, original = `https://cdn.example/${id}.png`) =>
-  `<a class="iusc" m="${JSON.stringify({ t: id, purl: source, murl: original,
+const picture = (id: string, source = `https://maker.example/${id}`, original = `https://cdn.example/${id}.png`, title = "Alpha Board and Beta Board") =>
+  `<a class="iusc" m="${JSON.stringify({ t: title, purl: source, murl: original,
     turl: `https://th.bing.com/th/id/${id}` }).replaceAll('"', "&quot;")}"></a>`;
 const pictureBytes = (tag: number) => new Response(new Uint8Array([...png, tag]), { headers: { "content-type": "image/png" } });
 
@@ -382,7 +382,7 @@ test("picks drop a shared image, keep a unique one and never restore a duplicate
       const name = url.searchParams.get("q")!;
       queries.push(name);
       if (name === "Gamma Board") assert.fail("a pick that keeps its own picture should not search");
-      return html(picture("stock", "https://images.shutterstock.com/board")
+      return html(picture("unrelated", undefined, undefined, "A house in summer") + picture("stock", "https://images.shutterstock.com/board")
         + picture("ad", "https://www.googleadservices.com/click")
         + picture("stock-cdn", undefined, "https://media.gettyimages.com/board.png")
         + picture("banner-resized", undefined, "https://93.184.216.34/banner.png")
@@ -409,7 +409,7 @@ test("picks drop a shared image, keep a unique one and never restore a duplicate
   assert.ok(ids.every(Boolean));
   assert.deepEqual(queries.sort(), ["Alpha Board", "Beta Board"]);
   assert.ok(thumbs.includes("alpha-safe") || thumbs.includes("beta-safe"), "one pick skips the other's chosen original");
-  assert.ok(thumbs.every(name => !/^(?:stock|ad|banner-resized)/u.test(name)), "stock, ad and known originals are filtered before fetching thumbnails");
+  assert.ok(thumbs.every(name => !/^(?:stock|ad|banner-resized|unrelated)/u.test(name)), "stock, ad and known originals are filtered before fetching thumbnails");
 });
 
 test("eight fallback lookups share one deadline shorter than four seconds", async t => {
