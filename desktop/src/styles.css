@@ -290,6 +290,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .profile-preview { display: flex; align-items: center; min-width: 0; gap: 9px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .profile-preview strong { font-size: 13px; font-weight: 620; }
 .overlay-content:has(#routine-editor) { width: min(548px, calc(100vw - 24px)); }
+/* The sheet fades in from nothing, so for those 150 ms the chat reads straight through the form and
+   the editor looks half-built. It slides in on its own solid surface instead. */
+.overlay-content:has(#routine-editor)[data-state="open"] { animation: routine-sheet-in 150ms ease-out; }
+@keyframes routine-sheet-in { from { transform: translate(-50%, calc(-50% + 8px)); } to { transform: translate(-50%, -50%); } }
 #routine-editor .profile-preview { overflow-wrap: anywhere; }
 #routine-editor .profile-preview .bot-portrait { --portrait-size: 38px; }
 #routine-editor :is(.profile-preview p, .field small:not([role=alert])) { font-size: 12px; color: var(--muted); line-height: 1.5; }

@@ -703,6 +703,9 @@ async function check(capture) {
     assert.ok(await read(() => !document.querySelector('textarea[name="first"]')));
     await click('button[form="new-worker-form"]');
     await find("#routine-editor .profile-preview");
+    // The sheet is solid from the first frame: a form the chat shows through reads as unfinished.
+    assert.equal(await read(() => getComputedStyle(document.querySelector(".overlay-content:has(#routine-editor)")).opacity), "1",
+      "the automation editor never fades the transcript through itself");
     assert.match(await read(() => document.querySelector("#routine-editor .profile-preview").innerText), /Kiko/);
     assert.equal(await read(() => Number(document.querySelector("#routine-editor input[type=date]").value.slice(-2))), Number(date));
     await fill("#routine-editor input[maxlength='100']", "Morning review");
