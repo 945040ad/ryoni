@@ -49,6 +49,8 @@ const fixture = String.raw`
   if (view === "folder") {
     // A chat with no project keeps its own folder. Home is only where it started.
     Object.assign(chat, { cwd: "/home/tester", local: true, workdir: "/home/tester/Ryoni/Keyboard navigation", title: "Keyboard navigation" });
+    // The reply wrote a file, so its footer may offer the folder it wrote into.
+    messages[1].activity.push({ id: "wrote", name: "write", kind: "tool", state: "complete", summary: "shortlist.md" });
     window.revealed = [];
   }
   if (view === "needs-provider") {
@@ -959,9 +961,22 @@ async function check(capture) {
     await read(() => document.querySelector('.omp-workspace-folder').click());
     await until(() => (window.revealed ?? []).length > 1);
     assert.deepEqual(await read(() => window.revealed), [folder, folder], "and so does the strip's own reveal");
+    // The reply that wrote a file offers the same folder in its footer.
+    await read(() => document.querySelector('[aria-label="Open the chat folder"]').click());
+    await until(() => (window.revealed ?? []).length > 2);
+    assert.deepEqual(await read(() => window.revealed.at(-1)), folder, "the footer opens the chat folder too");
+    for (const look of ["lithic-dark", "material-light", "fluent-dark", "adwaita-light"]) {
+      await read(() => { window.revealed.length = 0; });
+      await load("folder," + look);
+      await find(".chat-folder-trigger");
+      await find('[aria-label="Open the chat folder"]');
+      await picture("folder-look-" + look);
+    }
+    await load("folder,lithic-dark");
     await read(() => document.querySelector('.chat-folder-trigger').focus());
     await key("Enter");
     await find('[aria-label="Chat folder"] [role=menuitem]');
+    await picture("folder-menu-lithic-dark");
     await read(() => { [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].at(-1).click(); });
     await until(() => window.actions.some(action => action.op === "omp-project-add"));
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],

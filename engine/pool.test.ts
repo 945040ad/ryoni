@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { poolCatalog, routeLabel, routeParts } from "../desktop/src/harness/pool-api";
+import { modelLabel, poolCatalog, routeLabel, routeParts } from "../desktop/src/harness/pool-api";
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
@@ -242,6 +242,7 @@ assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · GPT-OSS 120B 
 assert.equal(routeLabel("pool:kilo/kilo-auto/free"), "Kilo Gateway · free", "a one-model route does not repeat itself");
 assert.equal(routeLabel("pool:deepseek/deepseek-flash"), "DeepSeek · deepseek-flash · paid key", "a route outside the free catalog is one of the owner's keys");
 assert.equal(routeLabel("pool:ember/ember"), "Ryoku Ember · your plan", "Ember is the plan, not a key the owner pays per reply");
+assert.equal(modelLabel("pool", "auto"), "Ryoni Auto", "the pool model a chat chose is not a route that answered");
 // The reply line cuts the middle part, so the model and the cost stay separate.
 assert.deepEqual(routeParts("pool:groq/openai/gpt-oss-120b"), { provider: "Groq", model: "GPT-OSS 120B", cost: "free" });
 // a saved reply shows the route that answered, while the chat keeps Ryoni Free as its model

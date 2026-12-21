@@ -75,6 +75,8 @@ export const learnedNames = new Map<string, string>();
 export interface RouteParts { provider: string; model?: string; cost: string }
 /** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as Cerebras / GPT-OSS 120B / free. */
 export function routeParts(id: string): RouteParts | undefined {
+  // Only a route names a provider and a model. A chosen pool model ("pool:auto") is not one.
+  if (!id.startsWith("pool:")) return undefined;
   const [providerId, ...rest] = id.replace(/^pool:/, "").split("/");
   if (!providerId) return undefined;
   const model = rest.join("/");
