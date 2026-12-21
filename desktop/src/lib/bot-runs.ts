@@ -54,8 +54,11 @@ export const controllerWords = () => `Controller: ${controllerUse}.`;
 /** The engine builds a direct chat's kit from the chat's own permission when it has one. */
 const chatPermission = (bot: Bot, chat?: Thread): Permission => chat?.permission ?? botAccess(bot);
 
-/** The engine gives a run desktop tools only while this connection is on. */
-export const desktopOn = (ws: Workspace) => ws.preferences.ryoku?.agentDesktop === true;
+/**
+ * The engine gives desktop tools only while the connection is on and the Ryoku agent is live, and
+ * the renderer cannot see the second half. ponytail: say nothing about the screen until it can.
+ */
+export const desktopOn = (_ws: Workspace) => false;
 
 const week = 604_800_000;
 const soon = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });

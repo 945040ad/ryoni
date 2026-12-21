@@ -220,6 +220,13 @@ test("A bot answering in a plain chat reads as working, and a paused bot stays v
   assert.match(job.line, /Paused/);
 });
 
+test("The header never promises the screen: the renderer cannot see whether the Ryoku agent is live", () => {
+  const ws = initialWorkspace();
+  const on = { ...ws, preferences: { ...ws.preferences, ryoku: { ...ws.preferences.ryoku, agentDesktop: true } } };
+  const bot = ws.bots.find(row => row.id === "demo:disk")!;
+  assert.doesNotMatch(runNote(on, bot).title, /screen control asks|look at the screen/i);
+});
+
 test("A chat with its own access is described by that access, and its routines by the bot's", () => {
   const ws = initialWorkspace();
   const bot = ws.bots.find(row => row.id === "demo:disk")!;
