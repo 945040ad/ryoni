@@ -34,12 +34,14 @@ function load(): [HarnessId, Found][] {
   try { return (JSON.parse(readFileSync(file, "utf8")) as Found[]).filter(row => isHarness(row?.id) && row.id !== "ryoni" && Array.isArray(row.models)).map(row => [row.id, row]); } catch { return []; }
 }
 
-function check(id: HarnessId) {
+function check(id: HarnessId, signal?: AbortSignal) {
   const running = checking.get(id);
   if (running) return running;
   const task = (async (): Promise<Found> => {
     const result = id === "omp" ? await run("omp", ["--version"]).then(version => ({ installed: true, version: version.replace(/^\D*/, ""), models: [] }), error => ({ installed: !missing(error), models: [] }))
-      : await adapters[id].probe();
+      : await adapters[id].probe(signal);
+    // A check that was stopped says nothing about the harness.
+    signal?.throwIfAborted();
     const row = { id, checkedAt: Date.now(), ...result };
     // A check that failed once should not empty the picker. One that answered "no models" is believed.
     if (id !== "ryoni" && row.installed && !row.models.length && "problem" in row && row.problem && row.signedIn === undefined) row.models = found.get(id)?.models ?? [];
@@ -69,11 +71,11 @@ export const knownHarnesses = () => [...found.values()].map(status);
 
 export const harnessModels = (id: HarnessId): HarnessModel[] => found.get(id)?.models ?? [];
 // an empty answer is asked again: the person may have signed in since
-export async function readyModels(id: HarnessId) { return harnessModels(id).length || (id === "omp" && found.has(id)) ? harnessModels(id) : (await check(id)).models; }
+export async function readyModels(id: HarnessId, signal?: AbortSignal) { return harnessModels(id).length || (id === "omp" && found.has(id)) ? harnessModels(id) : (await check(id, signal)).models; }
 
 /** Resolve a bot’s provider default within that provider, even if another provider is listed first. */
-export async function botHarnessModel(id: HarnessId, provider: string, model: string) {
-  const rows = (await readyModels(id)).filter(row => row.provider === provider);
+export async function botHarnessModel(id: HarnessId, provider: string, model: string, signal?: AbortSignal) {
+  const rows = (await readyModels(id, signal)).filter(row => row.provider === provider);
   return model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0];
 }
 

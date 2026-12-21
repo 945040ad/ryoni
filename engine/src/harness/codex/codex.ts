@@ -9,9 +9,9 @@ import { harnessEnvironment, jsonProcess, missing, pendingReplies, readableFailu
 // https://developers.openai.com/codex/app-server — Codex's own protocol for apps, one JSON value per line.
 const name = "Codex";
 
-function connect(cwd: string, args: string[], env: NodeJS.ProcessEnv, receive: (message: Record<string, unknown>) => void, closed: (reason?: string) => void) {
+function connect(cwd: string, args: string[], env: NodeJS.ProcessEnv, receive: (message: Record<string, unknown>) => void, closed: (reason?: string) => void, signal?: AbortSignal) {
   const replies = pendingReplies(name);
-  const child = jsonProcess("codex", ["app-server", ...args], { cwd, env, name }, message => {
+  const child = jsonProcess("codex", ["app-server", ...args], { cwd, env, name, signal }, message => {
     if (message.method === undefined) replies.settle(message.id, record(message.result), message.error ? string(record(message.error).message) ?? "" : undefined);
     else receive(message);
   }, reason => { replies.fail(reason ?? `${name} closed unexpectedly.`); closed(reason); });
@@ -39,11 +39,11 @@ async function configured(): Promise<HarnessModel[]> {
   return id && provider && provider !== "openai" ? [{ provider, id, default: true }] : [];
 }
 
-async function probe(): Promise<HarnessProbe> {
+async function probe(signal?: AbortSignal): Promise<HarnessProbe> {
   let version: string;
-  try { version = (await run("codex", ["--version"])).replace(/^\D*/, ""); }
+  try { version = (await run("codex", ["--version"], undefined, undefined, signal)).replace(/^\D*/, ""); }
   catch (error) { return { installed: !missing(error), models: [], problem: missing(error) ? undefined : "Codex did not start." }; }
-  const client = connect(homedir(), [], harnessEnvironment(homedir()), () => undefined, () => undefined);
+  const client = connect(homedir(), [], harnessEnvironment(homedir()), () => undefined, () => undefined, signal);
   try {
     await client.ready;
     const [account, models, own] = await Promise.all([client.request("account/read", {}), client.request("model/list", { limit: 100 }).catch(() => ({})), configured()]);
@@ -86,6 +86,9 @@ async function start(options: HarnessStart, events: HarnessEvents) {
   const config: Record<string, unknown> = {
     "mcp_servers.ryoni.url": options.tools.url, "mcp_servers.ryoni.bearer_token_env_var": "RYONI_TOOLS_TOKEN", "mcp_servers.ryoni.tool_timeout_sec": 3600,
     ...(bare ? { "features.shell_tool": false, "features.apply_patch_freeform": false, "features.apps": false, "features.plugins": false, "features.multi_agent": false, "features.goals": false, "features.view_image": false, "web_search": options.builtins === "web" ? "live" : "disabled" } : {}),
+    // Oni Helper loads none of the user's skills. ponytail: the global AGENTS.md still loads,
+    // since only Codex's experimental isolated threads leave it out.
+    ...(options.strict ? { "skills.include_instructions": false, "skills.bundled.enabled": false } : {}),
   };
   let turnId: string | undefined, threadId = "";
   const plans = new Map<string, string>();
@@ -165,7 +168,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     }
   }
 
-  const client = connect(options.cwd, [], env, receive, events.closed);
+  const client = connect(options.cwd, [], env, receive, events.closed, options.signal);
   const params = { cwd: options.cwd, ephemeral: options.ephemeral, model: options.model?.id, ...(options.model && options.model.provider !== "openai" ? { modelProvider: options.model.provider } : {}), config,
     developerInstructions: options.instructions, ...(options.persona ? { baseInstructions: options.instructions, developerInstructions: null } : {}),
     ...(bare ? { sandbox: "read-only", approvalPolicy: "never" }
@@ -179,6 +182,8 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     const thread = record(opened.thread);
     threadId = string(thread.id) ?? "";
     if (!threadId) throw new OmpError("Codex did not open a thread.");
+    // A Codex older than ephemeral threads ignores the flag and saves the thread. Only those have a path.
+    if (options.strict && (thread.path || thread.ephemeral === false)) throw new OmpError("Codex did not open a thread without a session.");
     if (!options.ephemeral) events.native(threadId, string(thread.path));
   } catch (error) {
     await client.close();

@@ -26,6 +26,8 @@ export interface ChatClientOptions {
   persona?: boolean;
   /** Oni Helper's one-off chat: nothing saved, and the harness refuses to start otherwise. */
   ephemeral?: boolean;
+  /** Stops a harness that is still starting. */
+  signal?: AbortSignal;
   skills?: string[];
   models: () => HarnessModel[];
   native?: NativeSession;
@@ -263,7 +265,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   };
 
   const launch = (resume?: string, spent?: number) => adapter.start({ cwd: chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
-    builtins: options.builtins ?? "all", persona: options.persona, ephemeral: options.ephemeral, strict: options.ephemeral, tools: toolServer, skills: options.skills ?? [] }, events);
+    builtins: options.builtins ?? "all", persona: options.persona, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {

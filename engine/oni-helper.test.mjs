@@ -56,6 +56,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
     send({type:"message_end",message:{role:"assistant",stopReason:"toolUse"}});
     return send({type:"host_tool_call",id:"read",toolName:"studio_get",arguments:{}});
   }
+  if(req.message.includes("stop for tools")) {
+    send({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"Partial"}});
+    send({type:"message_end",message:{role:"assistant",stopReason:"toolUse"}});
+    return send(omp?{type:"prompt_result",id,status:"completed"}:{type:"agent_settled"});
+  }
   if(req.message.includes("provider error text")) {
     send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage:"403 not_entitled",content:[{type:"text",text:"sensitive details"}]}});
     return send({type:"agent_settled"});
@@ -152,19 +157,22 @@ for (const name of ["claude", "codex"]) await script(name, () => {
   require("node:readline").createInterface({ input: process.stdin }).on("line", async line => {
     const req = JSON.parse(line);
     if (req.type === "control_request") {
+      if (req.request.subtype === "initialize" && flag("--model") === "slow") return note({ slow: process.pid });
       if (args.includes("--mcp-config")) {
         url = JSON.parse(flag("--mcp-config")).mcpServers.ryoni.url;
         note({ args, instructions: fs.readFileSync(flag("--system-prompt-file"), "utf8") });
       }
-      return send({ type: "control_response", response: { request_id: req.request_id, response: { models: [{ value: "fixture" }] } } });
+      return send({ type: "control_response", response: { request_id: req.request_id, response: { models: [{ value: "fixture" }, { value: "slow" }] } } });
     }
     if (req.method === "initialized") return;
     if (req.method) {
-      const data = { "model/list": { data: [{ model: "fixture" }] }, "config/read": { config: { mcp_servers: { other: {} } } },
-        "thread/start": { thread: { id: "thread" } }, "turn/start": { turn: { id: "turn" } } };
+      const saved = req.params?.model === "saved";
+      const data = { "model/list": { data: ["fixture", "slow", "saved"].map(model => ({ model })) }, "config/read": { config: { mcp_servers: { other: {} } } },
+        "thread/start": { thread: saved ? { id: "thread", path: "/rollouts/thread.jsonl" } : { id: "thread", path: null, ephemeral: true } }, "turn/start": { turn: { id: "turn" } } };
       if (req.method === "thread/start") {
         url = req.params.config["mcp_servers.ryoni.url"];
         note({ thread: req.params, instructions: req.params.baseInstructions });
+        if (req.params.model === "slow") return note({ slow: process.pid });
       }
       send({ id: req.id, result: data[req.method] ?? {} });
       if (req.method !== "turn/start") return;
@@ -178,7 +186,8 @@ for (const name of ["claude", "codex"]) await script(name, () => {
     note({ said, tools: (await rpc("tools/list", {})).tools.map(tool => tool.name) });
     if (said.includes("cancel turn")) {
       note({ waiting: process.pid });
-      return send({ method: "item/agentMessage/delta", params: { itemId: "first", delta: "Waiting" } });
+      return send(claude ? { type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Waiting" } } }
+        : { method: "item/agentMessage/delta", params: { itemId: "first", delta: "Waiting" } });
     }
     if (said.includes("error:")) {
       const error = "sensitive details " + said.slice(said.indexOf("error:"));
@@ -206,13 +215,16 @@ const request = {
   ],
 };
 
-async function run(input, cancel = false) {
+// cancel is true to stop at the first frame, or waits for the moment to stop.
+async function run(input, cancel = false, extra = {}) {
   const home = await mkdtemp(join(root, "home-"));
-  const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_TOOLS_TOKEN: "forbidden" };
+  const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_TOOLS_TOKEN: "forbidden", ...extra };
   const proc = spawn(process.execPath, [cli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
   const closed = once(proc, "close");
   let stdout = "", stderr = "";
-  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; if (cancel && !proc.killed) proc.kill("SIGTERM"); });
+  const stop = () => { if (!proc.killed) proc.kill("SIGTERM"); };
+  if (typeof cancel === "function") void cancel(home).then(stop);
+  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; if (cancel === true) stop(); });
   proc.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
   proc.stdin.on("error", error => assert.equal(error.code, "EPIPE"));
   proc.stdin.end(typeof input === "string" ? input : JSON.stringify(input));
@@ -275,6 +287,13 @@ for (const harness of ["pi", "omp"]) {
     const { code, frames } = await run({ ...request, harness, messages: [{ role: "user", content: "successful retry" }] });
     assert.equal(code, 0);
     assert.deepEqual(frames, [{delta:"Two "}, {delta:"🌱"}, {done:true}]);
+  });
+  test(harness + " fails a turn that stops for tools it was never given", async () => {
+    const { code, frames } = await run({ ...request, harness, messages: ask("stop for tools") });
+    assert.equal(code, 1);
+    assert.deepEqual(frames[0], { delta: "Partial" });
+    assert.equal(frames.at(-1).code, "failed");
+    assert.ok(!frames.some(frame => frame.done));
   });
   test(harness + " stops its child on cancellation", async () => {
     const {calls, frames} = await run({...request, harness, messages: [{role:"user", content:"hold open"}]}, true);
@@ -412,6 +431,8 @@ for (const harness of ["claude", "codex"]) {
       assert.equal(start.thread.sandbox, "read-only");
       assert.equal(start.thread.config["mcp_servers.other.enabled"], false);
       assert.equal(start.thread.config["features.shell_tool"], false);
+      assert.equal(start.thread.config["skills.include_instructions"], false);
+      assert.equal(start.thread.config["skills.bundled.enabled"], false);
     }
     assert.deepEqual(calls.find(row => row.said).tools, ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_edit"]);
     assert.deepEqual(calls.filter(row => row.approval).map(row => row.decision), harness === "claude" ? ["deny", "allow"] : ["decline", "accept"]);
@@ -441,15 +462,59 @@ for (const harness of ["claude", "codex"]) {
   });
 }
 
-test("cancelling a card turn closes the harness and the private tool server", async () => {
-  const selected = Array.from({ length: 64 }, (_, i) => String(i).padStart(64, "_"));
-  const { calls, code, frames } = await run({ ...studio("codex", "cancel turn"), tools: { ...tools, scope: "card", selected } }, true);
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { assert.equal(error.code, "ESRCH"); return false; } };
+
+for (const [harness, input] of [["claude", studio("claude", "cancel turn")], ["codex", studio("codex", "cancel turn")],
+  ["pi", { ...request, messages: ask("hold open") }], ["omp", { ...request, harness: "omp", messages: ask("hold open") }]]) {
+  test("cancelling a card turn in " + harness + " closes the harness and the private tool server", async () => {
+    const selected = Array.from({ length: 64 }, (_, i) => String(i).padStart(64, "_"));
+    const { calls, code, frames } = await run({ ...input, tools: { ...tools, scope: "card", selected } }, true);
+    assert.equal(code, 1);
+    assert.equal(frames[0].delta, harness === "claude" || harness === "codex" ? "Waiting" : "Two ");
+    assert.equal(frames.at(-1).code, "failed");
+    const hub = calls.find(row => row.hub);
+    assert.deepEqual(hub.hub.slice(-5), ["--scope", "card", "--selected", selected.join(","), "--private"]);
+    const pids = calls.flatMap(row => row.pid ?? row.waiting ?? []);
+    assert.ok(pids.length > 1);
+    assert.deepEqual(pids.filter(alive), []);
+  });
+}
+
+test("a cancel during the model check or the harness start ends Oni Helper at once", async () => {
+  // These answer nothing, so only a cancel ends them.
+  const slow = await mkdtemp(join(root, "slow-"));
+  for (const name of ["claude", "codex"])
+    await writeFile(join(slow, name), "#!" + process.execPath + "\nrequire('node:fs').appendFileSync(process.env.HOME + '/calls', JSON.stringify({ slow: process.pid }) + '\\n');\nsetInterval(() => {}, 1000);\n", { mode: 0o700 });
+  const started = async home => {
+    for (let i = 0; i < 400 && !(await readFile(join(home, "calls"), "utf8").catch(() => "")).includes('"slow"'); i++) await delay(20);
+  };
+  for (const harness of ["claude", "codex"]) for (const [input, extra] of [[studio(harness), { PATH: slow + ":" + root }], [{ ...studio(harness), model: "slow" }, {}]]) {
+    const { code, calls, frames } = await run(input, started, extra);
+    assert.equal(code, 1);
+    assert.deepEqual(frames.map(frame => frame.code), ["failed"]);
+    assert.ok(calls.some(row => row.slow));
+    assert.ok(!calls.some(row => row.said));
+    assert.deepEqual(calls.flatMap(row => row.slow ?? row.pid ?? []).filter(alive), []);
+  }
+});
+
+test("a harness turned off in Ryoni is never started", async () => {
+  const settings = await mkdtemp(join(root, "settings-"));
+  await writeFile(join(settings, "harnesses.json"), JSON.stringify({ off: ["claude", "codex", "pi"], chats: {} }));
+  for (const input of [studio("claude"), studio("codex"), { ...request, tools }, request]) {
+    const { code, calls, frames } = await run(input, false, { RYONI_ENGINE_HOME: settings });
+    assert.equal(code, 1);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(frames.map(frame => frame.code), ["unavailable"]);
+  }
+});
+
+test("Codex older than ephemeral threads is refused before it sees the selection", async () => {
+  const { code, calls, frames } = await run({ ...studio("codex"), model: "saved" });
   assert.equal(code, 1);
-  assert.equal(frames[0].delta, "Waiting");
-  assert.equal(frames.at(-1).code, "failed");
-  const hub = calls.find(row => row.hub);
-  assert.deepEqual(hub.hub.slice(-5), ["--scope", "card", "--selected", selected.join(","), "--private"]);
-  for (const pid of [hub.pid, calls.find(row => row.waiting).waiting]) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  assert.deepEqual(frames.map(frame => frame.code), ["unavailable"]);
+  assert.equal(calls.find(row => row.thread).thread.ephemeral, true);
+  assert.ok(!calls.some(row => row.said));
 });
 
 test("missing or unsafe private servers fail closed before the prompt", async () => {

@@ -7,6 +7,7 @@ import { chatImageBlock, type ChatImageBlock } from "./chat-images";
 import { list, record, string } from "./harness/adapter";
 import { openChatClient } from "./harness/chat-client";
 import { newChatId } from "./harness/chat-file";
+import { harnessOff } from "./harness/chat-state";
 import { botHarnessModel, harnessAdapter, harnessModels, oniHelperCapabilities } from "./harness/registry";
 import { openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
@@ -27,7 +28,7 @@ const toolsFailed = new HelperError("tools", "Card Studio tools are unavailable.
 function providerProblem(error: unknown) {
   const reason = string(error) ?? string(record(error).message) ?? "";
   if (reason === "Choose a model with image support for this attachment.") return imagesRequired;
-  if (reason === "Pi did not open the requested model without a session.") return unavailable;
+  if (reason === "Pi did not open the requested model without a session." || reason === "Codex did not open a thread without a session.") return unavailable;
   if (/credit balance (?:is )?too low|insufficient (?:credits?|balance)|out of credits/i.test(reason))
     return new HelperError("credit", "The API credit balance is too low. Add credit or choose another provider in Ryoni Settings › Oni Helper.");
   if (/accept the current account terms|consent_required/i.test(reason))
@@ -58,7 +59,8 @@ async function readRequest() {
   const { model, provider, tools } = data;
   if (tools !== undefined && !isStudioRequest(tools)) throw invalid;
   const harness = oniHelperCapabilities.harnesses.find(id => data.harness === id);
-  if (!harness || typeof model !== "string" || typeof provider !== "string" ||
+  // Settings › All harnesses can turn one off after Oni Helper's model was chosen.
+  if (!harness || harnessOff(harness) || typeof model !== "string" || typeof provider !== "string" ||
     !/^[\w][\w.-]{0,127}$/.test(provider) || !/^[\w][\w.\-:@/+\[\]]{0,255}$/.test(model)) throw unavailable;
   const images: ChatImageBlock[] = [];
   const messages = list(data.messages);
@@ -135,9 +137,9 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     }
   } else if (harness === "omp" || harness === "claude" || harness === "codex" || tools) {
     // OMP has no registry models. Its own state must match before it sees a prompt.
-    const model = harness === "omp" ? undefined : await botHarnessModel(harness, provider, request.model);
+    const model = harness === "omp" ? undefined : await botHarnessModel(harness, provider, request.model, signal);
     if (harness !== "omp" && !model) throw provider === "ember" && harness === "ryoni" ? emberSignin : unavailable;
-    const studio = tools && await cardStudioTools(tools, signal).catch(() => { throw toolsFailed; });
+    const studio = tools && await cardStudioTools(tools, signal).catch(error => { throw signal.aborted ? error : toolsFailed; });
     const instructions = studio?.instructions ? system + "\n" + studio.instructions : system;
     const names = new Set(studio?.tools.map(tool => tool.name));
     let client: OmpClient | undefined;
@@ -149,7 +151,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       } else {
         client = await openChatClient(harnessAdapter(harness), {
           chat: { id: newChatId(), path: join(cwd, "chat.jsonl"), cwd }, model, instructions,
-          builtins: "none", persona: true, ephemeral: true, skills: [], models: () => harnessModels(harness), remember: () => {},
+          builtins: "none", persona: true, ephemeral: true, signal, skills: [], models: () => harnessModels(harness), remember: () => {},
         });
       }
       if (studio) await installHostTools(client, studio.tools).catch(() => { throw toolsFailed; });

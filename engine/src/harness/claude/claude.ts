@@ -13,9 +13,9 @@ import { harnessEnvironment, jsonProcess, missing, pendingReplies, readableFailu
 const name = "Claude Code";
 const base = ["--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"];
 
-function connect(cwd: string, args: string[], env: NodeJS.ProcessEnv, receive: (message: Record<string, unknown>) => void, closed: (reason?: string) => void) {
+function connect(cwd: string, args: string[], env: NodeJS.ProcessEnv, receive: (message: Record<string, unknown>) => void, closed: (reason?: string) => void, signal?: AbortSignal) {
   const replies = pendingReplies(name);
-  const child = jsonProcess("claude", [...base, ...args], { cwd, env, name }, message => {
+  const child = jsonProcess("claude", [...base, ...args], { cwd, env, name, signal }, message => {
     if (message.type !== "control_response") { receive(message); return; }
     const response = record(message.response);
     replies.settle(response.request_id, record(response.response), response.subtype === "error" ? string(response.error) ?? "" : undefined);
@@ -28,15 +28,15 @@ function connect(cwd: string, args: string[], env: NodeJS.ProcessEnv, receive: (
   return { ...child, request };
 }
 
-async function probe(): Promise<HarnessProbe> {
+async function probe(signal?: AbortSignal): Promise<HarnessProbe> {
   let version: string;
-  try { version = (await run("claude", ["--version"])).split(" ")[0]; }
+  try { version = (await run("claude", ["--version"], undefined, undefined, signal)).split(" ")[0]; }
   catch (error) { return { installed: !missing(error), models: [], problem: missing(error) ? undefined : "Claude Code did not start." }; }
-  const client = connect(homedir(), ["--no-session-persistence", "--strict-mcp-config"], harnessEnvironment(homedir()), () => undefined, () => undefined);
+  const client = connect(homedir(), ["--no-session-persistence", "--strict-mcp-config"], harnessEnvironment(homedir()), () => undefined, () => undefined, signal);
   try {
     const [hello, who] = await Promise.all([client.request("initialize", {}, 20_000),
       // Signed out, it still prints the answer but exits as if it had failed.
-      run("claude", ["auth", "status", "--json"]).catch(error => String(error.stdout ?? "")).then(output => record(JSON.parse(output))).catch(() => undefined)]);
+      run("claude", ["auth", "status", "--json"], undefined, undefined, signal).catch(error => String(error.stdout ?? "")).then(output => record(JSON.parse(output))).catch(() => undefined)]);
     const account = record(hello.account);
     return { installed: true, version, signedIn: who && typeof who.loggedIn === "boolean" ? who.loggedIn : undefined,
       account: string(account.email) ?? string(who?.email) ?? (who?.authMethod === "api_key" ? "API key" : undefined),
@@ -187,7 +187,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     }
   }
 
-  const client = connect(options.cwd, flags, harnessEnvironment(options.cwd, { RYONI_TOOLS_TOKEN: options.tools.token, MCP_TOOL_TIMEOUT: "3600000", ...(bare ? { ENABLE_TOOL_SEARCH: "false" } : {}) }), receive, events.closed);
+  const client = connect(options.cwd, flags, harnessEnvironment(options.cwd, { RYONI_TOOLS_TOKEN: options.tools.token, MCP_TOOL_TIMEOUT: "3600000", ...(bare ? { ENABLE_TOOL_SEARCH: "false" } : {}) }), receive, events.closed, options.signal);
   try {
     const hello = await client.request("initialize", {}, 45_000);
     events.commands(list(hello.commands).map(record).flatMap(row => string(row.name) ? [{ name: String(row.name), description: string(row.description)?.slice(0, 250), source: name,

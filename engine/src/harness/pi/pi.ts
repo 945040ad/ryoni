@@ -19,9 +19,9 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
   const name = harnessNames[id];
   const env = (cwd: string, extra: NodeJS.ProcessEnv = {}) => harnessEnvironment(cwd, { ...environment, ...(folder ? { PI_CODING_AGENT_DIR: folder } : {}), ...extra });
 
-  function connect(cwd: string, args: string[], extra: NodeJS.ProcessEnv, receive: (message: Record<string, unknown>) => void, closed: (reason?: string) => void) {
+  function connect(cwd: string, args: string[], extra: NodeJS.ProcessEnv, receive: (message: Record<string, unknown>) => void, closed: (reason?: string) => void, signal?: AbortSignal) {
     const replies = pendingReplies(name);
-    const child = jsonProcess(command, [...flags, "--mode", "rpc", ...args], { cwd, env: env(cwd, extra), name }, message => {
+    const child = jsonProcess(command, [...flags, "--mode", "rpc", ...args], { cwd, env: env(cwd, extra), name, signal }, message => {
       if (message.type === "response") replies.settle(message.id, record(message.data), message.success === false ? string(message.error) ?? "" : undefined);
       else receive(message);
     }, reason => { replies.fail(reason ?? `${name} closed unexpectedly.`); closed(reason); });
@@ -43,11 +43,11 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
     }
   }
 
-  async function probe(): Promise<HarnessProbe> {
+  async function probe(signal?: AbortSignal): Promise<HarnessProbe> {
     let version: string;
-    try { version = await ownVersion() ?? await run(command, ["--version"], 12_000, env(homedir())); }
+    try { version = await ownVersion() ?? await run(command, ["--version"], 12_000, env(homedir()), signal); }
     catch (error) { return { installed: !missing(error), models: [], problem: missing(error) ? undefined : `${name} did not start.` }; }
-    const client = connect(homedir(), ["--no-session"], {}, () => undefined, () => undefined);
+    const client = connect(homedir(), ["--no-session"], {}, () => undefined, () => undefined, signal);
     try {
       const { models } = await client.request("get_available_models", {}, 40_000);
       const state = record((await client.request("get_state")).model);
@@ -96,7 +96,7 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
       else observe(frame);
     }
 
-    const client = connect(options.cwd, args, { RYONI_TOOLS_URL: options.tools.url, RYONI_TOOLS_TOKEN: options.tools.token, RYONI_ACCESS: options.access ?? "", ...(bare ? { RYONI_ONLY: "1" } : {}) }, receive, events.closed);
+    const client = connect(options.cwd, args, { RYONI_TOOLS_URL: options.tools.url, RYONI_TOOLS_TOKEN: options.tools.token, RYONI_ACCESS: options.access ?? "", ...(bare ? { RYONI_ONLY: "1" } : {}) }, receive, events.closed, options.signal);
     let textOnly = false;
     try {
       const state = await client.request("get_state", {}, 45_000);

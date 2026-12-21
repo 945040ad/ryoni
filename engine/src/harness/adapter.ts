@@ -28,6 +28,7 @@ export interface HarnessStart {
   /** Oni Helper's one-off turn: refuse to start rather than save it or load the user's own setup,
    *  and keep the program's error for Oni Helper's fixed messages. Side questions are only ephemeral. */
   strict?: boolean;
+  signal?: AbortSignal;
   skills: string[];
 }
 
@@ -89,7 +90,7 @@ export interface HarnessAdapter {
   command?: string;
   install: string[];
   signIn?: string;
-  probe(): Promise<HarnessProbe>;
+  probe(signal?: AbortSignal): Promise<HarnessProbe>;
   start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun>;
 }
 
