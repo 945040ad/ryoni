@@ -14,12 +14,13 @@ interface StudioRequest {
   selected: string[];
 }
 
+// ryoku-hub's own bounds (studio.go): at most 64 layer ids of 1 to 32 characters each.
 export function isStudioRequest(value: unknown): value is StudioRequest {
   const fields = record(value);
   const { kind, project, scope, selected } = fields;
   return Object.keys(fields).length === 4 && kind === "card-studio" && typeof project === "string" && /^[a-f0-9]{12}$/.test(project)
     && (scope === "card" || scope === "selection" || scope === "ask") && Array.isArray(selected) && selected.length <= 64
-    && selected.every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id));
+    && selected.every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(id));
 }
 
 /** Which ryoku-hub is on PATH, and when it was written. A desktop update replaces it under open chats. */

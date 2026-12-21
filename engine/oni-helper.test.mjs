@@ -408,7 +408,7 @@ test("ryoni skips a provider it does not know instead of refusing every saved pr
 test("only a complete bounded Card Studio request may start a tool server or harness", async () => {
   for (const bad of [null, [], "card-studio", { ...tools, kind: "custom" }, { ...tools, command: "other" }, { ...tools, project: "ABCDEF123456" },
     { ...tools, project: 123456789012 }, { ...tools, project: "abc" }, { ...tools, scope: "all" }, { ...tools, selected: undefined },
-    ...[[""], ["x,y"], ["id/path"], [3], ["x".repeat(65)], Array(65).fill("x")].map(selected => ({ ...tools, selected }))]) {
+    ...[[""], ["x,y"], ["id/path"], [3], ["x".repeat(33)], Array(65).fill("x")].map(selected => ({ ...tools, selected }))]) {
     const { code, calls, frames } = await run({ ...request, tools: bad });
     assert.equal(code, 1);
     assert.deepEqual(calls, []);
@@ -477,7 +477,7 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) 
 for (const [harness, input] of [["claude", studio("claude", "cancel turn")], ["codex", studio("codex", "cancel turn")],
   ["pi", { ...request, messages: ask("hold open") }], ["omp", { ...request, harness: "omp", messages: ask("hold open") }]]) {
   test("cancelling a card turn in " + harness + " closes the harness and the private tool server", async () => {
-    const selected = Array.from({ length: 64 }, (_, i) => String(i).padStart(64, "_"));
+    const selected = Array.from({ length: 64 }, (_, i) => String(i).padStart(32, "_"));
     const { calls, code, frames } = await run({ ...input, tools: { ...tools, scope: "card", selected } }, true);
     assert.equal(code, 1);
     assert.equal(frames[0].delta, harness === "claude" || harness === "codex" ? "Waiting" : "Two ");
