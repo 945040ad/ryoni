@@ -20,7 +20,8 @@ export type OniBrowser = {
   id: string; name: string; gecko: boolean; default: boolean; registered: boolean; installed: boolean;
   connected: boolean; pending: boolean; signed: boolean; unpacked?: string; reason?: string;
   // automatic: the hands-off install is open for this browser, so Connect runs it
-  automatic?: boolean; state?: typeof browserStates[number];
+  // unknown: Ryoku could not say what this browser holds, so nothing may call it clear
+  automatic?: boolean; unknown?: boolean; state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
@@ -174,7 +175,7 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
     rows.push({ id: row.id, name: row.name.slice(0, 60), gecko: row.family === "firefox", default: row.default === true,
       registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
       reason: typeof row.reason === "string" && row.reason ? row.reason.slice(0, 300) : undefined,
-      automatic: row.automatic === true,
+      automatic: row.automatic === true, unknown: row.unknown === true,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }
@@ -214,10 +215,14 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
     const state = await integrations(false);
     const row = (state.browsers ?? []).find(entry => entry.id === patch);
     const name = row?.name ?? "That browser";
+    // Whatever the verb reported, the read after it is the only proof.
     const finished = verb === "remove"
       ? !row || (!row.registered && !row.installed && !row.pending)
       : !!row && (row.installed || row.pending);
-    if (finished) return { ...state, notice: done.notice };
+    if (finished && !row?.unknown) return { ...state, notice: done.notice };
+    if (row?.unknown)
+      return { ...state, noticeRole: "attention", notice: (done.notice || done.error || "").trim() ||
+        `${name} may still hold the Ryoku extension. Press ${verb === "remove" ? "Disconnect" : "Connect"} again and allow the administrator prompt.` };
     return { ...state, noticeRole: "attention", notice: verb === "remove"
       ? `${name} is still connected to Oni. Finish the administrator prompt, then press Disconnect again.`
       : `${name} still lacks the Ryoku extension. Press Connect again and allow the administrator prompt.` };

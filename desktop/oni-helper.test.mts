@@ -239,6 +239,38 @@ console.log(JSON.stringify({ sites: ["other.example"], apps: ["editor"], selecti
   await assert.rejects(oniHelper("include", { kind: "config", value: "example.org" }));
 });
 
+// One stub for both notice tests: rows and the CLI's own line come from files, so
+// a test can say what the helper saw without waiting on a real desktop.
+const browserStub = `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2).join(" ");
+const read = name => { try { return fs.readFileSync(process.env.HOME + "/" + name, "utf8"); } catch { return ""; } };
+if (args.startsWith("shortcuts ")) { console.log(JSON.stringify({ available: true, ready: true, keys: "SUPER + ALT + Space" })); process.exit(0); }
+if (args === "browser status") { console.log(JSON.stringify({ connected: {}, states: {}, preferences: { enabled: true, browser: true } })); process.exit(0); }
+if (!args.startsWith("browser ")) process.exit(1);
+const message = read("climessage");
+if (args === "browser remove librewolf" && read("failremove") === "1") { console.error(message); process.exit(1); }
+console.log(JSON.stringify({ browsers: JSON.parse(read("rows.json") || "[]"), message }));
+`;
+const browserRow = (id, name, extra) => ({ id, name, family: "firefox", available: true, registered: true,
+  installed: false, pending: false, signed: true, default: false, ...extra });
+
+test("a status read that did not answer is never called clear", async () => {
+  await writeFile(helper, browserStub);
+  const set = async rows => { await writeFile(join(home, "rows.json"), JSON.stringify(rows));
+    await writeFile(join(home, "climessage"), ""); await writeFile(join(home, "failremove"), ""); };
+  // A system policy the read could not answer for is still Ryoku's to take back.
+  await set([browserRow("zen", "Zen", { registered: false, unknown: true, automatic: true, system: true })]);
+  const reply = await oniHelper("browser-remove", "zen");
+  assert.match(reply.notice ?? "", /Zen may still hold the Ryoku extension/);
+  assert.match(reply.notice ?? "", /press Disconnect again/i);
+  assert.equal(reply.noticeRole, "attention");
+  // The row keeps the unknown flag, so the list cannot read as a clean disconnect.
+  assert.equal(reply.browsers?.find(row => row.id === "zen")?.unknown, true);
+  await set([browserRow("zen", "Zen", { automatic: true, system: true })]);
+  assert.doesNotMatch((await oniHelper("browser-remove", "zen")).notice ?? "", /may still hold/);
+});
+
 test("toggles leave the selection alone, choices are atomic, and only preferences cross IPC", async () => {
   await writeFile(helper, `#!${process.execPath}
 const { readFileSync, writeFileSync } = require("node:fs");
