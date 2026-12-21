@@ -58,9 +58,10 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
   const run: RunKind = isRoutine(ws, job) ? "routine" : "chat";
   const lead = run === "routine" ? "Routine: " : "";
   const needsYou = !!approval || !!asking;
+  // The row itself carries the "needs you" words, so this line stays the thing it is waiting on.
   const line = needsYou
-    ? `Needs you: ${approval?.action === "remember" ? "a note to review"
-      : approval?.target && approval.target !== bot.name ? approval.target : job?.title || "an answer"}`
+    ? approval?.action === "remember" ? "a note to review"
+      : approval?.target && approval.target !== bot.name ? approval.target : job?.title || "an answer"
     : job ? lead + (taskLine(ws, job, undefined, approvals) || job.title)
       : bot.paused ? "Paused, it takes no work until you resume it"
         : draft ? `Draft: ${snippet(draft) || "code"}`

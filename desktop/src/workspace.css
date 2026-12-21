@@ -182,6 +182,7 @@
 .bot-sidebar-copy time, .bot-sidebar-thread time { color: var(--subtle); font-size: 11px; white-space: nowrap; flex: none; }
 /* The amber dot is the only "needs you" mark on an otherwise ink row. */
 .bot-sidebar-amber { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+.bot-sidebar-copy > span > b { flex: none; color: var(--warning); font-size: 11px; font-weight: 570; }
 /* Actions keep their column, so they land beside the name and never over the line below it. */
 .bot-sidebar-actions { display: flex; align-items: center; gap: 1px; padding: 3px 2px 0 0; }
 .bot-sidebar-actions > button { opacity: 0; margin-inline-end: 2px; }

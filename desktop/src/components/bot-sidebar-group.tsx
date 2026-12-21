@@ -76,7 +76,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
               onPointerDown={event => startContextDrag(event, reference)} onClick={() => current ? openThread(current.id) : openBot(bot)}>
               <BotPortrait character={characterOf(bot)} working={!!task?.running} />
               <span className="bot-sidebar-copy">
-                <span><strong>{bot.name}</strong>{needsYou && <i className="bot-sidebar-amber" aria-label="Needs you" />}</span>
+                <span><strong>{bot.name}</strong>{needsYou && <><i className="bot-sidebar-amber" /><b>needs you</b></>}</span>
                 <small title={line}><span>{line}</span>{ago && <time>{ago}</time>}</small>
               </span>
             </button></AddToChat>

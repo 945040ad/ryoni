@@ -140,7 +140,7 @@ test("A row shows one muted line with a relative time, and the amber dot only wh
   const disk = asked.bots.find(row => row.bot.id === "demo:disk")!;
   assert.equal(disk.needsYou, true);
   assert.equal(asked.bots.filter(row => row.needsYou).length, 1);
-  assert.match(disk.line, /needs you/i);
+  assert.match(disk.line, /Downloads/);
   assert.match(`${disk.line} ${disk.ago}`, /3h$/);
   const quiet = botSections(ws, { now });
   assert.ok(quiet.bots.every(row => !row.needsYou));
