@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRightIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckCircleIcon, FlagIcon, KanbanIcon,
   PauseIcon, PlayIcon, PlusIcon, SlidersHorizontalIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import type { EngineCall } from "../engine-api";
@@ -19,7 +19,7 @@ export type GoalView = { kind: "new" | "team" | "goal"; id?: string };
 
 function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, chat, limits }: {
   goal: TeamGoal; team: WorkerTeam; workspace: Workspace; call: EngineCall; openBoard: () => void; limits: () => void;
-  openResearch?: () => void; chat: () => void;
+  openResearch?: () => void; chat?: () => void;
 }) {
   const tasks = goalTasks(workspace, goal.id);
   const [error, setError] = useState("");
@@ -75,7 +75,7 @@ function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, chat
         <p>{goal.status === "paused" ? "Nothing runs until you resume it. Controller will then write the steps from the research."
           : "Controller has not handed out any steps. Say what matters and it will plan the work."}</p>
         {goal.status === "paused" ? <Button size="compact" disabled={pending} onClick={() => void control("resume")}><PlayIcon /> Resume goal</Button>
-          : <Button size="compact" variant="outline" onClick={chat}>Message the team</Button>}
+          : chat && <Button size="compact" variant="outline" onClick={chat}>Message the team</Button>}
       </div>}
     </section>
     {confirm && <Overlay open title="Cancel this goal?" description="Stops active work and cancels pending assignments. Reports and completed work stay in the team chat."
@@ -109,6 +109,7 @@ export function Goals({ workspace, call, view, select, board, openWorker }: {
   const [editor, setEditor] = useState<"new" | { edit: string } | "limits" | undefined>(view?.kind === "team" && !view.id && !teams.length ? "new" : undefined);
   const editing = typeof editor === "object" ? teams.find(t => t.id === editor.edit) : undefined;
   const [panel, setPanel] = useState<"plan" | "chat">(view?.kind === "team" ? "chat" : "plan");
+  const [ask, setAsk] = useState(0);
   const goal = view?.kind === "new" || view?.kind === "team" ? undefined : goals.find(g => g.id === view?.id) ?? goals[0];
   const saved = teams.find(t => t.id === (goal?.teamId ?? view?.id));
   const archive = !saved && workspace.archivedRooms?.find(t => t.id === (goal?.teamId ?? view?.id));
@@ -116,6 +117,11 @@ export function Goals({ workspace, call, view, select, board, openWorker }: {
   const creating = !goal && (view?.kind !== "team" || !team);
   const showGoal = (id: string) => { setPanel("plan"); select({ kind: "goal", id }); };
   const showRoom = (id: string) => { setPanel("chat"); select({ kind: "team", id }); };
+  // The composer belongs to the chat panel: below 860 px the plan is what shows until this render
+  // lands, and an archived team has no composer at all. So the focus waits for the panel.
+  useEffect(() => {
+    if (ask) document.querySelector<HTMLTextAreaElement>(".room-composer textarea")?.focus();
+  }, [ask]);
   const researchId = goal?.researchTeamId;
   const formProps = { bots, teams, call, initialTeam: team?.id, addTeam: () => setEditor("new"), saved: showGoal };
   return <section className="goals-page" aria-label="Goals and worker teams">
@@ -151,7 +157,7 @@ export function Goals({ workspace, call, view, select, board, openWorker }: {
         {goal ? <GoalDetail key={goal.id} workspace={workspace} call={call} team={team} goal={goal} openBoard={() => board(goal.id)}
           openResearch={researchId && (teams.some(t => t.id === researchId) || workspace.archivedRooms?.some(t => t.id === researchId))
             ? () => showRoom(researchId) : undefined} limits={() => setEditor("limits")}
-          chat={() => { showRoom(team.id); document.querySelector<HTMLTextAreaElement>(".room-composer textarea")?.focus(); }} /> :
+          chat={archive ? undefined : () => { showRoom(team.id); setAsk(n => n + 1); }} /> :
           <div className="goal-overview">
             <div className="goal-overline"><UsersThreeIcon /> {archive ? "Archived team" : "Worker team"}</div><h2>{team.name}</h2>
             <p className="goal-team-line">A team is a few bots that share one chat. Controller plans the steps, each bot does its own, and every report comes back here.</p>
