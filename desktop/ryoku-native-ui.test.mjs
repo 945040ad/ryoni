@@ -28,7 +28,7 @@ const fixture = looks => `
   const [mode, stored, savedVersion] = location.search.slice(1).split(",");
   const card = Boolean(savedVersion);
   const engine = async request => {
-    if (request.op === "ryoku-style-settings") window.openedHub = request.op;
+    if (request.op === "ryoku-settings") (window.openedHub ??= []).push(request.page);
     return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode === "light" && stored !== "no-ryoport" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
   };
   const call = async request => {
@@ -93,7 +93,9 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
           const button = document.querySelector('.settings-modal-popup [data-slot="button"]');
           if (!button) return { error: window.__error ?? "nothing rendered" };
           const status = document.querySelector('[aria-label="Ryoku status"]');
-          const hub = [...status.querySelectorAll('button')].find(item => item.textContent === 'Open Ryoku Settings');
+          const links = [...status.querySelectorAll('button')].filter(item => ['Style', 'Displays'].includes(item.textContent));
+          const hub = links[0];
+          links.slice(1).forEach(button => button.click());
           hub?.click();
           return {
             section: document.querySelector('h1')?.textContent,
@@ -147,7 +149,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   // Material's button is a pill (capped at 20) and its corner moves on the style's press time
   const { section, connected, follows, hub, look: design, corner, moves } = results.dark;
   assert.deepEqual({ section, connected, follows, hub, design, corner, moves }, { section: "Ryoku", connected: true, follows: true,
-    hub: "ryoku-style-settings", design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+    hub: ["displays", "style"], design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
   assert.equal(results.dark.control, false, "unavailable desktop control looks off");
   assert.equal(results.dark.ryoport, false, "unavailable Ryoport looks off");
   assert.equal(results.dark.controlDisabled, true);

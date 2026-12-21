@@ -4,6 +4,22 @@ import { parseRyoniChatLink } from "../../chat-links-api";
 import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
+import { ryokuPages, ryokuSettingsLink } from "../../ryoku-native-api";
+import { useRyokuHost } from "../../use-ryoku-native";
+import { Button } from "../../ui/button";
+import { useState } from "react";
+import type { RyokuPage } from "../../ryoku-native-api";
+
+export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
+  const host = useRyokuHost();
+  const [failed, setFailed] = useState(false);
+  const label = `Open ${ryokuPages[page]}`;
+  return host.status?.shell && window.ryoni ? <>
+    <Button type="button" size="xs" variant="outline" onClick={() => {
+      void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setFailed(false), () => setFailed(true));
+    }}>{label}</Button>{failed && <span role="alert"> Could not open {ryokuPages[page]}.</span>}
+  </> : null;
+}
 
 export function SourceLink({ url, title, children, describedBy }: { url: string; title?: string; children: ReactNode; describedBy?: string }) {
   const browse = useContext(ShownContext)?.browse;
@@ -22,6 +38,8 @@ export function SourceLink({ url, title, children, describedBy }: { url: string;
 
 export function MessageLink({ href, children }: { href?: string; children?: ReactNode }) {
   const project = useContext(ShownContext)?.project;
+  const page = ryokuSettingsLink(href);
+  if (page) return <RyokuSettingsButton page={page} />;
   const thread = href && parseRyoniChatLink(href);
   if (thread) return <button type="button" className="omp-inline-source" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: thread }))}>{children}</button>;
   const url = chatBrowserUrl(href);

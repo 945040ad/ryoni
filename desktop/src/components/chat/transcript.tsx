@@ -10,6 +10,7 @@ import { useContext, isValidElement, memo, useEffect, useState, type ReactNode }
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
+import { ryokuSettingsLink } from "../../ryoku-native-api";
 import { CopyControl, MessageCode } from "./message-code";
 import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
@@ -481,7 +482,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
   return <div className="message-content omp-native-response">
     <Markdown remarkPlugins={[gfm]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
       urlTransform={(url, key) => {
-        if (key === "href") return parseRyoniChatLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
+        if (key === "href") return parseRyoniChatLink(url) || ryokuSettingsLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
           || context?.project && projectCitation(url, context.project.cwd) ? url : "";
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
       }}>{text}</Markdown>

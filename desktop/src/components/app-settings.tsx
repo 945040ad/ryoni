@@ -25,7 +25,7 @@ import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
-import { followsDesktop, patchRyokuPreferences, ryokuChangeConsent, ryoportConsent, type RyokuPreferences } from "../ryoku-native-api";
+import { followsDesktop, patchRyokuPreferences, ryokuChangeConsent, ryoportConsent, type RyokuPage, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Switch } from "../ui/switch";
 import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
@@ -138,6 +138,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
     ? sections.map(row => row.group === "Desktop" ? { ...row, group: "Ryoku" } : row)
     : sections.filter(row => row.id !== "ryoku");
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
+  const openSettings = (page: RyokuPage) => {
+    void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(false), () => setLaunchError(true));
+  };
 
   return (
     <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}>
@@ -202,10 +205,11 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             <Switch id="ryoku-look" checked={follow} onCheckedChange={native => setRyoku({ native })} /></div>
           <div className="field settings-row"><span>Ryoku Ember<small>{!ryoni ? "Connection status unavailable." : ember ? "Connected to Ryoni." : "Not connected to Ryoni."}</small></span>
             <Button size="sm" variant="outline" onClick={() => setSection("models")}>Models and providers</Button></div>
-          {window.ryoni && <div className="field settings-row"><span>Ryoku Settings<small>Opens the desktop’s Style page.</small></span>
-            <Button type="button" size="sm" variant="outline" onClick={() => {
-              void window.ryoni?.engine({ op: "ryoku-style-settings" }).then(() => setLaunchError(false), () => setLaunchError(true));
-            }}>Open Ryoku Settings</Button></div>}
+          {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>
+            <div className="row-actions">
+              <Button type="button" size="sm" variant="outline" onClick={() => openSettings("style")}>Style</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => openSettings("displays")}>Displays</Button>
+            </div></div>}
         </SettingsGroup>
         <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })} />
         <SettingsGroup>

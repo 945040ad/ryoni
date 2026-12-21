@@ -4,12 +4,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
+import { ryokuPages } from "../../desktop/src/ryoku-native-api";
 import { newDoctor } from "../../desktop/src/doctor-bot";
 import { doctorBotId, type Workspace } from "../../desktop/src/model";
 import type { HostTool } from "./chat/host-tools";
 import { approveConversationAction } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
-import { installed, localCommand, openDesktopApp } from "./ryoku-native";
+import { installed, localCommand, openRyokuSettings } from "./ryoku-native";
 import { askPassword } from "./secret-requests";
 
 interface Finding { id: string; name: string; status: string; detail: string; remedy?: string }
@@ -104,7 +105,7 @@ export function doctorTool(origin: () => ConversationApproval["origin"], readOnl
       source: { type: "string", enum: ["report", "update-log", "service"], description: "For evidence. report is the full system report and takes about 30 seconds." },
       unit: { type: "string", description: "The unit name, for source service." },
       scope: { type: "string", enum: ["user", "system"], description: "Where the unit runs. Default system." },
-      page: { type: "string", enum: ["updates", "system-check", "graphics", "displays"], description: "For settings." },
+      page: { type: "string", enum: Object.keys(ryokuPages), description: "For settings." },
     } },
     async run(input, signal) {
       signal.throwIfAborted();
@@ -132,9 +133,7 @@ export function doctorTool(origin: () => ConversationApproval["origin"], readOnl
         return `${await read("systemctl", ["status", "--no-pager", "--lines=0", input.unit])}\n\n${await read("journalctl", ["--unit", input.unit, "--boot", "--no-pager", "--lines=80"])}`;
       }
       if (input.action === "settings") {
-        const page = ["updates", "system-check", "graphics", "displays"].find(id => id === input.page);
-        if (!page) throw new OmpError("Choose a Settings page.");
-        await openDesktopApp("ryoku-shell", ["hub", "open", page]);
+        await openRyokuSettings(input.page);
         return "Opened. Wait for the owner to say how it went.";
       }
       if (input.action !== "repair") throw new OmpError("Choose a doctor action.");

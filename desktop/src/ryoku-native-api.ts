@@ -156,9 +156,21 @@ export interface RyoportResult {
   rttMs?: number;
 }
 
+export const ryokuPages = {
+  style: "Style", displays: "Displays", keyboard: "Keyboard", shortcuts: "Shortcuts",
+  "ryoku-apps": "Ryoku apps", "voice-typing": "Voice and typing", "system-check": "System check",
+  updates: "Updates", "oni-helper": "Oni Helper", ryostore: "Ryostore",
+} as const;
+export type RyokuPage = keyof typeof ryokuPages;
+export const isRyokuPage = (value: unknown): value is RyokuPage => typeof value === "string" && Object.hasOwn(ryokuPages, value);
+export function ryokuSettingsLink(url?: string) {
+  const page = url?.startsWith("ryoku-settings:") ? url.slice(15) : undefined;
+  return isRyokuPage(page) ? page : undefined;
+}
+
 export type RyoportRequest =
   | { op: "ryoku-native"; look?: boolean }
-  | { op: "ryoku-style-settings" }
+  | { op: "ryoku-settings"; page: RyokuPage }
   | { op: "ryoport-fleet" }
   | { op: "ryoport-inventory" }
   | { op: "ryoport-preview"; action: RyoportTargetAction; name?: string }

@@ -4,6 +4,7 @@ import type { ComputerResult, ComputerTarget, EngineRequest, EngineResponse } fr
 import { modelLabel } from "../harness/pool-api";
 import { providerName } from "../model";
 import { CopyControl } from "./chat/message-code";
+import { RyokuSettingsButton } from "./chat/message-link";
 import { quoted, quoteLimit } from "./chat-reading";
 import { Overlay } from "../ui/overlay";
 import { Button } from "../ui/button";
@@ -152,7 +153,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
         aria-label="New desktop task" onClick={() => setCreating(true)}>{instruction ? "Resume draft" : "New task"}</Button>}
     </header>
     {allowed && !settings?.route && <p>Update the Ryoni engine to review desktop models before starting a task.</p>}
-    {settings && !allowed && !problem && <p>Computer use is off in Ryoku. Local preview is still available.
+    {settings && !allowed && !problem && <p>Computer use is off in Ryoku. Local preview is still available. <RyokuSettingsButton page="voice-typing" />
       <Button size="xs" variant="ghost-muted" onClick={() => setReload(n => n + 1)}>Refresh</Button></p>}
     {active && expected ? <>
       <p className="desktop-goal">{active.goal || active.title}</p>

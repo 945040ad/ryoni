@@ -1,6 +1,6 @@
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import type { RyokuAgentAccess, RyokuAgentInfo, RyokuAgentManifest, RyokuCommandReference } from "../../desktop/src/ryoku-agent-api";
-import type { RyokuLook } from "../../desktop/src/ryoku-native-api";
+import { ryokuPages, type RyokuLook } from "../../desktop/src/ryoku-native-api";
 import { approveConversationAction } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
@@ -20,6 +20,8 @@ export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean
   return ["Pick the most direct way to do a task, in this order:", ...steps,
     "State gives exact window and workspace IDs. Preview desktop settings changes. Tell the user before requesting a desktop change and wait for their decision. If a change is denied or refused, explain why and do not try it another way. Only do the user's requested work."].join("\n");
 }
+
+export const ryokuSettingsContext = `If a Ryoku desktop setting prevents the requested work, offer the matching button in your reply with Markdown, for example [Open Displays](ryoku-settings:displays). Use only these page IDs: ${Object.keys(ryokuPages).join(", ")}. Never use these links to carry text or a command.`;
 
 export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });
 

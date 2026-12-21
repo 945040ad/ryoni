@@ -42,6 +42,18 @@ const asked = async (action: string) => {
   throw new Error(`${action} was never asked`);
 };
 
+test("Settings opens allowed pages through the shell, including from Doctor", async () => {
+  const { ryoportRequest } = await import("./src/ryoport");
+  const log = join(root, "settings.log");
+  await writeFile(join(root, "bin/ryoku-shell"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, { mode: 0o755 });
+  const tool = doctorTool(() => origin, () => false);
+  const signal = new AbortController().signal;
+  await ryoportRequest({ op: "ryoku-settings", page: "style" }, false);
+  await tool.run({ action: "settings", page: "displays" }, signal);
+  await assert.rejects(tool.run({ action: "settings", page: "constructor" }, signal), /Choose a Ryoku Settings page/);
+  assert.equal(await (await import("node:fs/promises")).readFile(log, "utf8"), "hub open style\nhub open displays\n");
+});
+
 test("Doctor is added once, and stays away after the owner deletes it", async () => {
   assert.equal(await doctorAvailable(), true);
   const first = withDoctor(initialWorkspace())!;

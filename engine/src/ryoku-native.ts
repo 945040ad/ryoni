@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { RyokuLook, RyokuNativeStatus } from "../../desktop/src/ryoku-native-api";
+import { isRyokuPage, type RyokuLook, type RyokuNativeStatus } from "../../desktop/src/ryoku-native-api";
 import { OmpError } from "./harness/omp/client";
 
 export async function installed(name: string) {
@@ -35,6 +35,13 @@ export async function ryokuNative(look = false): Promise<RyokuNativeStatus> {
   const reader = fileURLToPath(new URL("./lithic-desktop-json", import.meta.url));
   const output = await localCommand(reader, []).then(value => JSON.parse(value) as RyokuLook, () => undefined);
   return { ...status, look: output };
+}
+
+export async function openRyokuSettings(page: unknown) {
+  if (!isRyokuPage(page)) throw new OmpError("Choose a Ryoku Settings page.");
+  if (!await installed("ryoku-shell")) throw new OmpError("Ryoku Settings is unavailable here.");
+  if (page === "ryostore") await openDesktopApp("ryostore-app", []);
+  else await localCommand("ryoku-shell", ["hub", "open", page]);
 }
 
 export async function openRyoport(name?: string) {

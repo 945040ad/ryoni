@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { machineFields, type RyoportBuild, type RyoportImage, type RyoportInstaller, type RyoportJob, type RyoportMachineField, type RyoportOperation, type RyoportReply, type RyoportRequest } from "../../desktop/src/ryoku-native-api";
 import { engineHome } from "./paths";
-import { installed, localCommand, openDesktopApp, openRyoport, ryokuNative } from "./ryoku-native";
+import { installed, localCommand, openRyokuSettings, openRyoport, ryokuNative } from "./ryoku-native";
 import { machineInput, machineName, machineScreen, vmLaunchEnvironment } from "./ryoport-console";
 import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
@@ -316,9 +316,8 @@ export async function ryoportAvailable() {
 
 export async function ryoportRequest(request: RyoportRequest, enabled: boolean, source?: string): Promise<RyoportReply> {
   if (request.op === "ryoku-native") return { ryokuNative: await ryokuNative(request.look === true) };
-  if (request.op === "ryoku-style-settings") {
-    if (!(await ryokuNative()).shell) throw new OmpError("Ryoku Settings is unavailable.");
-    await openDesktopApp("ryoku-shell", ["hub", "open", "style"]);
+  if (request.op === "ryoku-settings") {
+    await openRyokuSettings(request.page);
     return {};
   }
   if (!enabled || !await ryoportAvailable()) throw new OmpError("Enable Ryoport in Ryoni Settings › Ryoku on a Ryoku desktop with Ryoport installed.");

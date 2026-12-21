@@ -71,7 +71,7 @@ import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { cardStudioTools, studioStamp } from "./card-studio-tools";
-import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
+import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool, ryokuSettingsContext } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
 import { doctorAvailable, doctorContext, doctorRequest, doctorTool, withDoctor } from "./doctor";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
@@ -256,7 +256,8 @@ async function nativeChat(request: HarnessChatRequest) {
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
   const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
     ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
-  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text, { ryoku: await installed("ryoku-shell") })].filter(Boolean).join("\n\n") : undefined;
+  const ryoku = request.op === "omp-send" && await installed("ryoku-shell");
+  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text, { ryoku }), ryoku && ryokuSettingsContext].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);
@@ -366,7 +367,8 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         return screen === "off" || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
-      const desktopContext = doctor ? doctorContext : "";
+      const desktopContext = [doctor && doctorContext,
+        direct && await installed("ryoku-shell") && ryokuSettingsContext].filter(Boolean).join("\n");
       const watch = turnOrigin.fullAccess && !manager && githubWatchFor(bot.purpose);
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...(watch ? [githubOpenTool(watch, data => { githubItems = data; })] : []),
@@ -661,7 +663,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ taskId: await flows.handle(request) });
     case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
     case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });
-    case "ryoku-native": case "ryoku-style-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
+    case "ryoku-native": case "ryoku-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
     case "ryoport-installers": case "ryoport-guest": case "ryoport-inventory": case "ryoport-preview": case "ryoport-confirm":
       return result(await ryoportRequest(request, ryoportEnabled(), ryoportSource()));
     case "visual-browser-inspect": case "visual-browser-state": case "visual-browser-action":
