@@ -1,10 +1,6 @@
 import { About, OmpRuntime } from "./release-settings";
 import { ChatSettings } from "./chat-settings";
-import { ChatsCircleIcon, ChatTeardropTextIcon, FlowArrowIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
-import {
-  BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
-  PlayIcon, StackIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
-} from "@phosphor-icons/react";
+import { PlayIcon } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { HarnessSettings } from "../harness/harness-settings";
@@ -20,7 +16,8 @@ import { defaultAutoSettleDays } from "../chat/thread-state";
 import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
-import { SettingsPage, type SettingsDestination } from "./settings-page";
+import { SettingsPage } from "./settings-page";
+import { hidesColorMode, settingsPages } from "../lib/settings-pages";
 import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
@@ -41,55 +38,6 @@ const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module =
 const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: module.ModelPool })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
-const sections: SettingsDestination[] = [
-  { id: "general", label: "General", icon: SlidersHorizontal, group: "Ryoni", heading: "General",
-    keywords: "theme dark light color mode daemon background startup autostart notifications sound privacy keys security access permissions agent",
-    rows: [["color-mode", "Color mode", "theme dark light appearance"], ["chat-alerts", "Chat alerts", "notifications sound finish needs you"],
-      ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"],
-      ["privacy-keys", "Your model keys", "provider key token secret sign in stored file folder keyring permissions"],
-      ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
-      ["privacy-network", "What leaves this computer", "network internet search duckduckgo exa telemetry page fetch privacy"] ] },
-  { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
-    description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity",
-    rows: [["chat-text", "Text and spacing", "font size zoom compact large composer"], ["completed-work", "Completed work", "tools activity steps summary quiet expanded"],
-      ["wrap-code", "Wrap code lines", "line breaks horizontal scroll"], ["settle-chats", "Settle inactive chats", "archive idle history threads days"],
-      ["recently-deleted", "Recently deleted", "trash deleted chats restore delete now 30 days"]] },
-  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Ryoni", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary",
-    rows: [["dictation", "Dictation in chat", "speech to text enable microphone"], ["transcription", "Transcribe with", "local device remote cloud"],
-      ["voice-language", "Language", "transcription locale"], ["voice-input", "Input device", "microphone audio recording"],
-      ["test-microphone", "Test microphone", "mic input level"]] },
-  { id: "models", label: "Models", icon: FlowArrowIcon, group: "Ryoni", heading: "Models and providers",
-    keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
-    description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents.",
-    rows: [["ryoni-auto", "Ryoni Auto", "model pool fallback free paid default"], ["provider-add", "Add a provider", "API key free plan paid subscription custom server local ollama"]] },
-  { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop",
-    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness",
-    rows: [["ryoku-look", "Follow Ryoku appearance", "style design colors motion theme look"], ["ryoport", "Ryoport integration", "machines SSH servers containers"],
-      ["ryoku-desktop-control", "Agent desktop control", "approval permission local commands"], ["computer-model", "Model for computer use", "voice tasks automatic model"]] },
-  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop",
-    description: "Ask about selected text without leaving the app you’re using.",
-    keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
-  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless",
-    rows: [["agent-browser", "Agent browser", "obscura chromium engine headless read pages"],
-      ["browser-access", "Agent access", "browser control permissions"], ["browser-panel", "Open panel on use", "show activity sidebar"],
-      ["browser-viewport", "Default viewport", "browser size fit resolution"], ["web-appearance", "Web appearance", "page colors color mode dark light"]] },
-  { id: "agents", label: "Other agents", icon: StackIcon, group: "Agents",
-    keywords: "Ryoni OMP harnesses Claude Code Codex OpenCode Pi little-coder ACP Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
-    description: "Choose which agents can run your chats and manage their sign-ins.",
-    rows: [["new-chat-agent", "New chats use", "default agent harness"], ["default-bot-model", "Default for bots", "shared fallback model"]] },
-  { id: "memory", label: "Memory", icon: Brain, group: "Agents", heading: "Shared notes",
-    description: "Project chats share these notes. For a bot’s own notes, choose Memory in Bot home.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
-  { id: "skills", label: "Skills", icon: Puzzle, group: "Agents", keywords: "skill management installed excluded project user skill.md ponytail debug review",
-    description: "Skills in your profile work with every agent." },
-  { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Agents", keywords: "apps plugins MCP tools integrations permissions bot grants" },
-  { id: "secrets", label: "Secrets", heading: "Secrets in Agent Vault", icon: VaultIcon, group: "Agents", keywords: "agent vault security keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
-  { id: "code-search", label: "Code search", heading: "Code search with Prowl", icon: ScanSearch, group: "Advanced",
-    keywords: "prowl code intelligence index context savings projects structural search semantics local models tokens docs memory terminal install" },
-  { id: "remote-machines", label: "Remote machines", icon: HardDrivesIcon, group: "Advanced", keywords: "environments remote SSH devices servers workspaces host port identity" },
-  { id: "omp", label: "OMP", icon: Terminal, group: "Advanced", description: "Manage accounts, preferences and notes for Oh My Pi.",
-    keywords: "update automatically version runtime goals accounts credentials providers memory" },
-  { id: "about", label: "About", icon: InfoIcon, group: "Advanced", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
-];
 const renamed: Record<string, string> = {
   pool: "models", providers: "models", harnesses: "agents", browser: "browser-computer", vault: "secrets",
   prowl: "code-search", environments: "remote-machines", credentials: "omp", "omp-memory": "omp",
@@ -139,9 +87,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const ryoku = workspace.preferences.ryoku;
   const follow = followsDesktop(ryoku);
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));
-  const destinations = host.status?.shell
-    ? sections.map(row => row.group === "Desktop" ? { ...row, group: "Ryoku" } : row)
-    : sections.filter(row => row.id !== "ryoku");
+  const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.look, ryoport: host.status?.ryoport };
+  const destinations = settingsPages(machine);
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
   const openSettings = (page: RyokuPage) => {
     void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(false), () => setLaunchError(true));
@@ -154,9 +101,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         setRtk={preferRtk => change(value => ({ ...value, preferences: { ...value.preferences, preferRtk } }))} /></TabsContent>
       <TabsContent value="general" className="settings-fields">
         <h2 className="settings-subtitle">Appearance</h2>
-        {follow && host.status?.shell && host.status.look ? <SettingsGroup>
-          <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku<small>Style, colors and motion come from the desktop.</small></span>
-            <Button size="sm" variant="outline" onClick={() => setSection("ryoku")}>Open Ryoku page</Button></div>
+        {hidesColorMode(machine) ? <SettingsGroup>
+          <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku
+            <small>Ryoni uses your desktop’s light or dark. Turn off Follow to pick one here.</small></span>
+            <Button size="sm" variant="outline" onClick={() => setRyoku({ native: false })}>Pick light or dark</Button></div>
         </SettingsGroup> : <SettingsGroup>
           <label className="field settings-row" data-setting="color-mode">
             <span>Color mode<small>Applies to this device.</small></span>

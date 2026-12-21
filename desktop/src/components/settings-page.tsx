@@ -1,5 +1,6 @@
-import { MagnifyingGlassIcon as Search, XIcon as X, type Icon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon as Search, XIcon as X } from "@phosphor-icons/react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { searchPages, type SettingsDestination, type SearchResult } from "../lib/settings-pages";
 import { Tooltip } from "../ui/tooltip";
 import { SelectionMotion } from "../ui/selection-motion";
 import { Button } from "../ui/button";
@@ -8,19 +9,6 @@ import { WorkspaceModal, WorkspaceModalClose } from "../ui/workspace-modal";
 import { WorkspacePageContainer } from "../ui/workspace-page-container";
 
 const compactNavigation = "(max-width: 767px)";
-
-export interface SettingsDestination {
-  id: string;
-  label: string;
-  icon: Icon;
-  group?: string;
-  heading?: string;
-  description?: string;
-  keywords?: string;
-  rows?: readonly (readonly [key: string, label: string, keywords: string])[];
-}
-
-type SearchResult = { id: string; label?: string; row?: string };
 
 export function SettingsPage({ title, scope, sections, selected, change, close, beforeClose, formId, submit, actions, children, bot, initialRow }: {
   title: string;
@@ -57,21 +45,9 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   }, []);
 
   const active = sections.find(section => section.id === selected) ?? sections[0];
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const matchesText = (...values: (string | undefined)[]) => {
-    const text = values.join(" ").toLocaleLowerCase();
-    return terms.every(term => text.includes(term));
-  };
-  const searchGroups = terms.length ? sections.flatMap(section => {
-    const { id, label } = section;
-    const rows: SearchResult[] = (section.rows ?? []).filter(([, title, words]) => matchesText(title, words, label))
-      .map(([row, title]) => ({ id, row, label: title }));
-    const sectionMatch = matchesText(label, section.group, section.heading, section.description, section.keywords);
-    return sectionMatch || rows.length ? [{ id, label, rows, sectionMatch }] : [];
-  }).sort((a, b) => Number(b.label.toLocaleLowerCase().startsWith(terms[0])) - Number(a.label.toLocaleLowerCase().startsWith(terms[0]))) : [];
-  const matches: readonly SearchResult[] = terms.length ? searchGroups.flatMap(({ id, label, rows, sectionMatch }) => [
-    ...(sectionMatch ? [{ id, label }] : []), ...rows,
-  ]) : sections;
+  // The index lives in lib/settings-pages, so a result can only name a row this machine shows.
+  const { groups: searchGroups, matches: hits, terms } = searchPages(sections, query);
+  const matches: readonly SearchResult[] = terms.length ? hits : sections;
   const preferred = matches.findIndex(item => !item.row && item.label?.toLocaleLowerCase() === terms.join(" "));
   const index = cursor >= 0 && cursor < matches.length ? cursor : terms.length
     ? preferred >= 0 ? preferred : Math.max(0, matches.findIndex(item => item.row))
@@ -87,6 +63,9 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
       marked = Array.from(container.querySelectorAll<HTMLElement>("[data-setting]")).find(row => row.dataset.setting === target.row && row.getClientRects().length);
       if (!marked) return false;
       marked.scrollIntoView({ block: "nearest", behavior: "instant" });
+      // A second search for the same row has to pulse again, and an animation already running does not restart.
+      marked.classList.remove("settings-search-target-pulse");
+      void marked.offsetWidth;
       marked.classList.add("settings-search-target-pulse");
       return true;
     };
@@ -156,7 +135,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
             <Button className="settings-search-close" variant="ghost-muted" size="icon-sm" aria-label="Close search"
               onClick={() => { setExpanded(false); setQuery(""); setCursor(-1); }}><X /></Button>
           </div>
-          <span className="sr-only" role="status">{navigating && found ? `${found.label}, ${index + 1} of ${matches.length}. Press Enter to open.` : ""}</span>
+          <span className="sr-only" role="status">{navigating && found ? `${found.label}, ${index + 1} of ${matches.length} results. Press Enter to open.` : ""}</span>
           {terms.length ? <div ref={results} className="settings-navigation-list settings-search-results" aria-label="Search results">
             {searchGroups.map(group => <div key={group.id} className="settings-search-group">
               {group.sectionMatch ? <button type="button" data-found={found?.id === group.id && !found.row || undefined}

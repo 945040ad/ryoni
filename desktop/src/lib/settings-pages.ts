@@ -1,0 +1,115 @@
+// The Settings pages and the words that find them. This is the index the search box promises from,
+// so it lives apart from the page markup: a row may only be offered when the page can show it.
+import {
+  BrainIcon as Brain, BrowserIcon, ChatsCircleIcon, ChatTeardropTextIcon, DesktopTowerIcon, FlowArrowIcon, HardDrivesIcon,
+  InfoIcon, MicrophoneIcon, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch, SlidersHorizontalIcon as SlidersHorizontal,
+  StackIcon, TerminalWindowIcon as Terminal, VaultIcon,
+} from "@phosphor-icons/react";
+import type { Icon } from "@phosphor-icons/react";
+
+export interface SettingsDestination {
+  id: string;
+  label: string;
+  icon: Icon;
+  group?: string;
+  heading?: string;
+  description?: string;
+  keywords?: string;
+  rows?: readonly (readonly [key: string, label: string, keywords: string])[];
+}
+
+/** A result the owner can press: a page, and the row on it when the search named one. */
+export type SearchResult = { id: string; label?: string; row?: string };
+
+/** What this machine can show right now. `desktop` is the look the shell reports. */
+export interface SettingsMachine {
+  follow: boolean;
+  shell: boolean;
+  desktop: boolean;
+  ryoport?: string;
+}
+
+export const settingsSections: SettingsDestination[] = [
+  { id: "general", label: "General", icon: SlidersHorizontal, group: "Ryoni", heading: "General",
+    keywords: "theme dark light color mode daemon background startup autostart notifications notify sound privacy keys security access permissions agent",
+    rows: [["color-mode", "Color mode", "theme dark light appearance"], ["chat-alerts", "Chat alerts", "notifications notify sound finish needs you"],
+      ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"],
+      ["privacy-keys", "Your model keys", "provider key token secret sign in stored file folder keyring permissions"],
+      ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
+      ["privacy-network", "What leaves this computer", "network internet search duckduckgo exa telemetry page fetch privacy"] ] },
+  { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
+    description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity archive",
+    rows: [["chat-text", "Text and spacing", "font size zoom compact large composer"], ["completed-work", "Completed work", "tools activity steps summary quiet expanded"],
+      ["wrap-code", "Wrap code lines", "line breaks horizontal scroll"], ["settle-chats", "Settle inactive chats", "archive idle history threads days settle"],
+      ["recently-deleted", "Recently deleted", "trash deleted chats restore delete now 30 days"]] },
+  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Ryoni", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary",
+    rows: [["dictation", "Dictation in chat", "speech to text enable microphone"], ["transcription", "Transcribe with", "local device remote cloud"],
+      ["voice-language", "Language", "transcription locale"], ["voice-input", "Input device", "microphone audio recording"],
+      ["test-microphone", "Test microphone", "mic input level"]] },
+  { id: "models", label: "Models", icon: FlowArrowIcon, group: "Ryoni", heading: "Models and providers",
+    keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
+    description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents.",
+    rows: [["ryoni-auto", "Ryoni Auto", "model pool fallback free paid default"], ["provider-add", "Add a provider", "API key free plan paid subscription custom server local ollama"]] },
+  { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop",
+    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness",
+    rows: [["ryoku-look", "Follow Ryoku appearance", "style design colors motion theme look"], ["ryoport", "Ryoport integration", "machines SSH servers containers"],
+      ["ryoku-desktop-control", "Agent desktop control", "approval permission local commands"], ["computer-model", "Model for computer use", "voice tasks automatic model"]] },
+  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop",
+    description: "Ask about selected text without leaving the app you’re using.",
+    keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
+  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless",
+    rows: [["agent-browser", "Agent browser", "obscura chromium engine headless read pages"],
+      ["browser-access", "Agent access", "browser control permissions"], ["browser-panel", "Open panel on use", "show activity sidebar"],
+      ["browser-viewport", "Default viewport", "browser size fit resolution"], ["web-appearance", "Web appearance", "page colors color mode dark light"]] },
+  { id: "agents", label: "Other agents", icon: StackIcon, group: "Agents",
+    keywords: "Ryoni OMP harnesses Claude Code Codex OpenCode Pi little-coder ACP Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
+    description: "Choose which agents can run your chats and manage their sign-ins.",
+    rows: [["new-chat-agent", "New chats use", "default agent harness"], ["default-bot-model", "Default for bots", "shared fallback model"]] },
+  { id: "memory", label: "Memory", icon: Brain, group: "Agents", heading: "Shared notes",
+    description: "Project chats share these notes. For a bot’s own notes, choose Memory in Bot home.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
+  { id: "skills", label: "Skills", icon: Puzzle, group: "Agents", keywords: "skill management installed excluded project user skill.md ponytail debug review",
+    description: "Skills in your profile work with every agent." },
+  { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Agents", keywords: "apps plugins MCP tools integrations permissions bot grants" },
+  { id: "secrets", label: "Secrets", heading: "Secrets in Agent Vault", icon: VaultIcon, group: "Agents", keywords: "agent vault security keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
+  { id: "code-search", label: "Code search", heading: "Code search with Prowl", icon: ScanSearch, group: "Advanced",
+    keywords: "prowl code intelligence index context savings projects structural search semantics local models tokens docs memory terminal install" },
+  { id: "remote-machines", label: "Remote machines", icon: HardDrivesIcon, group: "Advanced", keywords: "environments remote SSH devices servers workspaces host port identity" },
+  { id: "omp", label: "OMP", icon: Terminal, group: "Advanced", description: "Manage accounts, preferences and notes for Oh My Pi.",
+    keywords: "update automatically version runtime goals accounts credentials providers memory" },
+  { id: "about", label: "About", icon: InfoIcon, group: "Advanced", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
+];
+
+/** General shows the desktop's own colours instead of a picker of its own. */
+export const hidesColorMode = (machine: SettingsMachine) => machine.follow && machine.shell && machine.desktop;
+
+/** A row the page cannot show is a row the search must not name, so it says what is there instead. */
+const relabel = (page: SettingsDestination, key: string, label: string, words: string): SettingsDestination => ({
+  ...page,
+  rows: (page.rows ?? []).map(([row, title, keywords]) => row === key ? [row, label, `${keywords} ${words}`] as const : [row, title, keywords] as const),
+});
+
+/** The pages this machine has: no Ryoku page without a shell, and the Desktop group wears the shell's name. */
+export function settingsPages(machine: SettingsMachine): SettingsDestination[] {
+  const page = (section: SettingsDestination): SettingsDestination => {
+    const followed = section.id === "general" && hidesColorMode(machine)
+      ? relabel(section, "color-mode", "Color mode: follows your desktop", "follows desktop ryoku") : section;
+    return machine.shell && followed.group === "Desktop" ? { ...followed, group: "Ryoku" } : followed;
+  };
+  return (machine.shell ? settingsSections : settingsSections.filter(section => section.id !== "ryoku")).map(page);
+}
+
+/** The groups a query lists, and the flat order Enter and the arrow keys move through. */
+export function searchPages(pages: readonly SettingsDestination[], query: string): { groups: { id: string; label: string; rows: SearchResult[]; sectionMatch: boolean }[]; matches: SearchResult[]; terms: string[] } {
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const matchesText = (...values: (string | undefined)[]) => {
+    const text = values.join(" ").toLocaleLowerCase();
+    return terms.every(term => text.includes(term));
+  };
+  const groups = terms.length ? pages.flatMap(section => {
+    const { id, label } = section;
+    const rows: SearchResult[] = (section.rows ?? []).filter(([, title, words]) => matchesText(title, words, label)).map(([row, title]) => ({ id, row, label: title }));
+    const sectionMatch = matchesText(label, section.group, section.heading, section.description, section.keywords);
+    return sectionMatch || rows.length ? [{ id, label, rows, sectionMatch }] : [];
+  }).sort((a, b) => Number(b.label.toLocaleLowerCase().startsWith(terms[0])) - Number(a.label.toLocaleLowerCase().startsWith(terms[0]))) : [];
+  return { groups, matches: groups.flatMap(({ id, label, rows, sectionMatch }) => [...(sectionMatch ? [{ id, label }] : []), ...rows]), terms };
+}

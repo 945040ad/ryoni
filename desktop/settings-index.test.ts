@@ -1,0 +1,26 @@
+// Run with npm run test:settings. Node only: this pins the index the search box promises from.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { hidesColorMode, searchPages, settingsPages, type SettingsMachine } from "./src/lib/settings-pages";
+
+const machine = (over: Partial<SettingsMachine> = {}): SettingsMachine => ({ follow: true, shell: true, desktop: true, ryoport: "1.0", ...over });
+const pages = (over: Partial<SettingsMachine> = {}) => settingsPages(machine(over));
+const hit = (query: string, over: Partial<SettingsMachine> = {}) => searchPages(pages(over), query).matches;
+const row = (query: string, over: Partial<SettingsMachine> = {}) => hit(query, over).find(item => item.row);
+
+test("search names the colour row General actually shows", () => {
+  assert.equal(hidesColorMode(machine()), true, "following the desktop hides the picker");
+  assert.equal(hidesColorMode({ follow: false, shell: true, desktop: true }), false);
+  assert.equal(hidesColorMode({ follow: true, shell: false, desktop: true }), false, "no shell, so the picker is General's own");
+  assert.equal(row("dark mode")?.label, "Color mode: follows your desktop", "a followed desktop has no picker to open");
+  assert.equal(row("dark mode")?.row, "color-mode", "the result still lands on the row that is there");
+  assert.equal(row("color", { follow: true })?.label, "Color mode: follows your desktop");
+  assert.equal(row("dark mode", { follow: false })?.label, "Color mode", "with the picker on screen the search says Color mode");
+  assert.equal(row("dark mode", { follow: true, shell: false })?.label, "Color mode");
+});
+
+test("search finds the words a newcomer uses", () => {
+  assert.deepEqual(row("notify"), { id: "general", row: "chat-alerts", label: "Chat alerts" }, "notify is the Notifications section");
+  assert.deepEqual(row("archive"), { id: "chat", row: "settle-chats", label: "Settle inactive chats" }, "archive is Settle");
+  assert.ok(hit("voice").some(item => item.id === "voice" && !item.row), "a page still answers its own name");
+});
