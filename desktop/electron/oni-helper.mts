@@ -18,7 +18,7 @@ const browsers = ["zen", "firefox", "librewolf", "chromium", "google-chrome", "b
 const browserStates = ["ready", "awaiting-selection", "palette-only", "helper-off"] as const;
 export type OniBrowser = {
   id: string; name: string; gecko: boolean; default: boolean; registered: boolean; installed: boolean;
-  connected: boolean; pending: boolean; signed: boolean; unpacked?: string;
+  connected: boolean; pending: boolean; signed: boolean; unpacked?: string; reason?: string;
   state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
@@ -144,6 +144,7 @@ async function integrations(repair: boolean, command: string[] = ["list"]): Prom
         : Array.isArray(features?.[row.id]) ? "palette-only" : undefined);
     rows.push({ id: row.id, name: row.name.slice(0, 60), gecko: row.family === "firefox", default: row.default === true,
       registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
+      reason: typeof row.reason === "string" && row.reason ? row.reason.slice(0, 300) : undefined,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }

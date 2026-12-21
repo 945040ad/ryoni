@@ -186,13 +186,16 @@ else if (["browser list", "browser install zen", "browser open zen", "browser re
   browsers: [{ id: "zen", name: "Zen", family: "firefox", registered: true, pending: true, default: true, available: true, signed: true, path: "/private/file.xpi" },
     { id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true },
     { id: "firefox", name: "Firefox", registered: true, installed: true, family: "firefox", available: true },
+    { id: "librewolf", name: "LibreWolf", family: "firefox", available: true, reason: "LibreWolf runs as a Flatpak, whose sandbox does not read this account's extension registration." },
     { id: "unknown", available: true }, { id: "brave", available: false }], message: args, history: "private" }));
 else process.exit(1);
 `);
   const result = await oniHelper("integrations");
   assert.equal(result.shortcut?.ready, false);
   assert.equal(result.shortcut?.keys, "SUPER + ALT + Space");
-  assert.deepEqual(result.browsers?.map(row => [row.id, row.state, row.pending]), [["zen", undefined, true], ["chromium", "ready", false], ["firefox", "palette-only", false]]);
+  assert.deepEqual(result.browsers?.map(row => [row.id, row.state, row.pending, row.reason ?? ""]),
+    [["zen", undefined, true, ""], ["chromium", "ready", false, ""], ["firefox", "palette-only", false, ""],
+     ["librewolf", undefined, false, "LibreWolf runs as a Flatpak, whose sandbox does not read this account's extension registration."]]);
   assert.doesNotMatch(JSON.stringify(result), /private/);
   assert.equal((await oniHelper("repair")).shortcut?.ready, true);
   for (const verb of ["install", "open", "remove"])

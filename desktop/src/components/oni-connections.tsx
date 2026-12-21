@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 
 function instruction(row: OniBrowser) {
+  if (row.reason) return row.reason;
   if (!row.registered) return "Connect this browser to the desktop.";
   if (row.state === "ready") return "Ready. Oni received a selection from this browser.";
   if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
@@ -25,6 +26,7 @@ export function OniConnections({ browsers, pending, run }: {
   const others = browsers.filter(row => !primary.includes(row));
   function render(row: OniBrowser) {
     const manual = row.registered && !row.connected && !row.installed;
+    const blocked = !!row.reason;
     return <div key={row.id} className="field settings-row oni-browser" data-live={row.state === "ready" || undefined}>
       {row.state === "ready" ? <PlugsConnectedIcon weight="duotone" size={21} /> : <GlobeHemisphereWestIcon size={21} />}
       <div className="oni-browser-label">
@@ -34,7 +36,7 @@ export function OniConnections({ browsers, pending, run }: {
         {manual && row.unpacked && <code>{row.unpacked}</code>}
       </div>
       <div className="oni-browser-actions">
-        {confirm === row.id ? <>
+        {!blocked && (confirm === row.id ? <>
           <Button variant="ghost-muted" size="xs" disabled={pending} onClick={() => setConfirm("")}>Cancel</Button>
           <Button variant="outline" size="xs" disabled={pending} onClick={() => { setConfirm(""); run("browser-remove", row.id); }}>Disconnect</Button>
         </> : <>
@@ -43,7 +45,7 @@ export function OniConnections({ browsers, pending, run }: {
           {(!row.registered || manual) && <Button size="xs" variant="outline" disabled={pending}
             aria-label={`${manual ? "Open" : "Connect"} ${row.name}`} onClick={() => run(manual ? "browser-open" : "browser-install", row.id)}>
             {manual ? <>Open <ArrowUpRightIcon /></> : "Connect"}</Button>}
-        </>}
+        </>)}
       </div>
     </div>;
   }

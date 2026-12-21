@@ -159,7 +159,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const removeControls = <>
     <div className="field settings-row">
       <span>Remove Oni Helper<small>Remove the service, shortcuts and browser connections. Settings and saved excerpts stay here.</small></span>
-      <Button size="sm" variant="outline" disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
+      <Button size="sm" variant="outline" aria-label="Remove Oni Helper"
+        disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
     </div>
     <Overlay aboveSettings open={confirmRemove} close={() => { if (!removing) setConfirmRemove(false); }}
       title="Remove Oni Helper?" description="This stops Oni Helper and removes its shortcuts and browser connections."
