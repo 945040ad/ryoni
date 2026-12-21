@@ -68,6 +68,8 @@ function save(discard?: NativeSession, strict = false) {
 export const defaultHarness = (): HarnessId => saved.default ?? "ryoni";
 /** What other harnesses keep on disk about a chat. OpenCode has a database instead, which nothing here reads. */
 export const nativeFiles = (chatId: string) => Object.values(saved.chats[chatId]?.native ?? {}).flatMap(native => native?.file ?? []);
+export const nativeUsedElsewhere = (path: string, chatId: string) => Object.keys(saved.chats)
+  .some(id => id !== chatId && nativeFiles(id).includes(path));
 export const harnessOff = (id: HarnessId) => !!saved.off?.includes(id);
 export const chatHarness = (chatId: string): ChatHarness | undefined => saved.chats[chatId];
 export const harnessOf = (chatId: string): HarnessId => saved.chats[chatId]?.harness ?? "omp";

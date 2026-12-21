@@ -5,7 +5,7 @@ import { harnessIds } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess, Workspace } from "../../../desktop/src/model";
 import type { DeletedChat } from "../../../desktop/src/chat/chat-api";
 import { chatTrashDays, type OmpThreadState } from "../../../desktop/src/chat/thread-state";
-import { chatHarness, putChatRecord, takeChatRecord, type ChatHarness } from "../harness/chat-state";
+import { chatHarness, nativeUsedElsewhere, putChatRecord, takeChatRecord, type ChatHarness } from "../harness/chat-state";
 import { OmpError } from "../harness/omp/client";
 import { engineHome } from "../paths";
 import { ompSessionRoots, savedOmpChatIds, type Entry } from "./saved-chats";
@@ -88,11 +88,12 @@ async function writeKept(value: Kept) {
   } finally { await rm(temporary, { force: true }); }
 }
 
-async function nativeMoves(record?: ChatHarness): Promise<Move[]> {
+async function nativeMoves(id: string, record?: ChatHarness): Promise<Move[]> {
   const moves: Move[] = [];
   for (const harness of harnessIds) {
     const file = record?.native?.[harness]?.file;
-    if (!file || !safe(file) || !inside(file, [nativeRoot]) || file === nativeRoot || !await unlinked(file) || !(await stat(file))?.isFile()) continue;
+    if (!file || !safe(file) || !inside(file, [nativeRoot]) || file === nativeRoot || nativeUsedElsewhere(file, id) ||
+      !await unlinked(file) || !(await stat(file))?.isFile()) continue;
     const ext = /^[.][a-z0-9]{1,8}$/i.test(extname(file)) ? extname(file) : ".file";
     if (!moves.some(item => item.from === file)) moves.push({ name: `native/${harness}${ext}`, from: file });
   }
@@ -234,6 +235,7 @@ async function hasOnly(id: string, names: string[]) {
 
 async function completed(value: Kept, roots: string[]) {
   if (value.phase !== "deleted" && value.phase !== undefined) return false;
+  if (value.own && value.record?.origin !== "ryoni") return false;
   if (value.planned && value.planned.length !== value.moved.length) return false;
   await checkPaths(value, roots);
   for (const item of value.moved) {
@@ -300,7 +302,7 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
     const children = entry.path.replace(/\.jsonl$/, "");
     if (children !== entry.path && (await stat(children))?.isDirectory()) planned.push({ name: "children", from: children });
   }
-  planned.push(...(await nativeMoves(record)).filter(item => !planned.some(plan => plan.from === item.from)));
+  planned.push(...(await nativeMoves(id, record)).filter(item => !planned.some(plan => plan.from === item.from)));
   const value: Kept = { id, title, cwd, own, deletedAt: Date.now(), phase: "moving", record, data, planned, moved: [] };
   await checkPaths(value, roots);
   await mkdir(root, { recursive: true, mode: 0o700 });
@@ -372,12 +374,9 @@ export function purgeStoredChat(id: string) {
     if (!row || !await completed(row, chatDataRoots(await ompSessionRoots()))) {
       throw new OmpError("This trash entry needs attention. Restore it before removing it again.");
     }
-    if (row.own && row.phase === undefined && row.record?.origin !== "ryoni") {
-      throw new OmpError("Ryoni cannot verify who wrote this chat. Restore it first.");
-    }
     if (!row.own) {
       if (!(await readHidden()).some(item => hiddenId(item) === id)) throw hiddenError();
-      for (const item of await nativeMoves(chatHarness(id))) await unlink(item.from);
+      for (const item of await nativeMoves(id, chatHarness(id))) await unlink(item.from);
       await takeChatRecord(id);
     }
     await rm(kept(id), { recursive: true });

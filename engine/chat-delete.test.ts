@@ -188,10 +188,13 @@ test("deleting now removes Ryoni's leftovers without touching another agent's da
   await seed(theirs);
   const native = join(root, "harness", "ryoni", "sessions", "hidden.jsonl");
   const other = join(root, "external-session.jsonl");
+  const shared = join(root, "harness", "ryoni", "sessions", "shared.jsonl");
   await writeFile(native, "Ryoni's native copy");
   await writeFile(other, "another agent's native copy");
+  await writeFile(shared, "another chat references this copy");
+  await updateChatHarness(adopted, { native: { pi: { id: adopted, file: shared, upTo: null } } });
   await updateChatHarness(theirs, { harness: "ryoni", native: {
-    ryoni: { id: theirs, file: native, upTo: null }, claude: { id: theirs, file: other, upTo: null },
+    ryoni: { id: theirs, file: native, upTo: null }, claude: { id: theirs, file: other, upTo: null }, pi: { id: adopted, file: shared, upTo: null },
   } });
   t.after(() => rm(trash, { recursive: true, force: true }));
   await deleteStoredChat(await findOmpChat(theirs), await roots(), {});
@@ -203,6 +206,7 @@ test("deleting now removes Ryoni's leftovers without touching another agent's da
   assert.ok(await gone(native), "only Ryoni's native copy is removed");
   assert.equal(chatHarness(theirs), undefined, "the harness record is removed");
   assert.equal(await readFile(other, "utf8"), "another agent's native copy");
+  assert.equal(await readFile(shared, "utf8"), "another chat references this copy", "shared references are not this chat's leftovers");
   assert.equal(await readFile(sessionFile(theirs), "utf8"), transcript(theirs), "the agent's own file was never at risk");
   assert.equal(await listed(theirs), false, "a chat the owner deleted stays out of the list after the purge");
   assert.deepEqual([...await trashedChatIds()], [theirs], "the hiding outlives the kept data");
@@ -251,6 +255,18 @@ test("restore keeps both transcripts when the original path was recreated", asyn
   await rm(sessionFile(mine));
   await restoreStoredChat(mine);
   assert.equal(await readFile(sessionFile(mine), "utf8"), before);
+});
+
+test("a legacy trash entry with uncertain ownership is marked for recovery", async () => {
+  const id = "legacy-trash";
+  const original = await seed(id);
+  await mkdir(join(trash, id), { recursive: true });
+  await rename(sessionFile(id), join(trash, id, "chat.jsonl"));
+  await writeFile(join(trash, id, "manifest.json"), JSON.stringify({ id, own: true, title: "Adopted conversation", cwd: join(root, "garden"),
+    deletedAt: Date.now() - 40 * 86_400_000, moved: [{ name: "chat.jsonl", from: sessionFile(id) }], record: { harness: "claude", used: 1 } }));
+  assert.equal((await deletedChats()).find(row => row.id === id)?.attention, true, "an older move does not prove Ryoni wrote the file");
+  await restoreStoredChat(id);
+  assert.equal(await readFile(sessionFile(id), "utf8"), original);
 });
 
 test("restore does not mistake a recreated path for a missing trash transcript", async () => {
