@@ -5,11 +5,11 @@ import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { chatWords, routineWords } from "./src/lib/bot-runs";
+import { chatWords, routineWords, runResult } from "./src/lib/bot-runs";
 import { goalAccepted, goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
-import { controllerBotId, newRoutine, newTask, type Permission, type Task } from "./src/model";
+import { controllerBotId, newRoutine, newTask, type Bot, type Permission, type Task } from "./src/model";
 import { saveTeam } from "../engine/src/worker-teams";
 
 const views = [{ width: 486, height: 420 }, { width: 1126, height: 626 }, { width: 1854, height: 1016 }];
@@ -173,6 +173,15 @@ test("Run words come from the kit's own grants, so a row never promises more tha
     assert.match(ran, /^Routine:/);
     assert.match(said, /^Chat:/);
   }
+});
+
+test("A routine result names the tools it used and the ones it was never given", () => {
+  const full = { permission: "full" } as Bot, quiet = { permission: "read-only" } as Bot;
+  const used = [{ kind: "tool", name: "bash", state: "complete" }, { kind: "tool", name: "web_search", state: "complete" },
+    { kind: "tool", name: "read", state: "error" }];
+  assert.equal(runResult(full, used), "Used ran a command, searched the web. Runs alone: no screen control, nobody is there to answer.");
+  assert.match(runResult(quiet), /^Runs alone: no commands, this bot reads only; no screen control/);
+  assert.match(runResult(full, [{ kind: "reasoning", name: "think", state: "complete" }]), /^Runs alone:/);
 });
 
 test("A goal says its status in plain words, with no bare fraction", () => {

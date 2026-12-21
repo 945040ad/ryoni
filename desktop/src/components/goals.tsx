@@ -2,8 +2,8 @@ import { useState } from "react";
 import { ArrowRightIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckCircleIcon, FlagIcon, KanbanIcon,
   PauseIcon, PlayIcon, PlusIcon, SlidersHorizontalIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import type { EngineCall } from "../engine-api";
-import { activeGoal, goalStage, goalTasks, teamBot, type TeamGoal, type WorkerTeam } from "../team-api";
-import { controllerBotId, type Bot, type Task, type Workspace } from "../model";
+import { activeGoal, goalAccepted, goalProgress, goalTasks, teamBot, type TeamGoal, type WorkerTeam } from "../team-api";
+import { controllerBotId, taskStatusLabels, type Bot, type Task, type Workspace } from "../model";
 import { TeamCountdown, TeamLifetime, TeamManagement } from "./team-management";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
@@ -16,12 +16,11 @@ import "./goals.css";
 
 export type GoalView = { kind: "new" | "team" | "goal"; id?: string };
 
-function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, limits }: {
+function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, chat, limits }: {
   goal: TeamGoal; team: WorkerTeam; workspace: Workspace; call: EngineCall; openBoard: () => void; limits: () => void;
-  openResearch?: () => void;
+  openResearch?: () => void; chat: () => void;
 }) {
   const tasks = goalTasks(workspace, goal.id);
-  const completed = tasks.filter(t => t.status === "done").length;
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState(false);
@@ -35,8 +34,8 @@ function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, limi
     setError(result?.teamError || "");
   };
   return <div className="goal-overview">
-    <div className="goal-overline"><FlagIcon weight="fill" />{goalStage(goal, tasks)}
-      <span><CalendarDotsIcon /> {dateTime(goal.dueAt)}</span></div>
+    <div className="goal-overline"><FlagIcon weight="fill" />{goalProgress(goal, tasks)}
+      <span><CalendarDotsIcon /> Due {dateTime(goal.dueAt)}</span></div>
     <h2>{goal.title}</h2>
     {!!team.deleteAt && <TeamLifetime team={team} call={call} />}
     {workspace.teams?.filter(t => t.id === goal.researchTeamId && t.deleteAt).map(t => <div key={t.id}>
@@ -62,15 +61,21 @@ function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, limi
     {(error || goal.reason) && <p className="goal-hold" role="alert">{error || goal.reason}</p>}
     <section className="goal-plan">
       <header><TeamFace bot={teamBot(workspace.bots, controllerBotId)} working={current?.botId === controllerBotId} />
-        <div><strong>Controller</strong><small>{current?.botId === controllerBotId ? progressLabels[current.kind] : "Plan and review"}</small></div>
-        <span>{completed} / {tasks.length} accepted</span></header>
-      {goal.plan ? <OmpAnswerBody text={goal.plan} /> : <p>Controller will build the plan after reviewing the research.</p>}
+        <div><strong>Controller</strong><small>{current?.botId === controllerBotId ? progressLabels[current.kind] : "Plans, assigns and checks each step"}</small></div>
+        <span>{goalAccepted(tasks)}</span></header>
+      {goal.plan ? <OmpAnswerBody text={goal.plan} /> : !tasks.length && <p>The plan appears here once Controller has read the research.</p>}
     </section>
-    <section aria-label="Goal phases" className="goal-phases">
-      {tasks.map((task, i) => <div key={task.id}>
+    <section aria-label="Goal steps" className="goal-phases">
+      {tasks.length ? tasks.map((task, i) => <div key={task.id}>
         {task.assignment?.phase !== tasks[i - 1]?.assignment?.phase && <h3>{task.assignment?.phase}</h3>}
         <AssignmentRow task={task} ws={workspace} working={current?.taskId === task.id && current.botId === task.botId} />
-      </div>)}
+      </div>) : <div className="goal-empty">
+        <strong>{goal.status === "paused" ? "This goal is paused" : "No steps yet"}</strong>
+        <p>{goal.status === "paused" ? "Nothing runs until you resume it. Controller will then write the steps from the research."
+          : "Controller has not handed out any steps. Say what matters and it will plan the work."}</p>
+        {goal.status === "paused" ? <Button size="compact" disabled={pending} onClick={() => void control("resume")}><PlayIcon /> Resume goal</Button>
+          : <Button size="compact" variant="outline" onClick={chat}>Message the team</Button>}
+      </div>}
     </section>
     {confirm && <Overlay open title="Cancel this goal?" description="Stops active work and cancels pending assignments. Reports and completed work stay in the team chat."
       close={() => setConfirm(false)} footer={<><Button variant="outline" onClick={() => setConfirm(false)}>Keep goal</Button>
@@ -84,7 +89,7 @@ function AssignmentRow({ task, ws, working }: { task: Task; ws: Workspace; worki
   return <details className="assignment-row">
     <summary><BotItemStatusIcon status={task.status === "review" ? "needs_you" : task.status} />
       <span><b>{task.title}</b><small>{worker?.name} · {working ? "Working" : task.status === "review" ? "Controller review" :
-          assignment.startsAt && !assignment.attempts && task.status === "planned" ? dateTime(assignment.startsAt) : task.status}</small></span>
+          assignment.startsAt && !assignment.attempts && task.status === "planned" ? `Starts ${dateTime(assignment.startsAt)}` : taskStatusLabels[task.status]}</small></span>
       <TeamFace bot={worker} working={working} />
     </summary>
     <div><p>{task.detail}</p><b>Acceptance criteria</b><p>{assignment.criteria}</p>
@@ -120,7 +125,7 @@ export function Goals({ workspace, call, view, select, board, openWorker }: {
         const rows = goalTasks(workspace, g.id);
         return <button className="goal-nav-item" key={g.id} aria-current={goal?.id === g.id ? "page" : undefined} onClick={() => showGoal(g.id)}>
           {g.status === "done" ? <CheckCircleIcon /> : g.status === "paused" ? <PauseIcon /> : <FlagIcon />}
-          <span>{g.title}<small>{goalStage(g, rows)} · {rows.filter(t => t.status === "done").length}/{rows.length}</small></span>
+          <span>{g.title}<small>{goalProgress(g, rows)}</small></span>
         </button>;
       })}
       <header>Teams <span>{teams.length}</span><Button variant="ghost-muted" size="icon-xs" aria-label="Create team" title="Create team" onClick={() => setEditor("new")}><PlusIcon /></Button></header>
@@ -144,18 +149,30 @@ export function Goals({ workspace, call, view, select, board, openWorker }: {
       <div className="goal-split" data-panel={panel}>
         {goal ? <GoalDetail key={goal.id} workspace={workspace} call={call} team={team} goal={goal} openBoard={() => board(goal.id)}
           openResearch={researchId && (teams.some(t => t.id === researchId) || workspace.archivedRooms?.some(t => t.id === researchId))
-            ? () => showRoom(researchId) : undefined} limits={() => setEditor("limits")} /> :
+            ? () => showRoom(researchId) : undefined} limits={() => setEditor("limits")}
+          chat={() => { showRoom(team.id); document.querySelector<HTMLTextAreaElement>(".room-composer textarea")?.focus(); }} /> :
           <div className="goal-overview">
             <div className="goal-overline"><UsersThreeIcon /> {archive ? "Archived team" : "Worker team"}</div><h2>{team.name}</h2>
+            <p className="goal-team-line">A team is a few bots that share one chat. Controller plans the steps, each bot does its own, and every report comes back here.</p>
             <TeamLifetime team={team} call={call} />
-            <ul className="member-list">{team.members.map(m => {
+            {!!team.members.length && <ul className="member-list">{team.members.map(m => {
               const b = teamBot(bots, m.botId);
               return <li key={m.botId}><TeamFace bot={b} working={team.current?.botId === m.botId} /><strong>{b?.name}</strong><span>{m.research ? "Research only" : "Worker"}</span></li>;
-            })}</ul>
+            })}</ul>}
             {!archive && <div className="goal-buttons"><Button size="compact" onClick={() => select({ kind: "new", id: team.id })}>Set goal <ArrowRightIcon /></Button>
               <Button size="compact" variant="outline" onClick={() => setEditor({ edit: team.id })}>Manage members</Button>
               <TeamManagement direct team={team} workspace={workspace} call={call} onDelete={() => select({ kind: "new" })} /></div>}
-            {goals.filter(g => g.teamId === team.id || g.researchTeamId === team.id).map(g => <button key={g.id} className="goal-nav-item" onClick={() => showGoal(g.id)}><FlagIcon />{g.title}<ArrowRightIcon /></button>)}
+            {!team.members.length && <div className="goal-empty"><strong>Nobody on this team yet</strong>
+              <p>Add a bot and it can take a step, answer in the chat and keep its own memory.</p>
+              {!archive && <Button size="compact" variant="outline" onClick={() => setEditor({ edit: team.id })}>Manage members</Button>}</div>}
+            {!!team.members.length && <div className="goal-team-goals">
+              {goals.filter(g => g.teamId === team.id || g.researchTeamId === team.id).map(g => <button key={g.id} className="goal-nav-item" onClick={() => showGoal(g.id)}>
+                <FlagIcon /><span>{g.title}<small>{goalProgress(g, goalTasks(workspace, g.id))}</small></span><ArrowRightIcon /></button>)}
+              {!goals.some(g => g.teamId === team.id || g.researchTeamId === team.id) && <div className="goal-empty">
+                <strong>No goals yet</strong><p>A goal is the work you give the team. Set one and Controller writes the steps.</p>
+                {!archive && <Button size="compact" onClick={() => select({ kind: "new", id: team.id })}>Set goal <ArrowRightIcon /></Button>}
+              </div>}
+            </div>}
           </div>}
         <TeamChat key={team.id} team={team} workspace={workspace} call={call} edit={() => setEditor({ edit: team.id })} openGoal={showGoal}
           archived={!!archive} openWorker={openWorker} />

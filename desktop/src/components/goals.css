@@ -53,7 +53,16 @@
 .member-list label { cursor: pointer; }
 .goals-mobile { display: none; }
 .goal-split { display: grid; grid-template-columns: minmax(320px, .93fr) minmax(325px, 1.07fr); min-width: 0; flex: 1; min-height: 0; }
-.goal-overview { min-width: 0; overflow: auto; padding: clamp(16px, 2.4vw, 36px); overflow-wrap: anywhere; }
+.goal-overview { min-width: 0; overflow: auto; padding: clamp(16px, 2.4vw, 36px); overflow-wrap: anywhere; display: flex; flex-direction: column; }
+.goal-team-line { color: var(--muted); font-size: 12px; line-height: 1.5; margin: -6px 0 14px; max-width: 62ch; }
+/* A pane with nothing in it still says why, and offers the one thing that fills it. */
+.goal-empty {
+  flex: 1; display: grid; align-content: center; justify-items: center; gap: 7px; text-align: center; min-height: 150px;
+  padding: 22px; border: 1px dashed var(--edge); border-radius: var(--control-radius);
+}
+.goal-empty strong { font-size: 13px; font-weight: 600; }
+.goal-empty p { color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 44ch; }
+.goal-team-goals { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); margin-top: 8px; }
 .goal-overline { font-size: 12px; color: var(--signal); margin-bottom: 13px; font-weight: 580; flex-wrap: wrap; }
 .goal-overline > span { color: var(--muted); font-weight: 450; font-size: 11px; }
 .goal-brief { margin-top: 8px; white-space: pre-wrap; }
@@ -65,6 +74,7 @@
 .goal-plan header { gap: 10px; margin-bottom: 9px; }
 .goal-plan header > span:last-child, .goal-plan header small, .assignment-row small, .worker-room small, .room-thread time { display: block; font-size: 11px; color: var(--subtle); }
 .goal-plan header .bot-portrait { --portrait-size: 37px; }
+.goal-phases { flex: 1; display: flex; flex-direction: column; }
 .goal-phases h3 { font-weight: 600; font-size: 12px; color: var(--muted); margin: 18px 0 5px; }
 .assignment-row { border-bottom: 1px solid var(--line); }
 .assignment-row summary { list-style: none; gap: 10px; cursor: pointer; padding: 8px 4px; }

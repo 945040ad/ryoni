@@ -61,7 +61,8 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
   const line = approval
     ? `Needs you: ${approval.action === "remember" ? "a note to review" : approval.target && approval.target !== bot.name ? approval.target : job ? taskLine(ws, job, undefined, approvals) : "an answer"}`
     : job ? lead + (taskLine(ws, job, undefined, approvals) || job.title)
-      : draft ? `Draft: ${snippet(draft) || "code"}`
+      : bot.paused ? "Paused, it takes no work until you resume it"
+        : draft ? `Draft: ${snippet(draft) || "code"}`
         : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
           : next ? `Next: ${next.title}`
             : bot.id === controllerBotId ? "Hands out the work and checks it"

@@ -1,16 +1,15 @@
 import {
-  CaretRightIcon as ChevronRight, HouseIcon as House,
+  CaretRightIcon as ChevronRight, HouseIcon as House, UsersThreeIcon,
   MagnifyingGlassIcon as Search, ChatTeardropTextIcon, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { useState, type ReactElement } from "react";
 import { ContextMenu } from "radix-ui";
 import type { ComposerMentionOption } from "../composer-mentions-api";
 import { addContext, startContextDrag } from "../lib/context-drag";
-import { draftForPreview } from "../chat-recovery";
-import { plain, taskGroup } from "../lib/task-view";
-import { flowFailed } from "../task-flow-api";
+import { botSections } from "../lib/bot-rows";
+import { runWords } from "../lib/bot-runs";
 import type { ConversationApproval } from "../conversation-tools-api";
-import { controllerBotId, type Bot, type Thread, type Workspace } from "../model";
+import { controllerBotId, type Thread, type Workspace } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 
@@ -22,33 +21,16 @@ export interface BotSidebarActions {
   openMap: () => void;
   openTask: (task: Workspace["tasks"][number]) => void;
   thread?: Thread;
-  openBot: (bot: Bot) => void;
+  openBot: (bot: Workspace["bots"][number]) => void;
   openThread: (id: string) => void;
   openTeam: (id: string, goalId?: string) => void;
-  newChat: (bot: Bot) => void;
+  newChat: (bot: Workspace["bots"][number]) => void;
   discuss: (reply: string, sourceChat: string, project?: string) => void;
   newGoal: () => void;
   openWork: () => void;
   openTeams: () => void;
   createBot: () => void;
   search: () => void;
-}
-
-function recentMessage(thread?: Thread) {
-  if (!thread) return;
-  for (let i = thread.messages.length - 1; i >= 0; i--) {
-    const message = thread.messages[i];
-    if (message.role !== "event" && !message.source && !message.preview) return message;
-  }
-}
-
-function recency(timestamp?: number) {
-  if (!timestamp) return "";
-  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
-  if (minutes < 2) return "Now";
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 1440)}d`;
 }
 
 function AddToChat({ item, children }: { item: ComposerMentionOption; children: ReactElement }) {
@@ -62,80 +44,68 @@ function AddToChat({ item, children }: { item: ComposerMentionOption; children: 
 
 export function BotSidebarGroup({ workspace, working, approvals, thread, openTask, openBot, openThread, openTeam, newChat, search }: BotSidebarActions) {
   const [expanded, setExpanded] = useState<string[]>([]);
-  const bots = workspace.bots.map(bot => {
-    const threads = workspace.threads.filter(item => item.botId === bot.id)
-      .sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
-    const approval = approvals.find(item => item.origin.kind === "bot" && threads.some(row => row.id === item.origin.id));
-    const review = workspace.tasks.find(item => item.botId === bot.id && taskGroup(workspace, item, approvals) === "ask");
-    const running = threads.find(item => working.includes(item.id));
-    const current = threads.find(item => item.id === approval?.origin.id) ?? running
-      ?? threads.find(item => item.id === workspace.selectedThreads[bot.id]) ?? threads[0];
-    const recent = recentMessage(current);
-    const draft = current && draftForPreview("bot-" + current.id, current.draft);
-    const first = (draft || recent?.text || "").slice(0, 300).split(/^(?:`{3,}|~{3,})/m)[0];
-    const snippet = plain(first.replace(/!?\[([^\]]*)\]\(https?:\/\/[^)]*(?:\)|$)/g, "$1"));
-    const status = approval ? "Needs you" : running ? "Working" : bot.paused ? "Paused" : draft ? "Draft" : "";
-    const preview = approval?.action === "remember" ? "Review a memory note" : approval?.target && approval.target !== bot.name ? approval.target : snippet || bot.jobTitle || (bot.id === controllerBotId ? "Coordinate work across bots" : bot.purpose || "New bot");
-    return { bot, threads, current, recent, status, preview, running, review: !approval && review };
-  }).sort((a, b) => Number(!!b.review || b.status === "Needs you") - Number(!!a.review || a.status === "Needs you") || Number(!!b.running) - Number(!!a.running)
-    || Number(a.bot.id === controllerBotId) - Number(b.bot.id === controllerBotId)
-    || (b.recent?.at ?? 0) - (a.recent?.at ?? 0));
+  const sections = botSections(workspace, { working, approvals });
   return <section className="bot-sidebar-group" aria-label="Bots">
-    {!!workspace.teams?.length && <>
-      <header className="sidebar-section-heading"><h2>Team chats</h2></header>
-      {workspace.teams.map(team => <button className="bot-sidebar-thread" type="button" key={team.id} onClick={() => openTeam(team.id)}>
-        <ChatTeardropTextIcon size={14} /><span>{team.name}</span><time>{team.current ? "Working" : recency(team.posts.at(-1)?.at)}</time>
-      </button>)}
+    {!!sections.teams.length && <>
+      <header className="sidebar-section-heading"><h2>Team chats</h2><span>{sections.teams.length}</span></header>
+      <div className="bot-sidebar-rows">
+        {sections.teams.map(team => <button className="bot-sidebar-row" type="button" key={team.id}
+          aria-current={thread?.id === team.id || undefined} onClick={() => openTeam(team.id)}>
+          <UsersThreeIcon size={16} />
+          <span className="bot-sidebar-copy"><strong>{team.name}</strong>
+            <small><span>{team.line}</span>{team.ago && <time>{team.ago}</time>}</small></span>
+        </button>)}
+      </div>
     </>}
     <header className="sidebar-section-heading">
-      <h2>Conversations</h2>
+      <h2>Bots</h2>
       <div>
         <Button size="icon-xs" variant="ghost-muted" title="Search bots and chats" aria-label="Search bots and chats" onClick={search}><Search /></Button>
       </div>
     </header>
     <div className="bot-sidebar-rows">
-      {bots.map(({ bot, threads, current, recent, status, preview, running, review }) => {
-        const home = threads.find(thread => thread.title === "Home Chat");
+      {sections.bots.map(({ bot, chats, current, line, ago, needsYou, task }) => {
         const active = thread?.botId === bot.id;
         const all = expanded.includes(bot.id);
         const reference: ComposerMentionOption = { kind: "bot", id: bot.id, label: bot.name, detail: bot.purpose };
+        const home = chats.find(chat => chat.home);
         return <div className="bot-sidebar-item" key={bot.id}>
           <div className="bot-sidebar-card" data-active={active || undefined} data-manager={bot.id === controllerBotId || undefined}>
             <AddToChat item={reference}><button type="button" className="bot-sidebar-open" aria-label={`Open ${bot.name}`}
+              title={`${bot.name} · ${runWords(bot, "chat")}`}
               onPointerDown={event => startContextDrag(event, reference)} onClick={() => current ? openThread(current.id) : openBot(bot)}>
-              <BotPortrait character={characterOf(bot)} working={!!running} />
-              <span className="bot-sidebar-copy"><span><strong>{bot.name}</strong><time>{recency(recent?.at)}</time></span>
-                <small title={preview}>{status && <b data-state={status}>{status} · </b>}{preview}</small></span>
+              <BotPortrait character={characterOf(bot)} working={!!task?.running} />
+              <span className="bot-sidebar-copy">
+                <span><strong>{bot.name}</strong>{needsYou && <i className="bot-sidebar-amber" aria-label="Needs you" />}</span>
+                <small><span>{line}</span>{ago && <time>{ago}</time>}</small>
+              </span>
             </button></AddToChat>
-            <Button className="bot-sidebar-new" size="icon-xs" variant="ghost-muted" title="New bot conversation"
-              aria-label={`New chat with ${bot.name}`} onClick={() => newChat(bot)}><SquarePen /></Button>
+            <span className="bot-sidebar-actions">
+              {needsYou && task && <Button size="icon-xs" variant="ghost-muted" className="bot-sidebar-ask" title={`Open ${task.title}`}
+                aria-label={`Open ${task.title}`} onClick={() => openTask(task)}><ChevronRight /></Button>}
+              <Button className="bot-sidebar-new" size="icon-xs" variant="ghost-muted" title="New bot conversation"
+                aria-label={`New chat with ${bot.name}`} onClick={() => newChat(bot)}><SquarePen /></Button>
+              {chats.length > 1 && <Button className="bot-sidebar-fold" size="icon-xs" variant="ghost-muted" aria-expanded={all}
+                aria-label={`${chats.length} chats with ${bot.name}`} title={`${chats.length} chats with ${bot.name}`}
+                onClick={() => setExpanded(items => all ? items.filter(id => id !== bot.id) : [...items, bot.id])}><ChevronRight /></Button>}
+            </span>
           </div>
-          {review && <button className="bot-sidebar-review" type="button" onClick={() => openTask(review)}>
-            {review.flow && flowFailed(review.flow) ? "Run failed" : "Needs you"} <span>{review.title}</span><ChevronRight size={12} />
-          </button>}
-          {threads.length > 1 && <div className="bot-sidebar-threads">
-            <button className="bot-sidebar-more" type="button" aria-expanded={all}
-              onClick={() => setExpanded(items => all ? items.filter(id => id !== bot.id) : [...items, bot.id])}>
-              <ChevronRight size={12} />{threads.length} chats
-            </button>
-            {all && threads.map(item => {
-              const chat: ComposerMentionOption = { kind: "chat", id: item.id, botId: bot.id, label: item.title === "Home Chat" ? `${bot.name} Home Chat` : item.title, detail: bot.name };
-              const draft = draftForPreview("bot-" + item.id, item.draft);
+          {all && <div className="bot-sidebar-threads">
+            {chats.map(item => {
+              const chat: ComposerMentionOption = { kind: "chat", id: item.id, botId: bot.id,
+                label: item.title === "Home Chat" ? `${bot.name} Home Chat` : item.title, detail: bot.name };
               const row = <button className="bot-sidebar-thread" type="button" key={item.id}
                 aria-current={item.id === thread?.id || undefined} onPointerDown={event => startContextDrag(event, chat)} onClick={() => openThread(item.id)}>
                 {item.id === home?.id && <House size={13} />}
-                {draft ? <span className="bot-sidebar-copy">
-                  <span>{item.title}</span>
-                  <small><b data-state="Draft">Draft · </b>{plain(draft.slice(0, 180)) || "Code snippet"}</small>
-                </span> : <span>{item.title}</span>}
-                <time>{recency(item.messages.at(-1)?.at)}</time>
+                <span>{item.draft ? <b>Draft</b> : null}{item.title}</span>
+                <time>{item.ago}</time>
               </button>;
               return item.id === thread?.id ? row : <AddToChat key={item.id} item={chat}>{row}</AddToChat>;
             })}
           </div>}
         </div>;
       })}
-      {!workspace.bots.length && <p className="sidebar-empty">No bots yet.</p>}
+      {!workspace.bots.length && <p className="sidebar-empty">No bots yet. Make one and it gets its own chat, memory and routines.</p>}
     </div>
   </section>;
 }

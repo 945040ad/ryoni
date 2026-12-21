@@ -22,7 +22,7 @@
     --control-press: var(--lithic-motion-press, 80ms);
   }
   :root:not([data-ryoku-reduced-motion], [data-context-drag]) {
-    & :is(.omp-thread-row, .bot-sidebar-card, .bot-sidebar-thread, .bot-sidebar-more, .omp-thread-shelf-toggle,
+    & :is(.omp-thread-row, .bot-sidebar-card, .bot-sidebar-thread, .bot-sidebar-fold, .omp-thread-shelf-toggle,
           .settings-navigation-list [data-slot=tabs-trigger], .chat-task-summary, .chat-task-peek, .omp-active-bots button) {
       transition: background-color var(--response-out) var(--ease-response), color var(--response-out) var(--ease-response);
       &:hover { transition-duration: var(--response-in); }
@@ -34,14 +34,14 @@
       &:enabled:active { scale: .965; transition-duration: var(--control-press); }
     }
     & :is(.rail-action, .bot-starters button, .bot-quick-actions button, .home-profile button, .composer-tools button,
-          .bot-sidebar-more, .chat-task-peek, .oni-more-browsers summary, .sidebar-section-heading button) > svg:not(.animate-spin) {
+          .bot-sidebar-fold, .chat-task-peek, .oni-more-browsers summary, .sidebar-section-heading button) > svg:not(.animate-spin) {
       transition: transform 180ms var(--ease-move), translate 155ms var(--ease-move), color var(--response-in) var(--ease-response);
     }
     & .rail-action:enabled:is(:hover,:focus-visible) > svg { translate: 0 -1px; }
     & .bot-quick-actions button:enabled:is(:hover,:focus-visible) > svg { transform: scale(1.10); }
     & :is(.bot-starters, .home-profile) button:hover > svg:last-child { translate: 2px 0; }
     & .composer-tools button:enabled[type=submit]:hover > svg { translate: 0 -1.5px; }
-    & .bot-sidebar-new { transition: opacity var(--response-in) var(--ease-response), background-color var(--response-in) var(--ease-response); }
+    & .bot-sidebar-actions > button { transition: opacity var(--response-in) var(--ease-response), background-color var(--response-in) var(--ease-response); }
     & .composer-group[data-slot=input-group] { transition: border-color 130ms var(--ease-response), box-shadow 180ms var(--ease-response); }
     & :is(.bot-sidebar-threads > .bot-sidebar-thread, .omp-thread-shelf-toggle + .omp-thread-list, .chat-task-question, .chat-task-report, .omp-composer-intent, .bot-behavior[open] > label) {
       animation: ryoni-reveal 165ms var(--ease-move);

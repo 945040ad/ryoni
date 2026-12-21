@@ -1,4 +1,6 @@
-import { botAccess, type Bot } from "../model";
+import { botSchedules, type BotTimers } from "./bot-groups";
+import { toolPhrase } from "./tool-phrase";
+import { botAccess, type Bot, type Workspace } from "../model";
 
 export interface RunAccess { shell: boolean; web: boolean; screen: boolean }
 
@@ -20,6 +22,8 @@ const verb = (access: RunAccess, live: boolean) => [
   access.web ? (live ? "searches the web" : "Searches the web") : "",
 ].filter(Boolean).join(" and ");
 
+const when = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+
 /** What a chat with this bot can use, in one plain line. */
 export function chatWords(permission: Bot["permission"]) {
   const access = chatAccess(permission);
@@ -34,3 +38,31 @@ export function routineWords(permission: Bot["permission"]) {
 
 export const runWords = (bot: Bot, run: "chat" | "routine") =>
   (run === "routine" ? routineWords : chatWords)(botAccess(bot));
+
+/**
+ * The bot chat header in one compact line: what this chat can use, then how often the bot works on
+ * its own. `title` carries the full sentence for both run types.
+ */
+export function runNote(ws: Workspace, bot: Bot, timers: BotTimers = {}) {
+  const open = ws.routines.filter(routine => routine.botId === bot.id && !routine.completed);
+  const next = botSchedules(ws, timers).find(row => row.botId === bot.id && !row.paused && row.nextAt);
+  const own = open.length ? `${open.length} ${open.length === 1 ? "routine" : "routines"}` : "";
+  return {
+    use: verb(chatAccess(botAccess(bot)), true),
+    note: [own, next?.nextAt ? `next ${when.format(next.nextAt)}` : ""].filter(Boolean).join(", "),
+    title: `${chatWords(botAccess(bot))} ${routineWords(botAccess(bot))}`,
+  };
+}
+
+/**
+ * What a routine came back with: the tools it really used, and the ones it was never given.
+ * A run that reports no tool is not a failure, it answered from what it already knew.
+ */
+export function runResult(bot: Bot, activities: { kind?: string; name?: string; state?: string }[] = []) {
+  const used = [...new Set(activities.filter(row => row.kind === "tool" && row.state === "complete" && row.name)
+    .map(row => toolPhrase(row.name!, undefined, false)).map(word => word.charAt(0).toLowerCase() + word.slice(1)))];
+  const access = routineAccess(botAccess(bot));
+  const blocked = [!access.shell && "no commands, this bot reads only",
+    !access.screen && "no screen control, nobody is there to answer"].filter(Boolean).join("; ");
+  return [used.length ? `Used ${used.slice(0, 3).join(", ")}${used.length > 3 ? ", more" : ""}` : "", `Runs alone: ${blocked}.`].filter(Boolean).join(". ");
+}

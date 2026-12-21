@@ -26,6 +26,7 @@ import type { ConversationApproval } from "./conversation-tools-api";
 import { Inbox } from "./components/inbox";
 import { TaskDetail } from "./components/task-detail";
 import { inboxItems } from "./lib/inbox";
+import { runNote } from "./lib/bot-runs";
 import { useNotifications } from "./use-notifications";
 import { RoutineEditor } from "./components/edit-work";
 import { SearchWorkspace } from "./components/search";
@@ -129,6 +130,8 @@ export function App() {
   const timerBot = editor?.type === "bot" ? editor.bot.id : bot?.id;
   const timerScope = showingBots || activity === "routines" || activity === "tasks" ? workspace.bots.map(profile => profile.id).join("\0") : timerBot ?? "";
   const timer = bot && timers[bot.id];
+  // The chat header says what this run can use and when the bot next works on its own.
+  const runLine = bot && showingChat ? runNote(workspace, bot, timers) : undefined;
 
   useNotifications({ workspace, active, viewing: editor ? undefined : showingChat ? thread?.id : activity === "omp" ? ompChat : activity === "tasks" ? workspace.tasks.find(task => task.id === boardTask)?.threadId ?? boardTask : undefined, approvals: conversationApprovals, call, openTask: task => openTask(task), openInbox: () => { setEditor(undefined); selectActivity("inbox"); },
     managed: engineChatAlerts && !environment,
@@ -680,6 +683,7 @@ export function App() {
                 {back}
                 <BotPortrait character={characterOf(bot)} />
                 <span className="workspace-bot" title={bot.name}>{bot.name}</span>
+                {runLine && <span className="workspace-run" title={`${runLine.use}. ${runLine.title}`}><span>{runLine.use}</span>{runLine.note && <em>· {runLine.note}</em>}</span>}
                 <ChevronRight size={12} aria-hidden="true" />
                 <h1 title={thread?.title}>{thread?.title || "New conversation"}</h1>
               </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Team map" : activity === "inbox" ? "Inbox" : activity === "tasks" ? "Work history" : activity === "goals" ? "Teams and plans" : "Schedule"}</h1></div>}

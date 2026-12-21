@@ -6,6 +6,7 @@ import {
 } from "@phosphor-icons/react";
 import { useState } from "react";
 import { botAccess, controllerBotId, permissionLabels, providerName, formatTime, routineLabel, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
+import { runResult } from "../lib/bot-runs";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPanelSection } from "../ui/bot-panel-section";
@@ -108,10 +109,15 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
       )}
       {runs.length > 0 && (
         <BotPanelSection title="Recent runs" fold={fold("runs")} className="home-section">
-          {runs.map(run => <button key={run.id} className="home-row" onClick={() => openRun(run)}>
+          {runs.map(run => {
+          const reply = threads.find(item => item.id === run.threadId)?.messages.find(message => message.id === run.id);
+          const note = run.routineId ? runResult(bot, reply?.activity) : "";
+          return <button key={run.id} className="home-row home-run" onClick={() => openRun(run)} title={note || undefined}>
             {run.failed ? <WarningCircleIcon className="home-run-failed" size={13} /> : <Clock3 size={13} />}
-            <span>{tasks.find(task => task.id === run.taskId)?.title || "Task run"}</span><small>{run.failed ? "Failed" : formatTime(run.at)}</small>
-          </button>)}
+            <span><b>{tasks.find(task => task.id === run.taskId)?.title || "Task run"}</b>{note && <small>{note}</small>}</span>
+            <small>{run.failed ? "Failed" : formatTime(run.at)}</small>
+          </button>;
+        })}
         </BotPanelSection>
       )}
     </div>}
