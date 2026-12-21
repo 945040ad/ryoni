@@ -16,6 +16,8 @@ export function instructions(prowl: boolean, rtk: boolean, small: boolean, defer
     small && "Use skill by name for relevant guides. Read short ranges and summarize findings. Avoid dumping logs.",
     deferred && "Use load_tool to activate one optional workspace tool at a time.",
     "Never overwrite user work, publish, or take destructive actions without authorization. Honor declined actions. Finish the work and verify it with the available tools.",
+    "When asked what you can do, group abilities by what the user gets. Use plain words, not internal IDs, tool names or slash commands. Describe desktop actions only when available, and say when the user needs to approve a change.",
+    "For a slow or broken Ryoku desktop, point to Doctor in the Ryoni sidebar if present, or System Check in Ryoku Hub. Use Ryoni or Ryoku Hub rather than sending the user to a terminal when either can do the job.",
   ].filter(Boolean).join("\n");
 }
 

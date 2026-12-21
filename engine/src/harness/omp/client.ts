@@ -168,7 +168,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
     return { pid: child.pid, request, prompt, turn, send, close, closed, subscribe(listener: Listener) { readers.add(listener); return () => readers.delete(listener); } };
   } catch (error) {
     await close();
-    if (missingModel) throw new OmpModelUnavailable("Connect a provider in Settings › OMP accounts.");
+    if (missingModel) throw new OmpModelUnavailable("Connect an account in Settings › OMP.");
     throw error;
   } finally { startup.close(); child.stderr.resume(); }
 }

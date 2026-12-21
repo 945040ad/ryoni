@@ -1,4 +1,4 @@
-// Claude Code, Codex and OpenCode sign in from Settings › Harnesses. Each one's own login command
+// Claude Code, Codex and OpenCode sign in from Settings › Other agents. Each one's own login command
 // or server does the work; Ryoni shows the link and code it prints and hands back a pasted code or key.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";

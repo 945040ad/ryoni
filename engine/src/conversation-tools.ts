@@ -45,13 +45,15 @@ const guide = {
   bots: "Choose Bots → New bot. Pick a role or start from scratch. A bot has its own chats, files and memory. Its project folder is optional. Use Choose project to work in a codebase, or leave it empty for the bot’s own folder. Start work immediately launches a monitored first goal. Otherwise the first message is an editable draft. Click a bot to chat directly. Bot home → Settings changes the model, access, memory and project.",
   goals: "Use New goal in a chat or type /goal with an outcome. Pick a bot or let Ryoni choose. Progress, questions, review and the report return to the same conversation. Pause or answer there. Bots → Bot tools → Work history keeps previous results. Teams and plans is for shared work with deadlines or limits. Use Schedule for recurring jobs.",
   chat: "Start a chat with Ctrl+N. Choose a project, model and access in the composer. Ctrl+K finds conversations and actions. Quote an excerpt to discuss it or share a conversation explicitly. Use Settings → Chat for text size, code wrapping and activity display.",
-  models: "Settings → Providers manages the Ryoni harness and its providers. Settings → All harnesses selects the new-chat harness and default bot model. Ryoni Auto is the native pool. OMP is another harness with separate accounts. An individual bot can override the shared model.",
+  models: "Settings › Models connects providers for Ryoni. Ryoni Auto uses the model pool. Settings › Other agents selects the new-chat agent and default bot model. A bot can have its own model. Manage OMP accounts in Settings › OMP.",
   access: "The chat access menu controls local tool approvals. New chats and bots start with Full access. Ask for approval and bot read-only modes are available. Separate connector, desktop, secret and memory controls still apply. A bot normally works in its own folder or in the chosen project.",
-  desktop: "Settings → Browser & desktop controls agent browsing and computer use. Settings → Oni Helper connects the selection assistant. Super + Alt + Space opens it by default. The Ryoku browser extension follows the desktop palette and optionally helps with text and images.",
+  desktop: "Settings › Browser and computer controls agent browsing and computer use. Settings › Oni Helper connects the selection assistant. Super + Alt + Space opens it by default. The Ryoku browser extension follows the desktop palette and optionally helps with text and images.",
+  ryoku: "In Ryoku, start with what the user can get done: work in project chats, work with files and code, and give bots goals or recurring jobs. On a Ryoku desktop, desktop control adds local actions. Use the live desktop summary to say what is available now. Do not assume it is on. For a slow or broken desktop, suggest Doctor in the Ryoni sidebar if present, or System Check in Ryoku Hub.",
   memory: "Settings → Memory is shared context. Bot memory belongs to the individual assistant. Review proposed notes before saving. Secrets belong in a private credential request, never in memory.",
-  settings: "Open Settings and press / to search. Chat and Voice are under Preferences. Providers and All harnesses manage models. Browser & desktop, Oni Helper, Ryoku and Environments manage desktop tools. Memory, Skills, Prowl and Connectors are under Agent context.",
+  settings: "Open Settings and use the search field. Ryoni has General, Chat, Voice and Models. The desktop group (Ryoku on Ryoku) has Ryoku, Oni Helper and Browser and computer. Agents has Other agents, Memory, Skills, Connectors and Secrets. Advanced has Code search (Prowl), Remote machines, OMP and About.",
 };
 const helpTopics: Record<keyof typeof guide, RegExp> = {
+  ryoku: /\bryoku\b/i,
   bots: /\b(?:bots?|workers?|helpers?)\b/i,
   goals: /\b(?:goals?|assignments?|tasks?|teams?|schedules?)\b/i,
   desktop: /\b(?:browser|computer|desktop|oni helper|extension|shortcut)\b/i,
@@ -66,10 +68,11 @@ const helpTopics: Record<keyof typeof guide, RegExp> = {
 export function productContext(text: string) {
   const question = text.trimStart().slice(0, 1200);
   if (question.startsWith("/") || !/\?|\b(?:how|where|what|explain|guide|tell me about|show me)\b/i.test(question)) return;
-  if (!/\b(?:ryoni|oni helper|this app|my bots?|our bots?|bots? here|(?:create|add|set up|start) a (?:new )?(?:bot|goal)(?=[?.!]|$))\b/i.test(question)) return;
-  const topics = (Object.keys(helpTopics) as (keyof typeof guide)[]).filter(key => helpTopics[key].test(question)).slice(0, 3);
+  const abilities = /\bwhat can (?:you|ryoni|this app) do\b/i.test(question);
+  if (!abilities && !/\b(?:ryoku|ryoni|oni helper|this app|my bots?|our bots?|bots? here|(?:create|add|set up|start) a (?:new )?(?:bot|goal)(?=[?.!]|$))\b/i.test(question)) return;
+  const topics = abilities ? ["ryoku" as const] : (Object.keys(helpTopics) as (keyof typeof guide)[]).filter(key => helpTopics[key].test(question)).slice(0, 3);
   if (!topics.length) return;
-  return ["Ryoni user guide for this question. Give short directions using these exact controls. Internal tools are not slash commands. For current status use the live tools.",
+  return ["Ryoni user guide for this question. For an abilities question, group the answer by what the user can do, in plain words, without internal IDs, tool names, or slash commands. For navigation, give short directions using these exact controls. For current status use the live tools.",
     ...topics.map(key => guide[key])].join("\n");
 }
 

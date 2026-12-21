@@ -162,7 +162,7 @@ const said = (content: unknown) => list(content).map(record).map(item => item.ty
 async function start(options: HarnessStart, events: HarnessEvents) {
   const agents = readAgents(), selected = options.model ? agents.find(item => item.id === options.model?.provider) : agents[0];
   if (!selected) throw new OmpError(options.model ? "The selected ACP agent is unavailable. Choose another agent."
-    : "Add an ACP agent in Settings › All harnesses first.");
+    : "Add an ACP agent in Settings › Other agents first.");
   const agent = selected, files = options.builtins === "all";
   let session = "", loading = false, turn = 0, open: { kind: "text" | "thinking"; id: string; text: string } | undefined;
   const flush = () => { if (open) events.block(open.kind, open.id, open.text); open = undefined; };

@@ -146,7 +146,7 @@ setupPool(agentDir, async id => {
   return keyOf(config, id);
 });
 setupCatalog(agentDir);
-// Test in Settings › Providers: one short reply through the member's own client
+// Test in Settings › Models: one short reply through the member's own client
 setDirectTester(async (provider, id) => {
   const config = readProviders(), models = await runtime(config), key = keyOf(config, provider);
   if (key && key !== "account" && !signedIn().includes(provider)) await models.setRuntimeApiKey(provider, key);
@@ -268,7 +268,7 @@ function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers
   }));
 }
 
-/** Every provider Ryoni can use, for Settings › Providers. */
+/** Every provider Ryoni can use, for Settings › Models. */
 export async function catalog(): Promise<CatalogEntry[]> {
   const config = readProviders(), subscribed = new Set(signedIn()), models = await runtime(config);
   // the first time, OpenCode's list is still downloading: wait for it rather than show half the providers
@@ -306,6 +306,7 @@ export async function probe(): Promise<HarnessProbe> {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
         provider, id: model.id, name: model.name, context: model.contextWindow,
+        default: provider === "pool" && model.id === "auto" || undefined,
         efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
       })).sort((a, b) => Number(b.id === first) - Number(a.id === first));
@@ -323,7 +324,7 @@ export const connectedProviders = (): string[] => [...new Set([...poolConfigured
 export async function selectedModel(choice?: Choice, effort?: string) {
   const config = readProviders();
   const provider = connectedProviders().find(id => id === choice?.provider) as RyoniProvider | undefined;
-  if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Providers and choose a model.");
+  if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Models and choose a model.");
   const modelRuntime = await runtime(config);
   const model = modelRuntime.getModel(provider, choice.id);
   if (!model) throw new OmpError("Choose an available model for Ryoni.");

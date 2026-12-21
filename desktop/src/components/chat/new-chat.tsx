@@ -47,14 +47,16 @@ export function useNewChat(call: EngineCall, active: boolean) {
     return () => { live = false; };
   }, [call, showOmpDefault]);
 
-  const fallback = status?.models.find(row => row.default) ?? status?.models[0];
-  // Keep the first provider shown for this draft, even if a refresh reorders the catalog.
+  const preferred = status?.models.find(row => row.default);
+  const fallback = status?.models[0];
+  // Keep the last implicit pick if it disappears, so we don't silently send with another model.
+  // A newly available default can replace a fallback, but never an explicit choice.
   const [pinned, setPinned] = useState<typeof fallback>();
   const pin = active && harness === "ryoni" && !choice?.model;
   useEffect(() => {
-    setPinned(previous => pin ? previous ?? fallback : undefined);
-  }, [pin, fallback]);
-  const shown = pin && pinned ? pinned : fallback;
+    setPinned(previous => pin ? preferred ?? previous ?? fallback : undefined);
+  }, [pin, preferred, fallback]);
+  const shown = preferred ?? (pin && pinned ? pinned : fallback);
   const model = choice?.model ?? (harness === "omp" ? ompDefault : shown && {
     provider: shown.provider, id: shown.id, name: shown.name, thinking: shown.efforts, thinkingLevel: shown.effort,
   });

@@ -82,7 +82,7 @@ export function failover({ target, context, options, stream, steps, model, creat
     if (attempts.length) logDirect(poolId(target.id), attempts, false);
     const reason = options?.signal?.aborted ? "aborted" : "error";
     const error = reason === "aborted" ? failure("Cancelled.", reason) : last ? label(last.error, last.step)
-      : failure("No provider in the Ryoni pool is ready. Add one in Settings › Providers.");
+      : failure("No provider in the Ryoni pool is ready. Add one in Settings › Models.");
     out.push({ type: "error", reason, error });
     out.end();
   })();

@@ -89,13 +89,13 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
     </div>
     <div className="bot-model-context">
       {(automatic || inherited) && <p>{!automatic ? "New chats and runs for this bot use this model."
-        : inherited ? "This bot follows the default in Settings › All harnesses. Choose a model to give it its own."
+        : inherited ? "This bot follows the default in Settings › Other agents. Choose a model to give it its own."
           : "New bots use Ryoni Auto unless you choose a model."}</p>}
       {credentials && <Button size="xs" variant="ghost-muted" onClick={credentials}><KeyIcon /> OMP accounts</Button>}
     </div>
     {inline && picker}
     {!resolved.loading && !resolved.model && <p className="bot-model-unavailable" role="status">{harness === "ryoni"
-      ? "Choose an available model, or add a provider in Settings › Providers."
+      ? "Choose an available model, or add a provider in Settings › Models."
       : "Choose an available model, or add an account for OMP."}</p>}
   </section>;
 }

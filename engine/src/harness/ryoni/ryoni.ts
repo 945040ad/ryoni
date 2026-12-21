@@ -2,6 +2,8 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { maskSecrets, parseMasked } from "../../secret-mask";
+import { ryokuAgentContext, ryokuAgentSummary } from "../../ryoku-agent";
+import { installed } from "../../ryoku-native";
 import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart } from "../adapter";
 import { harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
@@ -46,7 +48,7 @@ function interactiveTools(events: HarnessEvents): ToolDefinition[] {
 
 async function start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun> {
   const { cwd, tools: { owner } } = options;
-  if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › All harnesses.");
+  if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › Other agents.");
   const revision = providerRevision();
   const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort);
   const sdk = await loadSdk();
@@ -61,8 +63,13 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"] : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks"];
   const deferred = !options.ephemeral && (tiny || small && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => !pinned.includes(name)) : [];
-  const prompt = options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length, host.some(t => t.name === "ryoni_ryoport"));
+  const desktop = host.some(t => t.name === "ryoni_ryoku");
+  const desktopSummary = desktop ? await ryokuAgentSummary() : !options.ephemeral && await installed("ryoku-shell")
+    ? "Ryoku desktop control is unavailable in this chat. If it is off, the owner can turn it on in Settings › Ryoku."
+    : undefined;
+  const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
+    !!deferred.length, host.some(t => t.name === "ryoni_ryoport")),
+    desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.

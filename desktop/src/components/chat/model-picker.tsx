@@ -202,8 +202,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
       </div>}
       <div className="omp-popup-list" id={resultId}>
         {!rows.length && <p role="status">{loading ? "Loading available models…" : failed ? `Could not load models from ${harnessNames[harness]}.`
-          : harness === "omp" && !query && !provider ? "Connect a provider in Settings › OMP accounts to see models."
-          : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Providers."
+          : harness === "omp" && !query && !provider ? "Connect an account in Settings › OMP to see models."
+          : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Models."
           : !query && shown?.signIn && !shown.models.length ? shown.problem ?? (setupHarnesses.includes(harness) ? `${harnessNames[harness]} has no models yet. Sign in to it first.`
             : `Sign in first. Run ${shown.signIn} in a terminal.`) : "No matching available models."}</p>}
         {rows.map((row, index) => {

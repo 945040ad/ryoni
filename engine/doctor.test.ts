@@ -13,7 +13,8 @@ const { doctorAvailable, doctorRequest, doctorTool, runRepair, withDoctor } = aw
 const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
-const { doctorBotId } = await import("../desktop/src/model");
+const { doctorBotId, ryoniAuto } = await import("../desktop/src/model");
+const { followsDesktop, defaultRyokuPreferences } = await import("../desktop/src/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
 
 // Stands in for `ryoku doctor`: one finding, whose repair wants the password "open sesame".
@@ -45,11 +46,32 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
   assert.equal(await doctorAvailable(), true);
   const first = withDoctor(initialWorkspace())!;
   assert.equal(first.bots.filter(bot => bot.id === doctorBotId).length, 1);
-  assert.equal(first.bots.find(bot => bot.id === doctorBotId)!.provider, "auto");
+  const doctor = first.bots.find(bot => bot.id === doctorBotId)!;
+  assert.equal(doctor.provider, "auto");
+  assert.match(doctor.systemPrompt, /report evidence action/);
+  assert.doesNotMatch(doctor.systemPrompt, /ryoku doctor --report/);
   assert.equal(withDoctor(first), undefined);
   const gone = normalizeWorkspace({ ...first, bots: first.bots.filter(bot => bot.id !== doctorBotId) })!;
   assert.equal(withDoctor(gone), undefined);
   assert.ok(withDoctor(gone, true)!.bots.some(bot => bot.id === doctorBotId));
+});
+
+test("workspace defaults follow Ryoku and use Ryoni Auto unless the owner chose otherwise", () => {
+  const fresh = initialWorkspace();
+  assert.equal(followsDesktop(fresh.preferences.ryoku), true);
+  assert.deepEqual(fresh.preferences.sharedModel, ryoniAuto);
+  const existing = normalizeWorkspace({ ...fresh, preferences: {} })!;
+  assert.equal(existing.preferences.ryoku?.native, true);
+  assert.deepEqual(existing.preferences.sharedModel, ryoniAuto);
+  const chosen = { harness: "ryoni", provider: "pool", model: "free" };
+  const saved = normalizeWorkspace({ ...fresh, preferences: {
+    sharedModel: chosen, ryoku: { ...defaultRyokuPreferences, native: false, machines: true },
+  } })!;
+  assert.equal(followsDesktop(saved.preferences.ryoku), false);
+  assert.equal(saved.preferences.ryoku?.machines, true);
+  assert.equal(saved.preferences.sharedModel.model, "free");
+  assert.equal(saved.preferences.sharedModel.provider, chosen.provider);
+  assert.equal(saved.preferences.sharedModel.harness, chosen.harness);
 });
 
 test("a repair asks, takes the password in a private card, and never returns it", async () => {

@@ -333,6 +333,13 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.match(quickStart!, /New goal.*\/goal/);
     assert.doesNotMatch(quickStart!, /Nori|changelog|project-1234/);
     assert.match(productContext("How do I turn on Oni Helper?")!, /Super \+ Alt \+ Space/);
+    for (const question of ["What can you do in Ryoku?", "What can you do?", "What can Ryoni do with goals?"]) {
+      const context = productContext(question)!;
+      assert.match(context, /work in project chats/);
+      assert.match(context, /live desktop summary/);
+      assert.match(context, /without internal IDs, tool names, or slash commands/);
+      assert.doesNotMatch(context, /\bryoni_\w+|\/\w+/);
+    }
     assert.equal(productContext("Write a Telegram bot with a daily goal."), undefined);
     assert.equal(productContext("/goal What should my bot do?"), undefined);
     assert.equal(productContext("How do I write a bot using Python?"), undefined);

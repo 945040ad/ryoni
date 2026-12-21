@@ -13,7 +13,7 @@ const slug = (name: string, baseUrl: string) => {
   return "custom." + (base.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 57) || "server");
 };
 
-/** Settings › Providers › Custom server: any OpenAI-compatible endpoint, with its models fetched live. */
+/** Settings › Models › Custom server: any OpenAI-compatible endpoint, with its models fetched live. */
 export function CustomProviders({ entries, row, busy, change, call, refresh }: {
   entries: CatalogEntry[]; row: HarnessStatus; busy: boolean;
   change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;

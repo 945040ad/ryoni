@@ -50,7 +50,7 @@ export async function modelEffort(client: OmpClient, model: OmpModel) {
 
 export async function openBotSession(client: OmpClient, choice: ModelSelection, sessionDir: string) {
   const model = await resolveBotModel(client, choice);
-  if (!model?.id || !model.provider) throw new OmpError("Choose an available model in Bot settings or set the default model in Settings › All harnesses.");
+  if (!model?.id || !model.provider) throw new OmpError("Choose an available model in Bot settings or set the default model in Settings › Other agents.");
   // Opening an existing session restores its old effort even after a model switch.
   const effort = choice.thinkingLevel ?? (await modelEffort(client, model).catch(() => undefined))?.thinkingLevel;
   const session = await client.request<{ resumed: boolean; cancelled?: boolean }>("open_session", { sessionDir, ...modelKey(model) }, 45_000);

@@ -4,6 +4,7 @@ import { chatMessageLimit, controllerBotId, defaultPreferences, newBot, sharedMo
 import { isHarness } from "./harness/harness-api";
 import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
+import { followsDesktop } from "./ryoku-native-api";
 
 const diskId = "demo:disk";
 const diskTask = "downloads-pass";
@@ -97,7 +98,7 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },
       prowlEnabled: state.preferences?.prowlEnabled !== false,
       preferRtk: state.preferences?.preferRtk !== false,
-      ryoku: { native: state.preferences?.ryoku?.native === true, machines: state.preferences?.ryoku?.machines === true,
+      ryoku: { native: followsDesktop(state.preferences?.ryoku), machines: state.preferences?.ryoku?.machines === true,
         agentDesktop: state.preferences?.ryoku?.agentDesktop === true,
         isoSource: typeof state.preferences?.ryoku?.isoSource === "string" && state.preferences.ryoku.isoSource.startsWith("/") &&
           state.preferences.ryoku.isoSource.length <= 4096 ? state.preferences.ryoku.isoSource : undefined },

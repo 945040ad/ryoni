@@ -36,7 +36,7 @@ export function jsonProcess(command: string, args: string[], options: { cwd: str
   let problem = "", over = false;
   const done = new Promise<void>(resolve => {
     const finish = (reason?: string) => { if (over) return; over = true; closed(reason); resolve(); };
-    child.once("error", error => finish(missing(error) ? `${options.name} is not installed. Install it in Settings › All harnesses.` : `Ryoni could not start ${options.name}.`));
+    child.once("error", error => finish(missing(error) ? `${options.name} is not installed. Install it in Settings › Other agents.` : `Ryoni could not start ${options.name}.`));
     child.once("close", () => finish(lastLine(problem)));
   });
   child.stdin.on("error", () => undefined);
@@ -97,7 +97,7 @@ export const retrying = (name: string, reason?: string) =>
 
 /** The reason a program gives, in words that say what to do. */
 export function readableFailure(name: string, reason = "") {
-  if (/unauthenticated|unauthorized|not logged in|log ?in|invalid api key|api key required|credential|\b401\b|\b403\b/i.test(reason)) return `${name} is not signed in. Sign in from Settings › All harnesses, then send again.`;
+  if (/unauthenticated|unauthorized|not logged in|log ?in|invalid api key|api key required|credential|\b401\b|\b403\b/i.test(reason)) return `${name} is not signed in. Sign in from Settings › Other agents, then send again.`;
   if (/rate limit|too many requests|quota|usage limit|\b429\b/i.test(reason)) return `${name} reached its usage limit. Try again later, or carry on in another harness.`;
   if (/context (?:window|length|overflow)|too long|maximum context/i.test(reason)) return `This chat is too long for the model in ${name}. Choose one with more context.`;
   if (/overloaded|connection|timed out|econn|fetch failed|\b50[0-9]\b/i.test(reason)) return `${name} lost its connection to the model. Try sending again.`;

@@ -3,7 +3,7 @@ import type { EngineCall } from "../engine-api";
 import { Button } from "../ui/button";
 import { emberPlanPage, signInProviders, type CatalogEntry, type HarnessRequest, type HarnessStatus, type SignIn } from "./harness-api";
 
-/** Connect one provider from Settings › Providers: a key, a sign-in, Ember or a local server. */
+/** Connect one provider from Settings › Models: a key, a sign-in, Ember or a local server. */
 export function RyoniConnections({ entry, row, busy, change, call, refresh, mode }: {
   entry: CatalogEntry; row: HarnessStatus; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;
   call: EngineCall; refresh: () => void;

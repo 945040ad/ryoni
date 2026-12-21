@@ -31,7 +31,7 @@ export interface AcpRegistryEntry {
   download?: { archive: string; sha256: string; cmd: string; args: string[]; env?: Record<string, string> };
 }
 
-/** One provider Ryoni can answer with, as Settings › Providers lists it. */
+/** One provider Ryoni can answer with, as Settings › Models lists it. */
 export interface CatalogEntry {
   id: string;
   name: string;

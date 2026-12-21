@@ -69,11 +69,11 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
       { id: "dashboard", group: "Go to", label: "Dashboard", words: "usage cost tokens", icon: <GaugeIcon />, run: () => go("dashboard") },
       { id: "settings", group: "Go to", label: "Settings", icon: <GearSixIcon />, run: () => settings() },
       { id: "chat", group: "Go to", label: "Chat appearance", words: "settings font size messages wrap code activity", icon: <GearSixIcon />, run: () => settings("chat") },
-      { id: "browser", group: "Go to", label: "Browser and computer use", words: "settings desktop control agent permissions screen share", icon: <GearSixIcon />, run: () => settings("browser") },
+      { id: "browser", group: "Go to", label: "Browser and computer", words: "settings desktop control agent permissions screen share", icon: <GearSixIcon />, run: () => settings("browser") },
       { id: "oni-helper", group: "Go to", label: "Oni Helper settings", words: "settings system assistant selection browser shortcut pi omp model", icon: <ChatTeardropTextIcon />, run: () => settings("oni-helper") },
-      { id: "providers", group: "Go to", label: "Providers", words: "settings ryoni providers ember api key subscription sign in local server free models pool", icon: <GearSixIcon />, run: () => settings("providers") },
-      { id: "harnesses", group: "Go to", label: "Harnesses", words: "settings codex claude code opencode pi little-coder omp acp agents", icon: <GearSixIcon />, run: () => settings("harnesses") },
-      { id: "credentials", group: "Go to", label: "OMP accounts", words: "settings credentials keys providers", icon: <GearSixIcon />, run: () => settings("credentials") },
+      { id: "providers", group: "Go to", label: "Models", words: "settings ryoni providers ember api key subscription sign in local server free models pool", icon: <GearSixIcon />, run: () => settings("providers") },
+      { id: "harnesses", group: "Go to", label: "Other agents", words: "settings harnesses codex claude code opencode pi little-coder omp acp", icon: <GearSixIcon />, run: () => settings("harnesses") },
+      { id: "credentials", group: "Go to", label: "OMP", words: "settings accounts credentials keys providers", icon: <GearSixIcon />, run: () => settings("credentials") },
       { id: "connectors", group: "Go to", label: "Connectors", words: "settings apps mcp", icon: <GearSixIcon />, run: () => settings("connectors") },
     ];
     const needle = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

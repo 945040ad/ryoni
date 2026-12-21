@@ -81,8 +81,8 @@ export async function botHarnessModel(id: HarnessId, provider: string, model: st
 
 export function usableHarness(value: unknown): HarnessId {
   if (!isHarness(value)) throw new OmpError("Choose a harness.");
-  if (value !== "omp" && harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › All harnesses.`);
-  if (found.get(value)?.installed === false) throw new OmpError(`${harnessNames[value]} is not installed. Install it in Settings › All harnesses.`);
+  if (value !== "omp" && harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › Other agents.`);
+  if (found.get(value)?.installed === false) throw new OmpError(`${harnessNames[value]} is not installed. Install it in Settings › Other agents.`);
   return value;
 }
 
@@ -98,7 +98,7 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
     if (id === "opencode") execFile("npm", ["uninstall", "--global", "--prefix", join(homedir(), ".local"), "opencode-ai"],
       { env: harnessEnvironment(homedir()), timeout: 60_000 }, () => go());
     else go();
-  }).catch(error => { throw new OmpError(missing(error) ? `Installing needs npm. Install Node.js first, then try again.` : `${harnessNames[id]} did not install. Run this in a terminal to see why: npm install -g ${adapters[id].install.join(" ")}`); })
+  }).catch(error => { throw new OmpError(missing(error) ? `Installing needs npm. Install Node.js first, then try again.` : `${harnessNames[id]} did not install. Check your connection and try again in Settings › Other agents.`); })
     .finally(() => { installing.delete(id); });
   installing.set(id, task);
   return task;
@@ -165,7 +165,7 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
   } else if (request.op === "harness-install") {
     if (request.id === "omp") throw new OmpError("Ryoni installs OMP with its own updates.");
     if (request.id === "ryoni") throw new OmpError("The Ryoni harness is built in.");
-    if (request.id === "acp") throw new OmpError("Add ACP agents one at a time in Settings › All harnesses.");
+    if (request.id === "acp") throw new OmpError("Add ACP agents one at a time in Settings › Other agents.");
     await install(request.id);
     await setHarnessOff(request.id, false);
     await check(request.id);

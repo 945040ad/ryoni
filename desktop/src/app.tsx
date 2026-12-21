@@ -44,7 +44,7 @@ import { useWorkspace } from "./use-workspace";
 import { RyokuHost, useRyokuNative } from "./use-ryoku-native";
 import { dayKey, weekday } from "./lib/calendar";
 import {
-  controllerBotId, newBot, newRoutine, newThread, replaceById,
+  controllerBotId, doctorBotId, newBot, newRoutine, newThread, replaceById,
   type Bot, type Message, type Routine, type Run, type Task, type Thread,
 } from "./model";
 import { nextCharacters } from "./bot-characters";
@@ -606,6 +606,7 @@ export function App() {
     else setEditor({ type: "settings", section: path });
   }} /></RyokuHost>;
 
+  const doctor = host.status?.shell && !environment && workspace.bots.find(item => item.id === doctorBotId);
   const openedTask = editor?.type === "task" ? workspace.tasks.find(item => item.id === editor.task.id) : undefined;
   const settingsPage = editor?.type === "settings" ? (
     <AppSettings welcome={() => showIntro("replay")} key={editor.visit ?? editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
@@ -636,6 +637,7 @@ export function App() {
     <div className="app-shell" data-chat-size={workspace.preferences.reading?.size} data-chat-activity={workspace.preferences.reading?.activity}>
       <ActivityRail activity={activity} waiting={waiting} onSelect={next => selectActivity(next === "bots" && bot ? "chats" : next)} environment={environment?.name}
         openEnvironments={() => setEditor({ type: "settings", section: "environments" })}
+        openDoctor={doctor ? () => openBotChat(doctor) : undefined}
         onSettings={() => setEditor({ type: "settings" })} />
       {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
       {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}

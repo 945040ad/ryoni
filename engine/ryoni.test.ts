@@ -17,7 +17,7 @@ function replaceEnv(values: NodeJS.ProcessEnv) {
   Object.assign(process.env, values);
 }
 const env = { ...process.env };
-replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root });
+replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root, RYONI_POOL_PORT: "9796" });
 assert.equal(homedir(), root);
 after(async () => { replaceEnv(env); await rm(root, { recursive: true, force: true }); });
 // OpenCode's provider list comes from models.dev: a small stand-in, slow like the real 7 MB one
@@ -44,8 +44,8 @@ test("disabling chat browser access also blocks handoff before a browser starts"
   const preferences = { ...defaultVisualBrowser, agent: false };
   const scope = "omp-approval-test";
   const tool = visualBrowserTool(() => scope, () => preferences);
-  await assert.rejects(visualBrowserRequest({ op: "visual-browser-action", scope, action: "release" }, preferences), /Browser & desktop/);
-  await assert.rejects(tool.run({ action: "snapshot" }, new AbortController().signal), /Browser & desktop/);
+  await assert.rejects(visualBrowserRequest({ op: "visual-browser-action", scope, action: "release" }, preferences), /Browser and computer/);
+  await assert.rejects(tool.run({ action: "snapshot" }, new AbortController().signal), /Browser and computer/);
   assert.deepEqual(await visualBrowserRequest({ op: "visual-browser-state", scope }, preferences), {});
 });
 
@@ -588,10 +588,89 @@ test("personal skills override Ryoni defaults in both the full catalog and a sma
   assert.equal(await readFile(guide, "utf8"), body);
 });
 
-test("the first look at Settings › Providers already has OpenCode's providers", async () => {
+test("the first look at Settings › Models already has OpenCode's providers", async () => {
   const { catalog } = await import("./src/harness/ryoni/providers");
   (await import("./src/harness/ryoni/catalog")).forgetModelsDev();
   const first = await catalog();
   assert.deepEqual(first.filter(item => item.source === "models.dev").map(item => [item.id, item.name, item.models]), [["acme", "Acme AI", 1]]);
   assert.ok(first.some(item => item.id === "ember") && first.some(item => item.id === "anthropic" && item.subscription), "Ember and pi's providers are there too");
+});
+
+test("Ryoni includes only the live desktop groups in its harness prompt", async t => {
+  const { summarizeRyokuManifest } = await import("./src/ryoku-agent");
+  const info = { version: 1, live: true, operations: ["window.move", "window.close", "music.play", "dock.size", "store.find", "bad!"].map(id => ({
+    id, label: "Fixture", access: "read" as const, arguments: [],
+  })) } as const;
+  const summary = summarizeRyokuManifest(info)!;
+  assert.equal(summary.split("\n").length, 3);
+  assert.match(summary, /arrange windows \(2\).*adjust the dock \(1\)/);
+  assert.match(summary, /play music in Ryotunes \(1\)/);
+  assert.doesNotMatch(summary, /window\.move|bad!|system health/);
+  assert.equal(summarizeRyokuManifest({ ...info, live: false }), undefined);
+  assert.equal(summarizeRyokuManifest({ ...info, operations: [] }), undefined);
+
+  const cli = join(root, "ryoku"), shell = join(root, "ryoku-shell");
+  await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(info)}'\n`, { mode: 0o700 });
+  await writeFile(shell, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  t.after(() => Promise.all([rm(cli), rm(shell)]));
+  for (const desktop of [true, false]) {
+    const { model, requests } = await localModel(t, ["answer"]);
+    const chat = { id: `desktop-${desktop}`, cwd: root, path: join(root, `desktop-${desktop}.jsonl`) };
+    const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", models: () => [model], remember() {} });
+    try {
+      if (desktop) await client.request("set_host_tools", { tools: [{ name: "ryoni_ryoku", label: "Ryoku desktop",
+        description: "Fixture desktop tool.", parameters: { type: "object" } }] });
+      await client.prompt("What can you do in Ryoku?");
+      const prompt = requests[0].messages.filter(m => m.role === "system").map(m => m.content).join("\n");
+      assert.match(prompt, /not internal IDs, tool names or slash commands/);
+      assert.equal(prompt.includes(summary), desktop);
+      assert.equal(prompt.includes("turn it on in Settings › Ryoku"), !desktop);
+    } finally { await client.close(); }
+  }
+});
+
+test("a dock change shows its preview before approval and reports a refused run", async t => {
+  const { ryokuAgentTool } = await import("./src/ryoku-agent");
+  const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const cli = join(root, "ryoku");
+  const preview = { operation: "dock.size", label: "Set dock icon size", target: "Dock", detail: "Smaller", access: "confirm", session: "0123456789abcdef01234567" };
+  await writeFile(cli, `#!/bin/sh
+case "$2" in
+  preview) printf '%s\\n' '${JSON.stringify(preview)}' ;;
+  run) echo 'The sandbox cannot apply desktop changes.' >&2; exit 1 ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  t.after(() => rm(cli));
+  const tool = ryokuAgentTool(() => ({ id: "dock-test", title: "Test chat", kind: "project" }), () => true);
+  const args = { operation: "dock.size", args: ["smaller"] };
+  const signal = AbortSignal.timeout(3000);
+  assert.deepEqual(JSON.parse(String(await tool.run({ ...args, action: "preview" }, signal))), preview);
+  const refusal = assert.rejects(tool.run({ ...args, action: "run" }, signal), /sandbox cannot apply desktop changes/);
+  for (let i = 0; !pendingConversationApprovals().length && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  const [approval] = pendingConversationApprovals();
+  assert.equal(approval?.target, "Dock");
+  assert.equal(approval?.detail, "Set dock icon size\nSmaller");
+  answerConversationApproval(approval.id, true);
+  await refusal;
+});
+
+test("new Ryoni chats prefer Auto over Free without overriding explicit picks", async t => {
+  const { agentDir, changeProvider } = await import("./src/harness/ryoni/providers");
+  const { firstModel, newHarnessEntry } = await import("./src/harness/open-chat");
+  const { chatHarness } = await import("./src/harness/chat-state");
+  const path = join(agentDir, "pool.json");
+  const provider = "custom.fixture";
+  changeProvider({ op: "harness-connect", id: "ryoni", provider, baseUrl: "http://127.0.0.1:1/v1", models: ["fixture"] });
+  await writeFile(path, JSON.stringify({ members: { kilo: { on: true, models: ["fixture"] }, [provider]: { on: true } } }));
+  const { stopPool } = await import("./src/harness/ryoni/pool");
+  t.after(async () => { stopPool(); changeProvider({ op: "harness-disconnect", id: "ryoni", provider }); await rm(path, { force: true }); });
+  await harnessRequest({ op: "harnesses", refresh: true });
+  const rows = harnessModels("ryoni");
+  const free = rows.find(row => row.provider === "pool" && row.id === "free")!;
+  assert.ok(free);
+  assert.equal(rows.find(row => row.default)?.id, "auto");
+  assert.equal((await firstModel("ryoni"))?.id, "auto");
+  const entry = await newHarnessEntry(root, undefined, "ryoni", { provider: free.provider, id: free.id });
+  assert.equal(chatHarness(entry.id)?.model?.id, "free");
 });

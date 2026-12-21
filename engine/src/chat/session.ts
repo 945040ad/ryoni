@@ -558,7 +558,7 @@ type ModelChange = Extract<OmpChatRequest, { op: "omp-chat-model" | "omp-chat-th
 async function checkRyoniModel(model?: OmpChatModel) {
   const models = await readyModels("ryoni");
   if (!models.length || (model && !models.some(row => row.provider === model.provider && row.id === model.id))) {
-    throw new OmpError("Choose an available model or connect a provider in Settings › Providers.");
+    throw new OmpError("Choose an available model or connect a provider in Settings › Models.");
   }
 }
 

@@ -12,7 +12,7 @@ type DevTools = Awaited<ReturnType<typeof openChromium>>;
 type Session = { cdp: DevTools; state: VisualBrowserState; pages: Map<string, string>; preferences: VisualBrowserPreferences; queue: Promise<unknown> };
 const sessions = new Map<string, Promise<Session>>();
 const viewports = Object.keys(browserViewports);
-const accessOff = "Agent access is off in Ryoni Settings › Browser & desktop.";
+const accessOff = "Agent access is off in Ryoni Settings › Browser and computer.";
 const agentActions = ["open", "new", "tabs", "select", "close", "snapshot", "screenshot", "click", "type", "key", "scroll", "back", "forward", "reload"];
 
 function address(value: unknown): string {

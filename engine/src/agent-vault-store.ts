@@ -7,7 +7,7 @@ import { engineHome } from "./paths";
 const version = "ryoni-vault-v1";
 const lifetime = 15 * 60_000;
 const file = join(engineHome, "agent-vault.enc");
-const locked = () => new OmpError("Unlock Agent Vault in Settings to continue.");
+const locked = () => new OmpError("Unlock your vault in Settings › Secrets to continue.");
 
 function derive(passphrase: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {

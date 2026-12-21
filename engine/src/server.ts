@@ -67,7 +67,7 @@ import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportToo
 import { cardStudioTools, studioStamp } from "./card-studio-tools";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
-import { doctorAvailable, doctorRequest, doctorTool, withDoctor } from "./doctor";
+import { doctorAvailable, doctorContext, doctorRequest, doctorTool, withDoctor } from "./doctor";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
 import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
@@ -311,6 +311,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         return !!work && !handed || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
+      const desktopContext = [desktop && ryokuAgentContext, doctor && doctorContext].filter(Boolean).join("\n");
       const watch = turnOrigin.fullAccess && !manager && githubWatchFor(bot.purpose);
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...ownTools,
@@ -331,9 +332,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : ownTools.length ? { context: desktop ? ryokuAgentContext : "Use ryoni_doctor to check this desktop.", interactiveHost: false, desktop: false, automation: !!work } : undefined);
+          : ownTools.length ? { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     answered = !!reply && !question;

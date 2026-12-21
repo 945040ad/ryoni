@@ -1,5 +1,5 @@
 import {
-  ChatsCircleIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList,
+  ChatsCircleIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList, StethoscopeIcon,
   TreeStructureIcon, UsersThreeIcon, DotsThreeIcon, TargetIcon, SidebarSimpleIcon as PanelLeftClose, HardDrivesIcon, GearSixIcon as Settings, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
@@ -21,13 +21,14 @@ const sections = [
   { id: "routines", label: "Schedule", caption: "Schedule", icon: CalendarClock },
 ] as const;
 
-export function ActivityRail({ activity, waiting, onSelect, onSettings, environment, openEnvironments }: {
+export function ActivityRail({ activity, waiting, onSelect, onSettings, environment, openEnvironments, openDoctor }: {
   activity: Activity;
   waiting: number;
   onSelect: (activity: Activity) => void;
   onSettings: () => void;
   environment?: string;
   openEnvironments?: () => void;
+  openDoctor?: () => void;
 }) {
   return (
     <nav className="activity-rail" aria-label="Workspace views">
@@ -52,6 +53,8 @@ export function ActivityRail({ activity, waiting, onSelect, onSettings, environm
         </Button>}
         <DesktopTaskAction />
         <RailUpdate />
+        {openDoctor && <Button className="rail-action" variant="ghost-muted" size="icon" aria-label="Ask Doctor" title="Ask Doctor"
+          tooltipSide="right" onClick={openDoctor}><StethoscopeIcon /><span>Doctor</span></Button>}
         <Button className="rail-action" variant="ghost-muted" size="icon" aria-label="Settings" title="Settings" tooltipSide="right"
           onClick={onSettings}><Settings weight="fill" /><span>Settings</span></Button>
       </div>

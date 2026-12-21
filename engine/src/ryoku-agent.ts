@@ -5,18 +5,46 @@ import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
 import { localCommand } from "./ryoku-native";
 
-export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Tell the user before requesting an operation marked confirm and wait for their decision. Only use the desktop for the user's requested work.";
+export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting an operation marked confirm and wait for their decision. If the desktop tool refuses or cannot preview a change, explain what stopped it without retrying through the shell. Only use the desktop for the user's requested work.";
 
 const id = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const sections = ["all", "windows", "workspaces", "outputs", "keyboard", "apps"];
 const command = (args: string[], signal?: AbortSignal) => localCommand("ryoku", ["agent", ...args], 22_000, { signal });
 
-let cached: { expires: number; value: Promise<RyokuAgentManifest | undefined> } | undefined;
-function manifest(refresh = false) {
+const groupNames: Readonly<Record<string, string>> = {
+  app: "open and manage apps", appearance: "change the desktop look", dock: "adjust the dock",
+  audio: "adjust sound", sound: "adjust sound", brightness: "adjust brightness", power: "manage power",
+  display: "manage displays", window: "arrange windows", workspace: "switch and organize workspaces",
+  music: "play music in Ryotunes", store: "find and install apps in Ryostore", manager: "check system health in RyoManager",
+  vm: "manage virtual machines", ssh: "open saved SSH connections", terminal: "open terminals",
+  computer: "use the desktop on request", keyboard: "adjust keyboard settings",
+};
+
+export function summarizeRyokuManifest(info: RyokuAgentManifest): string | undefined {
+  if (!info.live) return;
+  const counts = new Map<string, number>();
+  for (const op of info.operations) {
+    if (typeof op?.id !== "string" || op.id.length > 64 || !id.test(op.id)) continue;
+    const group = op.id.split(".", 1)[0];
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  const groups = [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b)).slice(0, 12);
+  if (!groups.length) return;
+  const labels = groups.map(([group, count]) => `${Object.hasOwn(groupNames, group) ? groupNames[group] : group.replaceAll("-", " ")} (${count})`);
+  const lines = ["Ryoku desktop control is on. Available actions by group (counts for context, not for the reply):"];
+  for (let i = 0; i < labels.length; i += 4) lines.push(labels.slice(i, i + 4).join("; ") + ".");
+  lines.push("Check the live catalog for other actions before saying they are available.");
+  return lines.join("\n");
+}
+
+type Catalog = { info: RyokuAgentManifest; summary?: string };
+let cached: { expires: number; value: Promise<Catalog | undefined> } | undefined;
+function catalog(refresh = false) {
   if (refresh || !cached || cached.expires <= Date.now()) {
     const value = command(["manifest"]).then(output => {
       const result = JSON.parse(output) as RyokuAgentManifest;
-      return result?.version === 1 && Array.isArray(result.operations) ? result : undefined;
+      if (result?.version !== 1 || !Array.isArray(result.operations)) return;
+      return { info: result, summary: summarizeRyokuManifest(result) };
     }).catch(() => undefined);
     cached = { expires: Date.now() + 3000, value };
   }
@@ -24,11 +52,15 @@ function manifest(refresh = false) {
 }
 
 export async function ryokuAgentAvailable() {
-  return (await manifest())?.live === true;
+  return (await catalog())?.info.live === true;
+}
+
+export async function ryokuAgentSummary() {
+  return (await catalog())?.summary;
 }
 
 export async function ryokuAgentInfo(): Promise<RyokuAgentInfo | undefined> {
-  const info = await manifest(true);
+  const info = (await catalog(true))?.info;
   if (!info) return undefined;
   const prompt = await command(["prompt"]).catch(() => "");
   return { manifest: info, prompt };

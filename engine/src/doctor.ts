@@ -41,6 +41,7 @@ export const withDoctor = (workspace: Workspace, again = false): Workspace | und
 };
 
 export const doctorAvailable = () => installed("ryoku");
+export const doctorContext = "Use ryoni_doctor to check this desktop, gather a system report with evidence, or open a page in Ryoku Hub. Do not send the owner to a terminal for things Doctor or Hub can do.";
 
 /** What the owner sends when they press Ask Doctor in Ryoku. */
 export async function doctorRequest(about: unknown) {

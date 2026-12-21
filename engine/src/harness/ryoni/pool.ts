@@ -24,7 +24,7 @@ let keyOf: (id: string) => Promise<string | undefined> = async () => undefined;
 export function setupPool(agentDir: string, savedKey: typeof keyOf) { dir = agentDir; keyOf = savedKey; }
 
 const free = new Map(poolCatalog.map(item => [item.id, item]));
-// the paid lane is every provider connected in Settings › Providers, fed by providers.ts
+// the paid lane is every provider connected in Settings › Models, fed by providers.ts
 let paid = new Map<string, PoolCatalogProvider>();
 export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; keyless?: boolean; models: PoolCatalogModel[] };
 export function setPaid(list: PaidMember[]) {
@@ -371,7 +371,7 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
   const kept = session ? routes.findIndex(route => restKey(route, false) === sticky.get(session)) : -1;
   if (kept > 0 && !resting(routes[kept]) && fits(routes[kept], tokens)) routes.unshift(...routes.splice(kept, 1));
   const attempts: PoolAttempt[] = [];
-  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add one in Settings › Providers." };
+  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add one in Settings › Models." };
   let last: Extract<Outcome, { ok: false }> | undefined;
   const down = new Set<string>();
   for (const route of routes) {
@@ -460,7 +460,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const token = readPool().token;
   const given = request.headers.authorization?.replace(/^Bearer\s+/i, "") ?? request.headers["x-api-key"];
-  if (given !== token) return send(response, 401, { error: { message: "Use the Ryoni pool key from Settings › Providers.", type: "authentication_error" } });
+  if (given !== token) return send(response, 401, { error: { message: "Use the Ryoni pool key from Settings › Models.", type: "authentication_error" } });
   if (request.method === "GET" && url.pathname === "/v1/models")
     return send(response, 200, { object: "list", data: Object.entries(poolModels).map(([id, item]) => ({ id, object: "model", owned_by: "ryoni", name: item.name })) });
   const anthropic = url.pathname === "/v1/messages" || url.pathname === "/v1/messages/count_tokens";
