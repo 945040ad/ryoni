@@ -3,16 +3,16 @@ import type { ChatImageRef } from "../../../../desktop/src/chat-images-api";
 import { credentialInLink } from "../../../../desktop/src/chat/transcript-api";
 import { maskSecrets, secretLike } from "../../secret-mask";
 import { list, record, text } from "../adapter";
+import { findPickImage } from "./images";
 import { readTarget } from "./read";
 import {
-  amount, currencyCode, enrichTimeout, factsFor, listingImage, listingKey, pageFacts, publicUrl, readPage,
+  amount, assetUrl, currencyCode, enrichTimeout, factsFor, listingImage, listingKey, pageFacts, publicUrl, readPage,
   rememberRead, requestPage, PageRegistry, type PageFact, type PageRequest, type ReadFacts,
 } from "./web";
 
 // Search answers are mostly articles, so the model names the actual products here and Ryoni draws
-// them as cards over the answer. Only a page this session's web_search handed out is read for a
-// picture or a price, so a line of text on some page cannot make the engine fetch where it is told.
-// A pick that is not one of those pages still stands as a card, built from the model's own fields.
+// them as cards over the answer. Read prices and page pictures only from known pages, so an
+// arbitrary link cannot make the engine fetch it. A pick without a picture can search by name.
 export interface ListedPick {
   name: string;
   url: string;
@@ -30,7 +30,7 @@ export interface ListedPick {
   favicon?: ChatImageRef;
 }
 
-const fewestPicks = 2, mostPicks = 8;
+const fewestPicks = 2, mostPicks = 8, pictureBudget = 3750;
 
 /** Short card copy. Text that reads like a credential is refused instead of shipped half masked. */
 function words(value: unknown, limit: number) {
@@ -76,7 +76,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
       items: { type: "array", minItems: 2, maxItems: 8, description: "The picks, best first.", items: {
         type: "object", required: ["name", "url", "why"], properties: {
           name: { type: "string", minLength: 1, maxLength: 120, description: "Product or place name." },
-          url: { type: "string", minLength: 8, maxLength: 2000, description: "The page for this pick, exactly as web_search or web_read returned it. Ryoni only reads a picture or a price for a page the search named or this chat already read." },
+          url: { type: "string", minLength: 8, maxLength: 2000, description: "The page for this pick, exactly as web_search or web_read returned it. Ryoni only reads prices from known pages and can find missing pictures by name." },
           price: { type: "number", exclusiveMinimum: 0, maximum: 1000000000, description: "What it costs, when you know it." },
           currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "ISO 4217 code for the price, e.g. USD." },
           rating: { type: "number", minimum: 0, maximum: 5, description: "Out of five, when one is listed." },
@@ -104,19 +104,24 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
       const rows = found.map(pick => ({ pick, at: listingKey(pick.url) }));
       const cited = new Map<string, number>();
       for (const { at } of rows) cited.set(at, (cited.get(at) ?? 0) + 1);
+      const budget = AbortSignal.any([stop, AbortSignal.timeout(pictureBudget)]);
+      const used = { ids: new Set<string>(), originals: new Set<string>() };
       await Promise.all(rows.map(async ({ pick, at }) => {
         const known = factsFor(seen, at);
         if (known.favicon) pick.favicon = known.favicon;
         if ((cited.get(at) ?? 0) > 1) return;
         if (usePage(pick, known)) {
-          if (known.image) pick.image = known.image;
+          if (known.image) {
+            pick.image = known.image;
+            if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
+          }
           if (usePrice(pick, known)) takePrice(pick, known);
         }
         // A picture and a price are all a card reads a page for.
         const read = pages.readable(pick.url);
         if (!read || (pick.image && pick.price !== undefined)) return;
-        // One budget per pick, so a stalled shop page cannot hold up the rest of the cards.
-        const per = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
+        // Leave part of the shared budget for picture search when a shop is slow.
+        const per = AbortSignal.any([budget, AbortSignal.timeout(enrichTimeout)]);
         try {
           const page = await readPage(request, read, per);
           if (!page || !("html" in page)) return;
@@ -127,11 +132,29 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           if (usePage(pick, known)) {
             const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
-            if (image) { pick.image = image; known.image = image; }
+            if (image) {
+              pick.image = image;
+              known.image = image;
+              known.imageUrl = assetUrl(facts.image, page.url);
+              if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
+            }
             if (usePrice(pick, known)) takePrice(pick, known);
           }
           rememberRead(seen, at, known);
         } catch { /* A page that will not answer leaves this card without a picture. */ }
+      }));
+      stop.throwIfAborted();
+      const shared = new Set<string>();
+      for (const pick of found) {
+        if (!pick.image) continue;
+        if (used.ids.has(pick.image.id)) shared.add(pick.image.id);
+        used.ids.add(pick.image.id);
+      }
+      for (const pick of found) if (pick.image && shared.has(pick.image.id)) delete pick.image;
+      if (!budget.aborted) await Promise.all(found.map(async pick => {
+        if (pick.image) return;
+        const image = await findPickImage(request, pick.name, budget, used).catch(() => undefined);
+        if (image) pick.image = image;
       }));
       stop.throwIfAborted();
       return {

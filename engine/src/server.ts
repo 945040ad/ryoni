@@ -68,6 +68,7 @@ import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomat
 import { readBotTimer, setBotTimer } from "./bot-timer";
 import { cancelBotLive, startBotLive, stopBotLive, watchBotLive } from "./bot-live";
 import { isChatImageReference, saveChatImages, savedChatImage, type ChatImageBlock } from "./chat-images";
+import { fullImage } from "./harness/ryoni/images";
 import { attachmentContext, localAttachmentPath, savePastedText } from "./attachment-context";
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
@@ -719,6 +720,12 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (!isChatImageReference(request.image)) return result();
       const data = await savedChatImage(request.image);
       return result({ chatImage: data ?? (request.chatId ? await readNativeChatImage(request.chatId, request.image, request.agentId) : undefined) });
+    }
+    case "web-image-full": {
+      if (!isChatImageReference(request.image)) return result();
+      const image = await fullImage(request.image);
+      const chatImage = image && await savedChatImage(image);
+      return result(chatImage ? { image, chatImage } : {});
     }
     case "omp-chat-access": {
       const { chatId, permission } = request;

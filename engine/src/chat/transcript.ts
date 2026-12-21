@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpPage, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
+import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpPage, type OmpPick, type OmpPicture, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { OmpFrame } from "../harness/omp/client";
 import { prowlOperations } from "../prowl-catalog";
 import { prowlReferences } from "../prowl-references";
@@ -112,6 +112,19 @@ function picks(value: unknown) {
     found.push(pick);
   }
   return found.length ? found : undefined;
+}
+
+function gallery(value: unknown) {
+  const pictures: OmpPicture[] = [];
+  const dimension = (side: unknown) => typeof side === "number" && Number.isInteger(side) && side >= 1 && side <= 20_000 ? side : undefined;
+  for (const item of items(value).slice(0, 35)) {
+    const row = record(item), page = ompSourceUrl(row.page), title = summary(row.title), thumb = imageRef(row.thumb, "Picture");
+    if (!page || !title || !thumb) continue;
+    const site = summary(row.site, 60), width = dimension(row.width), height = dimension(row.height);
+    pictures.push({ page, title, thumb, ...(site && { site }), ...(width && { width }), ...(height && { height }) });
+    if (pictures.length === 12) break;
+  }
+  return pictures.length ? pictures : undefined;
 }
 
 /** What a page card needs: the address, a title, and only the facts the engine bounded. */
@@ -249,6 +262,10 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.provider = response.provider === "none" ? undefined : summary(response.provider, 45);
     activity.sources = sources(response);
   }
+  if (name === "web_images") {
+    activity.summary = summary(meta.query ?? input.query, 160);
+    activity.gallery = gallery(meta.images);
+  }
   if (name === "show_picks") {
     activity.summary = summary(meta.title ?? input.title, 120);
     activity.picks = picks(meta.picks);
@@ -285,7 +302,7 @@ function projection(id: string, name: string, status: OmpActivityState, details:
 
 /** Long turns keep their latest steps, and everything that was shown to the user. */
 function recentActivity(rows: OmpActivity[]) {
-  return rows.length > activityLimit ? rows.filter((row, index) => row.name === "ryoni_show" || index >= rows.length - activityLimit) : rows;
+  return rows.length > activityLimit ? rows.filter((row, index) => row.name === "ryoni_show" || row.gallery?.length || index >= rows.length - activityLimit) : rows;
 }
 
 function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
@@ -296,7 +313,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
-    picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile,
+    picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile, gallery: value.gallery ?? current.gallery,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
     prowl: value.prowl && { ...current.prowl, ...value.prowl },

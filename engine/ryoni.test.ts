@@ -46,6 +46,7 @@ const { readChat } = await import("./src/harness/chat-file");
 await import("./ryoni-tooling.test");
 await import("./web-search.test");
 await import("./picks.test");
+await import("./visual-browser.test");
 
 test("disabling chat browser access also blocks handoff before a browser starts", async () => {
   const { visualBrowserRequest, visualBrowserTool } = await import("./src/visual-browser");
@@ -249,9 +250,9 @@ test("a search-only bot gets the search but no tool that fetches a page", { time
   const names = (n: number) => requests[n].tools!.map(tool => tool.function.name);
   // web_browse needs Obscura on this machine, so only its absence from a search-only chat is checked.
   for (const name of ["show_picks", "web_read", "web_browse"]) assert.ok(!names(1).includes(name), `${name} is not a search bot's tool`);
-  for (const name of ["web_search", "show_picks", "web_read"]) assert.ok(names(0).includes(name), `${name} belongs to the full tools`);
-  assert.deepEqual(names(1).filter(name => ["web_search", "show_picks", "web_read", "web_browse"].includes(name)), ["web_search"],
-    "search alone offers only the search");
+  for (const name of ["web_search", "web_images", "show_picks", "web_read"]) assert.ok(names(0).includes(name), `${name} belongs to the full tools`);
+  assert.deepEqual(names(1).filter(name => ["web_search", "web_images", "show_picks", "web_read", "web_browse"].includes(name)), ["web_search", "web_images"],
+    "search-only chats get text and image search");
 });
 
 test("a search result can be read in the same chat without asking again", { timeout: 20_000 }, async t => {
@@ -352,6 +353,71 @@ test("research does not offer the panel browser until the owner asks for it", { 
     await client.prompt("Now read the Wikipedia page.");
     assert.deepEqual(requests.map(request => request.tools?.some(tool => tool.function.name === "ryoni_browser")), [false, true, false]);
   } finally { await client.close(); }
+});
+
+test("picture research offers image search without an approval or the panel", { timeout: 20_000 }, async t => {
+  const { model, requests } = await localModel(t, [
+    { name: "web_images", args: { query: "  " } }, "answer", "answer",
+  ]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "ask", instructions: "Be brief.",
+    chat: { id: "picture-choice", cwd: root, path: join(root, "picture-choice.jsonl") }, models: () => [model], remember() {} });
+  const approvals: OmpFrame[] = [];
+  client.subscribe(frame => {
+    if (!frame.approval) return;
+    approvals.push(frame);
+    client.send({ type: "extension_ui_response", id: frame.id, value: "Deny" });
+  });
+  try {
+    await client.request("set_host_tools", { tools: [{ name: "ryoni_browser", label: "Visual browser", description: "Show the browser.", parameters: {} }] });
+    await client.prompt("Find me a real image of the game Hollow Knight");
+    await client.prompt("Show me real screenshots of Elden Ring");
+    assert.equal(approvals.length, 0);
+    for (const request of requests) {
+      assert.ok(request.tools?.some(tool => tool.function.name === "web_images"), "image search is in the tool list");
+      assert.ok(!request.tools?.some(tool => tool.function.name === "ryoni_browser"));
+    }
+    assert.match(JSON.stringify(requests[1].messages.filter(message => message.role === "tool")), /2 to 240 characters/u,
+      "calls the actual tool without reaching the network");
+    assert.match(JSON.stringify(requests[0].messages), /Do not delegate web research/u);
+  } finally { await client.close(); }
+});
+
+test("a text-only Ryoni model is told to use snapshot instead of calling the host", { timeout: 20_000 }, async t => {
+  const { model, requests } = await localModel(t, [{ name: "ryoni_browser", args: { action: "screenshot" } }, "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Be brief.",
+    chat: { id: "text-browser", cwd: root, path: join(root, "text-browser.jsonl") }, models: () => [model], remember() {} });
+  let calls = 0;
+  client.subscribe(frame => {
+    if (frame.type !== "host_tool_call") return;
+    calls++;
+    client.send({ type: "host_tool_result", id: frame.id, result: { content: [{ type: "text", text: "Host called." }] } });
+  });
+  try {
+    await client.request("set_host_tools", { tools: [{ name: "ryoni_browser", label: "Visual browser", description: "Show the browser.", parameters: {} }] });
+    await client.prompt("Open it in the browser so I can watch.");
+    assert.equal(calls, 0, "text-only browser screenshot must not reach the host");
+    assert.match(JSON.stringify(requests[1].messages.filter(message => message.role === "tool")), /use snapshot/u);
+  } finally { await client.close(); }
+});
+
+test("image galleries survive projection and contain only bounded pictures", async () => {
+  const { applyTranscriptEvent, transcriptEntry } = await import("./src/chat/transcript");
+  const identity = { toolName: "web_images", toolCallId: "call-pictures" };
+  const thumb = { id: "a".repeat(64), mimeType: "image/jpeg", name: "Cover" };
+  const images = [{ page: "data:text/plain,no", title: "Bad", thumb }, ...Array.from({ length: 14 }, (_, n) => ({
+    page: `https://example.org/picture/${n}`, title: `Picture ${n}`, site: "example.org", width: 1920, height: 20_001, thumb,
+  }))];
+  const details = { query: "Game pictures", provider: "bing", images };
+  const detail: Parameters<typeof applyTranscriptEvent>[0] = {};
+  applyTranscriptEvent(detail, { type: "tool_execution_start", ...identity, args: { query: "Game pictures" } });
+  assert.equal(detail.streamActivity?.[0].summary, "Game pictures");
+  applyTranscriptEvent(detail, { type: "tool_execution_end", ...identity, result: { details } });
+  applyTranscriptEvent(detail, { type: "tool_execution_update", ...identity });
+  const gallery = detail.streamActivity?.[0].gallery;
+  assert.equal(gallery?.length, 12);
+  assert.deepEqual(gallery?.[0], { page: "https://example.org/picture/0", title: "Picture 0", site: "example.org", width: 1920, thumb });
+  const saved = transcriptEntry({ role: "toolResult", ...identity, details }, "chat", 0);
+  assert.deepEqual(saved?.type === "result" && saved.value.gallery, gallery);
 });
 
 test("direct bots and handed work use only the owner's text for browser intent", { timeout: 20_000 }, async t => {

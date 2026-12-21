@@ -16,10 +16,11 @@ import { list, record, text } from "../adapter";
 const agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const duckDuckGo = "https://html.duckduckgo.com/html/";
 const exaEndpoint = "https://mcp.exa.ai/mcp?tools=web_search_exa";
-const searchTimeout = 10_000;
+export const searchTimeout = 10_000;
 /** One page read and the pictures it points at. Search results and show_picks share this budget. */
 export const enrichTimeout = 3_000;
-const searchBytes = 1024 * 1024, pageBytes = 200 * 1024, thumbBytes = 400 * 1024, iconBytes = 50 * 1024;
+export const searchBytes = 1024 * 1024;
+const pageBytes = 200 * 1024, thumbBytes = 400 * 1024, iconBytes = 50 * 1024;
 const mostResults = 10, enrichedResults = 6, mostFacts = 60, mostPages = 200;
 
 export interface WebSource {
@@ -46,18 +47,20 @@ function codePoint(value: number) {
 
 const named = new Map(Object.entries({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”" }));
 
+export function decodeEntities(value: string) {
+  return value.replace(/&#x([0-9a-f]{1,6});?|&#(\d{1,7});?|&([a-z]{2,10});/giu, (_all, hex: string, digits: string, name: string) =>
+    hex ? codePoint(parseInt(hex, 16)) : digits ? codePoint(Number(digits)) : named.get(name.toLowerCase()) ?? _all);
+}
+
 /** Markup to one line. URLs go because the transcript reads a long token as a secret. */
 export function plainText(value: string, limit = 300) {
-  const text = value.replace(/<[^>]*>/gu, "")
-    .replace(/&#x([0-9a-f]{1,6});?/giu, (_all, hex: string) => codePoint(parseInt(hex, 16)))
-    .replace(/&#(\d{1,7});?/gu, (_all, digits: string) => codePoint(Number(digits)))
-    .replace(/&([a-z]{2,10});/giu, (all, name: string) => named.get(name.toLowerCase()) ?? all)
+  const text = decodeEntities(value.replace(/<[^>]*>/gu, ""))
     .replace(/https?:\/\/\S+/giu, " ")
     .replace(/\s+/gu, " ").trim();
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
 
-function attribute(tag: string, name: string) {
+export function attribute(tag: string, name: string) {
   const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>"']+))`, "i").exec(tag);
   const value = match?.[1] ?? match?.[2] ?? match?.[3];
   return value?.trim() || undefined;
@@ -179,9 +182,10 @@ type Fetched = { response: Response; url: URL; refused?: undefined } | { refused
 /** A page read: its markup and where it landed, or the status a site answered instead. */
 export type PageResult = { html: string; url: URL; refused?: undefined } | { refused: number; url: URL };
 
-async function safeFetch(request: PageRequest, href: string, signal: AbortSignal, accept = "text/html,application/xhtml+xml"): Promise<Fetched | undefined> {
+async function safeFetch(request: PageRequest, href: string, signal: AbortSignal, accept = "text/html,application/xhtml+xml",
+  allows?: (url: URL) => boolean): Promise<Fetched | undefined> {
   let target = publicUrl(href);
-  for (let hop = 0; target && hop < 4; hop++) {
+  for (let hop = 0; target && hop < 4 && (!allows || allows(target)); hop++) {
     signal.throwIfAborted();
     const response = await request(target, signal, accept);
     if (response.status === 200) return { response, url: target };
@@ -200,9 +204,10 @@ const imageTypes: [ChatImageMimeType, (data: Buffer) => boolean][] = [
 ];
 
 /** The chat image cache is the only way an image reaches the renderer. SVG and ICO cannot use it. */
-async function downloadImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal) {
+export async function cachedImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal,
+  allows?: (url: URL) => boolean) {
   if (!href) return;
-  const page = await safeFetch(request, href, signal, "image/webp,image/png,image/jpeg,image/gif");
+  const page = await safeFetch(request, href, signal, "image/webp,image/png,image/jpeg,image/gif", allows);
   if (!page || page.refused !== undefined) return;
   if (!/^image\//i.test(page.response.headers.get("content-type") ?? "")) {
     await page.response.body?.cancel().catch(() => undefined);
@@ -211,6 +216,7 @@ async function downloadImage(request: PageRequest, href: string | undefined, byt
   const { data, overflow } = await readBody(page.response, bytes);
   const mimeType = !overflow && data.length > 24 ? imageTypes.find(([, matches]) => matches(data))?.[0] : undefined;
   if (!mimeType) return undefined;
+  signal.throwIfAborted();
   const block: ChatImageBlock = { type: "image", mimeType, data: data.toString("base64") };
   const ref = chatImageReference(block, label);
   await cacheListingImage(block, ref);
@@ -227,7 +233,7 @@ const tagBytes = 2_048, mostTags = 400, mostJson = 8;
 
 const nameAt = (html: string, at: number, name: string) => html.slice(at, at + name.length).toLowerCase() === name;
 
-function* tags(html: string, name: string): Generator<{ tag: string; after: number }> {
+export function* tags(html: string, name: string): Generator<{ tag: string; after: number }> {
   const open = `<${name}`;
   let at = html.indexOf("<"), taken = 0;
   while (at >= 0 && taken < mostTags) {
@@ -360,7 +366,7 @@ export function pageFacts(html: string) {
   return facts;
 }
 
-function assetUrl(value: string | undefined, base: URL) {
+export function assetUrl(value: string | undefined, base: URL) {
   try { return value ? new URL(value.replaceAll("&amp;", "&"), base).href : undefined; }
   catch { return undefined; }
 }
@@ -369,28 +375,30 @@ function assetUrl(value: string | undefined, base: URL) {
  * One HTML read and the address it ended on, or the status a site answered with. Search results,
  * show_picks and web_read all need the same answer, and a 403 or a 429 is not the same news as silence.
  */
-export async function readPage(request: PageRequest, href: string, signal: AbortSignal): Promise<PageResult | undefined> {
-  const page = await safeFetch(request, href, signal);
+export async function readPage(request: PageRequest, href: string, signal: AbortSignal, bytes = pageBytes,
+  allows?: (url: URL) => boolean): Promise<PageResult | undefined> {
+  const page = await safeFetch(request, href, signal, undefined, allows);
   if (!page) return;
   if (page.refused !== undefined) return { refused: page.refused, url: page.url };
   if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(page.response.headers.get("content-type") ?? "")) {
     await page.response.body?.cancel().catch(() => undefined);
     return;
   }
-  const { data } = await readBody(page.response, pageBytes);
+  const { data } = await readBody(page.response, bytes);
   return { html: data.toString("utf8"), url: page.url };
 }
 
 /** A listing picture, cached in the engine. The renderer never hotlinks the host. */
-export const listingImage = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
-  downloadImage(request, assetUrl(href, base), thumbBytes, label, signal);
+export const listingImage = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal,
+  allows?: (url: URL) => boolean) => cachedImage(request, assetUrl(href, base), thumbBytes, label, signal, allows);
 
 export const siteIcon = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
-  downloadImage(request, assetUrl(href, base) ?? `https://${base.hostname}/favicon.ico`, iconBytes, label, signal);
+  cachedImage(request, assetUrl(href, base) ?? `https://${base.hostname}/favicon.ico`, iconBytes, label, signal);
 
 /** What one page read told this chat. A price without a host is a price nobody checked. */
 export interface PageFact {
   image?: ChatImageRef;
+  imageUrl?: string;
   favicon?: ChatImageRef;
   price?: number;
   currency?: string;
@@ -413,7 +421,9 @@ const iconKey = (value: string) => { try { return `icon:${new URL(value).origin}
 
 function keep(facts: ReadFacts, key: string, add: PageFact) {
   const filled = Object.fromEntries(Object.entries(add).filter(([, value]) => value !== undefined)) as PageFact;
-  facts.set(key, { ...facts.get(key), ...filled });
+  const next = { ...facts.get(key), ...filled };
+  if (add.image && !add.imageUrl && add.image.id !== facts.get(key)?.image?.id) delete next.imageUrl;
+  facts.set(key, next);
   if (facts.size > mostFacts) facts.delete(facts.keys().next().value!);
 }
 
@@ -500,7 +510,9 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (source.price !== undefined) { known.price = source.price; if (source.currency) known.currency = source.currency; }
       await Promise.all([
         listingImage(request, facts.image, page.url, `Search result image for ${host}`, signal)
-          .then(image => { if (image) { source.image = image; known.image = image; } }).catch(() => undefined),
+          .then(image => {
+            if (image) { source.image = image; known.image = image; known.imageUrl = assetUrl(facts.image, page.url); }
+          }).catch(() => undefined),
         siteIcon(request, facts.icon, page.url, `Site icon for ${host}`, signal)
           .then(favicon => { if (favicon) { source.favicon = favicon; known.favicon = favicon; } }).catch(() => undefined),
       ]);
@@ -572,19 +584,24 @@ async function search(query: string, limit: number, signal: AbortSignal) {
 const price = (source: WebSource) => source.price === undefined ? undefined
   : `${source.price.toFixed(2)} ${source.currency ?? "(currency not listed)"}`;
 
+export function searchWords(query: unknown) {
+  const words = typeof query === "string" ? query.replace(/\s+/gu, " ").trim() : "";
+  if (words.length < 2 || words.length > 240) throw new Error("Use 2 to 240 characters for the search.");
+  if (maskSecrets(words) !== words || secretLike.test(words)) throw new Error("Remove credentials from the search query.");
+  return words;
+}
+
 export function webSearchTool(request = requestPage, seen: ReadFacts = new Map(), pages = new PageRegistry()): ToolDefinition {
   return {
     name: "web_search", label: "Search the web",
-    description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni lists the sources under the search step, and shows results that have a picture or a price as cards. Cite the sources you rely on instead of pasting long link lists.",
+    description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni lists the sources under the search step, and shows results that have a picture or a price as cards. Cite the sources you rely on instead of pasting long link lists. For pictures of something, use web_images.",
     parameters: { type: "object", required: ["query"], properties: {
       query: { type: "string", minLength: 2, maxLength: 240, description: "What to look for, in words a search engine understands." },
       max: { type: "integer", minimum: 1, maximum: 10, description: "How many results to return. Defaults to 8." },
     } },
     async execute(_id, input, signal) {
       const { query, max } = record(input);
-      const words = typeof query === "string" ? query.replace(/\s+/gu, " ").trim() : "";
-      if (words.length < 2 || words.length > 240) throw new Error("Use 2 to 240 characters for the search.");
-      if (maskSecrets(words) !== words || secretLike.test(words)) throw new Error("Remove credentials from the search query.");
+      const words = searchWords(query);
       const stop = signal ?? new AbortController().signal;
       stop.throwIfAborted();
       const limit = Math.min(mostResults, Math.max(1, Math.trunc(Number(max) || 8)));
@@ -598,6 +615,7 @@ export function webSearchTool(request = requestPage, seen: ReadFacts = new Map()
       const listing = results.map((source, index) => [
         `${index + 1}. ${source.title}`, `   ${source.url}`,
         source.snippet && `   ${source.snippet}`,
+        source.image && "   Has a picture.",
         (source.price !== undefined || source.rating) && `   ${[price(source), source.rating && `rating ${source.rating} of 5`]
           .filter(Boolean).join(" · ")}`,
       ].filter(Boolean).join("\n")).join("\n\n");

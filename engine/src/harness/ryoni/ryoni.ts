@@ -13,9 +13,10 @@ import { sessionEvents } from "../pi/events";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
-import { instructions, loadTool, skillTool } from "./prompt";
+import { imageResearch, instructions, loadTool, skillTool } from "./prompt";
 import { createSubagents } from "./subagents";
 import { showPicksTool } from "./picks";
+import { webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
 import { obscuraBinary } from "./obscura";
 import { asksForPanel } from "./panel-intent";
@@ -84,7 +85,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings." : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport"), !!obscura),
-    desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
+    options.builtins !== "none" && imageResearch, desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.
@@ -99,7 +100,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     extendResources() {}, async reload() {},
   };
   const customTools: ToolDefinition[] = !owner ? [] : host.map(tool => ({
-    name: tool.name, label: tool.label, description: tool.description, parameters: tool.parameters,
+    name: tool.name, label: tool.label, description: tool.name === panelTool && !model.input.includes("image")
+      ? `${tool.description} This model cannot see images; use snapshot instead of screenshot.` : tool.description, parameters: tool.parameters,
     async execute(_id, input, signal) {
       signal?.throwIfAborted();
       const result = await owner.call(tool.name, record(input), signal ?? new AbortController().signal);
@@ -113,7 +115,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const pages = new PageRegistry();
   let browse: BrowseHandle | undefined;
   if (options.builtins !== "none") {
-    customTools.push(webSearchTool(requestPage, listings, pages));
+    customTools.push(webSearchTool(requestPage, listings, pages), webImagesTool(requestPage, listings, pages));
     if (full) {
       // Reading a page is asked about only when nobody in this chat named it: a search returned it, or the
       // owner wrote it. web_read and web_browse ask for the page themselves, so the harness does not ask twice.
@@ -159,6 +161,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   session.agent.beforeToolCall = async (context, signal) => {
     const { toolCall: { name }, args } = context;
     if (name === panelTool && !panelRequested) return { block: true, reason: "Keep research in the chat. The owner can open the panel from a page card." };
+    if (name === panelTool && record(args).action === "screenshot" && !model.input.includes("image")) {
+      return { block: true, reason: "This model cannot see images; use snapshot instead." };
+    }
     // Sibling tools may run in parallel before the question reaches the host.
     if (questions && name !== "ryoni_ask_owner" && context.assistantMessage.content.some(
       part => part.type === "toolCall" && part.name === "ryoni_ask_owner",

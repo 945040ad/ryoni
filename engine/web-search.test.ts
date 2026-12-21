@@ -276,7 +276,11 @@ test("the results carry a locally cached thumbnail and icon, and survive enrichm
   await assert.rejects(stat(join(engineHome, "chat-images", `${first.image!.id}.png`)), { code: "ENOENT" },
     "a search picture is not written where the chat's own attachments live");
   assert.match(body(result), /89\.99 USD · rating 4\.6 of 5/u);
-  assert.match(body(result), /^2\. Another board$/mu);
+  const [pictured, bare] = body(result).split("\n\n");
+  assert.match(pictured, /Has a picture/u, "the model knows this result has a picture");
+  assert.doesNotMatch(bare, /Has a picture/u, "no picture is claimed for the blocked result");
+  assert.match(bare, /^2\. Another board$/mu);
+  assert.match(enrich.description, /For pictures of something, use web_images\./u);
 });
 
 test("a search with nothing to enrich still answers", async t => {

@@ -92,7 +92,7 @@ test("Chromium keeps a blocked tab, recovers on a new page, and reports a crash"
   await mkdir(runHome, { recursive: true });
   const scratch = await mkdtemp(join(tmpdir(), "ryoni-vb-"));
   const pidFile = join(scratch, "pid"), wrapper = join(scratch, "chromium");
-  await writeFile(wrapper, `#!/bin/sh\necho $$ > ${JSON.stringify(pidFile)}\nexec /usr/bin/chromium "$@"\n`, { mode: 0o700 });
+  await writeFile(wrapper, `#!/bin/sh\nexport PATH=/usr/bin:/bin\necho $$ > ${JSON.stringify(pidFile)}\nexec /usr/bin/chromium "$@"\n`, { mode: 0o700 });
   const browser = process.env.RYONI_CHROMIUM;
   process.env.RYONI_CHROMIUM = wrapper;
   const server = createServer((request, response) => {

@@ -67,6 +67,7 @@ export type EngineRequest =
   | { op: "computer-settings-set"; model: string }
   | { op: "voice-reply"; threadId: string; messageId: string }
   | { op: "chat-image"; image: ChatImageRef; chatId?: string; agentId?: string }
+  | { op: "web-image-full"; image: ChatImageRef }
   | { op: "paste-file"; text: string }
   | { op: "omp-prompt-history"; chatId: string; prompt: string }
   | { op: "omp-chat-access"; chatId: string; permission: "default" | "ask" | "full" }
@@ -91,6 +92,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   ryokuResultFile?: boolean;
   ompPromptHistory?: OmpTranscriptMessage[];
   chatImage?: string;
+  image?: ChatImageRef;
   pastedFile?: string;
   teamId?: string;
   goalId?: string;

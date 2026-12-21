@@ -75,6 +75,15 @@ export interface ProwlActivity {
   error?: string;
 }
 
+export interface OmpPicture {
+  title: string;
+  page: string;
+  site?: string;
+  width?: number;
+  height?: number;
+  thumb: ChatImageRef;
+}
+
 export interface OmpActivity {
   id: string;
   kind: "tool" | "subagent" | "reasoning";
@@ -89,6 +98,7 @@ export interface OmpActivity {
   mode?: "help" | "execute";
   sources?: OmpSource[];
   picks?: OmpPick[];
+  gallery?: OmpPicture[];
   page?: OmpPage;
   prowl?: ProwlActivity;
   visual?: "browser" | "computer" | "machine";

@@ -40,8 +40,8 @@ const twoResults = `<div class="result results_links results_links_deep web-resu
   <h2 class="result__title"><a class="result__a" href="https://93.184.216.41/page">Another board</a></h2>
 </div>`;
 
-const shop = async (url: URL) => url.pathname.endsWith(".png")
-  ? new Response(png, { headers: { "content-type": "image/png" } })
+const shop = async (url: URL) => url.hostname === "www.bing.com" ? html("") : url.pathname.endsWith(".png")
+  ? new Response(new Uint8Array([...png, Number(url.hostname.split(".").at(-1))]), { headers: { "content-type": "image/png" } })
   : url.pathname === "/plain" ? html(plainPage)
     : url.pathname === "/article" ? html(articlePage)
       : url.pathname === "/icon" || url.pathname === "/page" ? html(iconPage) : html(shopPage);
@@ -104,6 +104,7 @@ test("a pick keeps its price, rating, badge and the picture its page gave", asyn
     why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", priceSource: "93.184.216.35",
     readAt: second.readAt, image: undefined },
     "a price of zero, a four letter currency and a rating above five are dropped, and the page’s own price fills the gap");
+  assert.ok(second.image && second.image.id !== image!.id, "different page pictures are not changed");
 });
 
 test("a pick with no price takes the one its page lists", async () => {
@@ -143,8 +144,9 @@ test("every pick gets its own three second budget, and one slow page does not fa
   });
   const result = await run({ title: "Boards", items: [pick(), pick({ url: "https://93.184.216.35/board" })] },
     showPicksTool(shop, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board")));
-  assert.deepEqual(budgets, [3_000, 3_000], "one budget per pick");
-  assert.equal(timeout.mock.callCount(), 2);
+  assert.deepEqual(budgets.slice(1), [3_000, 3_000], "one page-read deadline per pick");
+  assert.ok(budgets[0] < 4_000, "page reads and picture searches have a shared outer deadline");
+  assert.equal(timeout.mock.callCount(), 3);
   assert.deepEqual(shown(result).picks.map(row => [row.image, row.price]), [[undefined, undefined], [undefined, undefined]],
     "a page that runs out of time leaves its card standing");
   assert.equal(body(result), reply(2, "Boards"));
@@ -166,14 +168,15 @@ test("the picks are read at the same time", async () => {
   assert.equal(peak, 3, "all three pages are open at once");
 });
 
-test("a pick whose page the search never named is drawn with no request at all", async () => {
+test("a pick whose page the search never named may search only Bing by name", async () => {
   const reads: string[] = [];
   const request = async (url: URL) => { reads.push(url.href); return shop(url); };
   const result = await run({ title: "Boards", items: [
     pick({ price: 61, currency: "usd", rating: 4.3, badge: "Best value" }),
     pick({ name: "Royal Kludge RK84", url: "https://93.184.216.99/board", price: 39, why: "Cheap and hot swappable." }),
   ] }, showPicksTool(request, new Map(), listed()));
-  assert.equal(reads.length, 0, `no page and no picture is fetched for a link the search never handed out, got ${reads.join(" ")}`);
+  assert.deepEqual(reads.map(at => [new URL(at).hostname, new URL(at).searchParams.get("q")]),
+    [["www.bing.com", "Keychron C2 Pro"], ["www.bing.com", "Royal Kludge RK84"]], "no unlisted page is fetched");
   assert.deepEqual(shown(result).picks.map(row => [row.name, row.url, row.price, row.currency, row.rating, row.badge, row.image]),
     [["Keychron C2 Pro", "https://93.184.216.34/board", 61, "USD", 4.3, "Best value", undefined],
       ["Royal Kludge RK84", "https://93.184.216.99/board", 39, undefined, undefined, undefined, undefined]],
@@ -282,7 +285,7 @@ test("an unlisted query never borrows a listed sibling", async () => {
     showPicksTool(request, new Map(), listed(`${base}?id=1`, `${base}?id=2`)));
   const gamma = shown(result).picks[0];
   assert.deepEqual([gamma.price, gamma.priceSource, gamma.image], [30, "model", undefined], "an unlisted variant keeps just the model's price");
-  assert.deepEqual(reads, []);
+  assert.ok(reads.every(at => new URL(at).hostname === "www.bing.com"), "image searches do not visit the unlisted variant");
 });
 
 test("a pick is read only at the address the search returned", async () => {
@@ -364,6 +367,75 @@ test("a pick with no picture carries the site icon the search already cached", a
   assert.equal(sameSite.favicon?.id, read.favicon?.id, "a second page on that host has the same mark");
   assert.equal(otherHost.favicon, undefined, "a host nobody cached an icon for has no mark to show");
   assert.equal(otherHost.price, 39, "and its card still stands on the model's own fields");
+});
+
+const picture = (id: string, source = `https://maker.example/${id}`, original = `https://cdn.example/${id}.png`) =>
+  `<a class="iusc" m="${JSON.stringify({ t: id, purl: source, murl: original,
+    turl: `https://th.bing.com/th/id/${id}` }).replaceAll('"', "&quot;")}"></a>`;
+const pictureBytes = (tag: number) => new Response(new Uint8Array([...png, tag]), { headers: { "content-type": "image/png" } });
+
+test("picks drop a shared image, keep a unique one and never restore a duplicate or use stock or ad pictures", async () => {
+  const a = "https://93.184.216.34/alpha", b = "https://93.184.216.35/beta", c = "https://93.184.216.36/gamma";
+  const queries: string[] = [], thumbs: string[] = [];
+  const request = async (url: URL) => {
+    if (url.hostname === "www.bing.com") {
+      const name = url.searchParams.get("q")!;
+      queries.push(name);
+      if (name === "Gamma Board") assert.fail("a pick that keeps its own picture should not search");
+      return html(picture("stock", "https://images.shutterstock.com/board")
+        + picture("ad", "https://www.googleadservices.com/click")
+        + picture("stock-cdn", undefined, "https://media.gettyimages.com/board.png")
+        + picture("banner-resized", undefined, "https://93.184.216.34/banner.png")
+        + picture("banner") + picture("gamma")
+        + picture("fallback", undefined, "https://cdn.example/shared-product.png")
+        + picture(name === "Alpha Board" ? "alpha-own" : "beta-own", undefined, "https://cdn.example/shared-product.png")
+        + picture(name === "Alpha Board" ? "alpha-safe" : "beta-safe"));
+    }
+    if (url.hostname === "th.bing.com") {
+      const tile = url.pathname.split("/").at(-1)!;
+      thumbs.push(tile);
+      if (tile === "banner") return new Response(png, { headers: { "content-type": "image/png" } });
+      return pictureBytes(tile === "gamma" ? 81 : tile === "fallback" ? 82 : tile === "alpha-safe" ? 83 : 84);
+    }
+    if (url.pathname === "/gamma.png") return pictureBytes(81);
+    if (url.pathname === "/banner.png") return new Response(png, { headers: { "content-type": "image/png" } });
+    return html(`<meta property="og:image" content="/${url.pathname === "/gamma" ? "gamma" : "banner"}.png">`);
+  };
+  const result = await run({ title: "Boards", items: [pick({ name: "Alpha Board", url: a }),
+    pick({ name: "Beta Board", url: b }), pick({ name: "Gamma Board", url: c })] },
+  showPicksTool(request, new Map(), listed(a, b, c)));
+  const ids = shown(result).picks.map(row => row.image?.id);
+  assert.equal(new Set(ids).size, 3, "all picks have different pictures, not the shared banner");
+  assert.ok(ids.every(Boolean));
+  assert.deepEqual(queries.sort(), ["Alpha Board", "Beta Board"]);
+  assert.ok(thumbs.includes("alpha-safe") || thumbs.includes("beta-safe"), "one pick skips the other's chosen original");
+  assert.ok(thumbs.every(name => !/^(?:stock|ad|banner-resized)/u.test(name)), "stock, ad and known originals are filtered before fetching thumbnails");
+});
+
+test("eight fallback lookups share one deadline shorter than four seconds", async t => {
+  const timeouts: number[] = [], deadline = new AbortController();
+  const actualTimeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    timeouts.push(ms);
+    return ms < 4000 ? deadline.signal : actualTimeout(ms);
+  });
+  const signals: AbortSignal[] = [], queries: string[] = [];
+  const request = (url: URL, signal: AbortSignal) => {
+    assert.equal(url.hostname, "www.bing.com");
+    signals.push(signal);
+    queries.push(url.searchParams.get("q")!);
+    if (signals.length === 8) queueMicrotask(() => deadline.abort());
+    return new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  };
+  const items = Array.from({ length: 10 }, (_, index) => pick({ name: `Board ${index}`, url: `https://maker.example/${index}` }));
+  const result = await run({ title: "Boards", items }, showPicksTool(request));
+  assert.deepEqual(queries, items.slice(0, 8).map(item => item.name), "only eight searches run, and all eight start before any finishes");
+  assert.equal(timeouts.length, 1, "all fallback searches share one deadline");
+  assert.ok(timeouts[0] < 4000);
+  assert.ok(signals.every(signal => signal.aborted));
+  assert.ok(shown(result).picks.every(row => row.image === undefined), "timed-out lookups leave their cards standing");
 });
 
 test("the transcript keeps what a pick card needs, up to eight picks", () => {
