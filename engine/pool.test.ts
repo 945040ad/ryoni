@@ -121,6 +121,95 @@ const ranked = rankModels(groq, [{ id: "whisper-large-v3" }, { id: "allam-2-7b" 
 assert.deepEqual(ranked.map(item => item.id), ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
 assert.equal(ranked[0].name, "GPT-OSS 120B");
 
+// 4c. the second message of a chat that used tools replays the first one: the thinking the provider
+// streamed back, and tool calls whose arguments never parsed, are what the next provider refuses.
+const history = () => structuredClone([
+  { role: "system", content: "be brief" },
+  { role: "user", content: "find keyboards" },
+  { role: "assistant", content: "", reasoning_content: "I will search", reasoning_details: [{ id: "d" }], thinking: "hmm",
+    tool_calls: [{ id: "call-1", type: "function", function: { name: "web_search", arguments: '{"query":"keyboards"}' }, thoughtSignature: "sig" }] },
+  { role: "tool", tool_call_id: "call-1", content: "8 results" },
+  { role: "assistant", content: null, reasoning: "more", tool_calls: [
+    { id: "call-2", type: "function", function: { name: "show_picks", arguments: { title: "Picks" } } },
+    { type: "function", function: { name: "browser", arguments: "" } },
+    { id: "call-3", type: "function", function: { name: "browse", arguments: '{"q":"broken' } }] },
+  { role: "tool", tool_call_id: "call-2", content: "shown" },
+  { role: "tool", content: "clicked" },
+  { role: "user", content: "which is quietest" },
+]) as Record<string, any>[];
+const paired = (messages: Record<string, any>[]) => {
+  for (const [at, message] of messages.entries()) {
+    for (const call of message.tool_calls ?? [])
+      assert.ok(messages.slice(at + 1).some(item => item.role === "tool" && item.tool_call_id === call.id), `tool call ${call.id ?? "(none)"} has no answer`);
+    if (message.role === "tool")
+      assert.ok(messages.slice(0, at).some(item => (item.tool_calls ?? []).some((call: { id?: string }) => call.id === message.tool_call_id)), `the result ${message.tool_call_id ?? "(none)"} has no call`);
+  }
+};
+const shaped = shape({ model: "free", messages: history() }, { provider: { id: "groq" }, model: "m" }).messages as Record<string, any>[];
+assert.deepEqual(shaped.map(item => item.role), ["system", "user", "assistant", "tool", "assistant", "tool", "tool", "user"], "the same messages, in the same order");
+assert.ok(!shaped.some(item => ["reasoning_content", "reasoning", "reasoning_details", "thinking"].some(field => field in item)), "thinking does not go back to a provider that refuses it");
+assert.deepEqual(shaped[2].tool_calls[0].function.arguments, '{"query":"keyboards"}', "a call that was fine is sent as it came");
+assert.equal(shaped[2].tool_calls[0].thoughtSignature, "sig", "shaping a good message leaves the rest of it alone");
+assert.equal(shaped[4].tool_calls.length, 2, "a tool call no result answers is not replayed");
+assert.deepEqual(shaped[4].tool_calls.map(call => call.function.arguments), ['{"title":"Picks"}', "{}"], "arguments reach the provider as a JSON object string");
+assert.ok(shaped[4].tool_calls.every(call => typeof call.id === "string" && call.id.length > 0), "every replayed tool call has an id");
+paired(shaped);
+const kept = shape({ model: "free", messages: history() }, { provider: { id: "deepseek" }, model: "m" }).messages as Record<string, any>[];
+assert.equal(kept[2].reasoning_content, "I will search", "DeepSeek and Moonshot thinking modes want their reasoning back on tool turns");
+paired(kept);
+
+// 4d. the two refusals the pool hit in a real chat, asked of a provider that checks them
+const strictHistory = await fake((body, response) => {
+  const messages = body.messages as Record<string, any>[];
+  if (messages.some(message => message.role === "assistant" && ("reasoning_content" in message || "reasoning_details" in message)))
+    return response.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"\'messages.2\' : for \'role:assistant\' the following must be satisfied[(\'messages.2\' : property \'reasoning_content\' is unsupported)]"}}');
+  const calls = messages.flatMap(message => message.tool_calls ?? []);
+  if (calls.some(call => { try { const back = JSON.parse(call.function.arguments); return typeof back !== "object" || back === null || Array.isArray(back); } catch { return true; } }))
+    return response.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"invalid tool call provided in messages[5].tool_calls[0]: function arguments could not be parsed"}}');
+  sse(response, "history ok");
+});
+for (const item of [groq, cerebras]) item.baseUrl = strictHistory.url;
+await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_history" });
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_history" });
+await poolRequest({ op: "pool-order", order: ["groq", "cerebras"] });
+const second = await serve("free", { model: "free", stream: true, messages: history() }, new AbortController().signal);
+assert.equal(second.ok && second.route.provider.id, "groq", `a chat that used tools must answer again: ${second.ok ? "" : second.error}`);
+assert.equal(strictHistory.hits.length, 1, "the repaired history needs no second try");
+paired(strictHistory.hits[0].messages as Record<string, any>[]);
+strictHistory.close();
+
+// 4e. a field a provider only refuses on messages comes back out on the strict try, so one odd
+// field does not exhaust the pool
+const fussy = await fake((body, response) => (body.messages as Record<string, any>[]).some(message => "attachments" in message)
+  ? response.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"messages.1.property \'attachments\' unsupported"}}')
+  : sse(response, "strict ok"));
+groq.baseUrl = fussy.url;
+await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_fussy" });
+const fussed = await serve("free", { model: "free", stream: true, messages: [{ role: "user", content: "hi" },
+  { role: "assistant", content: "there", attachments: [{ name: "a.txt" }] }] }, new AbortController().signal, ["groq"]);
+assert.ok(fussed.ok, fussed.ok ? "" : fussed.error);
+assert.equal(fussy.hits.length, 2, "the route is asked once more with the strict shape before it rests");
+assert.ok(!fussy.hits[1].messages.some((message: Record<string, unknown>) => "attachments" in message), "the strict shape strips what messages carry");
+fussy.close();
+
+// 4f. when every route refuses the history the chat gets one plain line, not a provider body
+const refusing = await fake((_, response) => response.writeHead(400, { "content-type": "application/json" })
+  .end('{"error":{"message":"\'messages.2\' : property \'reasoning_content\' is unsupported"}}'));
+const cohere = poolCatalog.find(item => item.id === "cohere")!;
+groq.baseUrl = refusing.url; cohere.baseUrl = refusing.url;
+await poolRequest({ op: "pool-set", provider: "cohere", key: "co_test_key" });
+await poolRequest({ op: "pool-order", order: ["groq", "cohere"] });
+const spent = await serve("free", { model: "free", stream: true, messages: history() }, new AbortController().signal, ["groq", "cohere"]);
+assert.equal(spent.ok, false);
+const line = spent.ok ? "" : spent.error;
+assert.equal(line, "No free provider could answer this chat. Groq and Cohere refused the conversation history (400).");
+assert.ok(!line.includes("reasoning_content") && !line.includes("\n"), "one plain line, no provider body");
+refusing.close();
+groq.baseUrl = picky.url; cerebras.baseUrl = good.url;
+await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_key_3", models: ["openai/gpt-oss-120b"] });
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
+await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
+
 // 5. through the gateway: a client with the pool key gets the stream and usage is counted; others are refused
 cerebras.baseUrl = limited.url;
 await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });

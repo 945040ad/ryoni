@@ -229,12 +229,89 @@ const emberBase = () => `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.
 
 const capped = (body: Record<string, unknown>, cap?: number) => cap && Number(body.max_tokens) > cap ? { ...body, max_tokens: cap } : body;
 
+// Thinking modes that refuse a replayed tool turn once its reasoning is gone. Every other provider
+// refuses the field itself: pi replays what a reply streamed back (thinkingSignature "reasoning_content"),
+// which the next provider never sent, so a chat's second message used to fail everywhere at once.
+export const replaysThinking = new Set(["deepseek", "moonshotai", "moonshotai-cn", "kimi-coding", "opencode-go"]);
+const thinkingFields = ["reasoning_content", "reasoning_details", "reasoning_opaque", "reasoning", "thinking"];
+const messageFields = ["role", "content", "tool_calls", "tool_call_id", "name"];
+const callFields = ["id", "type", "function", "custom"];
+
+/** Tool arguments the way a provider reads them: a JSON string of an object, "{}" when a stream broke. */
+export const argText = (value: unknown) => {
+  const text = typeof value === "string" ? value : value && typeof value === "object" && !Array.isArray(value) ? JSON.stringify(value) : "";
+  if (!text.trim()) return "{}";
+  try { const back = JSON.parse(text); return back && typeof back === "object" && !Array.isArray(back) ? text : "{}"; } catch { return "{}"; }
+};
+
+/**
+ * A chat's own history as a provider that never saw it will take it back: no thinking it did not
+ * ask for, tool arguments that parse, and every call answered by a tool message that follows it.
+ * Strict keeps only the standard fields, for a route that refused the rest.
+ */
+export function replay(messages: unknown[], keep = false, strict = false): unknown[] {
+  const out = [...messages];
+  const roleOf = (value: unknown) => (value as { role?: string } | undefined)?.role;
+  for (const [at, message] of out.entries()) {
+    if (!message || typeof message !== "object") continue;
+    const copy = { ...message } as Record<string, unknown>;
+    let fixed = false;
+    for (const field of thinkingFields) if (field in copy && (field === "thinking" || !keep)) { delete copy[field]; fixed = true; }
+    if (strict) for (const field of Object.keys(copy)) if (!messageFields.includes(field) && !(keep && field === "reasoning_content")) { delete copy[field]; fixed = true; }
+    const calls = Array.isArray(copy.tool_calls) ? copy.tool_calls as Record<string, unknown>[] : undefined;
+    if (calls?.length) {
+      const whole = replayCalls(calls, out, at, roleOf, strict);
+      if (whole.length ? JSON.stringify(whole) !== JSON.stringify(calls) : true) {
+        if (whole.length) copy.tool_calls = whole; else delete copy.tool_calls;
+        fixed = true;
+      }
+    }
+    if (fixed) out[at] = copy;
+  }
+  return out;
+}
+
+/**
+ * One turn's tool calls, paired with the results that follow it. A call that lost its id takes back a
+ * result no call names, so the pair survives; a call whose result is gone goes with it, except on the
+ * turn a chat is still waiting on. Also where arguments become the JSON string the provider parses.
+ */
+function replayCalls(calls: Record<string, unknown>[], out: unknown[], at: number, roleOf: (value: unknown) => string | undefined, strict: boolean) {
+  const own = new Set(calls.map(call => call?.id).filter(id => typeof id === "string" && id));
+  const run: number[] = [];
+  for (let after = at + 1; roleOf(out[after]) === "tool"; after++) run.push(after);
+  const named = new Set(run.map(row => (out[row] as { tool_call_id?: unknown }).tool_call_id).filter((id): id is string => typeof id === "string" && !!id));
+  // a result no call names is free for a call that lost its id, in order
+  const spare = run.filter(row => !own.has((out[row] as { tool_call_id?: unknown }).tool_call_id));
+  const whole: Record<string, unknown>[] = [];
+  for (const [index, call] of calls.entries()) {
+    if (!call || typeof call !== "object") continue;
+    const entry = { ...call } as Record<string, unknown>;
+    let id = typeof entry.id === "string" && entry.id ? entry.id : "";
+    if (!id) {
+      const row = spare.shift();
+      const answer = row === undefined ? undefined : out[row] as { tool_call_id?: unknown };
+      id = answer && typeof answer.tool_call_id === "string" && answer.tool_call_id ? answer.tool_call_id : `ryoni-call-${at}-${index}`;
+      if (answer && answer.tool_call_id !== id) out[row!] = { ...(answer as object), tool_call_id: id };
+      entry.id = id;
+      named.add(id);
+    }
+    if (at !== out.length - 1 && !named.has(id)) continue;
+    const job = entry.function as Record<string, unknown> | undefined;
+    if (job && typeof job === "object") entry.function = { ...job, arguments: argText(job.arguments) };
+    if (strict) for (const field of Object.keys(entry)) if (!callFields.includes(field)) delete entry[field];
+    whole.push(entry);
+  }
+  return whole;
+}
+
 /** The request as one provider accepts it. Strict drops everything but the basics, for a provider that refused the rest. */
 export function shape(body: Record<string, unknown>, route: { provider: { id: string }; model: string }, strict = false) {
   const out: Record<string, unknown> = { ...body, model: route.model };
   for (const field of ["store", "prompt_cache_key", "prompt_cache_retention", "metadata", "user", "service_tier", "parallel_tool_calls"]) delete out[field];
   if (out.max_completion_tokens !== undefined) { out.max_tokens ??= out.max_completion_tokens; delete out.max_completion_tokens; }
   if (out.stream) out.stream_options = { include_usage: true };
+  if (Array.isArray(out.messages)) out.messages = replay(out.messages, replaysThinking.has(route.provider.id), strict);
   if (strict) for (const field of Object.keys(out)) if (!["model", "messages", "tools", "tool_choice", "stream", "max_tokens", "temperature"].includes(field)) delete out[field];
   if (strict && Array.isArray(out.messages)) out.messages = out.messages.map(message => message && typeof message === "object" && (message as { role?: string }).role === "developer" ? { ...message, role: "system" } : message);
   return out;
@@ -343,6 +420,42 @@ const ceilings = new Map<string, { tokens: number; until: number }>();
 const tooLarge = /request too large|too long|context.{0,20}(length|window|limit)|maximum context|reduce the length|prompt is too/i;
 // the most a route writes in one reply, read from its refusals ("max_tokens must be less than or equal to 16384")
 const outCaps = new Map<string, number>();
+// what a provider says when it objects to the conversation rather than to the request
+const refused = /messages?[.\[]|tool_call|property '|unsupported|must be satisfied/i;
+
+/** Why one route said no, in the chat's words. */
+const refusal = (attempt: PoolAttempt) => {
+  const status = attempt.status, error = attempt.error ?? "";
+  if (status === 429) return "ran out of requests for now";
+  if (status === 402) return "needs credit";
+  if (status === 401 || status === 403) return "refused the key";
+  if (status === 404) return "does not have that model";
+  if (status === "timeout") return "did not answer in time";
+  if (status === "network") return "could not be reached";
+  if (typeof status === "number" && status >= 500) return "had a server error";
+  if (status === 413 || tooLarge.test(error)) return "could not hold the whole conversation";
+  if (typeof status === "number" && refused.test(error)) return `refused the conversation history (${status})`;
+  return typeof status === "number" ? `returned ${status}` : "did not answer";
+};
+
+/**
+ * One plain line for the chat when every route failed, named by provider. The bodies and keys a
+ * provider sends stay in the pool log, where Settings shows them; a chat only needs to know who said no.
+ */
+function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
+  const lead = model === "free" ? "No free provider could answer this chat."
+    : model === "paid" ? "None of your paid providers could answer this chat." : "No provider in your Ryoni pool could answer this chat.";
+  const said = new Map<string, PoolAttempt>();
+  for (const attempt of attempts) said.set(attempt.provider, attempt);
+  const clauses = new Map<string, string[]>();
+  for (const [id, attempt] of said) {
+    const clause = refusal(attempt), names = clauses.get(clause) ?? [];
+    clauses.set(clause, [...names, catalogById.get(id)?.name ?? id]);
+  }
+  const say = (names: string[]) => names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+    : names.length < 2 ? names[0] : names.length === 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.`;
+}
 export const outputCap = (error: string) => Number(/max_(?:completion_)?tokens.{0,60}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
 /** A rough count, a token being about four characters of JSON. */
 export const estimateTokens = (body: Record<string, unknown>) =>
@@ -404,7 +517,7 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
     }
   }
   flush();
-  return { ok: false, attempts, status: typeof last?.status === "number" ? last.status : 502, error: last?.error ?? "Every provider tried for Ryoni Auto failed." };
+  return { ok: false, attempts, status: typeof last?.status === "number" ? last.status : 502, error: poolFailure(model, attempts) };
 }
 
 function record(model: PoolModelId, served: Served, input = 0, output = 0) {
