@@ -192,10 +192,23 @@ assert.equal(fussy.hits.length, 2, "the route is asked once more with the strict
 assert.ok(!fussy.hits[1].messages.some((message: Record<string, unknown>) => "attachments" in message), "the strict shape strips what messages carry");
 fussy.close();
 
+const cohere = poolCatalog.find(item => item.id === "cohere")!;
+const cohereCap = "too many tokens: max tokens must be less than or equal to 8192, the maximum output length for this model - received 16384.";
+const cohereCapping = await fake((body, response) => Number(body.max_tokens) > 8192
+  ? response.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: cohereCap } }))
+  : sse(response, "capped ok"));
+cohere.baseUrl = cohereCapping.url;
+await poolRequest({ op: "pool-set", provider: "cohere", key: "co_test_key" });
+const cohereModel = cohere.models[0].id;
+const cappedReply = await serve("free", { model: "free", stream: true, max_tokens: 16_384, messages: [] }, new AbortController().signal, ["cohere"]);
+cohereCapping.close();
+assert.deepEqual({ cap: outputCap(cohereCap), route: cappedReply.ok && cappedReply.route.model,
+  attempts: cappedReply.attempts.map(item => [item.model, item.status]), sent: cohereCapping.hits.map(body => body.max_tokens) },
+{ cap: 8192, route: cohereModel, attempts: [[cohereModel, 400], [cohereModel, 200]], sent: [16_384, 8192] });
+
 // 4f. when every route refuses the history the chat gets one plain line, not a provider body
 const refusing = await fake((_, response) => response.writeHead(400, { "content-type": "application/json" })
   .end('{"error":{"message":"\'messages.2\' : property \'reasoning_content\' is unsupported"}}'));
-const cohere = poolCatalog.find(item => item.id === "cohere")!;
 groq.baseUrl = refusing.url; cohere.baseUrl = refusing.url;
 await poolRequest({ op: "pool-set", provider: "cohere", key: "co_test_key" });
 await poolRequest({ op: "pool-order", order: ["groq", "cohere"] });

@@ -456,7 +456,7 @@ function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
     : names.length < 2 ? names[0] : names.length === 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.`;
 }
-export const outputCap = (error: string) => Number(/max_(?:completion_)?tokens.{0,60}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
+export const outputCap = (error: string) => Number(/max[ _](?:completion[ _])?tokens.{0,80}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
 /** A rough count, a token being about four characters of JSON. */
 export const estimateTokens = (body: Record<string, unknown>) =>
   Math.ceil(JSON.stringify([body.messages, body.tools]).length / 4) + (Number(body.max_tokens ?? body.max_completion_tokens) || 0);
