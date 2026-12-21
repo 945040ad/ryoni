@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { list, record, type ToolResult } from "./adapter";
 
-export interface OfferedTool { name: string; label: string; description: string; parameters: Record<string, unknown> }
+export interface OfferedTool { name: string; label: string; description: string; parameters: Record<string, unknown>; instructions?: string }
 export interface ToolOwner {
   tools: () => OfferedTool[];
   call: (name: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolResult>;

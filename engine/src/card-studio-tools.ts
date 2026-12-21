@@ -1,9 +1,11 @@
+import { statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { chatImageBlock, maxToolImageBytes } from "./chat-images";
 import type { HostTool } from "./chat/host-tools";
-import { record } from "./harness/adapter";
+import { list, record, string, type ToolContent } from "./harness/adapter";
 import { OmpError } from "./harness/omp/client";
 import { shellEnvironment } from "./harness/omp/environment";
-import { sdkModule } from "./harness/ryoni/sdk";
+import { jsonProcess, pendingReplies } from "./harness/process";
 
 interface StudioRequest {
   kind: "card-studio";
@@ -20,44 +22,87 @@ export function isStudioRequest(value: unknown): value is StudioRequest {
     && selected.every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id));
 }
 
+/** Which ryoku-hub is on PATH, and when it was written. A desktop update replaces it under open chats. */
+export function studioStamp() {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    try { return `${join(dir, "ryoku-hub")} ${statSync(join(dir, "ryoku-hub")).mtimeMs}`; } catch { /* next */ }
+  }
+  return "";
+}
+
+// `ryoku-hub studio mcp` answers MCP over stdio, one call at a time. Every Oni Helper reply starts one,
+// so it is spoken here rather than through the SDK's client, which a packaged Ryoni would unpack first.
+async function studioServer(args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const replies = pendingReplies("Card Studio");
+  let over = false;
+  const child = jsonProcess("ryoku-hub", args, { cwd: process.cwd(), env, name: "Card Studio", signal }, message => {
+    if (message.method === undefined) replies.settle(message.id, record(message.result), message.error ? string(record(message.error).message) ?? "" : undefined);
+  }, reason => { over = true; replies.fail(reason ?? "Card Studio closed."); });
+  const request = (method: string, params: unknown, timeout = 10_000) => {
+    const id = replies.id(), answer = replies.wait(id, timeout);
+    child.send({ jsonrpc: "2.0", id, method, params });
+    return answer;
+  };
+  try {
+    const hello = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ryoni", version: "1.0.0" } });
+    child.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    return { request, instructions: string(hello.instructions) ?? "", close: child.close, get over() { return over; } };
+  } catch (error) {
+    await child.close();
+    throw error;
+  }
+}
+
 export async function cardStudioTools(request: StudioRequest | undefined, signal: AbortSignal, enabled?: () => boolean) {
-  const { McpClient, StdioTransport, toLlmContent }: typeof import("@earendil-works/pi-mcp") = await sdkModule("pi-mcp");
-  const client = new McpClient({ name: "ryoni", version: "1.0.0", protocolVersion: "2025-06-18", requestTimeoutMs: 10_000 });
   const args = ["studio", "mcp"];
   if (request) {
     args.push("--project", request.project, "--scope", request.scope);
     if (request.selected.length) args.push("--selected", request.selected.join(","));
     args.push("--private");
   }
-  const close = () => client.close().catch(() => undefined);
-  signal.throwIfAborted();
-  signal.addEventListener("abort", close, { once: true });
+  // A private session gets a plain environment. A project chat's renders need the session's QML paths.
+  const env = request ? shellEnvironment(process.cwd()) : process.env;
+  let live = studioServer(args, env, signal);
+  // A server that ended is started again on the next call, until the chat lets go of these tools.
+  const open = async () => {
+    const current = live, server = await current.catch(() => undefined);
+    if (server && !server.over) return server;
+    if (live === current) live = studioServer(args, env, signal);
+    return live;
+  };
+  const close = async () => { await (await live.catch(() => undefined))?.close(); };
   try {
-    await client.connect(new StdioTransport({ command: "ryoku-hub", args, inheritEnv: false, env: shellEnvironment(process.cwd()) as Record<string, string> }));
-    const listed = await client.listTools({ signal });
+    const server = await live;
+    const listed = list((await server.request("tools/list", {})).tools).map(record);
     // A Hub that ignored --private must never give a selection assistant live writes.
     // Go checks each operation and limits the project data returned to the model.
     const allowed = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
     if (request?.scope !== "ask") allowed.push("studio_edit");
-    if (!listed.length || listed.some(tool => request ? !allowed.includes(tool.name) : !tool.name.startsWith("studio_")))
+    if (!listed.length || listed.some(tool => request ? !allowed.includes(String(tool.name)) : !String(tool.name).startsWith("studio_")))
       throw new Error("Unexpected Card Studio tools.");
-    const tools: HostTool[] = listed.map(tool => ({
-      name: tool.name, label: tool.title ?? tool.name, description: tool.description ?? tool.name,
-      parameters: { ...tool.inputSchema, type: "object", properties: tool.inputSchema.properties ?? {} },
-      async run(input, signal) {
-        if (enabled && !enabled()) throw new OmpError("Desktop control is off.");
-        const result = await client.callTool(tool.name, input, { signal, timeoutMs: 420_000 });
-        const content = toLlmContent(result);
-        if (result.isError) throw new OmpError(content.map(part => part.type === "text" ? part.text : "").join(" ") || `${tool.name} failed`);
-        return { content: content.map(part => {
-          if (part.type === "text") return part;
-          const image = chatImageBlock(part, maxToolImageBytes);
-          if (!image) throw new OmpError("Card Studio returned an invalid image.");
-          return image;
-        }) };
-      },
-    }));
-    return { tools, instructions: client.instructions ?? "", close };
+    const tools: HostTool[] = listed.map(tool => {
+      const name = String(tool.name), schema = record(tool.inputSchema);
+      return {
+        name, label: string(tool.title) ?? name, description: string(tool.description) ?? name,
+        parameters: { ...schema, type: "object", properties: record(schema.properties) },
+        async run(input) {
+          if (enabled && !enabled()) throw new OmpError("Desktop control is off.");
+          const server = await open().catch(() => { throw new OmpError("Card Studio is unavailable. Update Ryoku and try again."); });
+          const result = await server.request("tools/call", { name, arguments: input }, 420_000);
+          const content = list(result.content).map(record);
+          if (result.isError === true) throw new OmpError(content.map(part => string(part.text) ?? "").join(" ") || `${name} failed`);
+          return { content: content.flatMap((part): ToolContent[] => {
+            if (part.type === "text") return [{ type: "text", text: string(part.text) ?? "" }];
+            if (part.type !== "image") return [];
+            const image = chatImageBlock(part, maxToolImageBytes);
+            if (!image) throw new OmpError("Card Studio returned an invalid image.");
+            return [image];
+          }) };
+        },
+      };
+    });
+    return { tools, instructions: server.instructions, close };
   } catch (error) {
     await close();
     throw error;

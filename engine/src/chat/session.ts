@@ -40,7 +40,7 @@ const redirects = new Map<string, OmpChat>();
 const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
-type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
+type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean; studio: string };
 type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, signal: AbortSignal) => Promise<HostTool[]>;
 let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;

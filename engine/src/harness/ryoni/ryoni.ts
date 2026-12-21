@@ -70,7 +70,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     getSkills: () => catalog, getPrompts: () => ({ prompts: [], diagnostics: [] }), getThemes: () => ({ themes: [], diagnostics: [] }),
     getAgentsFiles: () => ({ agentsFiles }),
     getSystemPrompt: () => prompt,
-    getAppendSystemPrompt: () => options.persona ? [] : [small ? projectNotes(options.instructions, model.contextWindow) : options.instructions],
+    getAppendSystemPrompt: () => options.persona ? [] : [small ? projectNotes(options.instructions, model.contextWindow) : options.instructions,
+      ...new Set(host.flatMap(tool => tool.instructions ?? []))],
     getSystemPromptSource: () => undefined, getAppendSystemPromptSources: () => [],
     extendResources() {}, async reload() {},
   };

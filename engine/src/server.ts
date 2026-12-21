@@ -64,7 +64,7 @@ import { attachmentContext, localAttachmentPath, savePastedText } from "./attach
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
-import { cardStudioTools } from "./card-studio-tools";
+import { cardStudioTools, studioStamp } from "./card-studio-tools";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
 import { doctorAvailable, doctorRequest, doctorTool, withDoctor } from "./doctor";
@@ -503,10 +503,11 @@ exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   ...(ryoport ? [ryoportTool(() => ({ ...getChat(), kind: "project" }), ryoportEnabled, ryoportSource)] : []),
   ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled)] : []),
   ...(ryokuDesktop && getChat().harness === "ryoni"
-    ? await cardStudioTools(undefined, signal, ryokuDesktopEnabled).then(studio => studio.tools, () => []) : []),
+    ? await cardStudioTools(undefined, signal, ryokuDesktopEnabled).then(studio => studio.tools.map(tool => ({ ...tool, instructions: studio.instructions })), () => []) : []),
 ], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
   connectors: true, ryoport: ryoportEnabled() && await ryoportAvailable(),
-  ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable() }),
+  // A Hub installed or updated since the chat opened lists its tools again.
+  ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable(), studio: studioStamp() }),
 chatId => store.read().workspace.ompChatAccess?.[chatId],
 (chatId, permission) => store.write(({ workspace }) => ({
   workspace: { ...workspace, ompChatAccess: { ...workspace.ompChatAccess, [chatId]: permission } }, result: undefined,

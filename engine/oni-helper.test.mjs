@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
@@ -99,7 +99,7 @@ await script("ryoku-hub", () => {
   const args = process.argv.slice(2);
   if (args[0] !== "studio" || args[1] !== "mcp") process.exit(1);
   const note = value => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(value) + "\n");
-  note({ hub: args, pid: process.pid, inherited: process.env.RYONI_TOOLS_TOKEN });
+  note({ hub: args, pid: process.pid, inherited: process.env.RYONI_TOOLS_TOKEN, qml: process.env.QML_IMPORT_PATH });
   if (args.includes("000000000000")) process.exit(1);
   const names = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
   if (!args.includes("ask")) names.push("studio_edit");
@@ -112,8 +112,9 @@ await script("ryoku-hub", () => {
       serverInfo: { name: "ryoku-studio", version: "1" }, instructions: "Only propose the change." });
     if (method === "tools/list") return reply({ tools: names.map(name => ({ name, inputSchema: { type: "object", properties: {} } })) });
     if (method !== "tools/call") process.exit(2);
-    note({ called: params.name, input: params.arguments });
+    note({ called: params.name, input: params.arguments, by: process.pid });
     if (params.name === "studio_render") return reply({ content: [{ type: "image", mimeType: "image/png", data: "AQID" }] });
+    if (params.name === "studio_wear") return reply({ content: [{ type: "image", mimeType: "image/png", data: "not an image" }] });
     const isError = params.name !== "studio_get";
     reply({ isError, content: [{ type: "text", text: isError ? "Layer locked" : "Projected layout" }] });
   });
@@ -216,10 +217,10 @@ const request = {
 };
 
 // cancel is true to stop at the first frame, or waits for the moment to stop.
-async function run(input, cancel = false, extra = {}) {
+async function run(input, cancel = false, extra = {}, program = cli) {
   const home = await mkdtemp(join(root, "home-"));
   const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_TOOLS_TOKEN: "forbidden", ...extra };
-  const proc = spawn(process.execPath, [cli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
+  const proc = spawn(process.execPath, [program, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
   const closed = once(proc, "close");
   let stdout = "", stderr = "";
   const stop = () => { if (!proc.killed) proc.kill("SIGTERM"); };
@@ -336,14 +337,23 @@ test("ryoni without a Ryoku Account asks to sign in instead of failing silently"
   assert.match(frames.at(-1).error, /Sign in to your Ryoku Account/);
 });
 
-async function fakeModel(seen) {
+// "use studio_x" from the user makes the model call that tool. hold can keep an answer back.
+async function fakeModel(seen, hold = () => undefined) {
   const server = createServer((req, res) => {
     let body = "";
-    req.on("data", chunk => { body += chunk; }).on("end", () => {
-      seen.push({ ...JSON.parse(body), path: req.url, authorization: req.headers.authorization });
+    req.on("data", chunk => { body += chunk; }).on("end", async () => {
+      const asked = JSON.parse(body);
+      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization });
+      await hold(asked);
       res.writeHead(200, { "content-type": "text/event-stream" });
-      for (const content of ["Two ", "words"]) res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content } }] })}\n\n`);
-      res.end(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+      const chunk = part => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, ...part }] })}\n\n`;
+      const last = asked.messages.at(-1), tool = last.role === "user" && /use (studio_\w+)/.exec(JSON.stringify(last.content))?.[1];
+      if (tool) {
+        res.write(chunk({ delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_" + seen.length, type: "function", function: { name: tool, arguments: "{}" } }] } }));
+        return res.end(chunk({ delta: {}, finish_reason: "tool_calls" }) + "data: [DONE]\n\n");
+      }
+      for (const content of ["Two ", "words"]) res.write(chunk({ delta: { content } }));
+      res.end(chunk({ delta: {}, finish_reason: "stop" }) + "data: [DONE]\n\n");
     });
   });
   server.listen(0, "127.0.0.1");
@@ -517,6 +527,15 @@ test("Codex older than ephemeral threads is refused before it sees the selection
   assert.ok(!calls.some(row => row.said));
 });
 
+test("a packaged Ryoni answers with Card Studio tools without unpacking its SDK", async () => {
+  const packed = await mkdtemp(join(root, "packed-"));
+  await symlink(cli, join(packed, "cli.mjs"));
+  await writeFile(join(packed, "sdk.sha256"), "a".repeat(64));
+  const { code, frames } = await run(studio("claude"), false, {}, join(packed, "cli.mjs"));
+  assert.equal(code, 0, JSON.stringify(frames));
+  assert.deepEqual(frames.at(-1), { done: true });
+});
+
 test("missing or unsafe private servers fail closed before the prompt", async () => {
   for (const project of ["000000000000", "ffffffffffff"]) {
     const { code, frames, calls } = await run({ ...studio("claude"), tools: { ...tools, project } });
@@ -567,13 +586,14 @@ test("the embedded harness gives only private tools to the scripted model and sa
 
 test("the engine advertises Oni capabilities and gates live Studio tools with desktop control", { skip: !!process.env.RYONI_TEST_CLI }, async t => {
   const home = await mkdtemp(join(root, "project-")), socketPath = join(home, "engine.sock");
-  const seen = [], model = await fakeModel(seen);
-  t.after(() => model.close());
-  await symlink(join(root, "ryoku-hub"), join(home, "ryoku-hub"));
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const seen = [], model = await fakeModel(seen, asked => JSON.stringify(asked.messages.at(-1)).includes("held") && held);
+  t.after(() => { release(); model.close(); });
   await symlink(join(root, "codex"), join(home, "codex"));
   await writeFile(join(home, "ryoku"), "#!" + process.execPath + '\nif (process.argv[3] === "manifest") console.log(JSON.stringify({ version:1, operations:[], live:require("node:fs").existsSync(process.env.HOME+"/live") }));', { mode: 0o700 });
-  const env = { HOME: home, TMPDIR: home, PATH: home, RYONI_ENGINE_HOME: home, RYONI_TUNNEL_SOCKET: socketPath };
-  const engine = spawn(process.execPath, [join(root, "server.mjs")], { env, cwd: home, timeout: 20_000 });
+  const env = { HOME: home, TMPDIR: home, PATH: home, RYONI_ENGINE_HOME: home, RYONI_TUNNEL_SOCKET: socketPath, QML_IMPORT_PATH: "/fixture/qml" };
+  const engine = spawn(process.execPath, [join(root, "server.mjs")], { env, cwd: home, timeout: 60_000 });
   const stopped = once(engine, "close");
   t.after(async () => { engine.kill(); await stopped; });
   const rpc = (op, data = {}) => new Promise((resolve, reject) => {
@@ -593,29 +613,91 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
     await rpc("omp-connect", { chatId });
     return chatId;
   };
-  const calls = async () => (await readFile(join(home, "calls"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(JSON.parse).filter(row => row.hub);
+  const calls = async () => (await readFile(join(home, "calls"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(JSON.parse);
+  const hubs = async () => (await calls()).filter(row => row.hub);
+  const gone = async pid => { for (let i = 0; i < 150 && alive(pid); i++) await delay(20); return !alive(pid); };
+  const setDesktop = async agentDesktop => {
+    for (let i = 0; i < 20; i++) {
+      const { workspace, revision } = await rpc("get");
+      workspace.preferences.ryoku = { agentDesktop };
+      if (!(await rpc("update", { workspace, revision })).conflict) return;
+    }
+    assert.fail("desktop control did not change");
+  };
   await open("ryoni");
-  assert.deepEqual(await calls(), []);
-  const { workspace, revision } = await rpc("get");
-  workspace.preferences.ryoku = { agentDesktop: true };
-  assert.equal((await rpc("update", { workspace, revision })).conflict, false);
+  assert.deepEqual(await hubs(), []);
+  await setDesktop(true);
   await open("ryoni");
-  assert.deepEqual(await calls(), []);
+  assert.deepEqual(await hubs(), []);
   await writeFile(join(home, "live"), "");
   await rpc("ryoku-agent-info");
   await open("codex");
-  assert.deepEqual(await calls(), []);
+  assert.deepEqual(await hubs(), []);
+
+  // Every turn of this chat: what the model was asked, and what a Studio tool answered.
   const chatId = await open("ryoni");
-  const [hub] = await calls();
-  assert.deepEqual(hub.hub, ["studio", "mcp"]);
-  await rpc("omp-send", { chatId, text: "Which tools are available?" });
-  for (let i = 0; i < 200 && !seen.length; i++) await delay(20);
-  const names = seen[0].tools.map(tool => tool.function.name);
-  for (const name of ["ryoni_ryoku", "studio_get", "studio_edit", "studio_render", "studio_wear"]) assert.ok(names.includes(name), name);
+  const turn = async text => {
+    const before = seen.length;
+    await rpc("omp-send", { chatId, text });
+    for (let i = 0; i < 500 && (seen.length === before || (await rpc("omp-chat", { chatId })).ompChat?.busy); i++) await delay(20);
+    return seen.slice(before);
+  };
+  const use = async text => {
+    const result = (await turn(text)).at(-1).messages.filter(message => message.role === "tool").at(-1);
+    return typeof result.content === "string" ? result.content : JSON.stringify(result.content);
+  };
+  const studioTools = asked => asked[0].tools.map(tool => tool.function.name).filter(name => name.startsWith("studio_"));
+
+  // A Hub installed after the chat opened is found at its next turn.
+  assert.deepEqual(studioTools(await turn("Which tools are available?")), []);
+  await symlink(join(root, "ryoku-hub"), join(home, "ryoku-hub"));
+  const asked = await turn("And now?");
+  assert.deepEqual(studioTools(asked), ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_edit", "studio_render", "studio_wear"]);
+  assert.ok(asked[0].tools.some(tool => tool.function.name === "ryoni_ryoku"));
+  assert.match(JSON.stringify(asked[0].messages[0]), /Only propose the change\./, "the Hub's own rules reach the model");
+  const [first] = await hubs();
+  assert.deepEqual(first.hub, ["studio", "mcp"]);
+  assert.equal(first.qml, "/fixture/qml", "renders need the session's QML paths");
+
+  assert.equal(await use("use studio_get"), "Projected layout");
+  // The scripted model reads no images, so the harness leaves a note where the picture was.
+  const rendered = await use("use studio_render");
+  assert.match(rendered, /image/i);
+  assert.doesNotMatch(rendered, /invalid|failed|could not/i);
+  assert.match(await use("use studio_wear"), /Card Studio returned an invalid image/);
+  const servedBy = async () => (await calls()).filter(row => row.called).at(-1).by;
+
+  // A Hub that ended is started again for the next call.
+  process.kill(first.pid, "SIGKILL");
+  assert.ok(await gone(first.pid));
+  assert.equal(await use("use studio_get"), "Projected layout");
+  const second = (await hubs()).at(-1);
+  assert.notEqual(second.pid, first.pid);
+  assert.equal(await servedBy(), second.pid);
+
+  // An update that replaces ryoku-hub serves from the next turn and the old server closes.
+  await writeFile(join(home, "ryoku-hub.new"), await readFile(join(root, "ryoku-hub")), { mode: 0o700 });
+  await rename(join(home, "ryoku-hub.new"), join(home, "ryoku-hub"));
+  assert.equal(await use("use studio_get"), "Projected layout");
+  const third = (await hubs()).at(-1);
+  assert.notEqual(third.pid, second.pid);
+  assert.equal(await servedBy(), third.pid);
+  assert.ok(await gone(second.pid));
+
+  // Desktop control turned off during a turn refuses the call. Between turns it takes the tools away.
+  const refused = use("use studio_get held");
+  for (let i = 0; i < 500 && !JSON.stringify(seen.at(-1)?.messages.at(-1) ?? "").includes("held"); i++) await delay(20);
+  await setDesktop(false);
+  release();
+  assert.match(await refused, /Desktop control is off\./);
+  assert.deepEqual(studioTools(await turn("Which tools are left?")), []);
+  assert.ok(await gone(third.pid));
+
+  await setDesktop(true);
+  await rpc("ryoku-agent-info");
+  assert.equal(await use("use studio_get"), "Projected layout");
+  const last = (await hubs()).at(-1);
+  assert.notEqual(last.pid, third.pid);
   await rpc("omp-disconnect", { chatId });
-  for (let i = 0; i < 100; i++) {
-    try { process.kill(hub.pid, 0); } catch (error) { assert.equal(error.code, "ESRCH"); return; }
-    await delay(20);
-  }
-  assert.fail("Studio server remained after the chat closed");
+  assert.ok(await gone(last.pid), "Studio server remained after the chat closed");
 });

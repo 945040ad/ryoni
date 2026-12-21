@@ -9,6 +9,8 @@ export interface HostTool {
   description: string;
   loadMode?: "essential" | "discoverable";
   parameters: Record<string, unknown>;
+  /** What the tool's server asks of the model, for harnesses that read no MCP instructions of their own. */
+  instructions?: string;
   run: (input: Record<string, unknown>, signal: AbortSignal) => Promise<HostResult>;
 }
 
