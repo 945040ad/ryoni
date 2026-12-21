@@ -1,4 +1,4 @@
-import { ArrowRightIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, ChatTeardropTextIcon, CodeIcon, RobotIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, ChatTeardropTextIcon, RobotIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { BotPortrait } from "../ui/bot-portrait";
 import { Switch } from "../ui/switch";
@@ -29,13 +29,19 @@ function UpdateSwitch({ value, set, busy }: { value: boolean; set: (value: boole
   </div>;
 }
 
-const startingPoints = [
-  { id: "chat", title: "Chat or code", detail: "Ask a question or work in a project folder.", icon: CodeIcon },
-  { id: "bot", title: "Create a bot", detail: "Choose a role, a first task and what it can do.", icon: RobotIcon },
-  { id: "controller", title: "Meet Controller", detail: "Plan a project and put a team of bots to work.", icon: UsersThreeIcon },
-  { id: "oni-helper", title: "Set up Oni Helper", detail: "Ask about selected text in any app.", icon: ChatTeardropTextIcon },
+// First run is one ordered path, not a menu of equals. Each step opens a settings
+// page that already exists; nothing here starts a new flow.
+const steps = [
+  { id: "providers", title: "Pick how you pay for AI", detail: "Connect an API key, a local server or a subscription." },
+  { id: "harnesses", title: "Choose a default model", detail: "Set what new chats and bots run on." },
+  { id: "chat", title: "Start a chat", detail: "Ask a question or work in a project folder." },
 ] as const;
-type WelcomePath = typeof startingPoints[number]["id"] | "providers" | "skip";
+const startingPoints = [
+  { id: "bot", title: "Create a bot", icon: RobotIcon },
+  { id: "controller", title: "Meet Controller", icon: UsersThreeIcon },
+  { id: "oni-helper", title: "Set up Oni Helper", icon: ChatTeardropTextIcon },
+] as const;
+type WelcomePath = typeof steps[number]["id"] | typeof startingPoints[number]["id"] | "skip";
 
 export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => void; replay: boolean }) {
   function enter(path: WelcomePath) {
@@ -53,15 +59,21 @@ export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => voi
       </div>
       <div className="welcome-copy">
         <h1 id="welcome-title">Welcome to Ryoni</h1>
-        <p>Where would you like to start?</p>
+        <p>Set up in three steps.</p>
         <div className="welcome-paths">
-          {startingPoints.map(({ id, title, detail, icon: Icon }) =>
-            <button key={id} type="button" onClick={() => enter(id)}>
-              <Icon aria-hidden="true" /><span><strong>{title}</strong><small>{detail}</small></span><ArrowRightIcon aria-hidden="true" />
+          {steps.map(({ id, title, detail }, index) =>
+            <button key={id} type="button" data-next={index === 0 || undefined} onClick={() => enter(id)}>
+              <span className="step-num">{index + 1}</span>
+              <span><strong>{title}</strong><small>{detail}</small></span><ArrowRightIcon aria-hidden="true" />
             </button>)}
         </div>
-        <footer><Button variant="outline" onClick={() => enter("providers")}>Connect a provider</Button>
-          <Button variant="ghost-muted" onClick={() => enter("skip")}>{replay ? "Back to settings" : "Explore first"}</Button></footer>
+        <footer>
+          <div className="welcome-other"><span>Other starting points</span>
+            {startingPoints.map(({ id, title, icon: Icon }) =>
+              <Button key={id} variant="ghost-muted" size="sm" onClick={() => enter(id)}><Icon aria-hidden="true" />{title}</Button>)}
+          </div>
+          <Button variant="ghost-muted" onClick={() => enter("skip")}>{replay ? "Back to settings" : "Explore first"}</Button>
+        </footer>
       </div>
     </section>
   </main>;

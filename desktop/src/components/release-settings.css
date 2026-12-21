@@ -32,13 +32,19 @@
   border-radius: var(--control-radius); color: var(--ink);
 }
 .welcome-paths button:is(:focus-visible,:hover) { background: var(--selection); }
-.welcome-paths svg:first-child { width: 22px; height: 22px; color: var(--signal); }
+.welcome-paths .step-num {
+  display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line);
+  border-radius: var(--control-radius); color: var(--subtle); font-size: 13px; font-weight: 610; font-variant-numeric: tabular-nums;
+}
+/* One amber mark, on the step that is still owed. */
+.welcome-paths button[data-next] .step-num { border-color: color-mix(in srgb, var(--warning) 42%, var(--line)); color: var(--warning); }
 .welcome-paths svg:last-child { width: 16px; height: 16px; color: var(--muted); }
 .welcome-paths strong { display: block; font-size: 15px; font-weight: 610; }
 .welcome-paths small { display: block; color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 2px; }
-.welcome-copy footer { border-top: 1px solid var(--line); padding-top: 18px; }
-.welcome-copy footer, .ry-about { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ry-about { justify-content: start; margin-block-end: 4px; }
+.welcome-copy footer { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 18px; }
+.welcome-other { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.welcome-other > span { color: var(--subtle); font-size: 12px; margin-inline-end: 4px; }
+.ry-about { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: start; margin-block-end: 4px; }
 .ry-about button { margin-inline-start: auto; }
 .ry-about .rail-mark { width: 54px; height: 54px; }
 .ry-about .rail-mark::before { width: 36px; height: 36px; }
