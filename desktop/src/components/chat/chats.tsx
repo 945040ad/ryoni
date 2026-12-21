@@ -75,7 +75,7 @@ import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue"
 import { LiveTurnStatus } from "../live-turn-status";
 import { agentBrowserTab, useVisualAutoOpen, VisualSurface } from "../visual-workspace";
 import type { ConversationApproval } from "../../conversation-tools-api";
-import { modelLabel } from "../../harness/pool-api";
+import { RouteLabel } from "../../ui/route-label";
 import "./chats.css";
 
 type Dialog = "rename" | "history" | "shortcuts" | "clear" | "copy";
@@ -1373,7 +1373,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                       {revealFolder && wroteHere.has(row.key) && <Button type="button" size="icon-xs" variant="ghost-muted" title="Open the chat folder"
                         aria-label="Open the chat folder" onClick={revealFolder}><FolderOpen /></Button>}
                       {message.model && <span className="reply-model" title={isHarness(message.model.provider) ? harnessNames[message.model.provider] : providerName(message.model.provider)}>
-                        {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}{modelLabel(message.model.provider, message.model.id)}</span>}
+                        {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}<RouteLabel provider={message.model.provider} id={message.model.id} /></span>}
                     </ReplyActions>}</div>
                 </article>;
               })}

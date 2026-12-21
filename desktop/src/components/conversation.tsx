@@ -49,6 +49,7 @@ import { modelLabel } from "../harness/pool-api";
 import { botAccess, chatMessageLimit, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
+import { RouteLabel } from "../ui/route-label";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
@@ -398,7 +399,7 @@ export function Conversation(props: Props) {
             {message.preview && <small>Example</small>}
             {message.run === "scheduled" && <small>Scheduled run</small>}
             {message.run === "connector" && <small>Connector run</small>}
-            {message.model && <small title={providerName(message.model.provider)}>{modelLabel(message.model.provider, message.model.id)}</small>}
+            {message.model && <small title={providerName(message.model.provider)}><RouteLabel provider={message.model.provider} id={message.model.id} /></small>}
             {message.tool === "storage-review" && <small>Downloads reviewed</small>}
           </div>
           {worked > 0 && (work.length > 0 || browserRows.some(blockedBrowser)) ? <>

@@ -185,6 +185,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .reply-meta time { margin-inline: 6px; white-space: nowrap; }
 .reply-model { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .reply-model svg { flex: none; }
+/* A narrow reply line shortens the model name and keeps what the answer cost. */
+.route-label { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; }
+.route-label > i { font-style: normal; }
+.route-label > :is(i, span) { flex: none; }
+.route-label > span[data-cut] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-meta small:has(.route-label) { display: flex; min-width: 0; }
 .message-copy { display: inline-grid; place-items: center; color: var(--muted); width: 24px; height: 24px; border-radius: var(--control-radius); }
 .message-copy:is(:hover, :focus-visible) { color: var(--ink); background: var(--hover); }
 .empty-chat-mark { display: inline-grid; color: var(--ink); }

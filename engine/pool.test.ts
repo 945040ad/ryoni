@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { poolCatalog, routeLabel } from "../desktop/src/harness/pool-api";
+import { poolCatalog, routeLabel, routeParts } from "../desktop/src/harness/pool-api";
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
@@ -238,10 +238,12 @@ const text = await reply.text();
 assert.match(text, /hello from|"ok"/);
 assert.match(text, /\[DONE\]/);
 assert.match(text.split("\n")[0], /"model":"pool:groq\/[^"]+","choices":\[\]/, "the first chunk names the route that answered");
-assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · free", "a free route says it costs nothing");
-assert.equal(routeLabel("pool:kilo/kilo-auto/free"), "Kilo Gateway · free");
-assert.equal(routeLabel("pool:deepseek/deepseek-flash"), "DeepSeek · paid key", "a route outside the free catalog is one of the owner's keys");
+assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · GPT-OSS 120B · free", "a free route says which model answered and that it cost nothing");
+assert.equal(routeLabel("pool:kilo/kilo-auto/free"), "Kilo Gateway · free", "a one-model route does not repeat itself");
+assert.equal(routeLabel("pool:deepseek/deepseek-flash"), "DeepSeek · deepseek-flash · paid key", "a route outside the free catalog is one of the owner's keys");
 assert.equal(routeLabel("pool:ember/ember"), "Ryoku Ember · your plan", "Ember is the plan, not a key the owner pays per reply");
+// The reply line cuts the middle part, so the model and the cost stay separate.
+assert.deepEqual(routeParts("pool:groq/openai/gpt-oss-120b"), { provider: "Groq", model: "GPT-OSS 120B", cost: "free" });
 // a saved reply shows the route that answered, while the chat keeps Ryoni Free as its model
 const saved = transcriptEntry({ type: "message", id: "r", message: { role: "assistant", provider: "ryoni", model: "pool/free", responseModel: "pool:groq/openai/gpt-oss-120b",
   content: [{ type: "text", text: "hi" }], timestamp: 1 } }, "test", 0);

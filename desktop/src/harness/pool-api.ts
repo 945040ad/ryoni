@@ -72,16 +72,27 @@ export const poolCatalog: PoolCatalogProvider[] = [
 
 // names of paid members, learned from the pool's status, for routes the static catalog lacks
 export const learnedNames = new Map<string, string>();
-/** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as "Cerebras · free". */
-export function routeLabel(id: string) {
-  const [providerId] = id.replace(/^pool:/, "").split("/");
+export interface RouteParts { provider: string; model?: string; cost: string }
+/** "pool:cerebras/gpt-oss-120b", the route a pool reply came from, as Cerebras / GPT-OSS 120B / free. */
+export function routeParts(id: string): RouteParts | undefined {
+  const [providerId, ...rest] = id.replace(/^pool:/, "").split("/");
+  if (!providerId) return undefined;
+  const model = rest.join("/");
   const provider = poolCatalog.find(item => item.id === providerId);
   const name = provider?.name ?? learnedNames.get(providerId) ?? ryoniProviders[providerId as keyof typeof ryoniProviders] ?? providerId;
   // pool.ts takes its free members from this catalog and nothing else: any other member is one of
-  // the owner's own accounts. The reply line names what the answer cost, not a model the owner
-  // never chose, so it stays readable when the line is cut short.
+  // the owner's own accounts, and only those pay per reply.
   const cost = provider ? "free" : providerId === "ember" ? "your plan" : "paid key";
-  return providerId && `${name} · ${cost}`;
+  // A one-model route, or one whose model is the provider itself (Ember), says it all with the name.
+  const named = provider?.models.length === 1 ? undefined
+    : provider?.models.find(item => item.id === model)?.name ?? (model === providerId ? undefined : model);
+  return { provider: name, model: named || undefined, cost };
+}
+
+/** The same route as one line: "Cerebras · GPT-OSS 120B · free". */
+export function routeLabel(id: string) {
+  const parts = routeParts(id);
+  return parts && [parts.provider, parts.model, parts.cost].filter(Boolean).join(" · ");
 }
 
 /** Pickers show the chosen pool. A completed reply may also name the actual provider and model. */
