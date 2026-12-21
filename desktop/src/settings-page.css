@@ -164,3 +164,6 @@
 .omp-trash-label input { accent-color: var(--action); }
 .omp-trash strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .omp-trash small { color: var(--muted); font-size: 11.5px; }
+.omp-trash .row-actions { flex: none; flex-wrap: wrap; justify-content: end; }
+.trash-confirm-scrim { z-index: 62; }
+.trash-confirm-popup { z-index: 63; }

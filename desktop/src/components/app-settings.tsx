@@ -95,7 +95,7 @@ const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp:
 type AppPreferences = Pick<Workspace, "theme" | "preferences" | "ryokuDefaults" | "ryokuInvite">;
 
 export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection }: {
-  workspace: AppPreferences & Pick<Workspace, "bots" | "ompProjects">;
+  workspace: AppPreferences & Pick<Workspace, "bots" | "ompProjects" | "hiddenOmpProjects">;
   welcome: () => void;
   close: () => void;
   call: EngineCall;
@@ -188,7 +188,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               {[1, 3, 7, 14, 30, 90].map(days => <option key={days} value={days}>{days} {days === 1 ? "day" : "days"}</option>)}
             </ChoiceSelect>
           </label>
-          <RecentlyDeleted call={call} />
+          <RecentlyDeleted call={call} hiddenProjects={workspace.hiddenOmpProjects} />
         </SettingsGroup>
       </TabsContent>
       <TabsContent value="oni-helper" className="settings-fields"><OniHelperSettings call={call} navigate={setSection} /></TabsContent>

@@ -1,7 +1,7 @@
 // Run with node --test settings-navigation-ui.test.mjs in an isolated virtual display.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,15 +19,20 @@ const fixture = `
   let trash = [
     { id: "garden", title: "New conversation", draftPreview: "Plan the beds", cwd: "/workspace/garden", deletedAt, own: true },
     { id: "notes", title: "\ue000 Old notes", cwd: "/workspace/garden", deletedAt, own: false },
-    { id: "recovery", title: "Recover this chat", cwd: "/workspace/garden", deletedAt, own: true, attention: true },
+    { id: "recovery", title: "Recover this chat", cwd: "/workspace/garden", deletedAt, own: true, attention: true,
+      canPurge: true, attentionReason: "A newer file now sits where this chat was. Restoring would replace it." },
   ];
   window.trashActions = [];
   const call = async request => {
     if (mode === "fail" && request.op === "shared-memory") throw new Error("down");
     if (request.op === "omp-chat-trash") return { ompTrash: trash };
+    if (request.op === "omp-chat-show-trash") { window.trashActions.push(request); return {}; }
     if (request.op === "omp-chat-purge") {
       window.trashActions.push(request);
-      return new Promise(resolve => { window.finishPurge = () => resolve({ ompTrashError: "The trash entry was kept." }); });
+      return new Promise(resolve => { window.finishPurge = success => {
+        if (success) trash = trash.filter(row => row.id !== request.chatId);
+        resolve(success ? {} : { ompTrashError: "The trash entry was kept." });
+      }; });
     }
     if (request.op === "omp-chat-restore") {
       window.trashActions.push(request);
@@ -38,7 +43,7 @@ const fixture = `
     return new Promise(() => {});
   };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
-    <AppSettings workspace={{preferences: { sharedModel: { harness: "ryoni", provider: "pool", model: "auto" } }, bots: [], theme: "dark"}} call={call} close={() => {}} project="/tmp/ryoni-notes" initialSection={section || undefined} />
+    <AppSettings workspace={{preferences: { sharedModel: { harness: "ryoni", provider: "pool", model: "auto" } }, bots: [], theme: "dark", hiddenOmpProjects: ["/workspace/garden"]}} call={call} close={() => {}} project="/tmp/ryoni-notes" initialSection={section || undefined} />
   </TooltipProvider>);
 `;
 
@@ -51,10 +56,18 @@ test("Settings keeps navigation light and opens search results and legacy links"
     plugins: [{ name: "settings-nav-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? fixture : null }],
     build: { outDir: home, lib: { entry, name: "SettingsTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
   });
-  await writeFile(join(home, "index.html"), '<!doctype html><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script>');
+  const capture = process.env.RYONI_CAPTURE;
+  if (capture) {
+    await mkdir(capture, { recursive: true });
+    execFileSync("go", ["build", "-o", join(home, "look"), "./cmd/lithic-desktop-json"], { cwd: join(import.meta.dirname, "../native") });
+  }
+  await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), `
     const { app, BrowserWindow } = require("electron");
     const { setTimeout: wait } = require("node:timers/promises");
+    const { execFileSync } = require("node:child_process");
+    const { writeFileSync } = require("node:fs");
+    const capture = ${JSON.stringify(capture ?? "")};
     app.whenReady().then(async () => {
       const win = new BrowserWindow({ width: 1200, height: 820, webPreferences: { backgroundThrottling: false } });
       const web = win.webContents;
@@ -180,7 +193,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
       const trash = await read(() => document.querySelector('.omp-trash').innerText);
       await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Delete now').click());
       await wait(150);
-      const prompt = await read(() => ({ text: [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1)?.innerText,
+      const prompt = await read(() => ({ text: document.querySelector('[role=alertdialog]')?.innerText,
         actions: window.trashActions.length, focus: document.activeElement?.innerText }));
       const pending = prompt.actions === 0 && await read(() => {
         const dialog = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1);
@@ -196,6 +209,9 @@ test("Settings keeps navigation light and opens search results and legacy links"
       const failedPurge = await read(() => document.querySelector('.overlay-content [role=alert]')?.innerText);
       await read(() => [...document.querySelectorAll('.overlay-footer button')].find(b => b.textContent === 'Cancel')?.click());
       await wait(120);
+      const cancelledFocus = await read(() => [document.activeElement?.innerText, document.activeElement?.closest('li')?.innerText]);
+      await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Show files')?.click());
+      const shown = await read(() => window.trashActions.find(request => request.op === 'omp-chat-show-trash')?.chatId);
       const multi = await read(() => {
         const boxes = [...document.querySelectorAll('.omp-trash input[type=checkbox]')];
         boxes.slice(0, 2).forEach(box => box.click());
@@ -206,17 +222,48 @@ test("Settings keeps navigation light and opens search results and legacy links"
         await wait(200);
       }
       const trashAfter = await read(() => ({ text: document.querySelector('.omp-trash')?.innerText,
-        restored: window.trashActions.find(request => request.op === 'omp-chat-restore')?.chatIds }));
-      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter }));
+        restored: window.trashActions.find(request => request.op === 'omp-chat-restore')?.chatIds,
+        status: document.querySelector('.omp-trash-status')?.textContent }));
+      await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Delete now')?.click());
+      await wait(150);
+      await read(() => document.querySelector('[role=alertdialog] [data-variant=destructive]')?.click());
+      await wait(100);
+      await read(() => window.finishPurge?.(true));
+      await wait(200);
+      const purged = await read(() => ({ focus: document.activeElement?.className, status: document.querySelector('.omp-trash-status')?.textContent }));
+      if (capture) {
+        win.setContentSize(1440, 900);
+        for (const [design, mode] of [["lithic", "dark"], ["material", "light"]]) {
+          await win.loadFile(__dirname + '/index.html', { search: 'chat' });
+          const look = JSON.parse(execFileSync(__dirname + '/look', { env: { HOME: __dirname, LITHIC_DESIGN: design, LITHIC_MODE: mode } }));
+          await web.executeJavaScript('window.look=' + JSON.stringify(look));
+          await read(() => {
+            const root = document.documentElement;
+            root.dataset.ryokuLook = look.design;
+            root.classList.toggle('dark', look.dark);
+            for (const [key, value] of Object.entries(look.variables)) root.style.setProperty(key, value);
+            document.querySelector('[data-setting="recently-deleted"] button').click();
+          });
+          await wait(400);
+          if (!await read(() => document.querySelector('.omp-trash')?.innerText.includes('Needs attention'))) throw Error('Attention row is missing');
+          writeFileSync(capture + '/attention-' + design + '-' + mode + '.png', (await web.capturePage()).toPNG());
+          await read(() => [...document.querySelectorAll('.omp-trash li')].at(-1).querySelector('[data-variant=destructive-outline]').click());
+          await wait(350);
+          if (!await read(() => document.querySelector('[role=alertdialog]')?.innerText.includes('Recover this chat'))) throw Error('Purge confirm is missing');
+          writeFileSync(capture + '/purge-confirm-' + design + '-' + mode + '.png', (await web.capturePage()).toPNG());
+        }
+      }
+      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
-  const output = execFileSync("xvfb-run", ["-a", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 45_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  const { samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter } = JSON.parse(output.trim());
+  const { samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
+    cancelledFocus, shown, purged } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
   assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
@@ -231,7 +278,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.deepEqual(notes, { failed: "Could not read the shared notes.",
     alert: "Could not read the shared notes.", skeleton: false });
   assert.equal(prompt.actions, 0, "Delete now asks before contacting the engine");
-  assert.match(prompt.text, /Delete "Plan the beds" for good\?\s+This cannot be undone\./);
+  assert.match(prompt.text, /Delete “Plan the beds” for good\?\s+This cannot be undone\./);
   assert.equal(prompt.focus, "Cancel");
   assert.ok(disabled, "the pending confirmation cannot submit twice");
   assert.equal(failedPurge, "The trash entry was kept.");
@@ -241,4 +288,10 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.doesNotMatch(trash, /\ue000/);
   assert.deepEqual(trashAfter.restored, ["garden", "notes"]);
   assert.match(trashAfter.text, /Recover this chat/);
+  assert.match(trash, /Restoring would replace it/);
+  assert.equal(shown, "recovery");
+  assert.equal(cancelledFocus[0], "Delete now");
+  assert.match(cancelledFocus[1], /Plan the beds/);
+  assert.match(trashAfter.status, /hidden project/);
+  assert.deepEqual(purged, { focus: "omp-trash-status", status: "Deleted “Recover this chat” for good." });
 });
