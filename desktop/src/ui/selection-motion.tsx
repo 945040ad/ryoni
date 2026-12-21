@@ -68,8 +68,6 @@ export function SelectionMotion({ selector }: { selector: string }) {
     const animation = marker.animate(keyframes, { duration: local ? 190 : edge ? 185 : 225, easing: "cubic-bezier(.2,0,0,1)" });
     motion.current = animation;
     const end = () => {
-      observer?.disconnect();
-      removeEventListener("resize", moved);
       motion.current?.cancel();
       motion.current = null;
       marker.hidden = true;
@@ -83,9 +81,12 @@ export function SelectionMotion({ selector }: { selector: string }) {
       if (Math.abs(now.top - box.top) > 1 || Math.abs(now.height - box.height) > 1 || Math.abs(now.left - box.left) > 1) end();
       else box = now;
     };
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(moved);
-    observer?.observe(next);
-    addEventListener("resize", moved);
+    const watch = () => {
+      if (motion.current !== animation) return;
+      moved();
+      if (motion.current === animation) requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
     stop.current = end;
     animation.onfinish = () => {
       if (motion.current !== animation) return;

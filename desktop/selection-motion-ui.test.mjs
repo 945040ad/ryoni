@@ -21,7 +21,7 @@ const fixture = `
   function Harness() {
     const [activity, setActivity] = useState("chats");
     return <TooltipProvider delay={0}>
-      <ActivityRail activity={activity} waiting={2} onSelect={setActivity} onSettings={() => {}} openDoctor={() => {}} />
+      <ActivityRail activity={activity} waiting={0} onSelect={setActivity} onSettings={() => {}} openDoctor={() => {}} />
       <AppSettings workspace={workspace} call={call} close={() => {}} welcome={() => {}} credentialsChanged={() => {}}
         change={() => workspace} initialSection="models" />
     </TooltipProvider>;
@@ -67,7 +67,7 @@ test("the moving selection stays inside the row it marks", async t => {
   await writeFile(join(home, "test.cjs"), `
     const { app, BrowserWindow } = require("electron");
     const { setTimeout: wait } = require("node:timers/promises");
-    const { writeFileSync } = require("node:fs");
+    const { mkdirSync, writeFileSync } = require("node:fs");
     const capture = ${JSON.stringify(process.env.RYONI_CAPTURE ?? "")};
     const watch = ${JSON.stringify(watch)};
     app.whenReady().then(async () => {
@@ -76,9 +76,10 @@ test("the moving selection stays inside the row it marks", async t => {
       const read = (fn, ...args) => web.executeJavaScript("(" + fn.toString() + ")(" + args.map(a => JSON.stringify(a)).join(",") + ")");
       await win.loadFile(__dirname + "/index.html");
       await wait(400);
-      const run = (track, row, words, selector, label) => web.executeJavaScript(
+      const run = (track, row, words, selector, label, mousedown) => web.executeJavaScript(
         \`window.__track=\${JSON.stringify(track)};window.__row=\${JSON.stringify(row)};window.__words=\${JSON.stringify(words)};\` +
-        "(" + watch + ")(() => document.querySelector(" + JSON.stringify(selector) + ").click(), " + label + ")");
+        "(" + watch + ")(() => { const el = document.querySelector(" + JSON.stringify(selector) + ");" +
+        (mousedown ? "el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));" : "el.click();") + " }, " + label + ")");
       // The rail: Chats -> Inbox is a neighbour step, Chats -> Schedule jumps over two rows.
       const rail = await run(".activity-sections", ".rail-action[aria-current=page]", ".rail-action span", '.rail-action[aria-label="Inbox"]', 700);
       await read(() => document.querySelector('.rail-action[aria-label="Chats"]').click());
@@ -86,24 +87,24 @@ test("the moving selection stays inside the row it marks", async t => {
       const far = await run(".activity-sections", ".rail-action[aria-current=page]", ".rail-action span", '.rail-action[aria-label="Schedule"]', 700);
       // The Settings nav: Models -> Oni Helper crosses the group heading above it.
       const nav = await run(".settings-navigation-list", '[data-slot=tabs-trigger][data-state=active]', ".settings-navigation-group",
-        '.settings-navigation-list [aria-label="Oni Helper"]', 700);
+        '.settings-navigation-list [aria-label="Oni Helper"]', 700, true);
       if (capture) {
-        await mkdir(capture, { recursive: true });
+        mkdirSync(capture, { recursive: true });
         for (const [name, selector] of [["inbox", '.rail-action[aria-label="Inbox"]'], ["bots", '.rail-action[aria-label="Bots"]']]) {
           await read(row => document.querySelector(row).click(), selector);
           await wait(95);
           writeFileSync(capture + "/marker-rail-" + name + ".png", (await web.capturePage()).toPNG());
           await wait(400);
         }
-        await read(() => document.querySelector('.settings-navigation-list [aria-label="Voice"]').click());
+        await read(() => document.querySelector('.settings-navigation-list [aria-label="Voice"]').dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true })));
         await wait(95);
         writeFileSync(capture + "/marker-nav-voice.png", (await web.capturePage()).toPNG());
         await wait(400);
       }
       // A layout change mid-travel must not leave the marker painted on the old measure.
-      await read(() => document.querySelector('.settings-navigation-list [aria-label="Browser and computer"]').click());
+      await read(() => document.querySelector('.settings-navigation-list [aria-label="Browser and computer"]').dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true })));
       await wait(40);
-      win.setContentSize(1200, 900);
+      win.setContentSize(1200, 1010);
       await wait(100);
       const resized = await read(() => {
         const track = document.querySelector(".settings-navigation-list");
@@ -118,10 +119,10 @@ test("the moving selection stays inside the row it marks", async t => {
     timeout: 90_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
   const { rail, far, nav, resized } = JSON.parse(output.trim().split("\n").at(-1));
-  assert.equal(resized.row, 30, "the shorter nav rows arrived with the resize");
+  assert.equal(resized.row, 34, "the taller nav rows arrived with the resize");
   const overlap = (a, b) => a.top < b.bottom - 1 && b.top < a.bottom - 1 && a.left < b.right - 1 && b.left < a.right - 1;
 
-  for (const [name, run] of [["rail", rail], ["far rail", far], ["settings nav", nav]] as const) {
+  for (const [name, run] of [["rail", rail], ["far rail", far], ["settings nav", nav]]) {
     assert.ok(run.seen.length > 2, `${name}: the marker was never on screen`);
     for (const frame of run.seen) {
       assert.ok(frame.marker.height <= frame.row.height + .5,
@@ -136,5 +137,5 @@ test("the moving selection stays inside the row it marks", async t => {
     || overlap(frame.marker, word) && word.bottom < frame.row.top - 1), "the rail marker covered a label it is not marking");
   for (const frame of nav.seen) assert.ok(!frame.words.some(word => overlap(frame.marker, word)), "the nav marker covered the group heading");
 
-  assert.deepEqual(resized, { hidden: true, travel: false }, "a resize mid-travel ends the travel on the stale measure");
+  assert.deepEqual({ hidden: resized.hidden, travel: resized.travel }, { hidden: true, travel: false }, "a resize mid-travel ends the travel on the stale measure");
 });
