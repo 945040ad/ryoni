@@ -181,8 +181,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
 
   // One row per system browser that still holds the extension after the removal.
   const leftoverRows = (notice?.left ?? []).map(id => <div key={id} className="field settings-row" data-tone="danger">
-    <span>{systemNames[id]} still holds the Ryoku extension<small>
-      Ryoku's system setup added it, so taking it back asks for an administrator's password.</small></span>
+    <span>{systemNames[id]}<small>Ryoku's system setup added this one, so taking it back asks for an administrator's password.</small></span>
     <Button size="sm" variant="outline" aria-label={`Take the Ryoku extension out of ${systemNames[id]}`}
       disabled={!!pending || installing || removing || !!cleaning} onClick={() => void takeBack(id)}>{cleaning === id ? "Taking back…" : "Take it back"}</Button>
   </div>);
