@@ -125,6 +125,24 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
+      // With the desktop's look followed, the search names the row that is on the page and lands on it.
+      await win.loadFile(__dirname + "/index.html", { search: "dark" });
+      await wait(500);
+      await read(() => document.querySelector('input[aria-label="Search settings"]').focus());
+      web.insertText("dark mode");
+      await wait(150);
+      results.follow = { result: await read(() => document.querySelector(".settings-search-results [data-found]")?.textContent) };
+      await read(() => [...document.querySelectorAll(".settings-search-results button")].find(b => b.textContent.includes("Color mode"))?.click());
+      await wait(250);
+      Object.assign(results.follow, await read(() => {
+        const row = document.querySelector('[data-setting="color-mode"]');
+        return { pulsed: !!row?.classList.contains("settings-search-target-pulse"), line: row?.innerText ?? "",
+          cleared: document.querySelector('input[aria-label="Search settings"]').value,
+          picker: !!document.querySelector('[aria-label="Color mode"]'), page: document.querySelector("h1")?.textContent };
+      }));
+      await read(() => [...document.querySelectorAll('[data-setting="color-mode"] button')].find(b => b.textContent === "Pick light or dark")?.click());
+      await wait(200);
+      results.unfollow = await read(() => window.saved?.preferences?.ryoku?.native);
       for (const [name, query, answer, shot] of [
         ["accept", "light,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"],
         ["unavailable", "dark,host,2"], ["machinesOnly", "light,no-agent,2", "Turn on"], ["desktopOnly", "light,no-ryoport,2", "Turn on"],
@@ -236,4 +254,13 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.offer.folded, false, "the explanation is folded away until the reader asks");
   assert.equal(results.offer.focused, true, "the disclosure takes keyboard focus");
   assert.deepEqual(results.offerOpened, { open: true, shown: true }, "opening it reads what a chat may look at");
+  // The search promised a picker that the followed desktop hides. It now names the row and lands on it.
+  assert.equal(results.follow.result, "Color mode: follows your desktop");
+  assert.equal(results.follow.page, "General");
+  assert.equal(results.follow.pulsed, true, "clicking a result pulses its row, the same as Enter");
+  assert.equal(results.follow.cleared, "", "the query clears once it lands");
+  assert.equal(results.follow.picker, false, "with the desktop followed there is no picker to hide behind a promise");
+  assert.match(results.follow.line, /Following Ryoku/);
+  assert.match(results.follow.line, /Ryoni uses your desktop’s light or dark\. Turn off Follow to pick one here\./);
+  assert.equal(results.unfollow, false, "the row gives the owner the choice here");
 });
