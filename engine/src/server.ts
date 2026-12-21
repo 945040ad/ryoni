@@ -26,7 +26,7 @@ import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, ompSessionRoots, forgetOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
-import { chatDataRoots, deletedChats, deleteStoredChat, purgeStoredChat, restoreStoredChat, withChatRecords, withoutChatRecords } from "./chat/chat-trash";
+import { chatDataRoots, deletedChats, deleteBlocker, deleteStoredChat, purgeStoredChat, restoreStoredChat, withChatRecords, withoutChatRecords } from "./chat/chat-trash";
 import { forgetStagedOmpChat, stagedOmpChats, updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { projectArtwork } from "./projects/artwork";
@@ -227,8 +227,8 @@ async function trashChats(request: LocalChatRequest) {
   const roots = chatDataRoots(await ompSessionRoots().catch(() => []));
   const ompDeleted: DeletedChat[] = [];
   for (const id of ids) {
-    if (activity[id]?.working) throw new OmpError("Stop this conversation before deleting it.");
-    if (activity[id]?.attention) throw new OmpError("Answer what this conversation is waiting for, then delete it.");
+    const blocked = deleteBlocker(activity[id]);
+    if (blocked) throw new OmpError(blocked);
     const entry = await findOmpChat(id);
     await dropChatSession(id);
     const staged = (await stagedOmpChats()).get(id);

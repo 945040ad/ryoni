@@ -42,11 +42,19 @@ const gone = async (path: string) => !(await exists(path));
 
 const { ompChats, ompSessionRoots, findOmpChat } = await import("./src/chat/saved-chats");
 const { chatHarness, updateChatHarness } = await import("./src/harness/chat-state");
-const { chatDataRoots, deleteStoredChat, deletedChats, purgeStoredChat, restoreStoredChat, trashedChatIds,
+const { chatDataRoots, deleteBlocker, deleteStoredChat, deletedChats, purgeStoredChat, restoreStoredChat, trashedChatIds,
   withoutChatRecords, withChatRecords } = await import("./src/chat/chat-trash");
 
 const roots = async () => chatDataRoots(await ompSessionRoots());
 const listed = async (id: string) => !!(await ompChats(true)).find(chat => chat.id === id);
+
+test("a chat that is still running says why it cannot be deleted", () => {
+  assert.equal(deleteBlocker(undefined), undefined);
+  assert.equal(deleteBlocker({ working: false, attention: false }), undefined);
+  assert.match(deleteBlocker({ working: true })!, /stop this conversation/i);
+  assert.match(deleteBlocker({ attention: true })!, /answer what this conversation/i);
+  assert.match(deleteBlocker({ working: true, attention: true })!, /stop this conversation/i, "stopping comes first");
+});
 
 test("a Ryoni chat moves to the trash and comes back with its file intact", async t => {
   const before = await seed(mine);
@@ -58,6 +66,7 @@ test("a Ryoni chat moves to the trash and comes back with its file intact", asyn
   assert.equal(removed.own, true, "Ryoni wrote this chat, so it moves Ryoni's own data");
   assert.deepEqual([...await trashedChatIds()], [mine]);
   assert.equal(await listed(mine), false, "the chat list drops a deleted chat");
+  await assert.rejects(() => findOmpChat(mine), /chat is unavailable/i, "the deleted chat cannot be opened");
   assert.ok(await gone(sessionFile(mine)), "the session file left its folder");
   assert.deepEqual(await deletedChats(), [{ id: mine, title: "Plan the garden beds", cwd: join(root, "garden"), deletedAt: removed.deletedAt, own: true }]);
 

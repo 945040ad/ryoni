@@ -21,6 +21,12 @@ const most = 2000;
 let hidden: Promise<string[]> | undefined;
 let ids: Promise<Set<string>> | undefined;
 
+/** A chat that is still running, or waiting on the owner, is not safe to take away yet. */
+export function deleteBlocker(activity?: { working?: boolean; attention?: boolean }) {
+  if (activity?.working) return "Stop this conversation before deleting it.";
+  if (activity?.attention) return "Answer what this conversation is waiting for, then delete it.";
+}
+
 /** Sessions live in OMP's own folder; a chat Ryoni wrote is only Ryoni's data inside these. */
 export function chatDataRoots(sessionRoots: string[]) {
   return [...new Set([...sessionRoots, join(engineHome, "harness")].map(path => path.endsWith(sep) ? path.slice(0, -1) : path))];
