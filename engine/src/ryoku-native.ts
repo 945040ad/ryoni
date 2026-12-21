@@ -23,7 +23,7 @@ export function localCommand(program: string, args: string[], timeout = 4000, op
   });
 }
 
-const lookReader = fileURLToPath(new URL("./lithic-desktop-json", import.meta.url));
+const lookReader = () => join(typeof __dirname === "string" ? __dirname : fileURLToPath(new URL(".", import.meta.url)), "lithic-desktop-json");
 let native: { expires: number; value: Promise<RyokuNativeStatus> } | undefined;
 /** Drop the cached shell status, for a test that swapped the commands on PATH. */
 export function forgetRyokuNative() { native = undefined; }
@@ -34,7 +34,7 @@ export async function ryokuNative(look = false): Promise<RyokuNativeStatus> {
   ]).then(([shell, ryoport]) => ({ shell, ryoport })) };
   const status = await native.value;
   if (!status.shell || !look) return status;
-  const output = await localCommand(lookReader, []).then(parseLook, () => undefined);
+  const output = await localCommand(lookReader(), []).then(parseLook, () => undefined);
   return { ...status, look: output };
 }
 
@@ -47,7 +47,7 @@ function parseLook(line: string): RyokuLook | undefined {
   } catch { /* A broken reader falls back to a fresh one-shot read. */ }
 }
 
-export function createRyokuLookWatch(reader = lookReader, pollMs = nativePollMs) {
+export function createRyokuLookWatch(reader = lookReader(), pollMs = nativePollMs) {
   const listeners = new Set<(status: RyokuNativeStatus) => void>();
   let latest: RyokuNativeStatus | undefined;
   let stop: (() => void) | undefined;
@@ -110,7 +110,8 @@ export function createRyokuLookWatch(reader = lookReader, pollMs = nativePollMs)
   };
 }
 
-export const watchRyokuLook = createRyokuLookWatch();
+let desktopWatch: ReturnType<typeof createRyokuLookWatch> | undefined;
+export const watchRyokuLook = (receive: (status: RyokuNativeStatus) => void) => (desktopWatch ??= createRyokuLookWatch())(receive);
 
 export async function openRyokuSettings(page: unknown) {
   if (!isRyokuPage(page)) throw new OmpError("Choose a Ryoku Settings page.");
