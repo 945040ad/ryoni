@@ -37,7 +37,7 @@ import { OmpProjectMenu, type ProjectScope } from "../projects/project-menu";
 import { defaultAutoSettleDays, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../../chat/thread-state";
 import { Tooltip } from "../../ui/tooltip";
 import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor } from "./transcript";
-import { foldTurns } from "../../lib/turn-fold";
+import { folderReplies, foldTurns } from "../../lib/turn-fold";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
 import { DraftWarning, useComposerComfort } from "../composer-comfort";
 import { useRecentChat } from "../recent-chats";
@@ -1203,20 +1203,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }, [messages, origin]);
   const workdir = current?.workdir;
   // Only the reply that ends a turn which wrote files offers the folder, not every answer.
-  const wroteHere = useMemo(() => {
-    const keys = new Set<string>();
-    let armed = false;
-    for (const row of turns) {
-      if ("worked" in row) {
-        armed = row.worked.some(step => ("activity" in step ? step.activity : "message" in step ? step.message.activity ?? [] : [])
-          .some(item => item.name === "write" || item.name === "edit"));
-      } else if ("message" in row) {
-        if (row.message.role === "user" || row.message.role === "event") armed = false;
-        else if (armed && row.message.text) keys.add(row.key);
-      }
-    }
-    return keys;
-  }, [turns]);
+  const wroteHere = useMemo(() => folderReplies(turns), [turns]);
   const revealFolder = workdir ? () => { void window.ryoni?.revealWorkspace(workdir); } : undefined;
   const showLive = !!liveOutput && ((liveOutput.busy && !activeDialog) || !!liveOutput.stream ||
     !!liveOutput.streamThinking || !!liveOutput.streamActivity?.length || !!liveOutput.streamParts?.length);

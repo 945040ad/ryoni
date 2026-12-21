@@ -163,3 +163,25 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   return [asked, { key: `${asked.key}:worked`, worked, ms, failed, browserRows },
     ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: answer }];
 }
+
+/**
+ * Which replies may open the chat folder: only an answer that wrote or changed a file, or that
+ * closed a turn which did. A write kept on screen outside the fold counts the same way.
+ */
+export function folderReplies(rows: readonly (TimelineRow | WorkedRow)[]): Set<string> {
+  const wrote = (item: OmpActivity) => item.name === "write" || item.name === "edit";
+  const steps = (row: TimelineRow) => "activity" in row ? row.activity : "message" in row ? row.message.activity ?? [] : [];
+  const keys = new Set<string>();
+  let armed = false;
+  for (const row of rows) {
+    if ("worked" in row) armed = row.worked.some(step => steps(step).some(wrote));
+    else if ("activity" in row) armed = armed || row.activity.some(wrote);
+    else if ("message" in row) {
+      // A reply that wrote the files itself, in the same message, opens the folder too.
+      const own = row.message.role === "bot" && (row.message.activity ?? []).some(wrote);
+      if (row.message.role !== "bot") armed = false;
+      else { if ((armed || own) && row.message.text) keys.add(row.key); armed = false; }
+    }
+  }
+  return keys;
+}

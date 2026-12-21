@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
+import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
 import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
@@ -164,4 +164,21 @@ test("a running step reads in the present tense and a finished one in the past",
   assert.equal(actionPhrase("click", false), "clicked");
   assert.equal(actionPhrase("reload", false), "reloaded");
   assert.equal(actionPhrase("src/app.tsx", false), "");
+});
+
+test("the reply that ends a turn which wrote files is the one that opens the folder", () => {
+  const wrote = { ...tool("w1", "complete", "write"), resultFile: "notes.md" };
+  const rows = [row("ask", "user", 1_000),
+    row("Looked", "bot", 3_000, { activity: [tool("read"), wrote] }),
+    row("done", "bot", 9_000, { endedAt: 10_000 })];
+  const folded = foldTurns(rows);
+  const keys = folderReplies(folded);
+  const replies = folded.filter(row => "message" in row && row.message.role === "bot" && row.message.text).map(row => row.key);
+  assert.deepEqual([...keys], replies.slice(-1), "the answer after the write opens the folder");
+  const plain = foldTurns([row("ask2", "user", 20_000), row("quiet", "bot", 22_000, { endedAt: 23_000 })]);
+  assert.deepEqual([...folderReplies(plain)], [], "a turn that only answered gets no folder action");
+  // The live shape: one message that wrote the file and answered in the same breath.
+  const single = foldTurns([row("ask3", "user", 40_000),
+    row("wrote and said", "bot", 42_000, { endedAt: 44_000, activity: [wrote], sequence: [{ kind: "activity", id: "w1" }, { kind: "text", text: "wrote and said" }] })]);
+  assert.deepEqual([...folderReplies(single)], ["wrote and said"], "the reply that wrote opens the folder");
 });
