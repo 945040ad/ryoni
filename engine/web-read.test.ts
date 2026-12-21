@@ -7,7 +7,7 @@ import type { OmpPage } from "../desktop/src/chat/transcript-api";
 import { applyTranscriptEvent } from "./src/chat/transcript";
 import { obscuraBinary, obscuraMarkdown, obscuraVersion } from "./src/harness/ryoni/obscura";
 import { blockedText, htmlToText, readTarget, untrusted, webReadTool } from "./src/harness/ryoni/read";
-import { PageRegistry } from "./src/harness/ryoni/web";
+import { factsFor, PageRegistry, type ReadFacts } from "./src/harness/ryoni/web";
 
 /** A stand-in Obscura on a temporary PATH. It records every argument it was given, one per line. */
 const fakeObscura = (log: string, pid: string) => `#!/bin/sh
@@ -91,6 +91,21 @@ test("obscura's markdown reaches the model with the page facts for the card", as
   assert.match(imageId(read.favicon), /^[a-f0-9]{64}$/u);
   assert.ok(Number(read.chars) > 20, "the model is told how much it got");
   assert.ok(Date.parse(String(read.readAt)) > 0);
+});
+
+test("a home page shares its icon but never its image or price", async () => {
+  const seen: ReadFacts = new Map();
+  const base = "https://93.184.216.34";
+  const tool = webReadTool({ seen, binary: () => undefined, request: async url => {
+    if (url.pathname === "/k2.png") return new Response(Buffer.concat([png, Buffer.of(2)]), { headers: { "content-type": "image/png" } });
+    if (url.pathname === "/products/k2") return new Response(htmlPage.replace("board.png", "k2.png").replace("89.99", "79.00"), { headers: { "content-type": "text/html" } });
+    return request(url);
+  } });
+  const home = page(await run(tool, { url: base }));
+  const product = page(await run(tool, { url: `${base}/products/k2` }));
+  assert.ok(imageId(product.image) && imageId(product.image) !== imageId(home.image), "the product keeps its own picture");
+  assert.equal(factsFor(seen, `${base}/products/k2`).price, 79);
+  assert.deepEqual(factsFor(seen, `${base}/products/unread`), { favicon: home.favicon }, "an unread page inherits only the icon");
 });
 
 test("a long page is cut to what the model needs", async t => {

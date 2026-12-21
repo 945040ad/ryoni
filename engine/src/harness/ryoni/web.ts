@@ -409,7 +409,7 @@ export function listingKey(value: string) {
   try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/u, ""); } catch { return value; }
 }
 
-const originKey = (value: string) => { try { return listingKey(new URL(value).origin); } catch { return undefined; } };
+const iconKey = (value: string) => { try { return `icon:${new URL(value).origin}`; } catch { return undefined; } };
 
 function keep(facts: ReadFacts, key: string, add: PageFact) {
   const filled = Object.fromEntries(Object.entries(add).filter(([, value]) => value !== undefined)) as PageFact;
@@ -421,14 +421,14 @@ function keep(facts: ReadFacts, key: string, add: PageFact) {
 export function rememberRead(facts: ReadFacts, url: string, add: PageFact) {
   keep(facts, listingKey(url), add);
   // A site icon is the site's, so a page nobody read still gets a mark on its card.
-  const origin = add.favicon && originKey(url);
+  const origin = add.favicon && iconKey(url);
   if (origin) keep(facts, origin, { favicon: add.favicon });
 }
 
 /** What this chat knows about one page, with its site's icon as the only thing a bare host can give. */
 export function factsFor(facts: ReadFacts, url: string): PageFact {
-  const origin = originKey(url);
-  return { ...origin ? facts.get(origin) : undefined, ...facts.get(listingKey(url)) };
+  const origin = iconKey(url), favicon = origin ? facts.get(origin)?.favicon : undefined;
+  return { ...(favicon && { favicon }), ...facts.get(listingKey(url)) };
 }
 
 /**
