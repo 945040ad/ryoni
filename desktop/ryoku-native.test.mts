@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultRyokuPreferences, followsDesktop, nativePollMs, ryokuSettingsLink } from "./src/ryoku-native-api.ts";
 
+test("launch links pick views or saved conversations, never message text", async () => {
+  const { parseLaunchLink } = await import("./electron/chat-links-api.mts");
+  assert.deepEqual(parseLaunchLink("ryoni://view/ryoku-settings"), { kind: "view", view: "ryoku-settings" });
+  assert.deepEqual(parseLaunchLink("ryoni://view/new-chat"), { kind: "view", view: "new-chat" });
+  for (const suffix of ["?text=hello", "#text=hello", "/hello", "?message=hello", "#prompt=hello%20world"]) {
+    for (const link of ["ryoni://view/new-chat", "ryoni://view/ryoku-settings", "ryoni://bot/doctor/thread"]) {
+      assert.equal(parseLaunchLink(link + suffix), undefined);
+    }
+  }
+  assert.deepEqual(parseLaunchLink("ryoni://bot/doctor/thread#prompt=message-id"), { kind: "bot", botId: "doctor", id: "thread", prompt: "message-id" });
+});
+
 test("Ryoni follows the desktop's style unless the person turned it off", () => {
   assert.equal(followsDesktop(undefined), true);
   assert.equal(followsDesktop({}), true);

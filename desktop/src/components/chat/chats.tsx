@@ -583,11 +583,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }
 
   const ready = !!chats;
-  useEffect(() => {
-    if (!newChat || !ready) return;
-    newChatStarted();
-    void openDraft();
-  }, [newChat, newChatStarted, ready, openDraft]);
+  useLayoutEffect(() => {
+    if (!newChat || !ready || creating) return;
+    void openDraft().then(opened => { if (opened) newChatStarted(); });
+  }, [newChat, newChatStarted, ready, openDraft, creating]);
 
   useEffect(() => {
     function newConversation(event: globalThis.KeyboardEvent) {

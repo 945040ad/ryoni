@@ -123,7 +123,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const [notify, setNotify] = useState(alertMode);
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
-  const section = picked ?? (host.status?.shell ? "ryoku" : "general");
+  const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? (host.status?.shell ? "ryoku" : "general");
   const ryokuOpen = section === "ryoku" && !!host.status?.shell;
   const { harnesses, request } = useHarnesses(call, false);
   useEffect(() => {

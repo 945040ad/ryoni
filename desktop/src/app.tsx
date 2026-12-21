@@ -157,9 +157,13 @@ export function App() {
   }, []);
 
   const openView = useEffectEvent((view: Extract<RyoniLaunchTarget, { kind: "view" }>["view"], visit: number) => {
-    if (view === "oni-helper-settings") {
-      setEditor({ type: "settings", section: "oni-helper", visit });
-    } else if (view === "new-chat") { selectActivity("omp"); setChatWanted(true); }
+    if (view === "oni-helper-settings" || view === "ryoku-settings") {
+      setEditor({ type: "settings", section: view === "ryoku-settings" ? "ryoku" : "oni-helper", visit });
+    } else if (view === "new-chat") {
+      setLinkedChat(undefined);
+      selectActivity("omp");
+      setChatWanted(true);
+    }
     else if (view === "new-task") addTask();
     else selectActivity(view === "chats" ? "omp" : view);
   });

@@ -48,7 +48,7 @@ export type EngineRequest =
   | { op: "get" }
   | { op: "init"; workspace: Workspace }
   | { op: "update"; revision: number; workspace: Workspace }
-  | { op: "draft"; botId: string; threadId?: string; text: string; files?: Attachment[]; background?: boolean }
+  | ({ op: "draft"; botId: string; text: string; files?: Attachment[]; background?: boolean } & ({ threadId?: string; newThread?: false } | { newThread: true; threadId?: never }))
   | { op: "send"; botId: string; threadId?: string; text: string; files?: Attachment[]; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
   // Ryoku starts this when the owner presses Ask Doctor.
   | { op: "doctor-start"; about?: "checks" | "update" }
@@ -93,6 +93,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   teamError?: string;
   conflict?: boolean;
   threadId?: string;
+  draftThread?: import("./model").Thread;
   taskId?: string;
   messageId?: string;
   voiceReply?: { done: boolean; text?: string; failed?: boolean };

@@ -501,7 +501,9 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     const setup = await store.write<{ bot: Bot; thread: Thread; busy?: never } | { threadId: string; busy: true }>(({ workspace }) => {
       const bot = workspace.bots.find(item => item.id === request.botId);
       if (!bot) throw new Error("This bot is no longer available.");
-      const thread = currentThread(workspace, bot.id, request.threadId);
+      const fresh = request.op === "draft" && request.newThread === true;
+      if (fresh && request.threadId !== undefined) throw new OmpError("Choose an existing thread or start a new one.");
+      const thread = fresh ? newThread(bot.id) : currentThread(workspace, bot.id, request.threadId);
       if (!sending) {
         const draft = { ...thread, draft: text, files: request.files ? files : thread.files };
         if (draft.draft === thread.draft && JSON.stringify(draft.files) === JSON.stringify(thread.files)
@@ -523,7 +525,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
       if (!focus) throw new OmpError("The destination conversation is already waiting for a reply.");
       return result({ threadId: setup.threadId, botTurnBusy: "conversation" });
     }
-    if (!reserved) return result({ threadId: setup.thread.id });
+    if (!reserved) return result({ threadId: setup.thread.id, draftThread: setup.thread });
     const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
     const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true })].filter(Boolean).join("\n\n") || undefined;
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
