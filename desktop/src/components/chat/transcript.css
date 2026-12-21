@@ -276,3 +276,16 @@ button.omp-agent-line .omp-agent-state { margin-inline-start: auto; }
 .omp-agent-toggle strong { color: var(--ink); font-weight: 580; }
 .omp-agent-toggle span:last-of-type { margin-inline-start: auto; }
 .omp-agent-toggle[aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+
+/* Folds open and close instead of snapping. `interpolate-size` lets block-size reach auto. */
+:root { interpolate-size: allow-keywords; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.turn-fold, .omp-activity-group, .omp-live-reasoning, .omp-activity-item > details)::details-content {
+    block-size: 0; overflow: clip;
+    transition: block-size 170ms var(--ease-response, ease), content-visibility 170ms allow-discrete;
+  }
+  :is(.turn-fold, .omp-activity-group, .omp-live-reasoning, .omp-activity-item > details)[open]::details-content { block-size: auto; }
+}
+:root[data-ryoku-reduced-motion] :is(.turn-fold, .omp-activity-group, .omp-live-reasoning, .omp-activity-item > details)::details-content {
+  transition: none;
+}
