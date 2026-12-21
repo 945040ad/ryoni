@@ -98,7 +98,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // turn, so a chat that reopens, or a desktop that moved, cannot rewrite this head section.
   const desktopSummary = desktop ? await ryokuAgentSummary()
     : !options.ephemeral && await installed("ryoku-shell")
-      ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings." : undefined;
+      ? "Ryoku desktop control is not part of this chat unless a message says otherwise. Never describe a desktop action, shortcut or helper as something you can do." : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport"), !!obscura),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.

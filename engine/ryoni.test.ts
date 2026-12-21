@@ -970,11 +970,28 @@ test("Ryoni lists the live desktop groups in plain words", async t => {
       const prompt = requests[0].messages.filter(m => m.role === "system").map(m => m.content).join("\n");
       assert.match(prompt, /not internal IDs, tool names or slash commands/);
       assert.equal(prompt.includes(summary), desktop);
-      // Some chats never get desktop control, so this must not send the owner to the switch.
-      assert.equal(prompt.includes("Ryoku desktop control is unavailable in this chat."), !desktop);
+      // Some chats never get desktop control, so the instructions only say it is not part of the chat.
+      assert.equal(prompt.includes("Ryoku desktop control is not part of this chat"), !desktop);
       assert.doesNotMatch(prompt, /If it is off, the owner can turn it on/);
     } finally { await client.close(); }
   }
+});
+
+test("a reachable desktop that was never connected reads as off", async t => {
+  const { ryokuDesktopState, ryokuDesktopOff, forgetRyokuManifest } = await import("./src/ryoku-agent");
+  const manifest = { version: 1, live: true, operations: [{ id: "window.focus", label: "Focus a window", access: "read" as const, arguments: [] }] };
+  const cli = join(root, "ryoku"), shell = join(root, "ryoku-shell");
+  await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(manifest)}'\n`, { mode: 0o700 });
+  await writeFile(shell, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  t.after(async () => { await Promise.all([rm(cli, { force: true }), rm(shell, { force: true })]); forgetRyokuManifest(); });
+  assertFakeRyoku();
+  forgetRyokuManifest();
+  assert.equal(await ryokuDesktopState(false), "off", "the desktop is there to look at, so the switch is the only reason it is quiet");
+  assert.equal(await ryokuDesktopState(true), "on");
+  assert.equal(await ryokuDesktopState(false, false), undefined, "with no Ryoku desktop there is nothing to offer");
+  assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
+  assert.match(ryokuDesktopOff, /offer to turn it on/);
+  assert.match(ryokuDesktopOff, /Never describe a desktop action/);
 });
 
 test("one slow desktop manifest serves both checks", async t => {

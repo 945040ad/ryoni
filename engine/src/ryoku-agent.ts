@@ -23,6 +23,18 @@ export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean
 
 export const ryokuSettingsContext = `If a Ryoku desktop setting prevents the requested work, offer the matching button in your reply with Markdown, for example [Open Displays](ryoku-settings:displays). Use only these page IDs: ${Object.keys(ryokuPages).join(", ")}. Never use these links to carry text or a command.`;
 
+/** Sent with a turn when the desktop is there to look at but the owner has not connected it. */
+export const ryokuDesktopOff = "Ryoku desktop control is off, so you cannot see or change the desktop. Say that in one line and offer to turn it on. Never describe a desktop action, shortcut or helper as something you can do.";
+
+/**
+ * Whether the desktop could be reached if the owner allowed it. "off" is the case Ryoni used to
+ * invent around: it listed selection shortcuts and the palette while nothing on the screen was visible.
+ */
+export async function ryokuDesktopState(enabled: boolean, shell = true) {
+  if (!shell || !await ryokuAgentAvailable()) return undefined;
+  return enabled ? "on" : "off";
+}
+
 export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });
 
 const id = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
@@ -87,6 +99,9 @@ function catalog(refresh = false) {
 export async function ryokuAgentAvailable() {
   return (await catalog())?.info.live === true;
 }
+
+/** Drop the cached desktop manifest, for a test that swapped the command on PATH. */
+export function forgetRyokuManifest() { cached = undefined; }
 
 export interface RyokuSessionState {
   focusedOutput?: unknown;

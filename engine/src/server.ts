@@ -74,7 +74,7 @@ import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { cardStudioTools, studioStamp } from "./card-studio-tools";
-import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool, ryokuSettingsContext } from "./ryoku-agent";
+import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool, ryokuDesktopOff, ryokuDesktopState, ryokuSettingsContext } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
 import { doctorAvailable, doctorContext, doctorRequest, doctorTool, withDoctor } from "./doctor";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
@@ -293,7 +293,9 @@ async function nativeChat(request: HarnessChatRequest) {
   const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
     ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
   const ryoku = request.op === "omp-send" && await installed("ryoku-shell");
-  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text, { ryoku }), ryoku && ryokuSettingsContext].filter(Boolean).join("\n\n") : undefined;
+  // Ryoni has to know it cannot see the screen, or it describes shortcuts it has never looked at.
+  const desktopOff = ryoku && await ryokuDesktopState(ryokuDesktopEnabled()) === "off";
+  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text, { ryoku }), ryoku && ryokuSettingsContext, desktopOff && ryokuDesktopOff].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);
@@ -403,8 +405,11 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         return screen === "off" || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
+      const shell = await installed("ryoku-shell");
       const desktopContext = [doctor && doctorContext,
-        direct && await installed("ryoku-shell") && ryokuSettingsContext].filter(Boolean).join("\n");
+        direct && shell && ryokuSettingsContext,
+        // A chat that could take the desktop but has it switched off has to say so instead of inventing.
+        !manager && !work?.inbound && await ryokuDesktopState(ryokuDesktopEnabled(), shell) === "off" && ryokuDesktopOff].filter(Boolean).join("\n");
       const watch = turnOrigin.fullAccess && !manager && githubWatchFor(bot.purpose);
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...(watch ? [githubOpenTool(watch, data => { githubItems = data; })] : []),
