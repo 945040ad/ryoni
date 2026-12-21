@@ -7,7 +7,9 @@
 .oni-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; padding-inline-end: 0; }
 .oni-choice p { overflow-wrap: anywhere; }
 
-.oni-setup-note { color: var(--warning); font-size: 12px; }
+.oni-setup-note { color: var(--muted); font-size: 12px; }
+.oni-setup-note[data-tone="error"] { color: var(--danger); }
+.oni-setup-note[data-tone="attention"] { color: var(--warning); }
 .oni-browser { flex-wrap: wrap; }
 .oni-browser > svg { flex: none; color: var(--muted); }
 .oni-browser[data-live] > svg { color: var(--signal); }

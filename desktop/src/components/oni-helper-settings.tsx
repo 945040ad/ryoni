@@ -31,7 +31,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [installing, setInstalling] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole">>();
   const [integration, setIntegration] = useState<OniReply>();
   const [checking, setChecking] = useState(false);
   const revision = useRef(0);
@@ -42,7 +42,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     if (revision.current !== checkId) return;
     setChecking(false);
     setIntegration(reply);
-    if (action !== "integrations") setNotice(reply?.notice || "");
+    if (action !== "integrations") setNotice(reply);
   }, []);
 
   useEffect(() => {
@@ -65,12 +65,13 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       if (!result?.preferences) {
         setPrefs(undefined);
         setSetup(result?.missing ? "missing" : result?.stopped ? "stopped" : result?.outdated ? "outdated" : undefined);
-        setError(result?.error || "Open the Ryoni desktop app to manage Oni Helper.");
+        setError(result?.missing || result?.stopped || result?.outdated ? ""
+          : result?.error || "Open the Ryoni desktop app to manage Oni Helper.");
         return;
       }
       setSetup(undefined);
       setPrefs(result.preferences);
-      if (result.notice) setNotice(result.notice);
+      if (result.notice) setNotice(result);
       if (remote) return;
       const { harnesses } = await call({ op: "harnesses", refresh: refresh > 0 }) ?? {};
       if (!live) return;
@@ -116,18 +117,18 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     if (installing) return;
     setInstalling(true);
     setError("");
-    setNotice("");
+    setNotice(undefined);
     const reply = await window.ryoni?.oniHelper(action).catch(() => undefined);
     setInstalling(false);
-    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply.notice ?? ""); retry(); return true; }
-    else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply?.notice ?? ""); }
+    if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply); retry(); return true; }
+    else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply); }
   }
 
   async function remove() {
     if (removing) return;
     setRemoving(true);
     setError("");
-    setNotice("");
+    setNotice(undefined);
     const result = await window.ryoni?.oniHelper("remove").catch(() => undefined);
     setRemoving(false);
     setConfirmRemove(false);
@@ -135,7 +136,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       setPrefs(undefined);
       setIntegration(undefined);
       setSetup("missing");
-      setNotice(result.notice || "");
+      setNotice(result);
     } else setError(result?.error || "Oni Helper was not removed. Try again.");
   }
 
@@ -154,16 +155,19 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     </Overlay>
   </>;
 
+  const note = notice?.notice && <p className="oni-setup-note" data-tone={notice.noticeRole}
+    role={notice.noticeRole === "error" ? "alert" : "status"}>{notice.notice}</p>;
+
   if (!prefs) return setup ? <SettingsGroup><section className="field settings-row oni-setup" aria-labelledby="oni-setup-title">
     <div>
       <h2 id="oni-setup-title">{setup === "stopped" ? "Oni Helper is installed" : setup === "outdated" ? "Update Oni Helper" : "Add Oni Helper to this computer"}</h2>
       <small>{setup === "stopped" ? "Start it to ask about any text you select."
         : setup === "outdated" ? "Ryoni carries a newer version."
         : "Select text in any app and press Super + Alt + Space to ask about it."}</small>
-      {error && !installing && setup && <p className="oni-setup-note" role="status">{error}</p>}
-      {notice && !installing && <p className="oni-setup-note" role="status">{notice}</p>}
+      {error && !installing && <p className="oni-setup-note" data-tone="error" role="alert">{error}</p>}
+      {!installing && note}
     </div>
-    <Button size="sm" variant="outline" disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
+    <Button size="sm" disabled={installing || removing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
   </section>{setup !== "missing" && removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
@@ -219,7 +223,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     </div></SettingsGroup>}
     {integration?.error && !integration.outdated && <p role="alert" className="harness-error">{integration.error}</p>}
     {error && <p role="alert" className="harness-error">{error}</p>}
-    {notice && <p role="status" className="oni-setup-note">{notice}</p>}
+    {note}
     {integration?.browsers && !integration.outdated && <OniConnections browsers={integration.browsers} pending={busy} run={check} />}
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">

@@ -369,7 +369,8 @@ if (!app.requestSingleInstanceLock()) {
     const updated = await oniUpdate;
     const reply = await oniHelper(action, patch);
     if (action !== "preferences" || !updated) return reply;
-    return { ...reply, notice: updated.error ? `Oni Helper did not update: ${updated.error}` : updated.notice ?? reply.notice };
+    return { ...reply, notice: updated.error ? `Oni Helper did not update: ${updated.error}` : updated.notice ?? reply.notice,
+      noticeRole: updated.error ? "error" : reply.noticeRole };
   });
   ipcMain.on("ryoni:watch-oni-question", (event, request: unknown, key: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || typeof key !== "number" || !Number.isSafeInteger(key)) return;

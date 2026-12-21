@@ -24,7 +24,7 @@ export type OniBrowser = {
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniAction = "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
   "browser-install" | "browser-remove" | "browser-open";
-export type OniReply = { shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; missing?: boolean; stopped?: boolean; outdated?: boolean };
+export type OniReply = { shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -44,7 +44,7 @@ function setup(action: "install" | "start" | "remove"): Promise<OniReply> {
     ? ["/bin/sh", [installer!, "--shortcuts"]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
   return new Promise(resolve => execFile(file, args, { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
     resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || (action === "remove" ? "Oni Helper did not uninstall." : "Oni Helper did not start.") }
-      : stderr.trim() ? { notice: stderr.trim().slice(0, 300) } : {})));
+      : stderr.trim() ? { notice: stderr.trim().slice(0, 300), noticeRole: "attention" } : {})));
 }
 
 export async function updateOniOnStart(): Promise<OniReply> {
@@ -170,7 +170,7 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
     if (done.error) return done;
     if (action === "remove") return { missing: true, notice: "Oni Helper removed. Settings and saved excerpts stayed here." };
     const reply = await oniHelper("preferences");
-    return done.notice ? { ...reply, notice: done.notice } : reply;
+    return done.notice ? { ...reply, notice: done.notice, noticeRole: done.noticeRole } : reply;
   }
   if (typeof action !== "string" || !["preferences", "configure", "summon"].includes(action) ||
       (action === "configure" ? !validChange(patch) : patch !== undefined)) {

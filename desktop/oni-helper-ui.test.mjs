@@ -219,7 +219,7 @@ const installFixture = `
         await new Promise(r => { release = r; });
         if (window.__installs === 1) return { error: "Refusing to overwrite an unrecognized file" };
         state = { preferences: prefs };
-        return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + ALT + Space." };
+        return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + ALT + Space.", noticeRole: "attention" };
       }
       return {};
     }
@@ -253,6 +253,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         const el = async sel => { for (let i = 0; i < 200; i++) { const e = document.querySelector(sel); if (e) return e; await wait(25); } throw Error("timeout " + sel); };
         const button = () => [...document.querySelectorAll(".oni-setup button")].find(b => /Install Oni Helper|Installing/.test(b.textContent));
         await el(".oni-setup");
+        if (button().dataset.variant !== "default") throw Error("Install is not the primary button");
         button().click();
         await el(".oni-setup button[disabled]");
         const busyText = button().textContent;
@@ -261,7 +262,9 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         await wait(120);
         const calls = window.__installs;
         window.__release();
-        const errorText = (await el(".oni-setup .oni-setup-note")).textContent;
+        const errorNote = await el(".oni-setup .oni-setup-note");
+        if (errorNote.getAttribute("role") !== "alert" || errorNote.dataset.tone !== "error") throw Error("Install error needs the danger role");
+        const errorText = errorNote.textContent;
         button().click();
         await el(".oni-setup button[disabled]");
         window.__release();
