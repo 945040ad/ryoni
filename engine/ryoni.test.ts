@@ -996,6 +996,34 @@ esac
   assert.equal(String(await tool.run({ action: "preview", operation: "dock.size", args: ["smaller"] }, signal)), JSON.stringify(change));
 });
 
+test("an Ask routine on Ryoni reads desktop state without an approval", async t => {
+  const { agentReply } = await import("./src/agent");
+  const { newBot } = await import("../desktop/src/model");
+  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"focusedOutput":"fixture"}'\n`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
+  assertFakeRyoku();
+  forgetRyokuDesktop();
+  const { model, requests } = await localModel(t, [{ name: "ryoni_ryoku", args: { action: "state" } }, "answer"]);
+  const bot = { ...newBot(), id: "desktop-routine", permission: "ask" as const, harness: "ryoni" as const, provider: model.provider, model: model.id };
+  const thread = { id: "desktop-routine-thread", botId: bot.id, title: "Desktop check", messages: [], draft: "", files: [] };
+  const tool = ryokuAgentTool(() => ({ id: thread.id, title: thread.title, kind: "bot" }), () => true, () => true);
+  const stop = new AbortController();
+  const asked: string[] = [];
+  const reply = await agentReply(bot, { harness: "ryoni", provider: model.provider, model: model.id }, thread, "Read the desktop state.",
+    false, () => [tool], undefined, {
+      signal: AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]), phase() {}, frame(frame) {
+        if (frame.approval) { asked.push(String(frame.title)); stop.abort(); }
+      },
+    }, false, false, undefined, { context: "", desktop: true, interactiveHost: false, automation: true }).catch(error => error);
+  assert.deepEqual(asked, [], "an unattended routine cannot answer a tool approval");
+  assert.equal(pendingConversationApprovals().length, 0);
+  assert.equal(reply.text, "Turn complete.");
+  assert.ok(requests[1].messages.some(row => row.role === "tool" && JSON.stringify(row.content).includes("focusedOutput")));
+});
+
 test("desktop and machine tools ask in a chat without full access", { timeout: 30_000 }, async t => {
   const { model } = await localModel(t, [
     { name: "ryoni_ryoku", args: { action: "state" } },

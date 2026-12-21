@@ -53,7 +53,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   else if (approvalUi) flags.push("--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
   else if (visual?.automation) flags.push("--approval-mode", "yolo");
   const other = choice.harness && choice.harness !== "omp" ? await openBotChat(choice, directory, cwd, {
-    instructions: prompt, access: bot.permission === "full" ? "full" : "ask",
+    instructions: prompt, access: visual?.automation || bot.permission === "full" ? "full" : "ask",
     builtins: toolAccess ? "all" : visual?.team?.web && !manager ? "web" : "none",
   }) : undefined;
   const client = other?.client ?? await openOmp(cwd, flags, approvalUi ? "bot-tools" : "restricted", visual?.team?.web);
