@@ -203,6 +203,18 @@ else process.exit(1);
   await assert.rejects(oniHelper("repair", "zen"));
 });
 
+test("exclusions can be removed without exposing the rest of settings", async () => {
+  await writeFile(helper, `#!${process.execPath}
+const body = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+if (process.argv[2] !== "include" || body.kind !== "sites" || body.value !== "example.org") process.exit(1);
+console.log(JSON.stringify({ sites: ["other.example"], apps: ["editor"], selection: "private" }));
+`);
+  assert.deepEqual(await oniHelper("include", { kind: "sites", value: "example.org" }), {
+    exclusions: { sites: ["other.example"], apps: ["editor"] },
+  });
+  await assert.rejects(oniHelper("include", { kind: "config", value: "example.org" }));
+});
+
 test("toggles leave the selection alone, choices are atomic, and only preferences cross IPC", async () => {
   await writeFile(helper, `#!${process.execPath}
 const { readFileSync, writeFileSync } = require("node:fs");

@@ -22,9 +22,10 @@ export type OniBrowser = {
   state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
-export type OniAction = "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
+export type OniExclusion = { kind: "sites" | "apps"; value: string };
+export type OniAction = "exclusions" | "include" | "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
   "browser-install" | "browser-remove" | "browser-open";
-export type OniReply = { shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean };
+export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -151,6 +152,18 @@ async function integrations(repair: boolean, command: string[] = ["list"]): Prom
 }
 
 export async function oniHelper(action: unknown, patch?: unknown): Promise<OniReply> {
+  if (action === "exclusions" || action === "include") {
+    const edit = patch as Partial<OniExclusion> | undefined;
+    if (action === "include" ? !edit || Object.keys(edit).length !== 2 ||
+        (edit.kind !== "sites" && edit.kind !== "apps") || typeof edit.value !== "string" ||
+        !edit.value || Buffer.byteLength(JSON.stringify(edit)) > 4096 : patch !== undefined)
+      throw new Error("Choose an existing site or app exclusion.");
+    const { data, failure } = await invoke([action], patch);
+    if (failure) return failure;
+    const values = (list: unknown) => Array.isArray(list) ? [...new Set(list.filter((v): v is string =>
+      typeof v === "string" && v.length > 0 && v.length <= 4096 && !/[\x00-\x1f\x7f]/.test(v)))].slice(0, 256) : [];
+    return { exclusions: { sites: values(data?.sites), apps: values(data?.apps) } };
+  }
   if (action === "ember-account") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
     return new Promise(resolve => execFile("ryoku-shell", ["hub", "open", "ryoku-account"], { timeout: 5000 }, error =>

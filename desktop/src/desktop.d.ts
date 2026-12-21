@@ -35,7 +35,7 @@ declare global {
       initialTarget(): Promise<RyoniLaunchTarget | undefined>;
       terminalProwl(action: "status" | "install"): Promise<{ installed: boolean; ryokuHost: boolean }>;
       askOni(request: import("../electron/oni-helper.mjs").OniQuestion, receive: (frame?: import("../electron/oni-helper.mjs").OniFrame) => void): () => void;
-      oniHelper(action: import("../electron/oni-helper.mjs").OniAction, patch?: import("../electron/oni-helper.mjs").OniChange | string): Promise<import("../electron/oni-helper.mjs").OniReply>;
+      oniHelper(action: import("../electron/oni-helper.mjs").OniAction, patch?: import("../electron/oni-helper.mjs").OniChange | import("../electron/oni-helper.mjs").OniExclusion | string): Promise<import("../electron/oni-helper.mjs").OniReply>;
       onTarget(receive: (target: RyoniLaunchTarget) => void): () => void;
       desktopRecovery(key: string, value?: string | null): string | null | boolean;
       engine(request: EngineRequest): Promise<EngineResponse>;

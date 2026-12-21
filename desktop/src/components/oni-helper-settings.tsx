@@ -1,7 +1,7 @@
 import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OniConnections } from "./oni-connections";
-import type { OniAction, OniChange, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
+import type { OniAction, OniChange, OniExclusion, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
 import { harnessNames } from "../harness/harness-api";
 import { modelLabel } from "../harness/pool-api";
@@ -21,7 +21,7 @@ const oniHarnesses = ["ryoni", "pi", "omp"] as const;
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
   const [prefs, setPrefs] = useState<OniPreferences>();
-  const [pending, setPending] = useState<"enabled" | "browser" | "model" | "summon">();
+  const [pending, setPending] = useState<"enabled" | "browser" | "model" | "summon" | "include">();
   const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<OniCatalog>();
   const [refresh, setRefresh] = useState(0);
@@ -33,6 +33,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole">>();
   const [integration, setIntegration] = useState<OniReply>();
+  const [exclusions, setExclusions] = useState<OniReply["exclusions"]>();
+  const loadExclusions = useCallback(() => {
+    void window.ryoni?.oniHelper("exclusions").then(reply => setExclusions(reply.exclusions), () => undefined);
+  }, []);
   const [checking, setChecking] = useState(false);
   const revision = useRef(0);
   const check = useCallback(async (action: OniAction = "integrations", browser?: string) => {
@@ -48,14 +52,16 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   useEffect(() => {
     if (remote || !prefs) return;
     void check();
+    loadExclusions();
     const refresh = () => {
       if (!document.hasFocus()) return;
       void check();
+      loadExclusions();
       if (prefs.ember) setRefresh(value => value + 1);
     };
     window.addEventListener("focus", refresh);
     return () => { revision.current++; window.removeEventListener("focus", refresh); };
-  }, [remote, prefs, check]);
+  }, [remote, prefs, check, loadExclusions]);
 
   useEffect(() => {
     let live = true;
@@ -122,6 +128,16 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     setInstalling(false);
     if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply); retry(); return true; }
     else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply); }
+  }
+
+  async function include(kind: OniExclusion["kind"], value: string) {
+    if (pending) return;
+    setError("");
+    setPending("include");
+    const reply = await window.ryoni?.oniHelper("include", { kind, value }).catch(() => undefined);
+    setPending(undefined);
+    if (reply?.exclusions) setExclusions(reply.exclusions);
+    else setError(reply?.error || "Could not remove this exclusion. Try again.");
   }
 
   async function remove() {
@@ -275,6 +291,18 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         })}
       </SettingsGroup>}
     </section>
+    {!remote && exclusions && <section className="settings-subsection" aria-labelledby="oni-exclusions">
+      <div className="settings-section-heading"><h2 id="oni-exclusions">Excluded sites and apps</h2>
+        <p>Oni skips selections in these sites and apps.</p></div>
+      <SettingsGroup>
+        {!exclusions.sites.length && !exclusions.apps.length && <div className="field settings-row">No exclusions</div>}
+        {(["sites", "apps"] as const).flatMap(kind => exclusions[kind].map(value => <div key={`${kind}:${value}`} className="field settings-row oni-exclusion">
+          <span>{value}<small>{kind === "sites" ? "Site" : "App"}</small></span>
+          <Button size="sm" variant="outline" aria-label={`Remove exclusion for ${value}`} disabled={busy}
+            onClick={() => void include(kind, value)}>Remove</Button>
+        </div>))}
+      </SettingsGroup>
+    </section>}
     <SettingsGroup>{removeControls}</SettingsGroup>
   </>;
 }
