@@ -30,7 +30,7 @@ export type OniAction = "exclusions" | "include" | "install" | "start" | "remove
   "browser-install" | "browser-remove" | "browser-open" | "system-remove";
 // left: the system browsers that still hold the Ryoku policy, from the read after
 // the privileged verb, so a row can offer the one action that finishes it.
-export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean; left?: string[] };
+export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; needsUpdate?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -43,11 +43,13 @@ const oniReceipt = () => join(homedir(), ".local/share/oni-helper/.install.json"
 // The installer's own tool output is a log line, not a message for the owner.
 // A sentence written for people passes through; anything else says what failed
 // and the one thing to do about it.
+// Every sentence ends in a control this page really shows: a step that is not on
+// the screen is a step the owner cannot take.
 const oniFailures: Record<OniSetup, string> = {
-  install: "Oni Helper did not finish installing. Restart Ryoni and try again.",
-  update: "Oni Helper did not update. Try again in Oni Helper settings.",
-  start: "Oni Helper did not start. Restart Ryoni and try again.",
-  remove: "Oni Helper was not removed. Restart Ryoni and try again.",
+  install: "Oni Helper did not finish installing. Press Install Oni Helper again, or restart Ryoni.",
+  update: "Oni Helper did not update. Press Update Helper, or restart Ryoni to try again.",
+  start: "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.",
+  remove: "Oni Helper was not removed. Press Remove again, or restart Ryoni.",
 };
 
 export function oniSetupFailure(action: OniSetup, stderr: string) {
@@ -109,7 +111,9 @@ export async function updateOniOnStart(): Promise<OniReply> {
     if (!saved || typeof saved !== "object" || Array.isArray(saved) || saved.revision === revision) return {};
   } catch { return { error: "Could not read the Oni Helper install record." }; }
   const result = await setup("update");
-  return result.error ? result : { notice: "Oni Helper updated." };
+  // The receipt and Ryoni's copy differ and the update did not finish: say so, so
+  // Settings can offer the button instead of a place to look for one.
+  return result.error ? { ...result, needsUpdate: true } : { notice: "Oni Helper updated." };
 }
 
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";

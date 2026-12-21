@@ -156,10 +156,13 @@ test("a tool line from the installer never reaches the owner", () => {
   for (const raw of ["Command '['ryoku', 'owner', '/home/some/.config/systemd/user/oni-helper.service', '--json']' returned non-zero exit status 1.",
     "Refusing to overwrite an unrecognized or edited file at /home/some/.local/bin/oni-helper",
     "Traceback (most recent call last):"])
-    assert.equal(oniSetupFailure("install", `noise\n${raw}\n`), "Oni Helper did not finish installing. Restart Ryoni and try again.");
+    assert.equal(oniSetupFailure("install", `noise\n${raw}\n`),
+      "Oni Helper did not finish installing. Press Install Oni Helper again, or restart Ryoni.");
   assert.equal(oniSetupFailure("remove", "OSError: [Errno 13] Permission denied: '/home/some/x'"),
-    "Oni Helper was not removed. Restart Ryoni and try again.");
-  assert.match(oniSetupFailure("update", "boom"), /did not update/);
+    "Oni Helper was not removed. Press Remove again, or restart Ryoni.");
+  // Every sentence ends in a control the owner can press on this page.
+  assert.equal(oniSetupFailure("start", "boom"), "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
+  assert.equal(oniSetupFailure("update", "boom"), "Oni Helper did not update. Press Update Helper, or restart Ryoni to try again.");
 });
 
 test("remove runs the bundled uninstaller for a legacy account install", async () => {
@@ -254,6 +257,27 @@ console.log(JSON.stringify({ browsers: JSON.parse(read("rows.json") || "[]"), me
 `;
 const browserRow = (id, name, extra) => ({ id, name, family: "firefox", available: true, registered: true,
   installed: false, pending: false, signed: true, default: false, ...extra });
+
+test("a failed start update leaves the button that finishes it", async () => {
+  const bundle = join(home, "bundle-stale");
+  const share = join(home, ".local/share/oni-helper");
+  const receipt = join(share, ".install.json");
+  await mkdir(bundle);
+  await mkdir(share, { recursive: true });
+  await writeFile(join(bundle, "REVISION"), "d".repeat(40) + "\n");
+  await writeFile(receipt, JSON.stringify({ revision: "b".repeat(40) }));
+  await writeFile(join(bundle, "install.sh"), `#!/bin/sh\necho "Oni Helper could not run systemctl --user. Try again." >&2\nexit 1\n`);
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    const reply = await updateOniOnStart();
+    // The sentence names a control, and the flag is what puts it on screen.
+    assert.equal(reply.needsUpdate, true);
+    assert.equal(reply.error, "Oni Helper could not run systemctl --user. Try again.");
+    assert.doesNotMatch(reply.error ?? "", /settings/i);
+    await writeFile(receipt, JSON.stringify({ revision: "d".repeat(40) }));
+    assert.deepEqual(await updateOniOnStart(), {});
+  } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt); }
+});
 
 test("a policy the uninstaller left behind is named, one browser at a time", async () => {
   const bundle = join(home, "bundle-left");

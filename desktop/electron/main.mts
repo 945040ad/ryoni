@@ -372,7 +372,7 @@ if (!app.requestSingleInstanceLock()) {
     // The update's own sentence already says what failed; the tool's stderr does
     // not go on screen.
     return { ...reply, notice: updated.error ?? updated.notice ?? reply.notice,
-      noticeRole: updated.error ? "error" : reply.noticeRole };
+      noticeRole: updated.error ? "error" : reply.noticeRole, needsUpdate: updated.needsUpdate };
   });
   ipcMain.on("ryoni:watch-oni-question", (event, request: unknown, key: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || typeof key !== "number" || !Number.isSafeInteger(key)) return;

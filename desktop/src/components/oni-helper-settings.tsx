@@ -36,6 +36,9 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole" | "left">>();
   const [cleaning, setCleaning] = useState("");
+  // Ryoni carries a newer helper than the installed one and the start update
+  // did not finish: the row below is the way to end it.
+  const [stale, setStale] = useState(false);
   const [integration, setIntegration] = useState<OniReply>();
   const [exclusions, setExclusions] = useState<OniReply["exclusions"]>();
   const loadExclusions = useCallback(() => {
@@ -81,6 +84,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       }
       setSetup(undefined);
       setPrefs(result.preferences);
+      setStale(result.needsUpdate === true);
       if (result.notice) setNotice(result);
       if (remote) return;
       const { harnesses } = await call({ op: "harnesses", refresh: refresh > 0 }) ?? {};
@@ -257,9 +261,11 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
           pending={pending === "browser" ? "saving" : undefined} onCheckedChange={browser => void update({ browser })} />
       </div>
     </SettingsGroup>
-    {integration?.outdated ? <SettingsGroup><div className="field settings-row">
-      <span>New desktop integrations<small>Update to use Super + Alt + Space and the combined Ryoku extension.</small></span>
-      <Button size="sm" disabled={busy} onClick={() => void install("install")}>{installing ? "Updating…" : "Update Helper"}</Button>
+    {integration?.outdated || stale ? <SettingsGroup><div className="field settings-row">
+      <span>{integration?.outdated ? "New desktop integrations" : "Newer Oni Helper is ready"}<small>{integration?.outdated
+        ? "Update to use Super + Alt + Space and the combined Ryoku extension."
+        : "Ryoni carries a newer Oni Helper than the one installed here."}</small></span>
+      <Button size="sm" aria-label="Update Helper" disabled={busy} onClick={() => void install("install")}>{installing ? "Updating…" : "Update Helper"}</Button>
     </div></SettingsGroup> : prefs.enabled && shortcut && !shortcut.ready && <SettingsGroup><div className="field settings-row">
       <span>Repair shortcut<small>{shortcut.available ? "If another action uses these keys, free them in Ryoku Settings first." : "The desktop shortcut service is unavailable. Try again when it’s running."}</small></span>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void check("repair")}>Repair</Button>

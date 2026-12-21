@@ -264,13 +264,14 @@ const installFixture = `
   import "./src/harness/harness-settings.css";
   const prefs = { enabled: true, browser: false, configured: true, harness: "ryoni", provider: "ember", model: "ember" };
   let state = { missing: true };
+  window.__stale = true;
   window.__installs = 0;
   let release;
   window.__release = () => release && release();
   window.ryoni = {
     currentEnvironment: () => null,
     oniHelper: async (action) => {
-      if (action === "preferences") return state;
+      if (action === "preferences") return { ...state, needsUpdate: window.__stale };
       if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
       if (action === "remove") return { missing: true, left: ["firefox", "zen"],
         notice: "Oni Helper is off this account. Firefox still holds the Ryoku extension." };
@@ -333,6 +334,10 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         const notice = [...document.querySelectorAll('[role="status"]')].map(e => e.textContent).find(t => /did not add these shortcuts/.test(t)) || "";
         // With nothing excluded the group keeps the settings empty-row part, not a
         // bold row that reads like a setting.
+        // Ryoni's copy is newer and the start update failed: the button is there.
+        const update = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Update Helper");
+        if (!update) throw Error("A failed start update left no way to finish it");
+        const staleRow = update.closest(".settings-row")?.textContent;
         const empty = await el(".settings-empty");
         const emptyStyle = getComputedStyle(empty);
         // Read the values now: the removal below replaces the node, and a live
@@ -349,7 +354,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         left.click();
         for (let i = 0; i < 200 && document.querySelectorAll(".settings-row[data-tone=danger]").length > 1; ++i) await wait(25);
         const after = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
-        return { busyText, spinner, calls, errorText, notice, ...emptyRow, leftRows: leftRows, after };
+        return { busyText, spinner, calls, errorText, notice, staleRow, ...emptyRow, leftRows: leftRows, after };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -358,12 +363,13 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
-  const { busyText, spinner, calls, errorText, notice, emptyText, emptyRole, emptyInk, emptyWeight, leftRows, after } = JSON.parse(output.trim());
+  const { busyText, spinner, calls, errorText, notice, staleRow, emptyText, emptyRole, emptyInk, emptyWeight, leftRows, after } = JSON.parse(output.trim());
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
   assert.match(errorText, /^Oni Helper did not finish installing\. Restart Ryoni and try again\.$/);
   assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
+  assert.match(staleRow ?? "", /Newer Oni Helper is ready/, "the row says what it offers");
   assert.equal(emptyText, "No exclusions.");
   assert.equal(emptyRole, "status");
   assert.equal(emptyWeight, "400", "an empty row is not a row label");
