@@ -62,8 +62,9 @@ export async function cardStudioTools(request: StudioRequest | undefined, signal
     if (request.selected.length) args.push("--selected", request.selected.join(","));
     args.push("--private");
   }
-  // A private session gets a plain environment. A project chat's renders need the session's QML paths.
-  const env = request ? shellEnvironment(process.cwd()) : process.env;
+  // A private session gets a plain environment, plus a dev shell's RYOKU_SHELL_DIR: without it the Hub
+  // checks edits against the installed Studio library. A project chat's renders need the session's QML paths.
+  const env = request ? { ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR } : process.env;
   let live = studioServer(args, env, signal);
   // A server that ended is started again on the next call, until the chat lets go of these tools.
   const open = async () => {

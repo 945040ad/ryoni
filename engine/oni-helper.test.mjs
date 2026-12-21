@@ -99,7 +99,7 @@ await script("ryoku-hub", () => {
   const args = process.argv.slice(2);
   if (args[0] !== "studio" || args[1] !== "mcp") process.exit(1);
   const note = value => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(value) + "\n");
-  note({ hub: args, pid: process.pid, inherited: process.env.RYONI_TOOLS_TOKEN, qml: process.env.QML_IMPORT_PATH });
+  note({ hub: args, pid: process.pid, inherited: process.env.RYONI_TOOLS_TOKEN, qml: process.env.QML_IMPORT_PATH, shell: process.env.RYOKU_SHELL_DIR });
   if (args.includes("000000000000")) process.exit(1);
   const names = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
   if (!args.includes("ask")) names.push("studio_edit");
@@ -421,12 +421,13 @@ for (const harness of ["claude", "codex"]) {
     const missing = await run({ ...studio(harness), model: "other" });
     assert.deepEqual(missing.calls, []);
     assert.equal(missing.frames[0].code, "unavailable");
-    const { code, calls, frames } = await run(studio(harness));
+    const { code, calls, frames } = await run(studio(harness), false, { RYOKU_SHELL_DIR: "/fixture/shell" });
     assert.equal(code, 0, JSON.stringify({ calls, frames }));
     assert.deepEqual(frames, [{ tool: "studio_get", ok: true }, { delta: "Checked" }, { done: true }]);
     const hub = calls.find(row => row.hub);
     assert.deepEqual(hub.hub, ["studio", "mcp", "--project", tools.project, "--scope", "selection", "--selected", "layer-X,_2", "--private"]);
     assert.equal(hub.inherited, undefined);
+    assert.equal(hub.shell, "/fixture/shell", "a dev shell's Studio library reaches the private server");
     assert.throws(() => process.kill(hub.pid, 0), { code: "ESRCH" });
     const start = calls.find(row => row.instructions);
     assert.match(start.instructions, /Oni Helper.*\nOnly propose the change\./s);
