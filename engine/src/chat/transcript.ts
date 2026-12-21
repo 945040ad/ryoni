@@ -118,9 +118,11 @@ function picks(value: unknown) {
 function pageRead(value: unknown): OmpPage | undefined {
   const row = record(value), url = ompSourceUrl(row.url), title = summary(row.title, 160);
   if (!url || !title) return undefined;
+  if (row.blocked === true) {
+    const blockedReason = summary(row.blockedReason, 60);
+    return { url, title, blocked: true, ...(blockedReason && { blockedReason }) };
+  }
   const readAt = readWhen(row.readAt);
-  // A blocked page keeps its address only, so no challenge text reaches the card.
-  if (row.blocked === true) return { url, title, blocked: true, ...(readAt && { readAt }) };
   const page: OmpPage = { url, title };
   const site = summary(row.site, 60), description = summary(row.description, 220);
   const image = imageRef(row.image, "Page image"), favicon = imageRef(row.favicon, "Site icon");

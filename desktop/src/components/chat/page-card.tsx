@@ -10,13 +10,13 @@ import "./page-card.css";
 
 /** One page an agent read, shown in the chat as a card. The picture comes from the engine cache, never from the host. */
 function PageBody({ page }: { page: OmpPage }) {
-  const picture = useLocalImage(page.image);
+  const picture = useLocalImage(page.blocked ? undefined : page.image);
   const host = hostOf(page.url), site = page.site && page.site !== host ? `${page.site} · ` : "";
-  const cost = money(page), when = readWhen(page.readAt);
+  const cost = page.blocked ? undefined : money(page), when = page.blocked ? undefined : readWhen(page.readAt);
   return <>
     {picture && <span className="omp-page-shot"><img src={picture} alt="" decoding="async" /></span>}
     <span className="omp-page-text">
-      <span className="omp-page-title">{page.title}</span>
+      <span className="omp-page-title">{page.blocked ? "Blocked" : page.title}</span>
       <small className="omp-page-host"><SourceMark image={page.favicon} letter={sourceLetter(page.url)} />
         <span>{site}{host}</span></small>
       {page.description && <span className="omp-page-why">{page.description}</span>}
@@ -37,7 +37,7 @@ export function PageCard({ row }: { row: OmpActivity }) {
   if (page.blocked) return <li className="omp-activity-item omp-page-item" data-state={row.state} data-blocked>
     <div className="omp-page omp-page-stopped">
       <PageBody page={{ ...page, description: undefined }} />
-      <p className="omp-page-blocked">This site blocked automated reading.
+      <p className="omp-page-blocked">{page.blockedReason ? `This site blocked automated reading (${page.blockedReason}).` : "This site blocked automated reading."}
         {context?.browse && <button type="button" className="omp-page-open" onClick={() => context.browse?.(page.url)}>
           <BrowserIcon size={13} aria-hidden="true" />Open in browser</button>}
       </p>

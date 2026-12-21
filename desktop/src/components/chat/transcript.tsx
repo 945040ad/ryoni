@@ -279,7 +279,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const cards = row.name === "web_search" ? listingSources(row.sources) : [];
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
-  const expanded = !!(count || row.children?.length || (row.summary && row.summary.length > 72));
+  const expanded = !!(count || row.error || row.children?.length || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
   const line = <>
     <Icon size={13} className="omp-activity-icon" />

@@ -1,5 +1,8 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PageCard } from "./src/components/chat/page-card";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
 import { opensPanel } from "./src/lib/visual-open";
 import { stays } from "./src/lib/turn-fold";
@@ -15,6 +18,15 @@ test("a finished read keeps its page card on screen", () => {
   assert.equal(stays({ id: "bare", name: "web_read", kind: "tool", state: "complete" }), false, "a read with no card folds away");
   assert.equal(stays({ id: "broke", name: "web_read", kind: "tool", state: "error" }), true, "a failed read still shows");
   assert.equal(stays(read("blocked", { blocked: true })), true, "a blocked page keeps its card so the owner can open it");
+});
+
+test("a blocked card reports the refusal and shows its host once, without read time", () => {
+  const row = read("blocked", { title: "93.184.216.34", blocked: true, blockedReason: "HTTP 429", readAt: new Date().toISOString() });
+  const html = renderToStaticMarkup(createElement(PageCard, { row }));
+  assert.match(html, />Blocked</u, "the card names the blocked state");
+  assert.match(html, /HTTP 429/u, "the card gives the reason");
+  assert.equal(html.match(/93\.184\.216\.34/gu)?.length, 1, "the host is shown once");
+  assert.doesNotMatch(html, /Just read/u, "a refusal is not a completed read");
 });
 
 test("the reads of one turn sit together, open unless picks take the space", () => {

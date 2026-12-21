@@ -58,6 +58,7 @@ export interface OmpPage {
   readAt?: string;
   /** The site refused automated reading, so the card offers to open it in the browser. */
   blocked?: boolean;
+  blockedReason?: string;
 }
 
 export interface ProwlReference {
