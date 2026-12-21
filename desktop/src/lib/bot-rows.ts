@@ -58,12 +58,13 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
   const run: RunKind = isRoutine(ws, job) ? "routine" : "chat";
   const lead = run === "routine" ? "Routine: " : "";
   const needsYou = !!approval || !!asking;
-  const line = approval
-    ? `Needs you: ${approval.action === "remember" ? "a note to review" : approval.target && approval.target !== bot.name ? approval.target : job ? taskLine(ws, job, undefined, approvals) : "an answer"}`
+  const line = needsYou
+    ? `Needs you: ${approval?.action === "remember" ? "a note to review"
+      : approval?.target && approval.target !== bot.name ? approval.target : job?.title || "an answer"}`
     : job ? lead + (taskLine(ws, job, undefined, approvals) || job.title)
       : bot.paused ? "Paused, it takes no work until you resume it"
         : draft ? `Draft: ${snippet(draft) || "code"}`
-        : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
+          : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
           : next ? `Next: ${next.title}`
             : bot.id === controllerBotId ? "Hands out the work and checks it"
               : bot.jobTitle && bot.jobTitle !== bot.name ? bot.jobTitle : bot.purpose || "New bot";

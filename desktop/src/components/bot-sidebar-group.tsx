@@ -64,7 +64,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
       </div>
     </header>
     <div className="bot-sidebar-rows">
-      {sections.bots.map(({ bot, chats, current, line, ago, needsYou, task }) => {
+      {sections.bots.map(({ bot, chats, current, line, ago, needsYou, run, task }) => {
         const active = thread?.botId === bot.id;
         const all = expanded.includes(bot.id);
         const reference: ComposerMentionOption = { kind: "bot", id: bot.id, label: bot.name, detail: bot.purpose };
@@ -72,12 +72,12 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
         return <div className="bot-sidebar-item" key={bot.id}>
           <div className="bot-sidebar-card" data-active={active || undefined} data-manager={bot.id === controllerBotId || undefined}>
             <AddToChat item={reference}><button type="button" className="bot-sidebar-open" aria-label={`Open ${bot.name}`}
-              title={`${bot.name} · ${runWords(bot, "chat")}`}
+              title={`${bot.name} · ${runWords(bot, run)}`}
               onPointerDown={event => startContextDrag(event, reference)} onClick={() => current ? openThread(current.id) : openBot(bot)}>
               <BotPortrait character={characterOf(bot)} working={!!task?.running} />
               <span className="bot-sidebar-copy">
                 <span><strong>{bot.name}</strong>{needsYou && <i className="bot-sidebar-amber" aria-label="Needs you" />}</span>
-                <small><span>{line}</span>{ago && <time>{ago}</time>}</small>
+                <small title={line}><span>{line}</span>{ago && <time>{ago}</time>}</small>
               </span>
             </button></AddToChat>
             <span className="bot-sidebar-actions">
