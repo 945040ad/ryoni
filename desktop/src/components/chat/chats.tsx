@@ -176,6 +176,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const scroll = useRef<HTMLDivElement>(null);
   const readingThread = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
+  // Scrolled-away text leaves through a fade at the top edge instead of being cut by the row above.
+  const [belowTop, setBelowTop] = useState(false);
   const [changingAccess, setChangingAccess] = useState(false);
   const input = useRef<ComposerInputHandle>(null);
   const composerForm = useRef<HTMLFormElement>(null);
@@ -502,6 +504,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     follow.current = true;
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
     setAtBottom(true);
+    setBelowTop(false);
   }, []);
   const focusedPrompt = linkedPrompt?.chatId === selected ? linkedPrompt.id : undefined;
   const historyRows = promptHistory?.chatId === selected ? promptHistory.rows : undefined;
@@ -1337,13 +1340,14 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             </div>}
           </header>
           {companionCard}
-          <div className="omp-transcript-viewport">
+          <div className="omp-transcript-viewport" data-fade={[belowTop && "top", !atBottom && "bottom"].filter(Boolean).join(" ") || undefined}>
           <div className="conversation-scroll" ref={scroll} aria-label="Conversation" onScroll={event => {
             const node = event.currentTarget;
             // A shown page can grow before the last jump's scroll event arrives. Only scrolling up stops following.
             follow.current = follow.current && node.scrollTop >= lastTop.current || node.scrollHeight - node.scrollTop - node.clientHeight < 44;
             lastTop.current = node.scrollTop;
             setAtBottom(follow.current);
+            setBelowTop(node.scrollTop > 1);
           }}>
             <div className="reading-thread" ref={readingThread}>
               {showAssignment ? assignments : goalPrompt && !historyRows && !messages.some(message => message.role === "user") &&

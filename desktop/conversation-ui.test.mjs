@@ -435,6 +435,12 @@ async function check(capture) {
     await picture("wrapped");
     await find(".omp-jump-latest");
     assert.notEqual(await read(() => getComputedStyle(document.querySelector(".omp-jump-latest")).backgroundColor), "rgba(0, 0, 0, 0)");
+    // Text that scrolled past the top edge fades out instead of being sliced by the row above it,
+    // and the jump pill always gets its own faded band rather than resting on a line.
+    assert.match(await read(() => getComputedStyle(document.querySelector(".conversation-scroll")).maskImage), /linear-gradient/,
+      "scrolled text fades at the transcript edge");
+    assert.match(await read(() => document.querySelector(".omp-transcript-viewport").dataset.fade), /bottom/, "the jump pill has a faded band");
+    await picture("edge-fade");
     await click(block + ' [aria-label="Expand code"]');
     await find(".omp-code-block[data-expanded][data-wrap]");
     await picture("code-viewer");
@@ -1039,6 +1045,13 @@ async function check(capture) {
     assert.ok(offer.px <= 34, `the offer stays one line, it measures ${offer.px}px`);
     assert.equal(offer.folded, false, "what a chat may look at waits behind the disclosure");
     assert.equal(offer.reachable, true, "the disclosure takes keyboard focus");
+    // Nothing has passed the top edge at the start of a transcript, so the edge does not fade there.
+    await read(() => { document.querySelector(".conversation-scroll").scrollTo(0, 0); });
+    await until(() => !document.querySelector(".omp-transcript-viewport")?.dataset.fade?.includes("top"));
+    assert.equal(await read(() => getComputedStyle(document.querySelector(".conversation-scroll")).maskImage.includes("16px")), false,
+      "the first message is not faded at rest");
+    await read(() => { const pane = document.querySelector(".conversation-scroll"); pane.scrollTo(0, 160); });
+    await until(() => document.querySelector(".omp-transcript-viewport")?.dataset.fade?.includes("top"));
     await read(() => document.querySelector('[aria-label="Connect chats to Ryoku"] details summary').click());
     await until(() => document.querySelector('[aria-label="Connect chats to Ryoku"]').innerText.includes("Full access"));
     await picture("offer-disclosed");
@@ -1433,7 +1446,8 @@ async function check(capture) {
       [["scout", "acme/widgets", 12]]);
     await click(".chat-task .run-failure summary");
     assert.match(await read(() => document.querySelector(".chat-task").innerText), /channel/);
-    assert.match(await read(() => document.querySelector(".bot-sidebar-review").innerText), /Run failed/);
+    // 986261e took the review strip out of the bot row; the row points at the task instead.
+    assert.match(await read(() => document.querySelector(".bot-sidebar-card").innerText), /needs you[\s\S]*Check the open issues now/);
     await click('.chat-task-question .chat-task-controls button:nth-of-type(2)');
     await find('[aria-label="Answer bot"]');
     await click('[aria-label="Return to chat"]');

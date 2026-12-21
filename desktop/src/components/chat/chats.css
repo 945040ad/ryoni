@@ -106,7 +106,13 @@
 .omp-clear { display: grid; justify-items: end; gap: 12px; font-size: 13px; }
 .omp-clear p { justify-self: start; color: var(--muted); }
 .omp-transcript-viewport { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.omp-jump-latest { position: absolute; inset-block-end: 10px; inset-inline-start: 50%; translate: -50%; background: var(--surface); }
+/* Text that has scrolled past an edge fades out instead of being sliced by the offer row above or
+   floating under the jump pill. Neither edge fades at rest, so a short chat reads with no mask. */
+.omp-transcript-viewport[data-fade~="top"] .conversation-scroll { mask-image: linear-gradient(to bottom, transparent, #000 16px); }
+.omp-transcript-viewport[data-fade~="bottom"] .conversation-scroll { mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent); }
+.omp-transcript-viewport[data-fade~="top"][data-fade~="bottom"] .conversation-scroll { mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 34px), transparent); }
+.omp-jump-latest { position: absolute; inset-block-end: 10px; inset-inline-start: 50%; translate: -50%; padding-inline: 10px; background: var(--surface); }
+.omp-transcript-viewport .reading-thread { padding-block-end: 46px; }
 .omp-conversation .empty-chat { padding-block: 16px; }
 .omp-popup-search:focus-within { border-bottom-color: var(--focus); }
 .omp-result-chevron { margin-inline-start: auto; color: var(--muted); transition: rotate 100ms; }
