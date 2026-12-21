@@ -135,7 +135,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         // A shot has to wait for the desktop look, which the native status reader reports after its first poll.
         await wait(shot ? 1600 : 400);
         const card = '[aria-label="Connect chats to Ryoku"]';
-        const inspect = () => document.querySelector(card)?.textContent;
+        const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"]')?.textContent;
         const before = await read(inspect);
         const seen = await read(() => document.documentElement.dataset.ryokuLook ?? null);
         if (shot && ${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/" + shot + ".png", (await web.capturePage()).toPNG());
@@ -151,19 +151,21 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       }
       // The offer is one slim line, and the explanation is a disclosure a keyboard can open.
       await win.loadFile(__dirname + "/index.html", { search: "light,host,1" });
-      await wait(400);
+      const seen = async fn => { for (let i = 0; i < 40; i++) { if (await read(fn)) return true; await wait(100); } return false; };
+      results.offerShown = await seen(() => !!document.querySelector('[aria-label="Connect chats to Ryoku"]'));
       results.offer = await read(() => {
         const card = document.querySelector('[aria-label="Connect chats to Ryoku"]');
+        if (!card) return { missing: document.body.innerText.slice(0, 200) };
         const summary = card.querySelector("details summary");
-        summary.focus();
+        summary?.focus();
         return { line: card.querySelector(".companion-offer-line")?.textContent, px: Math.round(card.getBoundingClientRect().height),
           folded: card.innerText.includes("Full access"), focused: document.activeElement === summary };
       });
-      await read(() => document.querySelector('[aria-label="Connect chats to Ryoku"] details summary').click());
+      await read(() => document.querySelector('[aria-label="Connect chats to Ryoku"] details summary')?.click());
       await wait(120);
       results.offerOpened = await read(() => {
         const card = document.querySelector('[aria-label="Connect chats to Ryoku"]');
-        return { open: card.querySelector("details").open, shown: card.innerText.includes("Full access") };
+        return { open: !!card?.querySelector("details")?.open, shown: card?.innerText.includes("Full access") };
       });
       console.log(JSON.stringify(results));
       app.exit();
@@ -228,6 +230,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.settings.after, undefined, "a Settings choice hides the companion card");
   assert.deepEqual(results.settings.saved, [1, 1, { native: true, machines: true, agentDesktop: false }]);
   // One line above the chat, and the whole consent is one key away.
+  assert.equal(results.offerShown, true, "the offer renders for a Ryoku desktop");
   assert.equal(results.offer.line, "Turn on desktop control and Ryoport.", "the offer names what it turns on");
   assert.ok(results.offer.px <= 34, `the offer stays one line, it measures ${results.offer.px}px`);
   assert.equal(results.offer.folded, false, "the explanation is folded away until the reader asks");
