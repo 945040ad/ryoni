@@ -786,7 +786,8 @@ export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; 
   const config = readPool(), out: { id: PoolModelId; name: string; context: number }[] = [];
   for (const [id, item] of Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]) {
     const routes = [...await routesFor(item.tiers, config), ...directRoutes(item.tiers, config)];
-    if (id === "auto" && !(routes.some(route => route.provider.tier === "free") && routes.some(route => route.provider.tier === "paid"))) continue;
+    // Auto is the choice Settings saves and the one the welcome page promises, so it stays offered with
+    // free providers only: it answers free today and takes a paid key up the moment one is turned on.
     if (!routes.length) continue;
     const contexts = routes.map(route => availableModels(route.provider, config.members[route.provider.id]).find(model => model.id === route.model)?.context ?? 32_768);
     // the median window: a longer chat simply moves to the providers that can hold it

@@ -975,6 +975,15 @@ test("new Ryoni chats prefer Auto over Free without overriding explicit picks", 
   assert.equal((await firstModel("ryoni"))?.id, "auto");
   const entry = await newHarnessEntry(root, undefined, "ryoni", { provider: free.provider, id: free.id });
   assert.equal(chatHarness(entry.id)?.model?.id, "free");
+
+  // Free providers and nothing else: the draft still gets the saved default, not the first row it happens to have.
+  changeProvider({ op: "harness-disconnect", id: "ryoni", provider });
+  await writeFile(path, JSON.stringify({ members: { kilo: { on: true, models: ["fixture"] } } }));
+  await harnessRequest({ op: "harnesses", refresh: true });
+  const onlyFree = harnessModels("ryoni");
+  assert.equal(onlyFree.find(row => row.default)?.id, "auto", "Auto stays the default with no paid key");
+  assert.ok(!onlyFree.some(row => row.id === "paid"), "Ryoni Paid waits for a paid provider");
+  assert.equal((await firstModel("ryoni"))?.id, "auto");
 });
 
 test("the desktop line names the focused display, its workspace and the apps in front", async () => {
