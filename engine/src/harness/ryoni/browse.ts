@@ -353,6 +353,8 @@ export function webBrowseTool(options: {
             return step("wait", waited, selector);
           }
           case "screenshot": {
+            // A frame of a step is the chat's own evidence, like a desktop screenshot, so the transcript
+            // caches it with the chat's images. The listing cache is for page art and is trimmed.
             const reply = await browser.call("browser_screenshot", {}, stop);
             return step("screenshot", { ...reply, text: reply.text || `Screenshot of ${await here(stop)}` });
           }

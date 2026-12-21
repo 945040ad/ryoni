@@ -87,15 +87,17 @@ test("a pick keeps its price, rating, badge and the picture its page gave", asyn
   assert.equal(shown(result).title, "Mechanical keyboards under $100");
   assert.equal(body(result), reply(2, "Mechanical keyboards under $100"));
   const [first, second] = shown(result).picks;
-  const { image, priceSource, ...facts } = first;
+  const { image, priceSource, readAt, ...facts } = first;
   assert.deepEqual(facts, { name: "Keychron C2 Pro", url: "https://93.184.216.34/board",
     why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", rating: 4.4, badge: "Best value" });
   assert.equal(priceSource, "93.184.216.34");
+  assert.match(String(readAt), /^\d{4}-\d{2}-\d{2}T/u, "and says when the page was read");
   assert.match(image!.id, /^[a-f0-9]{64}$/u);
   assert.equal(image!.mimeType, "image/png");
   assert.equal(image!.name, "Pick image for 93.184.216.34");
   assert.deepEqual({ ...second, image: undefined }, { name: "Royal Kludge RK84", url: "https://93.184.216.35/board",
-    why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", priceSource: "93.184.216.35", image: undefined },
+    why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", priceSource: "93.184.216.35",
+    readAt: second.readAt, image: undefined },
     "a price of zero, a four letter currency and a rating above five are dropped, and the page’s own price fills the gap");
 });
 
@@ -306,6 +308,8 @@ test("the transcript keeps what a pick card needs, up to eight picks", () => {
     name: `Board ${index}`, url: index === 1 ? "http://127.0.0.1/b" : `https://93.184.216.34/b${index}`,
     why: `Reason ${index}`, price: 10 + index, currency: "usd", rating: index === 2 ? 7 : 4.65, badge: "Best value",
     image: index === 0 ? { id: "a".repeat(64), mimeType: "image/png", name: "Pick image" } : { id: "not-a-ref", mimeType: "image/svg+xml", name: "bad" },
+    ...(index === 0 ? { priceSource: "93.184.216.34", readAt: "2026-12-20T09:00:00.000Z" } : {}),
+    ...(index === 1 ? { priceSource: "model", readAt: "yesterday" } : {}),
   }));
   applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_picks|fc_picks", toolName: "show_picks",
     result: { content: [], details: { title: "Mechanical keyboards under $100", picks: many } } });
@@ -315,7 +319,9 @@ test("the transcript keeps what a pick card needs, up to eight picks", () => {
   assert.equal(activity.picks!.length, 8, "the cap holds");
   const first: OmpPick = activity.picks![0];
   assert.deepEqual(first, { name: "Board 0", why: "Reason 0", url: "https://93.184.216.34/b0", price: 10, currency: "USD",
-    rating: 4.7, badge: "Best value", image: { id: "a".repeat(64), mimeType: "image/png", name: "Pick image" } });
+    rating: 4.7, badge: "Best value", image: { id: "a".repeat(64), mimeType: "image/png", name: "Pick image" },
+    priceSource: "93.184.216.34", readAt: "2026-12-20T09:00:00.000Z" }, "the card keeps where and when its price came from");
+  assert.equal(activity.picks![1].readAt, undefined, "a time that is not a time is dropped, as on a page card");
   assert.equal(activity.picks![1].url, undefined, "a loopback page is not one the chat may open, but its card stays");
   assert.equal(activity.picks![1].image, undefined, "a reference that is not a cached chat image is dropped");
   assert.equal(activity.picks![3].image, undefined, "every pick had the same unusable reference");

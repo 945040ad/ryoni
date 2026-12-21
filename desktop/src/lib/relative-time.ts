@@ -12,3 +12,11 @@ export function clock(milliseconds: number) {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
   return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m`;
 }
+
+/** When the engine read a page. A price and a fact go stale, so a card says how old it is. */
+export function readWhen(at?: string) {
+  const when = at ? Date.parse(at) : NaN;
+  if (!Number.isFinite(when)) return "";
+  const since = ago(when);
+  return since === "Now" ? "Just read" : `Read ${since} ago`;
+}

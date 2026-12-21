@@ -52,6 +52,16 @@ function priceOrigin(value: unknown) {
   return text === "model" || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9-]{1,63})+$/u.test(text) ? text : undefined;
 }
 
+/** A time a card can print, and a currency a card can format. Picks, pages and listings all read them. */
+function readWhen(value: unknown) {
+  return typeof value === "string" && Date.parse(value) ? new Date(value).toISOString() : undefined;
+}
+
+function currency(value: unknown) {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/u.test(code) ? code : undefined;
+}
+
 /** What a result listing needs to read as one: the words, the price and a locally cached image. */
 function sources(response: Record<string, unknown>) {
   const unique = new Map<string, OmpSource>();
@@ -63,15 +73,15 @@ function sources(response: Record<string, unknown>) {
     const site = summary(row.site ?? row.siteName, 60);
     const image = imageRef(row.image ?? row.thumbnail), favicon = imageRef(row.favicon ?? row.icon);
     const cost = price(row.price), score = rating(row.rating);
-    const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+    const money = currency(row.currency);
     // Both come from a tool result: keep a time the engine can read and a page it would link to.
-    const seen = typeof row.readAt === "string" && Date.parse(row.readAt) ? new Date(row.readAt).toISOString() : undefined;
+    const seen = readWhen(row.readAt);
     const costFrom = ompSourceUrl(row.priceUrl);
     if (snippet) source.snippet = snippet;
     if (site) source.site = site;
     if (image) source.image = image;
     if (favicon) source.favicon = favicon;
-    if (cost !== undefined) { source.price = cost; if (currency) source.currency = currency; }
+    if (cost !== undefined) { source.price = cost; if (money) source.currency = money; }
     if (cost !== undefined && costFrom) source.priceUrl = costFrom;
     if (seen) source.readAt = seen;
     if (score !== undefined) source.rating = score;
@@ -88,13 +98,15 @@ function picks(value: unknown) {
     if (!name || !why) continue;
     const url = ompSourceUrl(row.url), image = imageRef(row.image, "Pick image"), icon = imageRef(row.favicon, "Site icon");
     const cost = price(row.price), score = rating(row.rating), badge = summary(row.badge, 28), from = priceOrigin(row.priceSource);
-    const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+    const money = currency(row.currency), seen = readWhen(row.readAt);
     const pick: OmpPick = { name, why };
     if (url) pick.url = url;
     if (image) pick.image = image;
     if (icon) pick.favicon = icon;
     if (badge) pick.badge = badge;
-    if (cost !== undefined) { pick.price = cost; if (currency) pick.currency = currency; if (from) pick.priceSource = from; }
+    if (cost !== undefined) { pick.price = cost; if (money) pick.currency = money; if (from) pick.priceSource = from; }
+    // The same provenance a page card carries: when the engine read the price it shows.
+    if (seen) pick.readAt = seen;
     // The card reads “4.6 of 5”, so a score above that scale is not one.
     if (score !== undefined && score <= 5) pick.rating = score;
     found.push(pick);
@@ -106,19 +118,19 @@ function picks(value: unknown) {
 function pageRead(value: unknown): OmpPage | undefined {
   const row = record(value), url = ompSourceUrl(row.url), title = summary(row.title, 160);
   if (!url || !title) return undefined;
-  const readAt = typeof row.readAt === "string" && Date.parse(row.readAt) ? new Date(row.readAt).toISOString() : undefined;
+  const readAt = readWhen(row.readAt);
   // A blocked page keeps its address only, so no challenge text reaches the card.
   if (row.blocked === true) return { url, title, blocked: true, ...(readAt && { readAt }) };
   const page: OmpPage = { url, title };
   const site = summary(row.site, 60), description = summary(row.description, 220);
   const image = imageRef(row.image, "Page image"), favicon = imageRef(row.favicon, "Site icon");
   const cost = price(row.price);
-  const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+  const money = currency(row.currency);
   if (site) page.site = site;
   if (description) page.description = description;
   if (image) page.image = image;
   if (favicon) page.favicon = favicon;
-  if (cost !== undefined) { page.price = cost; if (currency) page.currency = currency; }
+  if (cost !== undefined) { page.price = cost; if (money) page.currency = money; }
   if (readAt) page.readAt = readAt;
   return page;
 }

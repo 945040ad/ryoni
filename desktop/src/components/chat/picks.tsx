@@ -1,6 +1,7 @@
 import { GlobeHemisphereWestIcon as Globe2, StarIcon as Star } from "@phosphor-icons/react";
+import { readWhen } from "../../lib/relative-time";
 import { SourceLink } from "./message-link";
-import { hostOf, money, useLocalImage, useLocalPicture } from "./transcript";
+import { hostOf, money, sourceLetter, SourceMark, useLocalPicture } from "./transcript";
 import type { OmpActivity, OmpPick } from "../../chat/transcript-api";
 import "./picks.css";
 
@@ -13,26 +14,26 @@ function PickCard({ pick }: { pick: OmpPick }) {
   const shot = useLocalPicture(pick.image);
   // The shape comes from the reference the engine sent, so a pick with a picture is a well from the first paint.
   const well = !!pick.image && !shot.failed;
-  const mark = useLocalImage(well ? undefined : pick.favicon);
   const cost = money(pick);
   const remembered = cost !== undefined && pick.priceSource === "model";
   const host = pick.url ? hostOf(pick.url) : "";
   const badge = pick.badge && <b className="omp-pick-badge">{pick.badge}</b>;
+  const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
+  const since = readWhen(pick.readAt);
+  const listed = [checked, since].filter(Boolean).join(" · ");
   const body = <>
     {well
       ? <span className="omp-pick-shot">{shot.source ? <img src={shot.source} alt="" decoding="async" />
         : <Globe2 size={20} aria-hidden="true" />}{badge}</span>
       : (host || badge) && <span className="omp-pick-top">
-        {!!host && (mark ? <img className="omp-pick-mark" src={mark} alt="" decoding="async" />
-          : <Globe2 className="omp-pick-mark" size={13} aria-hidden="true" />)}
+        {!!host && <SourceMark image={pick.favicon} letter={sourceLetter(host)} />}
         {!!host && <small>{host}</small>}
         {badge}
       </span>}
     <span className="omp-pick-text">
       <span className="omp-pick-name">{pick.name}</span>
       {(cost || pick.rating !== undefined) && <span className="omp-pick-facts">
-        {cost && <strong className={remembered ? "omp-pick-guess" : undefined}
-          title={remembered || !pick.priceSource ? undefined : `Listed on ${pick.priceSource}`}
+        {cost && <strong className={remembered ? "omp-pick-guess" : undefined} title={listed || undefined}
         >{remembered ? `about ${cost}` : cost}</strong>}
         {remembered && <span className="omp-pick-note">not checked</span>}
         {pick.rating !== undefined && <span className="omp-pick-rating"><Star size={11} aria-hidden="true" />{pick.rating.toFixed(1)}</span>}

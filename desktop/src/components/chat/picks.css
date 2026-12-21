@@ -38,7 +38,8 @@
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   color: var(--subtle); font-size: 10.5px;
 }
-.omp-pick-mark { flex: none; inline-size: 13px; block-size: 13px; object-fit: contain; }
+/* The site's own mark, the same tile a source row and a page card use. */
+.omp-pick-top .omp-source-mark { inline-size: 13px; block-size: 13px; font-size: 9px; }
 .omp-pick-badge {
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 6px;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper);

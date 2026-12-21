@@ -19,6 +19,8 @@ export interface ListedPick {
   price?: number;
   /** Where the price came from: "model" for one nobody checked, otherwise the page's host. */
   priceSource?: string;
+  /** When that page was read, ISO 8601. A price goes stale, so the card says how old it is. */
+  readAt?: string;
   currency?: string;
   rating?: number;
   badge?: string;
@@ -54,6 +56,7 @@ function takePrice(pick: ListedPick, facts: PageFact) {
   if (facts.price === undefined) return;
   pick.price = facts.price;
   pick.priceSource = facts.host;
+  if (facts.readAt) pick.readAt = facts.readAt;
   const currency = currencyCode(facts.currency);
   if (currency) pick.currency = currency; else delete pick.currency;
 }

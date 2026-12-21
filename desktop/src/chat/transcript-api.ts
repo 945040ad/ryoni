@@ -32,6 +32,8 @@ export interface OmpPick {
   price?: number;
   /** How the price on the card is known: "model" when only the model gave one, else the page's host. */
   priceSource?: string;
+  /** When the engine read that price, ISO 8601. The same provenance a page card carries. */
+  readAt?: string;
   currency?: string;
   rating?: number;
   badge?: string;

@@ -1,25 +1,18 @@
 import { BrowserIcon, CaretRightIcon as ChevronRight, GlobeHemisphereWestIcon as Globe2 } from "@phosphor-icons/react";
 import { useContext } from "react";
 import { pageLabel } from "../../lib/page-cards";
-import { ago } from "../../lib/relative-time";
+import { readWhen } from "../../lib/relative-time";
 import { ompSourceUrl, type OmpActivity, type OmpPage } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { SourceLink } from "./message-link";
 import { hostOf, money, sourceLetter, SourceMark, useLocalImage } from "./transcript";
 import "./page-card.css";
 
-/** When the engine read it. A price and a fact go stale, so the card says how old it is. */
-function readWhen(page: OmpPage) {
-  const at = page.readAt ? Date.parse(page.readAt) : NaN;
-  if (!Number.isFinite(at)) return "";
-  const when = ago(at);
-  return when === "Now" ? "Just read" : `Read ${when} ago`;
-}
-
+/** One page an agent read, shown in the chat as a card. The picture comes from the engine cache, never from the host. */
 function PageBody({ page }: { page: OmpPage }) {
   const picture = useLocalImage(page.image);
   const host = hostOf(page.url), site = page.site && page.site !== host ? `${page.site} · ` : "";
-  const cost = money(page), when = readWhen(page);
+  const cost = money(page), when = readWhen(page.readAt);
   return <>
     {picture && <span className="omp-page-shot"><img src={picture} alt="" decoding="async" /></span>}
     <span className="omp-page-text">

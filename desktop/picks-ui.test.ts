@@ -22,11 +22,11 @@ test("a pick with a picture is a well from the first paint", () => {
   assert.doesNotMatch(well, /omp-pick-compact/u);
   assert.match(well, /class="omp-pick-shot"/u, "the well is drawn while the cached picture is still loading");
   assert.match(well, /aria-hidden="true"/u, "and holds a placeholder until it arrives");
-  assert.doesNotMatch(well, /omp-pick-mark/u, "so a card with a picture never loads the site icon");
-  assert.match(well, /Listed on 93\.184\.216\.34/u, "a page price names its host");
+  assert.doesNotMatch(well, /omp-source-mark/u, "so a card with a picture never loads the site icon");
+  assert.match(well, /title="Listed on 93\.184\.216\.34/u, "a page price names its host");
   assert.match(short, /omp-pick-compact/u, "a pick with no picture is the short row");
   assert.match(short, /class="omp-pick-top"/u);
-  assert.match(short, /class="omp-pick-mark"/u, "and only that row loads the favicon");
+  assert.match(short, /class="omp-source-mark"/u, "and only that row shows the site mark");
   assert.match(short, /about 39\.00/u, "and it says so");
   assert.match(short, /not checked/u);
 });
