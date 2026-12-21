@@ -22,6 +22,11 @@ test("an engine home nested under the owner's state folder is refused too", () =
     /owner's Ryoni state/u);
 });
 
+test("an isolated XDG state root does not permit writing to the owner's default state", () => {
+  assert.match(testHomeProblem({ HOME: owner, XDG_STATE_HOME: join(owner, "isolated"), NODE_TEST_CONTEXT: "child" },
+    "x.test.mjs", real) ?? "", /owner's Ryoni state/u);
+});
+
 test("a temporary engine home is accepted", () => {
   const home = join(owner, "tmp-home");
   assert.equal(testHomeProblem({ HOME: owner, RYONI_ENGINE_HOME: home, NODE_TEST_CONTEXT: "1" }, "x.test.mjs", home), undefined);

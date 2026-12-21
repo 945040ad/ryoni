@@ -17,8 +17,10 @@ export function runUnderTest(env: NodeJS.ProcessEnv = process.env, entry = proce
 export function testHomeProblem(env: NodeJS.ProcessEnv = process.env, entry = process.argv[1] ?? "",
   home = env.RYONI_ENGINE_HOME || ownerEngineHome(env)) {
   if (!runUnderTest(env, entry)) return undefined;
-  const real = resolve(ownerEngineHome(env)), target = resolve(home);
-  if (target !== real && !target.startsWith(real + sep)) return undefined;
+  const target = resolve(home);
+  const roots = [ownerEngineHome(env), ownerEngineHome({ ...env, XDG_STATE_HOME: undefined })];
+  const real = roots.map(root => resolve(root)).find(root => target === root || target.startsWith(root + sep));
+  if (!real) return undefined;
   return `Tests must not run against the owner's Ryoni state folder (${real}). `
     + "Set RYONI_ENGINE_HOME and XDG_STATE_HOME to a temporary folder.";
 }
