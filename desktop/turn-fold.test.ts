@@ -45,6 +45,16 @@ test("text written before the last tool call is a step too", () => {
   assert.deepEqual(shape(foldTurns(rows)), ["ask", [2_000, "steps"], "done"]);
 });
 
+test("a prose reply that the build nudge turned into work stays under the work", () => {
+  // Ryoni merges the steps taken after a nudge into the reply that only described a plan, so the
+  // plan reads as one of the steps and the real answer is the only line left outside.
+  const rows = [row("ask", "user", 1_000),
+    row("Here is the script", "bot", 3_000, { activity: [tool("write", "complete", "write")],
+      sequence: [{ kind: "text", text: "Here is the script" }, { kind: "activity", id: "write" }] }),
+    row("wrote it", "bot", 9_000, { endedAt: 10_000 })];
+  assert.deepEqual(shape(foldTurns(rows)), ["ask", [9_000, "Here is the script"], "wrote it"]);
+});
+
 test("a plain answer, a turn without an answer and several turns stay readable", () => {
   const plain = [row("hi", "user", 1_000), row("hello", "bot", 2_000)];
   assert.deepEqual(foldTurns(plain), plain);

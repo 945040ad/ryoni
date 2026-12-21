@@ -1,6 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ChatImageBlock } from "../../chat-images";
 import { studioChatReadTools } from "../../card-studio-tools";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { ryokuAgentContext, ryokuAgentSummary } from "../../ryoku-agent";
@@ -13,7 +15,8 @@ import { sessionEvents } from "../pi/events";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
-import { codingRules, imageResearch, instructions, loadTool, skillTool } from "./prompt";
+import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool } from "./prompt";
+import { poolAvoid } from "./pool";
 import { createSubagents } from "./subagents";
 import { showPicksTool } from "./picks";
 import { webImagesTool } from "./images";
@@ -52,6 +55,14 @@ function interactiveTools(events: HarnessEvents): ToolDefinition[] {
     },
   }];
 }
+
+const textOf = (message: AssistantMessage) => message.content.filter(part => part.type === "text").map(part => part.text).join("\n");
+/** Steps and pasted code, and no file written: what a weak route returns for a build ask. */
+const proseOnly = (replies: AssistantMessage[]) => {
+  const last = replies.at(-1);
+  return !!last && last.stopReason === "stop" && !replies.some(row => row.content.some(part => part.type === "toolCall"))
+    && /```|^\s*[├└]──/m.test(textOf(last));
+};
 
 async function start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun> {
   const { cwd, tools: { owner } } = options;
@@ -194,25 +205,42 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
 
   if (!options.ephemeral) events.native(sessionManager.getSessionId(), sessionManager.getSessionFile());
   events.commands(skills.skills.map(skill => ({ name: "skill:" + skill.name, description: skill.description, source: "skill" })));
-  const observe = sessionEvents(events, "Ryoni");
+  // pi settles a turn before the build nudge's run has started, and the chat closes the turn on that
+  // event. Hold it until this send() is over, or the files the nudge writes never reach the chat.
+  let settled: Promise<void> = Promise.resolve();
+  const observe = sessionEvents({ ...events, end: result => { void settled.then(() => events.end(result)); } }, "Ryoni");
   const unsubscribe = session.subscribe(event => {
     if (event.type === "message_end" || event.type.startsWith("tool_execution_") || event.type === "auto_retry_start")
       observe(record(parseMasked(JSON.stringify(event))));
     else observe(event);
   });
   const stale = () => revision !== providerRevision() || harnessOff("ryoni");
+  async function turn(message: string, images: ChatImageBlock[], ownerText: string) {
+    if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
+    if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
+    pages.named(ownerText);
+    if (hasPanel) {
+      panelRequested = asksForPanel(ownerText);
+      const active = session.getActiveToolNames().filter(name => name !== panelTool);
+      session.setActiveToolsByName(panelRequested ? [...active, panelTool] : active);
+    }
+    const failed = (error: unknown) => { throw new OmpError(maskSecrets(error instanceof Error ? error.message : "Ryoni could not reach the model.")); };
+    const before = session.messages.length;
+    await session.prompt(message, { images }).catch(failed);
+    // A weak free route plans the files in its reasoning and still answers with steps. Ask it once,
+    // on the owner's own words only, and send the next tool turn elsewhere with a call required.
+    if (!full || options.persona || options.ephemeral || !asksToBuild(ownerText)) return;
+    const replies = session.messages.slice(before).filter(row => row.role === "assistant") as AssistantMessage[];
+    if (!proseOnly(replies)) return;
+    if (model.provider === "pool") poolAvoid(session.sessionId, replies.at(-1)?.responseModel ?? "", true);
+    await session.sendCustomMessage({ customType: "ryoni-build", content: buildNudge, display: false }, { triggerTurn: true }).catch(failed);
+  }
   return {
     stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
-    async send(message, images, ownerText = "") {
-      if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
-      if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
-      pages.named(ownerText);
-      if (hasPanel) {
-        panelRequested = asksForPanel(ownerText);
-        const active = session.getActiveToolNames().filter(name => name !== panelTool);
-        session.setActiveToolsByName(panelRequested ? [...active, panelTool] : active);
-      }
-      await session.prompt(message, { images }).catch(error => { throw new OmpError(maskSecrets(error instanceof Error ? error.message : "Ryoni could not reach the model.")); });
+    send(message, images, ownerText = "") {
+      const run = turn(message, images, ownerText);
+      settled = run.then(() => undefined, () => undefined);
+      return run;
     },
     async steer(message) {
       if (!session.isStreaming) throw new OmpError("Queue this message for the next turn.");

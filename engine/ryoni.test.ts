@@ -639,6 +639,44 @@ test("a coding chat is told to write the files and is not forced to call a tool"
   } finally { await client.close(); }
 });
 
+test("a build ask answered with prose is asked once to write the files", { timeout: 30_000 }, async t => {
+  const prose = "Here is the script.\n```js\nconsole.log('presence');\n```";
+  const wrote = { name: "write", args: { path: "presence.js", content: "console.log('presence');" } };
+  const { model, requests } = await localModel(t, [{ text: prose }, wrote, "answer", { text: prose }, { text: prose }, { text: prose }, { text: prose }]);
+  const chat = { id: "nudge", cwd: root, path: join(root, "nudge.jsonl") };
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", access: "full",
+    models: () => [model], remember() {} });
+  const open = (id: string) => openChatClient(harnessAdapter("ryoni"), { chat: { id, cwd: root, path: join(root, `${id}.jsonl`) },
+    model, instructions: "Brief.", access: "full", models: () => [model], remember() {} });
+  try {
+    assert.equal(await client.prompt("Code a Discord Rich Presence script for Hollow Knight."), "Turn complete.");
+    assert.equal(requests.length, 3, "the prose reply, the nudge run, then its answer");
+    const asked = requests[1].messages.at(-1)!;
+    assert.equal(asked.role, "user");
+    assert.match(JSON.stringify(asked.content), /You described the work instead of doing it\./);
+    assert.match(await readFile(join(root, "presence.js"), "utf8"), /console\.log/);
+    const { branch } = await readChat(chat.path);
+    // The prose reply merges into the working row, so it reads as part of the work, not as an answer.
+    assert.deepEqual(branch.map(({ message }) => message?.role), ["user", "assistant", "toolResult", "assistant"]);
+  } finally { await client.close(); }
+
+  // Prose again after the nudge must not ask a second time, and a how-to question or a build ask
+  // that only a mention block carries must not ask at all.
+  const cases = [
+    ["nudge-twice", "Code a Discord presence script for Hollow Knight.", 2],
+    ["nudge-how", "How do I write a Python script?", 1],
+    ["nudge-mention", `Make it work.\n\n<ryoni-mentions>\n{"text":"Code a Discord presence script for Hollow Knight"}\n</ryoni-mentions>`, 1],
+  ] as const;
+  for (const [id, text, turns] of cases) {
+    const other = await open(id);
+    try {
+      const sent: number = requests.length;
+      await other.prompt(text);
+      assert.equal(requests.length - sent, turns, `${id}: ${turns === 1 ? "one request" : "nudged once, never twice"}`);
+    } finally { await other.close(); }
+  }
+});
+
 test("Ryoni updates the available project tools when Prowl is toggled in an open chat", async t => {
   const { model, requests } = await localModel(t, ["answer", "answer", "answer"], 8192);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
@@ -731,7 +769,7 @@ test("small local requests leave usable output room with the real provider adapt
     try {
       await client.prompt(window === 4096 ? "Check this." : "Sample code. ".repeat(800));
       const request = requests[0];
-      const room = request.max_tokens ?? request.max_completion_tokens;
+      const room = request.max_tokens ?? request.max_completion_tokens ?? 0;
       // pi clamps the registered cap to what the window still has, so a long prompt takes some of it.
       assert.ok(room <= window / 8 && room >= 256, `${room} output tokens on a ${window} window`);
       if (window === 4096) assert.equal(room, window / 8);
