@@ -1635,6 +1635,11 @@ async function check(capture) {
     await key("e");
     await until(() => window.actions.some(action => action.op === "omp-chat-organize" && action.action === "settle"));
     assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Chat settled/);
+    assert.ok(await read(selector => {
+      const trigger = document.querySelector(selector).closest(".omp-thread-row").querySelector(".omp-thread-menu-trigger");
+      trigger.focus();
+      return trigger === document.activeElement && getComputedStyle(trigger).opacity === "1";
+    }, row), "the row menu button is reachable by keyboard");
 
     await click(".omp-thread-shelf-toggle");
     assert.ok(await read(() => !!document.querySelector('.omp-thread-row [aria-label="Old notes"]')));
