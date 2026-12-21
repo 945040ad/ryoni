@@ -20,7 +20,7 @@ const searchTimeout = 10_000;
 /** One page read and the pictures it points at. Search results and show_picks share this budget. */
 export const enrichTimeout = 3_000;
 const searchBytes = 1024 * 1024, pageBytes = 200 * 1024, thumbBytes = 400 * 1024, iconBytes = 50 * 1024;
-const mostResults = 10, enrichedResults = 6;
+const mostResults = 10, enrichedResults = 6, mostFacts = 60, mostPages = 200;
 
 export interface WebSource {
   url: string;
@@ -301,15 +301,23 @@ export const currencyCode = (value: unknown) => {
   return /^[A-Z]{3}$/u.test(code) ? code : undefined;
 };
 
-/** schema.org Product, Offer and AggregateRating, wherever they sit in the JSON-LD graph. */
+/**
+ * schema.org Product, Offer and AggregateRating, wherever they sit in the JSON-LD graph.
+ * `products` and `product` say how many things a page prices and what the first one is called, which is
+ * how a pick card tells a product page from an article that happens to mention one.
+ */
 export function productFacts(html: string) {
-  const facts: { price?: number; currency?: string; rating?: number } = {};
-  let walked = 0;
+  const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string } = {};
+  let walked = 0, priced = 0;
   for (const json of jsonLd(html)) {
     let value: unknown;
     try { value = JSON.parse(json.trim()); } catch { continue; }
     for (const node of nodes(value)) {
       if (++walked > 4000) return facts;
+      if (typed(node, /Product/iu)) {
+        priced += 1;
+        if (!facts.product && typeof node.name === "string") facts.product = plainText(node.name, 160);
+      }
       if (facts.price === undefined && typed(node, /Offer|Product/iu)) {
         const offer = record(node.price ?? node.lowPrice);
         const price = amount(node.price ?? node.lowPrice) ?? amount(offer.price ?? offer.value);
@@ -320,15 +328,17 @@ export function productFacts(html: string) {
         const rating = amount(node.ratingValue), best = amount(node.bestRating) ?? 5;
         if (rating !== undefined && rating <= best) facts.rating = Math.round(rating / best * 50) / 10;
       }
-      if (facts.price !== undefined && facts.rating !== undefined) return facts;
+      // A page with two priced products and a rating has already said all a pick card needs.
+      if (priced > 1 && facts.price !== undefined && facts.rating !== undefined) return facts;
     }
   }
+  if (priced) facts.products = Math.min(priced, 9);
   return facts;
 }
 
 /** Everything one page read can add to a result: the listing facts and where its pictures are. */
 export function pageFacts(html: string) {
-  const facts: { price?: number; currency?: string; rating?: number; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
+  const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
   const price = amount(metaContent(html, ["product:price:amount", "og:price:amount"]));
   if (price !== undefined) {
     facts.price = price;
@@ -367,28 +377,71 @@ export const listingImage = (request: PageRequest, href: string | undefined, bas
 const siteIcon = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
   downloadImage(request, assetUrl(href, base) ?? `https://${base.hostname}/favicon.ico`, iconBytes, label, signal);
 
-/** Pictures this session already fetched for a page, so show_picks does not read the same page again. */
-export type ListingImages = Map<string, ChatImageRef>;
+/** What one page read told this chat. A price without a host is a price nobody checked. */
+export interface PageFact {
+  image?: ChatImageRef;
+  favicon?: ChatImageRef;
+  price?: number;
+  currency?: string;
+  /** The host of the page a price was read off. */
+  host?: string;
+  readAt?: string;
+  /** How many products the page prices, and what the first one is called. */
+  products?: number;
+  product?: string;
+}
+
+/** Everything this chat's page reads found, by listing key. One cache for searches, picks and reads. */
+export type ReadFacts = Map<string, PageFact>;
 
 export function listingKey(value: string) {
   try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/u, ""); } catch { return value; }
 }
 
-export function rememberListing(seen: ListingImages, url: string, image: ChatImageRef) {
-  seen.set(listingKey(url), image);
-  if (seen.size > 60) seen.delete(seen.keys().next().value!);
+const originKey = (value: string) => { try { return listingKey(new URL(value).origin); } catch { return undefined; } };
+
+function keep(facts: ReadFacts, key: string, add: PageFact) {
+  const filled = Object.fromEntries(Object.entries(add).filter(([, value]) => value !== undefined)) as PageFact;
+  facts.set(key, { ...facts.get(key), ...filled });
+  if (facts.size > mostFacts) facts.delete(facts.keys().next().value!);
 }
 
-/** Site icons this session already fetched, by host. A card with no picture still has one of these. */
-export type SiteIcons = Map<string, ChatImageRef>;
-
-export function rememberIcon(icons: SiteIcons, host: string, icon: ChatImageRef) {
-  icons.set(host, icon);
-  if (icons.size > 60) icons.delete(icons.keys().next().value!);
+/** Add what a page just gave to what this chat knows about it, and about its site. */
+export function rememberRead(facts: ReadFacts, url: string, add: PageFact) {
+  keep(facts, listingKey(url), add);
+  // A site icon is the site's, so a page nobody read still gets a mark on its card.
+  const origin = add.favicon && originKey(url);
+  if (origin) keep(facts, origin, { favicon: add.favicon });
 }
 
-/** Pages a session's web_search handed to the model, by read target. show_picks fetches nothing else. */
-export type ListingKeys = Set<string>;
+/** What this chat knows about one page, with its site's icon as the only thing a bare host can give. */
+export function factsFor(facts: ReadFacts, url: string): PageFact {
+  const origin = originKey(url);
+  return { ...origin ? facts.get(origin) : undefined, ...facts.get(listingKey(url)) };
+}
+
+/**
+ * The pages a session's web_search handed the model, and the exact address it returned for each.
+ * show_picks reads nothing else. Matching drops the query and fragment, so a pick that copied a link
+ * with tracking still finds its page; fetching keeps it, because that query came from the provider.
+ */
+export class ListedPages {
+  private readonly urls = new Map<string, string>();
+
+  listed(urls: string[]) {
+    for (const url of urls) {
+      const key = pageKey(url);
+      this.urls.delete(key);
+      this.urls.set(key, url);
+    }
+    while (this.urls.size > mostPages) this.urls.delete(this.urls.keys().next().value!);
+  }
+
+  /** The address to read for a pick, or nothing when the search never named that page. */
+  readable(url: string) {
+    return this.urls.get(pageKey(url));
+  }
+}
 
 /**
  * The address a listing can be read at: the page itself, with nothing a query or a fragment can hide.
@@ -402,13 +455,7 @@ export function pageKey(value: string) {
   } catch { return value; }
 }
 
-export function rememberPages(listed: ListingKeys, urls: string[]) {
-  for (const url of urls) listed.add(pageKey(url));
-  if (listed.size > 200) for (const old of [...listed].slice(0, listed.size - 200)) listed.delete(old);
-}
-
-async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal, seen: ListingImages,
-  icons: SiteIcons) {
+async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal, seen: ReadFacts) {
   await Promise.all(found.slice(0, enrichedResults).map(async source => {
     const signal = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
     try {
@@ -420,17 +467,19 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (facts.price !== undefined) { source.price = facts.price; source.priceUrl = page.url.href; }
       if (facts.currency) source.currency = facts.currency;
       if (facts.rating !== undefined) source.rating = facts.rating;
+      // Whatever the search learned is what a pick card may use without reading the page a second time.
+      const known: PageFact = { readAt: source.readAt, host, ...(facts.products !== undefined && { products: facts.products }),
+        ...(facts.product && { product: facts.product }) };
+      if (source.price !== undefined) { known.price = source.price; if (source.currency) known.currency = source.currency; }
       await Promise.all([
         listingImage(request, facts.image, page.url, `Search result image for ${host}`, signal)
-          .then(image => { if (image) { source.image = image; rememberListing(seen, source.url, image); } }).catch(() => undefined),
+          .then(image => { if (image) { source.image = image; known.image = image; } }).catch(() => undefined),
         siteIcon(request, facts.icon, page.url, `Site icon for ${host}`, signal)
-          .then(favicon => {
-            if (!favicon) return;
-            source.favicon = favicon;
-            rememberIcon(icons, host, favicon);
-            rememberIcon(icons, new URL(source.url).hostname, favicon);
-          }).catch(() => undefined),
+          .then(favicon => { if (favicon) { source.favicon = favicon; known.favicon = favicon; } }).catch(() => undefined),
       ]);
+      rememberRead(seen, source.url, known);
+      // A listing that forwarded asks for the page it lands on as well, since that is the one it read.
+      if (listingKey(page.url.href) !== listingKey(source.url)) rememberRead(seen, page.url.href, known);
     } catch { /* A missing thumbnail or price never fails the search. */ }
   }));
 }
@@ -496,8 +545,7 @@ async function search(query: string, limit: number, signal: AbortSignal) {
 const price = (source: WebSource) => source.price === undefined ? undefined
   : `${source.price.toFixed(2)} ${source.currency ?? "(currency not listed)"}`;
 
-export function webSearchTool(request = requestPage, seen: ListingImages = new Map(), listed: ListingKeys = new Set(),
-  icons: SiteIcons = new Map()): ToolDefinition {
+export function webSearchTool(request = requestPage, seen: ReadFacts = new Map(), pages = new ListedPages()): ToolDefinition {
   return {
     name: "web_search", label: "Search the web",
     description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni lists the sources under the search step, and shows results that have a picture or a price as cards. Cite the sources you rely on instead of pasting long link lists.",
@@ -516,9 +564,9 @@ export function webSearchTool(request = requestPage, seen: ListingImages = new M
       const { provider, results } = await search(words, limit, stop);
       const response = { provider, searchQueries: [words], sources: results };
       // Whatever the model is shown here is the only thing show_picks may go on and read.
-      rememberPages(listed, results.map(source => source.url));
+      pages.listed(results.map(source => source.url));
       if (!results.length) return { content: text(`No web results for “${words}”. Try different words.`), details: { response } };
-      await enrichSources(request, results, stop, seen, icons);
+      await enrichSources(request, results, stop, seen);
       stop.throwIfAborted();
       const listing = results.map((source, index) => [
         `${index + 1}. ${source.title}`, `   ${source.url}`,

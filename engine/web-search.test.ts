@@ -96,13 +96,17 @@ test("Exa's MCP text gives the same fields", () => {
 
 test("a result page gives its site name, product price, rating and icon", () => {
   assert.deepEqual(pageFacts(productPage), {
-    price: 89.99, currency: "USD", rating: 4.6, site: "Keychron",
+    price: 89.99, currency: "USD", rating: 4.6, products: 1, product: "Keychron C2 Pro", site: "Keychron",
     image: "https://93.184.216.34/thumb.png", icon: "/icon-32.png",
   }, "a PNG icon wins over the SVG one, and the price comes out of the JSON-LD graph");
   assert.deepEqual(pageFacts('<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","lowPrice":12,"priceCurrency":"eur"}}</script>'),
-    { price: 12, currency: "EUR" });
+    { price: 12, currency: "EUR", products: 1 });
   assert.deepEqual(pageFacts('<meta property="og:price:amount" content="49.99"><meta property="og:price:currency" content="GBP">'),
-    { price: 49.99, currency: "GBP" });
+    { price: 49.99, currency: "GBP" }, "a meta price names no product");
+  const roundup = '<script type="application/ld+json">' + '{"@type":"ItemList","itemListElement":['
+    + '{"@type":"Product","name":"One","offers":{"@type":"Offer","price":10}},'
+    + '{"@type":"Product","name":"Two","offers":{"@type":"Offer","price":20}}]}</script>';
+  assert.deepEqual(pageFacts(roundup), { price: 10, products: 2, product: "One" }, "a round-up says how many it prices");
   assert.deepEqual(pageFacts("<html><body>no structured data</body></html>"), {});
   assert.deepEqual(pageFacts('<script type="application/ld+json">{broken</script>'), {});
 });
@@ -123,12 +127,13 @@ test("a page that never closes a tag is read within a short time bound", () => {
 test("a crafted page still gives up its facts, and a tag nobody can read is skipped", () => {
   const long = `<meta property="og:site_name" content="${"k".repeat(30_000)}">`;
   const started = performance.now();
-  assert.deepEqual(pageFacts(flood(long) + productPage), { price: 89.99, currency: "USD", rating: 4.6, site: "Keychron",
-    image: "https://93.184.216.34/thumb.png", icon: "/icon-32.png" }, "the oversized tags are skipped and the rest still reads");
+  assert.deepEqual(pageFacts(flood(long) + productPage), { price: 89.99, currency: "USD", rating: 4.6, products: 1,
+    product: "Keychron C2 Pro", site: "Keychron", image: "https://93.184.216.34/thumb.png", icon: "/icon-32.png" },
+    "the oversized tags are skipped and the rest still reads");
   assert.ok(performance.now() - started < 200, "a page of tags over the cap is skipped, not scanned");
   const padded = `<script type="application/ld+json" data-a="${"z".repeat(1200)}">`
     + '{"@type":"Product","offers":{"@type":"Offer","price":"89.99","priceCurrency":"USD"}}</script>';
-  assert.deepEqual(pageFacts(padded), { price: 89.99, currency: "USD" }, "a long attribute inside one tag is still read");
+  assert.deepEqual(pageFacts(padded), { price: 89.99, currency: "USD", products: 1 }, "a long attribute inside one tag is still read");
 });
 
 test("a page is only read on a public http or https address", async () => {

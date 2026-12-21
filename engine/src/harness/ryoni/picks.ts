@@ -4,8 +4,8 @@ import { credentialInLink } from "../../../../desktop/src/chat/transcript-api";
 import { maskSecrets, secretLike } from "../../secret-mask";
 import { list, record, text } from "../adapter";
 import {
-  amount, currencyCode, enrichTimeout, listingImage, listingKey, pageFacts, pageKey, publicUrl, readPage,
-  rememberListing, requestPage, type ListingImages, type ListingKeys, type PageRequest, type SiteIcons,
+  amount, currencyCode, enrichTimeout, factsFor, listingImage, listingKey, pageFacts, publicUrl, readPage,
+  rememberRead, requestPage, ListedPages, type PageFact, type PageRequest, type ReadFacts,
 } from "./web";
 
 // Search answers are mostly articles, so the model names the actual products here and Ryoni draws
@@ -38,19 +38,31 @@ function words(value: unknown, limit: number) {
 }
 
 /**
- * The address show_picks may read for a pick: only a page this session's web_search named, and then
- * without its query or fragment. The link itself was already refused if it held a credential.
+ * A page price belongs on a pick card when the page is plausibly that product's page: one pick cites
+ * it, and it prices a single product or names this one. Search answers are mostly articles, and the
+ * first offer in an article is not every pick's price.
  */
-function readable(url: string, listed: ListingKeys) {
-  const target = pageKey(url);
-  return listed.has(target) ? target : undefined;
+function pagePriceWins(pick: ListedPick, facts: { products?: number; product?: string }, citedAlone: boolean) {
+  if (!citedAlone) return false;
+  const named = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/gu, " ").trim();
+  const mine = named(pick.name), theirs = facts.product ? named(facts.product) : "";
+  return facts.products === 1 || (!!theirs && (!!mine && (theirs.includes(mine) || mine.includes(theirs))));
+}
+
+/** Move a price the page itself listed onto the card, and say which host listed it. */
+function takePrice(pick: ListedPick, facts: PageFact) {
+  if (facts.price === undefined) return;
+  pick.price = facts.price;
+  pick.priceSource = facts.host;
+  const currency = currencyCode(facts.currency);
+  if (currency) pick.currency = currency; else delete pick.currency;
 }
 
 const score = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 5 ? Math.round(value * 10) / 10 : undefined;
 
-export function showPicksTool(request: PageRequest = requestPage, seen: ListingImages = new Map(),
-  listed: ListingKeys = new Set(), icons: SiteIcons = new Map()): ToolDefinition {
+export function showPicksTool(request: PageRequest = requestPage, seen: ReadFacts = new Map(),
+  pages = new ListedPages()): ToolDefinition {
   return {
     name: "show_picks", label: "Show picks",
     description: "Show the products or places you recommend as cards above your answer, with price, rating, reason and picture. Read-only. The user reads the cards, so your answer should compare them in two or three sentences instead of listing them again.",
@@ -84,13 +96,20 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ListingI
           ...(rating !== undefined && { rating }) }];
       });
       if (found.length < fewestPicks) throw new Error("Give 2 to 8 picks, each with a name, a public http or https link and one reason.");
-      await Promise.all(found.map(async pick => {
-        const icon = icons.get(new URL(pick.url).hostname);
-        if (icon) pick.favicon = icon;
-        const cached = seen.get(listingKey(pick.url));
-        if (cached) { pick.image = cached; return; }
-        const read = readable(pick.url, listed);
-        if (!read) return;
+      // One address per pick: the search's own when it named the page, the model's otherwise. Two picks
+      // that cite one article share a page, and that page has no single product price.
+      const rows = found.map(pick => ({ pick, at: listingKey(pages.readable(pick.url) ?? pick.url) }));
+      const cited = new Map<string, number>();
+      for (const { at } of rows) cited.set(at, (cited.get(at) ?? 0) + 1);
+      await Promise.all(rows.map(async ({ pick, at }) => {
+        const shared = (cited.get(at) ?? 0) > 1;
+        const known = factsFor(seen, at);
+        if (known.image) pick.image = known.image;
+        if (known.favicon) pick.favicon = known.favicon;
+        if (known.price !== undefined && (pick.price === undefined || pagePriceWins(pick, known, !shared))) takePrice(pick, known);
+        // A picture and a price are all a card reads a page for.
+        const read = pages.readable(pick.url);
+        if (!read || (pick.image && pick.price !== undefined)) return;
         // One budget per pick, so a stalled shop page cannot hold up the rest of the cards.
         const per = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
         try {
@@ -98,15 +117,13 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ListingI
           if (!page) return;
           const facts = pageFacts(page.html);
           // A price read off the page is the one to show. The model's is a memory of one.
-          const cost = amount(facts.price);
-          if (cost !== undefined) {
-            pick.price = cost;
-            pick.priceSource = page.url.hostname;
-            const currency = currencyCode(facts.currency);
-            if (currency) pick.currency = currency; else delete pick.currency;
-          }
+          const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(),
+            ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) };
+          if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
-          if (image) { pick.image = image; rememberListing(seen, pick.url, image); }
+          if (image) { pick.image = image; known.image = image; }
+          if (cost !== undefined && (pick.price === undefined || pagePriceWins(pick, known, !shared))) takePrice(pick, known);
+          rememberRead(seen, at, known);
         } catch { /* A page that will not answer leaves this card without a picture. */ }
       }));
       stop.throwIfAborted();

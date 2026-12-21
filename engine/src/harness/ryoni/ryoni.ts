@@ -16,7 +16,7 @@ import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContex
 import { instructions, loadTool, skillTool } from "./prompt";
 import { createSubagents } from "./subagents";
 import { showPicksTool } from "./picks";
-import { requestPage, type ListingImages, type ListingKeys, type SiteIcons, webSearchTool } from "./web";
+import { requestPage, ListedPages, type ReadFacts, webSearchTool } from "./web";
 
 function interactiveTools(events: HarnessEvents): ToolDefinition[] {
   return [{
@@ -100,12 +100,11 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   }));
   // Read-only and keyless, so any chat or bot that may use tools can search without asking first.
   if (options.builtins !== "none") {
-    const listings: ListingImages = new Map();
-    const pages: ListingKeys = new Set();
-    const siteIcons: SiteIcons = new Map();
-    customTools.push(webSearchTool(requestPage, listings, pages, siteIcons));
+    const listings: ReadFacts = new Map();
+    const pages = new ListedPages();
+    customTools.push(webSearchTool(requestPage, listings, pages));
     // Picks fetch the page behind a link, so they go with the full tools and not with search only.
-    if (full) customTools.push(showPicksTool(requestPage, listings, pages, siteIcons));
+    if (full) customTools.push(showPicksTool(requestPage, listings, pages));
   }
   const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
     prowl: customTools.find(tool => tool.name === "ryoni_prowl") }) : undefined;
