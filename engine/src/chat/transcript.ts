@@ -13,7 +13,8 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 const items = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 // The desktop block sits before the mentions block, so a turn can end with two of them.
 export function displayUserText(value: string) {
-  return value.replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, "")
+  return value.replace(/^<ryoni-earlier>\n[\s\S]*?\n<\/ryoni-earlier>\n\n/u, "")
+    .replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, "")
     .replace(/(?:^|\n\n)<ryoku-desktop>\n[\s\S]*\n<\/ryoku-desktop>$/u, "");
 }
 const identifier = (value: unknown) => typeof value === "string" && /^[\w.:/-]{1,200}$/u.test(value) ? value : undefined;

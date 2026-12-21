@@ -829,7 +829,7 @@ test("the desktop line is sent with the turn and only when it changed", async t 
   assert.match(await ryokuDesktopTurn("chat-b", true) ?? "", /in front: zen\./, "another chat has not been told yet");
   // The block is turn context: the owner's own words are all the transcript and the title ever see.
   assert.equal(displayUserText(`Make my bar smaller.\n\n${block}`), "Make my bar smaller.");
-  assert.equal(displayUserText(`Earlier\n\n${block}\n\n<ryoni-mentions>\nA shared chat\n</ryoni-mentions>`), "Earlier");
+  assert.equal(displayUserText(`<ryoni-earlier>\nAnother harness's history\n</ryoni-earlier>\n\nEarlier\n\n${block}\n\n<ryoni-mentions>\nA shared chat\n</ryoni-mentions>`), "Earlier");
   apps = "kitty";
   await writeFile(join(root, "room.json"), JSON.stringify(room(apps)));
   forgetRyokuDesktop();
@@ -905,6 +905,10 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   assert.doesNotMatch(JSON.stringify(detail?.messages), /ryoku-desktop/);
   const chats = await ompChatRequest({ op: "omp-chats" });
   assert.doesNotMatch(chats.ompChats?.find(row => row.id === chatId)?.title ?? "", /ryoku-desktop/);
+  const { ompHistory } = await ompChatRequest({ op: "omp-chat-action", action: "history", chatId });
+  const earlier = ompHistory!.find(entry => entry.label.includes("What theme am I on?"))!;
+  const edited = await ompChatRequest({ op: "omp-chat-action", action: "navigate", chatId, value: earlier.id });
+  assert.equal(edited.ompChat?.replacement, "What theme am I on?", "editing a past turn only restores the owner's words");
 });
 
 

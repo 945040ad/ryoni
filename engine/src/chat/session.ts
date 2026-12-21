@@ -24,6 +24,7 @@ import { updateStagedOmpChat } from "./staged-chats";
 import { nativeChatUsage, savedChatUsage } from "../harness/omp/usage/usage";
 import { saveChatImages } from "../chat-images";
 import { endSecretTurn } from "../secret-requests";
+import { displayUserText } from "./transcript";
 
 type State = { sessionId?: string; sessionFile?: string; sessionName?: string; model?: unknown;
   goal?: { goal?: unknown } | null; todoPhases?: unknown; configuredThinkingLevel?: string; thinkingLevel?: string; thinkingLevels?: string[]; isStreaming?: boolean; isSettled?: boolean; queuedMessages?: { steering?: string[]; followUp?: string[] } };
@@ -926,7 +927,7 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
         const result = await client.request<{ cancelled?: boolean; editorText?: string }>(request.action === "fork" ? "fork" : "navigate_tree", { entryId });
         if (result.cancelled) throw new OmpError(`${harnessNames[session.harness]} canceled this change.`);
         if (typeof result.editorText === "string") {
-          session.detail.replacement = result.editorText;
+          session.detail.replacement = displayUserText(result.editorText).trim();
           session.detail.replacementVersion = (session.detail.replacementVersion ?? 0) + 1;
         }
       }
