@@ -244,7 +244,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">
         <div><h2 id="oni-default">Default model</h2>
-          <p>Only Oni uses this default. When you send, the provider receives your question and any text or screenshots you include.</p>
+          <p>Only Oni uses this default. A question sends: your question · your selected text · site name, plus the
+            chips you turn on. Nothing leaves this computer until you press Send.</p>
         </div>
         {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}
           aria-label="Refresh agents and models" title="Refresh agents and models" onClick={retry}>
@@ -293,7 +294,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     </section>
     {!remote && exclusions && <section className="settings-subsection" aria-labelledby="oni-exclusions">
       <div className="settings-section-heading"><h2 id="oni-exclusions">Excluded sites and apps</h2>
-        <p>Oni skips selections in these sites and apps.</p></div>
+        <p>Oni reads nothing in these sites and apps. Answers stay in memory for two hours after their last
+          use. Text you keep is saved on this computer until you remove it.</p></div>
       <SettingsGroup>
         {!exclusions.sites.length && !exclusions.apps.length && <div className="field settings-row">No exclusions</div>}
         {(["sites", "apps"] as const).flatMap(kind => exclusions[kind].map(value => <div key={`${kind}:${value}`} className="field settings-row oni-exclusion">
