@@ -1,9 +1,10 @@
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import type { RyokuAgentAccess, RyokuAgentInfo, RyokuAgentManifest, RyokuCommandReference } from "../../desktop/src/ryoku-agent-api";
+import type { RyokuLook } from "../../desktop/src/ryoku-native-api";
 import { approveConversationAction } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
-import { localCommand } from "./ryoku-native";
+import { localCommand, ryokuNative } from "./ryoku-native";
 
 export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting an operation marked confirm and wait for their decision. If the desktop tool refuses or cannot preview a change, explain what stopped it without retrying through the shell. Only use the desktop for the user's requested work.";
 
@@ -65,6 +66,81 @@ function catalog(refresh = false) {
 
 export async function ryokuAgentAvailable() {
   return (await catalog())?.info.live === true;
+}
+
+export interface RyokuSessionState {
+  focusedOutput?: unknown;
+  outputs?: unknown;
+  workspaces?: unknown;
+  windows?: unknown;
+}
+
+const text = (value: unknown) => typeof value === "string" && /^[\w .@:+/\-]{1,48}$/.test(value) ? value : "";
+const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : 0;
+
+/**
+ * One plain sentence about the desktop the owner is sitting on, so "what theme am I on" and
+ * "make my bar smaller" work without a description. Window titles stay out: they carry whatever
+ * a person happened to open. Counts are real, the lists are short.
+ */
+export function describeRyokuDesktop(look: RyokuLook | undefined, state?: RyokuSessionState): string | undefined {
+  const bits: string[] = [];
+  const design = text(look?.design);
+  if (design) bits.push(`${design[0].toUpperCase()}${design.slice(1)} look, ${look?.dark ? "dark" : "light"}`);
+  const outputs = Array.isArray(state?.outputs) ? state!.outputs as Record<string, unknown>[] : [];
+  if (outputs.length) {
+    const rooms = outputs.slice(0, 3).map(row => [text(row?.name), `${number(row?.width)}x${number(row?.height)}`,
+      number(row?.scale) > 1 ? `scale ${number(row!.scale).toFixed(2).replace(/0$/, "")}` : "", row?.focused ? "focused" : ""]
+      .filter(Boolean).join(" ")).filter(Boolean);
+    if (rooms.length) bits.push(`${outputs.length} display${outputs.length > 1 ? "s" : ""} (${rooms.join(", ")})`);
+  }
+  const rooms = Array.isArray(state?.workspaces) ? state!.workspaces as Record<string, unknown>[] : [];
+  const active = rooms.find(row => row?.active === true) ?? rooms.find(row => text(row?.id) === text(state?.focusedOutput));
+  if (rooms.length && active) bits.push(`workspace ${text(active.id) || "?"} of ${rooms.length}`);
+  const apps = (Array.isArray(state?.windows) ? state!.windows as Record<string, unknown>[] : []).map(row => text(row?.appId)).filter(Boolean).slice(0, 4);
+  if (apps.length) bits.push(`in front: ${apps.join(", ")}`);
+  if (!bits.length) return undefined;
+  return `Ryoku desktop right now: ${bits.join(". ")}.`.slice(0, 400);
+}
+
+const factsWindow = 15_000;
+let facts: { value: Promise<string | undefined>; expires: number; hesitate: number } | undefined;
+
+/** Drop the cached desktop facts, for a desktop that changed or a test that swapped the CLI. */
+export function forgetRyokuDesktop() { facts = undefined; }
+
+async function readDesktopFacts() {
+  const [state, native] = await Promise.all([
+    localCommand("ryoku", ["agent", "state"], 900).then(output => JSON.parse(output) as RyokuSessionState, () => undefined),
+    ryokuNative(true).catch(() => undefined),
+  ]);
+  return describeRyokuDesktop(native?.look, state);
+}
+
+/**
+ * The live desktop for a chat's instructions. Optional like the manifest summary: a compositor
+ * that is slow must not hold the first token, and is not waited on again until the read lands.
+ */
+export async function ryokuDesktopFacts(budget = 1000): Promise<string | undefined> {
+  if (!facts || facts.expires <= Date.now()) {
+    const entry: { value: Promise<string | undefined>; expires: number; hesitate: number } = { expires: Number.POSITIVE_INFINITY, hesitate: 0, value: undefined! };
+    entry.value = readDesktopFacts().then(line => {
+      // Timed from the answer, so a slow desktop is not refreshed by everyone who waited for it.
+      entry.expires = Date.now() + factsWindow;
+      return line;
+    });
+    facts = entry;
+  }
+  const current = facts;
+  if (current.hesitate > Date.now()) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const late = await Promise.race([current.value.then(() => false), new Promise(resolve => { timer = setTimeout(() => resolve(true), budget); timer!.unref(); })]);
+    if (!late) return await current.value;
+    current.hesitate = Date.now() + factsWindow;
+    return undefined;
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
 }
 
 /** Optional context for the first turn, so a slow desktop must not delay it. */

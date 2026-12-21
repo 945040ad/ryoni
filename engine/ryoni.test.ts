@@ -722,3 +722,97 @@ test("new Ryoni chats prefer Auto over Free without overriding explicit picks", 
   const entry = await newHarnessEntry(root, undefined, "ryoni", { provider: free.provider, id: free.id });
   assert.equal(chatHarness(entry.id)?.model?.id, "free");
 });
+
+test("the desktop facts line stays short, plain and free of window titles", async () => {
+  const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const state = {
+    focusedOutput: "eDP-1",
+    outputs: [
+      { name: "eDP-1", width: 1920, height: 1200, scale: 1.3333333333333333, focused: true, mode: "2560x1600@165.002" },
+      { name: "DP-3", width: 2560, height: 1440, scale: 1 },
+    ],
+    workspaces: [{ id: "1", name: "1" }, { id: "2", name: "2", active: true }, { id: "3", name: "3" }],
+    windows: [
+      { id: "4", appId: "zen", title: "Invoice from Acme, bank details inside", focusOrder: 0 },
+      { id: "3", appId: "com.t3tools.T3Code", title: "T3 Code (Beta)", focusOrder: 1 },
+    ],
+    keyboardLayout: "English (US)",
+  };
+  const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, state)!;
+  assert.match(line, /^Ryoku desktop right now:/);
+  assert.match(line, /Lithic look, dark/);
+  assert.match(line, /2 displays/);
+  assert.match(line, /eDP-1 1920x1200 scale 1\.33 focused/);
+  assert.match(line, /DP-3 2560x1440/);
+  assert.match(line, /workspace 2 of 3/);
+  assert.match(line, /in front: zen, com\.t3tools\.T3Code/);
+  // A window title is whatever the owner happened to open. It is not for the model.
+  assert.doesNotMatch(line, /Invoice|bank details|T3 Code \(Beta\)/);
+  // Light mode and a missing look still read as a sentence.
+  assert.match(describeRyokuDesktop({ design: "fluent", dark: false, reduceMotion: false, variables: {} }, state)!, /Fluent look, light/);
+  assert.doesNotMatch(describeRyokuDesktop(undefined, state)!, /look,/);
+  assert.equal(describeRyokuDesktop(undefined, undefined), undefined);
+  assert.equal(describeRyokuDesktop(undefined, { windows: [], outputs: [] }), undefined);
+  assert.equal(describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, { outputs: "no" as unknown as undefined[] }), "Ryoku desktop right now: Lithic look, dark.");
+  // A machine with everything attached stays inside the prompt budget.
+  const crowded = describeRyokuDesktop({ design: "material", dark: true, reduceMotion: false, variables: {} }, {
+    outputs: Array.from({ length: 12 }, (_, i) => ({ name: `OUT-${i}`, width: 3840, height: 2160, scale: 1 })),
+    workspaces: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, active: i === 29 })),
+    windows: Array.from({ length: 90 }, (_, i) => ({ appId: `app-${i} `.repeat(20) })),
+  })!;
+  assert.ok(crowded.length <= 400, `the facts line grew to ${crowded.length} characters`);
+});
+
+test("a chat with desktop control learns the live desktop without being told", { timeout: 30_000 }, async t => {
+  const { describeRyokuDesktop, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const manifest = { version: 1, live: true, operations: [{ id: "dock.size", label: "Set dock icon size", access: "change" as const, arguments: [] }] };
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1 }],
+    workspaces: [{ id: "1" }, { id: "2", active: true }], windows: [{ id: "4", appId: "zen", title: "Private title" }] };
+  const expected = describeRyokuDesktop(undefined, state)!;
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh
+case "$2" in
+  manifest) printf '%s\\n' '${JSON.stringify(manifest)}' ;;
+  state) printf '%s\\n' '${JSON.stringify(state)}' ;;
+  *) printf 'Fixture guide\\n' ;;
+esac
+`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
+  forgetRyokuDesktop();
+  for (const desktop of [true, false]) {
+    const { model, requests } = await localModel(t, ["answer"]);
+    const chat = { id: `facts-${desktop}`, cwd: root, path: join(root, `facts-${desktop}.jsonl`) };
+    const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", models: () => [model], remember() {} });
+    try {
+      if (desktop) await client.request("set_host_tools", { tools: [{ name: "ryoni_ryoku", label: "Ryoku desktop",
+        description: "Fixture desktop tool.", parameters: { type: "object" } }] });
+      await client.prompt("What theme am I on?");
+      const prompt = requests[0].messages.filter(m => m.role === "system").map(m => m.content).join("\n");
+      assert.equal(prompt.includes(expected), desktop, "the desktop facts follow the integration switch");
+      assert.doesNotMatch(prompt, /Private title/);
+    } finally { await client.close(); }
+    forgetRyokuDesktop();
+  }
+});
+
+test("a slow desktop state read costs the chat no more than a second", { timeout: 30_000 }, async t => {
+  const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const manifest = { version: 1, live: true, operations: [{ id: "dock.size", label: "Set dock icon size", access: "change" as const, arguments: [] }] };
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh
+case "$2" in
+  manifest) printf '%s\\n' '${JSON.stringify(manifest)}' ;;
+  state) exec /bin/sleep 4 ;;
+  *) printf 'Fixture guide\\n' ;;
+esac
+`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
+  forgetRyokuDesktop();
+  const at = Date.now();
+  assert.equal(await ryokuDesktopFacts(), undefined, "a desktop that will not answer gives up");
+  assert.ok(Date.now() - at < 1_600, "the facts waited on a hung compositor");
+  // The read goes on in the background, so the next chat knows the desktop after it answers.
+  const next = Date.now();
+  assert.equal(typeof await ryokuDesktopFacts(), "undefined");
+  assert.ok(Date.now() - next < 200, "the same pending read is reused, not started again");
+});
