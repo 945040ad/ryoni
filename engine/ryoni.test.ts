@@ -700,19 +700,29 @@ test("a queued follow-up is closed by its own end, not by the nudged turn before
   const chat = { id: "nudge-queue", cwd: root, path: join(root, "nudge-queue.jsonl") };
   const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", access: "full",
     models: () => [model], remember() {} });
+  const settles: string[] = [];
+  // Queue the follow-up the moment the turn opens, the way the composer does while Ryoni works.
+  let queued = false;
+  client.subscribe(frame => {
+    if (frame.type === "session_settled") settles.push("settled");
+    if (frame.type === "agent_start" && !queued) { queued = true; void client.request("follow_up", { message: "Say the file name." }); }
+  });
   const ready = async (check: () => boolean, label: string) => {
     for (let tries = 0; !check() && tries < 300; tries++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(check(), label);
   };
   try {
-    const first = client.prompt("Code a Discord Rich Presence script for Hollow Knight.");
-    await ready(() => requests.length >= 2, "the prose answer was nudged into a tool turn");
-    await client.request("follow_up", { message: "Say the file name." });
+    // Held so a rejection lands here rather than as an unhandled one while the test waits.
+    const first = client.prompt("Code a Discord Rich Presence script for Hollow Knight.")
+      .then((answer: string) => ({ failed: false as const, answer }), (error: Error) => ({ failed: true as const, error }));
     // A nudged send settles twice. Its second end must not reach the chat as the follow-up's end:
     // that would close this turn as a plain stop and lose the refusal the model answered with.
-    await assert.rejects(first, /rejected/, "the follow-up turn ends with its own failure");
-    await ready(() => requests.length >= 4, "the follow-up reached the model");
+    await ready(() => requests.length >= 4, "the queued follow-up reached the model");
+    const turn = await first;
+    assert.ok(turn.failed, `the follow-up turn ends with its own failure, got ${JSON.stringify(turn)}`);
+    assert.match(String(turn.error?.message ?? turn), /rejected/);
     assert.equal(requests.length, 4, "one nudged send and one follow-up, no extra turn");
+    assert.equal(settles.length, 1, "the chat settles once, when the last turn is over");
     assert.match(await readFile(chat.path, "utf8"), /queued\.js is written/, "the nudge's work stays in the chat");
   } finally { await client.close(); }
 });
