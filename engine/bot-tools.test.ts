@@ -120,19 +120,19 @@ async function localModel(t: TestContext, replies: ("answer" | { name: string; a
 const newThread = (botId: string): Thread => ({ id: crypto.randomUUID(), botId, title: "Test", messages: [], draft: "", files: [] });
 type Kind = "chat" | "asked" | "unattended" | "connector" | "team";
 /** The kit a turn gets, built the way server.ts builds it for the same run. */
-const kitFor = (kind: Kind, permission: Bot["permission"], desktopForBots = kind === "chat" || kind === "asked") =>
+const kitFor = (kind: Kind, permission: Bot["permission"], desktopForBots = kind === "chat" || kind === "asked", interactiveHost = kind === "chat") =>
   botKit(botRun(false, kind === "connector", kind === "chat", kind === "team", kind === "asked"), permission, desktopForBots,
-    { direct: kind === "chat", interactiveHost: kind === "chat" });
+    { direct: kind === "chat", interactiveHost });
 const omp = { harness: "omp", provider: "auto", model: "" } as const;
 const botFor = (permission: Bot["permission"]) => ({ ...newBot(), provider: "auto", model: "", permission });
 const input = "Check the system.";
 const passiveTool: HostTool = { name: "test_tool", label: "Test", description: "Test", parameters: { type: "object" }, async run() { return "Done"; } };
 
-function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, frame = () => {}, signal = AbortSignal.timeout(10_000), context = "" }: {
-  thread?: Thread; kind?: Kind; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; frame?: (item: object) => void; signal?: AbortSignal; context?: string;
+function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, frame = () => {}, signal = AbortSignal.timeout(10_000), context = "", host }: {
+  thread?: Thread; kind?: Kind; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; frame?: (item: object) => void; signal?: AbortSignal; context?: string; host?: boolean;
 } = {}) {
   const direct = kind === "chat";
-  const visual = { context, ownerChat: direct, desktop: direct, interactiveHost: direct, keep, asked: kind === "asked",
+  const visual = { context, ownerChat: direct, desktop: direct, interactiveHost: host ?? direct, keep, asked: kind === "asked",
     team: kind === "team" ? { web: true, async beforePrompt() {} } : undefined };
   return agentReply(bot, selection, thread, input, false, tools ?? (direct ? () => [] : undefined), undefined,
     { signal, phase, frame }, kind === "connector", direct, undefined, visual);
@@ -243,6 +243,22 @@ test("a screen card that died with its call asks the owner again", timeout, asyn
   assert.equal(await Promise.resolve(tool.run({ action: "run", operation: "screen.capture", reason }, second.signal)), "Done");
   assert.deepEqual(asked, ["Screen control", "Screen control"], "a cancelled card is not the owner's answer");
   assert.match(await readFile(ryokuLog, "utf8"), /^run screen.capture/m, "the second call runs once approved");
+});
+
+test("a read-only chat with nobody to answer runs its reads rather than waiting", timeout, async t => {
+  await writeFile(ompLog, "");
+  // The same kit server.ts builds for a chat whose host cannot answer an approval card.
+  const kit = kitFor("chat", "read-only", false, false);
+  assert.equal(kit.approvalUi, false, "the run shows no card of its own");
+  await turn(botFor("read-only"), omp, { kind: "chat", host: false, tools: () => [] });
+  const args = (await ompFrames()).findLast(frame => frame.type === "spawn")!.args!;
+  assert.ok(args.includes("--no-ui"), "OMP runs with no interface to ask through");
+  assert.equal(args[args.indexOf("--tools") + 1], read, "only reads are open to it");
+  assert.equal(args[args.indexOf("--approval-mode") + 1], "yolo", "an approval nobody can answer would stall the turn");
+  // A chat that can answer still asks before it touches anything.
+  await turn(botFor("ask"), omp, { kind: "chat" });
+  const answered = (await ompFrames()).findLast(frame => frame.type === "spawn")!.args!;
+  assert.equal(answered[answered.indexOf("--approval-mode") + 1], "always-ask", "a watched chat with a host keeps asking");
 });
 
 test("only a run that can show a card asks the harness", () => {

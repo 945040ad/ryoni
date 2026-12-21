@@ -26,7 +26,9 @@ export function botKit(run: BotRun, permission: Bot["permission"], desktopForBot
     const approvalUi = watched && (shell || interactiveHost);
     return {
       ompTools: reads + (shell ? writes : "") + ",web_search" + (watched && shell && desktopForBots ? ",eval" : ""),
-      approval: watched ? approval : "yolo", approvalUi,
+      // With no card to answer, an approval would wait for nobody: the reads run and a change is
+      // still refused by the desktop tool's own read-only rule and its per-change approval.
+      approval: watched && approvalUi ? approval : "yolo", approvalUi,
       builtins: shell ? "all" : "web", web: true, shell,
       // Nobody can answer a harness approval in a run with no card, so it must never raise one. A change
       // is still guarded by the desktop tool's own read-only rule and its per-change approval.
