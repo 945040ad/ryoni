@@ -323,7 +323,10 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
           if (!screenGrant || screenGrant.turn !== turn) {
             screenGrant = { turn, approval: approveConversationAction({ action: "ryoku-desktop", origin: origin(), target: "Screen control", detail: reason }, signal) };
           }
-          await screenGrant.approval;
+          // A card that went away with a cancelled call is not the owner's answer. Keep it and every
+          // later screen call in the turn would be refused by a question nobody ever answered.
+          try { await screenGrant.approval; }
+          catch (error) { if (signal.aborted) screenGrant = undefined; throw error; }
         }
       }
       checkEnabled();

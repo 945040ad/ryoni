@@ -221,6 +221,30 @@ for (const allow of [false, true]) {
   });
 }
 
+test("a screen card that died with its call asks the owner again", timeout, async t => {
+  const kit = kitFor("chat", "full"), thread = newThread(botFor("full").id);
+  const tool = ryokuAgentTool(() => ({ kind: "bot" as const, id: thread.id, title: thread.title }), () => true, () => false,
+    { screen: () => kit.screen, shell: true, turn: () => "one turn" });
+  const asked: string[] = [];
+  let drop: (() => void) | undefined;
+  const off = onApprovalChange(() => {
+    for (const card of pendingConversationApprovals()) {
+      asked.push(card.target);
+      // The harness cancels just this tool call: nobody answered the card.
+      if (asked.length === 1) drop?.();
+      else answerConversationApproval(card.id, true);
+    }
+  });
+  t.after(off);
+  const first = new AbortController();
+  drop = () => first.abort(new Error("the call was cancelled"));
+  await assert.rejects(Promise.resolve(tool.run({ action: "run", operation: "screen.capture", reason }, first.signal)));
+  const second = new AbortController();
+  assert.equal(await Promise.resolve(tool.run({ action: "run", operation: "screen.capture", reason }, second.signal)), "Done");
+  assert.deepEqual(asked, ["Screen control", "Screen control"], "a cancelled card is not the owner's answer");
+  assert.match(await readFile(ryokuLog, "utf8"), /^run screen.capture/m, "the second call runs once approved");
+});
+
 test("only a run that can show a card asks the harness", () => {
   const runs: Kind[] = ["chat", "asked", "unattended", "connector", "team"];
   for (const kind of runs) for (const permission of ["full", "ask", "read-only"] as Bot["permission"][]) {
