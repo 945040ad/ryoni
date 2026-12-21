@@ -15,13 +15,13 @@
 .omp-thread-menu [data-destructive][data-highlighted] { background: var(--danger-wash, var(--hover)); }
 .omp-thread-menu svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .omp-thread-menu .omp-thread-menu-arrow { margin-inline-start: auto; }
-.chat-access-trigger { flex: none; color: var(--muted); }
+.chat-access-trigger, .chat-folder-trigger { flex: none; color: var(--muted); }
 .chat-access-trigger[data-full] { color: var(--signal); background: var(--signal-wash); }
-.chat-access-trigger .chat-access-caret { width: 9px; }
+.chat-access-trigger .chat-access-caret, .chat-folder-trigger .chat-access-caret { width: 9px; }
 .chat-access-menu { width: min(245px, calc(100vw - 18px)); }
 .chat-access-menu [role=menuitemradio] { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px; border-radius: var(--control-radius); outline: none; cursor: default; }
 .chat-access-menu [role=menuitemradio] > span:first-child { display: grid; gap: 2px; min-width: 0; }
 .chat-access-menu strong { font-size: 12px; font-weight: 600; }
 .chat-access-menu small { font-size: 11px; color: var(--muted); }
 .chat-access-menu [data-state=checked] svg { color: var(--signal); }
-@media (max-width: 720px) { .chat-access-trigger > span, .chat-access-trigger .chat-access-caret { display: none; } }
+@media (max-width: 720px) { .chat-access-trigger > span, .chat-access-trigger .chat-access-caret, .chat-folder-trigger > span, .chat-folder-trigger .chat-access-caret { display: none; } }

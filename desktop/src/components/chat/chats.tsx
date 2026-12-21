@@ -9,11 +9,13 @@ import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
 import { maxChatImages } from "../../chat-images-api";
 import {
   ArrowRightIcon, BrowserIcon, GitBranchIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
-  CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, FolderIcon as Folder,
+  CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
+  FolderPlusIcon as FolderPlus,
   GitForkIcon as GitFork, ImageSquareIcon as ImagePlus, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
   SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square,
   CrosshairIcon as Target, XIcon as X,
 } from "@phosphor-icons/react";
+import { DropdownMenu as Menu } from "radix-ui";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EngineCall } from "../../engine-api";
 import { ChoiceSelect } from "../../ui/choice-select";
@@ -1199,6 +1201,23 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     const forkIndex = origin?.createdAt === undefined ? -1 : messages.findIndex(message => message.at >= origin.createdAt!);
     return foldTurns(ompTimeline(messages, forkIndex, !!origin));
   }, [messages, origin]);
+  const workdir = current?.workdir;
+  // Only the reply that ends a turn which wrote files offers the folder, not every answer.
+  const wroteHere = useMemo(() => {
+    const keys = new Set<string>();
+    let armed = false;
+    for (const row of turns) {
+      if ("worked" in row) {
+        armed = row.worked.some(step => ("activity" in step ? step.activity : "message" in step ? step.message.activity ?? [] : [])
+          .some(item => item.name === "write" || item.name === "edit"));
+      } else if ("message" in row) {
+        if (row.message.role === "user" || row.message.role === "event") armed = false;
+        else if (armed && row.message.text) keys.add(row.key);
+      }
+    }
+    return keys;
+  }, [turns]);
+  const revealFolder = workdir ? () => { void window.ryoni?.revealWorkspace(workdir); } : undefined;
   const showLive = !!liveOutput && ((liveOutput.busy && !activeDialog) || !!liveOutput.stream ||
     !!liveOutput.streamThinking || !!liveOutput.streamActivity?.length || !!liveOutput.streamParts?.length);
   const welcome = composing || (!!detail?.connected && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
@@ -1297,7 +1316,16 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 removeBlocker={busy || threadActivity[current.id]?.working ? "Stop it first" : waiting || threadActivity[current.id]?.attention ? "Answer it first"
                   : detail?.status === "Opening conversation…" ? "Opening…" : undefined} remove={() => askRemove([current])}
                 settle={() => { void organize(current, "settle").then(changed => { if (changed) requestAnimationFrame(() => chatFocus()?.focus()); }); }} /> : <h1>{composing ? "New conversation" : "Sessions"}</h1>}
-                {current && !workspaceStatus && <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.local ? "Local" : current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />}
+                {current && !workspaceStatus && (workdir
+                  ? <Menu.Root modal={false}><Menu.Trigger asChild>
+                    <Button type="button" size="xs" variant="ghost-muted" className="chat-folder-trigger" title={workdir} aria-label={`Chat folder: ${workdir}`}>
+                      <Folder size={11} /><span>Local</span><ChevronDown className="chat-access-caret" size={9} />
+                    </Button></Menu.Trigger>
+                    <Menu.Portal><Menu.Content align="start" side="top" sideOffset={7} collisionPadding={8} className="omp-thread-menu" aria-label="Chat folder">
+                      <Menu.Item onSelect={revealFolder}><FolderOpen size={14} /> Open folder</Menu.Item>
+                      <Menu.Item onSelect={() => void addFolder(workdir)}><FolderPlus size={14} /> Save as project</Menu.Item>
+                    </Menu.Content></Menu.Portal></Menu.Root>
+                  : <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.local ? "Local" : current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />)}
               </div>
               {environment && <Button size="compact" variant="outline" className="omp-ssh-chip" title={environment.target}
                 onClick={() => onSettings("environments")}><span aria-hidden="true" />{environment.name}</Button>}
@@ -1354,6 +1382,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                   <div className="message-body"><OmpSavedResponse message={message} chatId={selected} />
                     {message.text && <ReplyActions id={message.id} text={message.text} quote={appendToDraft} discuss={discuss}>
                       {message.at > 0 && <time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>}
+                      {revealFolder && wroteHere.has(row.key) && <Button type="button" size="icon-xs" variant="ghost-muted" title="Open the chat folder"
+                        aria-label="Open the chat folder" onClick={revealFolder}><FolderOpen /></Button>}
                       {message.model && <span className="reply-model" title={isHarness(message.model.provider) ? harnessNames[message.model.provider] : providerName(message.model.provider)}>
                         {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}{modelLabel(message.model.provider, message.model.id)}</span>}
                     </ReplyActions>}</div>
