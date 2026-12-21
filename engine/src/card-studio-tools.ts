@@ -55,6 +55,8 @@ async function studioServer(args: string[], env: NodeJS.ProcessEnv, signal: Abor
   }
 }
 
+export const studioReadTools = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
+
 export async function cardStudioTools(request: StudioRequest | undefined, signal: AbortSignal, enabled?: () => boolean) {
   const args = ["studio", "mcp"];
   if (request) {
@@ -79,7 +81,7 @@ export async function cardStudioTools(request: StudioRequest | undefined, signal
     const listed = list((await server.request("tools/list", {})).tools).map(record);
     // A Hub that ignored --private must never give a selection assistant live writes.
     // Go checks each operation and limits the project data returned to the model.
-    const allowed = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
+    const allowed = [...studioReadTools];
     if (request?.scope !== "ask") allowed.push("studio_edit");
     if (!listed.length || listed.some(tool => request ? !allowed.includes(String(tool.name)) : !String(tool.name).startsWith("studio_")))
       throw new Error("Unexpected Card Studio tools.");

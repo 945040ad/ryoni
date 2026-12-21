@@ -1054,3 +1054,25 @@ test("desktop and machine tools ask in a chat without full access", { timeout: 3
   assert.deepEqual(asked, ["Allow tool: ryoni_ryoku", "Allow tool: ryoni_ryoport"]);
   assert.deepEqual(called, ["ryoni_ryoku", "ryoni_ryoport"]);
 });
+
+test("an Ask chat approves Studio edits but not reads", async t => {
+  const names = ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_edit"];
+  const { model } = await localModel(t, [...names.map(name => ({ name, args: {} })), "answer"], 65_536);
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "studio-gate", cwd: root, path: join(root, "studio-gate.jsonl") },
+    model, instructions: "Answer only.", builtins: "all", access: "ask", models: () => [model], remember() {} });
+  t.after(() => client.close());
+  const asked: string[] = [], called: string[] = [];
+  client.subscribe(frame => {
+    if (frame.approval) {
+      asked.push(String(frame.title));
+      client.send({ type: "extension_ui_response", id: frame.id, value: "Approve Once" });
+    } else if (frame.type === "host_tool_call") {
+      called.push(String(frame.toolName));
+      client.send({ type: "host_tool_result", id: frame.id, result: { content: [{ type: "text", text: "Studio fixture." }] } });
+    }
+  });
+  await client.request("set_host_tools", { tools: names.map(name => ({ name, label: name, description: "Studio fixture.", parameters: { type: "object" } })) });
+  assert.equal(await client.prompt("Read and then edit the card.", AbortSignal.timeout(5000)), "Turn complete.");
+  assert.deepEqual(asked, ["Allow tool: studio_edit"], "only Studio writes ask");
+  assert.deepEqual(called, names);
+});
