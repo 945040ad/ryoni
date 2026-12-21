@@ -386,14 +386,14 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const assignmentOrigin = () => ({ ...turnOrigin, ownerQuestion: ownerChat ? openingChoice(text) : undefined,
         ownerText: ownerChat ? text : undefined });
       const connectorTarget = { kind: "bot" as const, id: bot.id };
-      const kit = botKit(botRun(manager, !!work?.inbound, direct, false), profile.permission);
+      const kit = botKit(botRun(manager, !!work?.inbound, direct, false, !work), profile.permission);
       const screen = unattended(work) ? "off" : kit.screen;
       const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
         const { workspace } = store.read();
         const currentBot = workspace.bots.find(row => row.id === bot.id);
         const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
         // An unattended run gains nothing by changing the desktop: nobody is there to undo it.
-        return screen === "off" || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
+        return !kit.changes || screen === "off" || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
       }, { screen: () => screen, shell: kit.shell })] : [];
       // A scheduled check has nobody to approve a repair, so it only looks and reports.
       const doctorTools = doctor ? [doctorTool(() => turnOrigin, () => {
@@ -426,7 +426,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
         direct ? { ownerChat, keep: true, ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, keep: true });
+          : { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true });
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     answered = !!reply && !question;

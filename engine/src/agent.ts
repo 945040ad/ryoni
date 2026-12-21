@@ -30,7 +30,7 @@ const storageTool = {
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
-  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; keep?: boolean; ownerText?: string;
+  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; asked?: boolean; keep?: boolean; ownerText?: string;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
@@ -40,7 +40,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const mode = inbound ? "connector" : (conversational ? "chat" : "automation");
   const documents = await readBotDocuments(bot, !visual?.team && usesBotMemory(bot, mode, !!visual?.ownerChat));
   const context = botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
-  const run = botRun(manager, inbound, direct, !!visual?.team);
+  const run = botRun(manager, inbound, direct, !!visual?.team, !!visual?.asked);
   const kit = botKit(run, bot.permission, visual?.desktop, { direct, interactiveHost: visual?.interactiveHost,
     automation: visual?.automation, teamWeb: visual?.team?.web });
   const home = await openBotHome(bot.id);
@@ -49,7 +49,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const directory = await botSessionDirectory(home, thread.id);
   live?.signal.throwIfAborted();
   const tools = toolsForHome?.(cwd) ?? [];
-  const ladder = (run === "chat" || run === "unattended") && toolLadder({ ...kit, desktop: tools.some(tool => tool.name === "ryoni_ryoku") });
+  const ladder = (run === "chat" || run === "asked" || run === "unattended") && toolLadder({ ...kit, desktop: tools.some(tool => tool.name === "ryoni_ryoku") });
   const prompt = [context, visual?.context, ladder].filter(Boolean).join("\n\n");
   const harness = choice.harness ?? "omp";
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];

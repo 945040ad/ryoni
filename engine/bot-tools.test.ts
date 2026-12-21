@@ -74,6 +74,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 `, { mode: 0o700 });
 
 const { agentReply } = await import("./src/agent");
+const { botKit, botRun } = await import("./src/bot-kit");
 const { botClientStats, stopBotClients } = await import("./src/bot-session");
 const { newBot } = await import("../desktop/src/model");
 const { ryokuAgentTool } = await import("./src/ryoku-agent");
@@ -117,26 +118,31 @@ async function localModel(t: TestContext, replies: ("answer" | { name: string; a
 }
 
 const newThread = (botId: string): Thread => ({ id: crypto.randomUUID(), botId, title: "Test", messages: [], draft: "", files: [] });
+type Kind = "chat" | "asked" | "unattended" | "connector" | "team";
+/** The kit a turn gets, built the way server.ts builds it for the same run. */
+const kitFor = (kind: Kind, permission: Bot["permission"], desktopForBots = kind === "chat" || kind === "asked") =>
+  botKit(botRun(false, kind === "connector", kind === "chat", kind === "team", kind === "asked"), permission, desktopForBots,
+    { direct: kind === "chat", interactiveHost: kind === "chat" });
 const omp = { harness: "omp", provider: "auto", model: "" } as const;
 const botFor = (permission: Bot["permission"]) => ({ ...newBot(), provider: "auto", model: "", permission });
 const input = "Check the system.";
 const passiveTool: HostTool = { name: "test_tool", label: "Test", description: "Test", parameters: { type: "object" }, async run() { return "Done"; } };
 
-function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, signal = AbortSignal.timeout(10_000), context = "" }: {
-  thread?: Thread; kind?: "chat" | "unattended" | "connector" | "team"; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; signal?: AbortSignal; context?: string;
+function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, frame = () => {}, signal = AbortSignal.timeout(10_000), context = "" }: {
+  thread?: Thread; kind?: Kind; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; frame?: (item: object) => void; signal?: AbortSignal; context?: string;
 } = {}) {
-  const visual = { context, ownerChat: kind === "chat", desktop: kind === "chat", interactiveHost: kind === "chat", keep,
+  const direct = kind === "chat";
+  const visual = { context, ownerChat: direct, desktop: direct, interactiveHost: direct, keep, asked: kind === "asked",
     team: kind === "team" ? { web: true, async beforePrompt() {} } : undefined };
-  return agentReply(bot, selection, thread, input, false, tools ?? (kind === "chat" ? () => [] : undefined), undefined,
-    { signal, phase, frame() {} }, kind === "connector", kind === "chat", undefined, visual);
+  return agentReply(bot, selection, thread, input, false, tools ?? (direct ? () => [] : undefined), undefined,
+    { signal, phase, frame }, kind === "connector", direct, undefined, visual);
 }
 
 const read = "read,grep,glob,web_search", full = "read,grep,glob,edit,write,bash,web_search";
 const cases = [
   ["chat", "full", full + ",eval", "yolo"], ["chat", "ask", full + ",eval", "always-ask"], ["chat", "read-only", read, "always-ask"],
   ["unattended", "full", full, "yolo"], ["unattended", "ask", read, "yolo"], ["unattended", "read-only", read, "yolo"],
-] as const;
-async function ompFrames() {
+] as const;async function ompFrames() {
   return (await readFile(ompLog, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as { type: string; args?: string[]; message?: string; result?: string });
 }
 for (const [kind, permission, expected, approval] of [...cases, ["connector", "full", undefined, undefined], ["team", "full", "web_search", undefined]] as const) {
@@ -150,9 +156,10 @@ for (const [kind, permission, expected, approval] of [...cases, ["connector", "f
   });
 }
 
-function desktop(thread: Thread, screen: "ask" | "off") {
-  const options = { screen: () => screen, shell: true };
-  return () => [ryokuAgentTool(() => ({ kind: "bot", id: thread.id, title: thread.title }), () => true, () => false, options)];
+function desktop(thread: Thread, kit: { screen: "ask" | "off"; changes: boolean }) {
+  const options = { screen: () => kit.screen, shell: true };
+  // The same predicate server.ts builds: a run nobody watches, and a read-only chat, may not change the desktop.
+  return () => [ryokuAgentTool(() => ({ kind: "bot", id: thread.id, title: thread.title }), () => true, () => !kit.changes || kit.screen === "off", options)];
 }
 
 for (const [kind, permission] of cases) {
@@ -161,7 +168,7 @@ for (const [kind, permission] of cases) {
     const bot = botFor(permission), thread = newThread(bot.id);
     // Leave space for the server's browser, connector and secret guidance.
     const context = kind === "chat" ? "x".repeat(720) : "";
-    await turn(bot, selection, { thread, kind, context, tools: desktop(thread, kind === "chat" ? "ask" : "off") });
+    await turn(bot, selection, { thread, kind, context, tools: desktop(thread, kitFor(kind, permission)) });
     const [first] = requests;
     const tools = first.tools.map(tool => tool.function.name);
     assert.equal(tools.includes("bash"), permission === "full" || kind === "chat" && permission === "ask");
@@ -188,7 +195,7 @@ for (const [name, kind, first, refusal] of [
     await writeFile(ryokuLog, "");
     const { requests, selection } = await localModel(t, [first, bash, "answer"]);
     const bot = botFor("full"), thread = newThread(bot.id);
-    const reply = await turn(bot, selection, { thread, kind, tools: desktop(thread, kind === "chat" ? "ask" : "off") });
+    const reply = await turn(bot, selection, { thread, kind, tools: desktop(thread, kitFor(kind, "full")) });
     const output = (index: number) => JSON.stringify(requests[index]?.messages.filter(row => row.role === "tool"));
     assert.match(output(1), refusal);
     assert.doesNotMatch(await readFile(ryokuLog, "utf8"), /^(preview|run)\b/m);
@@ -208,14 +215,47 @@ for (const allow of [false, true]) {
       if (card) { cards.push({ target: card.target, detail: card.detail }); answerConversationApproval(card.id, allow); }
     });
     t.after(off);
-    await turn(bot, selection, { thread, tools: desktop(thread, "ask") });
+    await turn(bot, selection, { thread, tools: desktop(thread, kitFor("chat", "full")) });
     assert.deepEqual(cards, [{ target: "Screen control", detail: reason }]);
     assert.equal((await readFile(ryokuLog, "utf8")).match(/^run /gm)?.length ?? 0, allow ? 2 : 0);
   });
 }
 
+test("only a run that can show a card asks the harness", () => {
+  const runs: Kind[] = ["chat", "asked", "unattended", "connector", "team"];
+  for (const kind of runs) for (const permission of ["full", "ask", "read-only"] as Bot["permission"][]) {
+    const kit = kitFor(kind, permission);
+    if (!kit.approvalUi) assert.equal(kit.access, "full", `${kind}/${permission} has no card to wait on`);
+    if (kind !== "chat") assert.equal(kit.changes, false, `${kind}/${permission} may not change the desktop`);
+    if (kind === "unattended") assert.equal(kit.screen, "off", `${permission} runs nobody watch cannot look at the screen`);
+    if (kind === "asked") assert.equal(kit.screen, "ask", "a voice turn may look once the owner allows it");
+  }
+});
+
+test("a voice ask on an Ask bot reads the desktop with no harness card", timeout, async t => {
+  await writeFile(ryokuLog, "");
+  const { selection, requests } = await localModel(t, [
+    { name: "ryoni_ryoku", args: { action: "state" } },
+    { name: "ryoni_ryoku", args: { action: "run", operation: "audio.volume" } },
+    "answer",
+  ]);
+  const bot = botFor("ask"), thread = newThread(bot.id), kit = kitFor("asked", "ask");
+  const cards: string[] = [], harness: string[] = [];
+  onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.target); answerConversationApproval(card.id, true); } });
+  t.after(() => onApprovalChange(() => {}));
+  const reply = await turn(bot, selection, { thread, kind: "asked", tools: desktop(thread, kit),
+    frame: item => { if ((item as { approval?: boolean }).approval) harness.push(String((item as { title?: string }).title)); } });
+  assert.equal(reply.text, "Turn complete.");
+  assert.deepEqual(harness, [], "a voice turn has nobody to answer a harness approval");
+  assert.match(await readFile(ryokuLog, "utf8"), /^state/m, "the voice question still reads the desktop");
+  const output = (index: number) => JSON.stringify(requests[index]?.messages.filter(row => row.role === "tool"));
+  assert.ok(cards.length <= 1, `one change asks at most once, got ${cards.length}`);
+  assert.doesNotMatch(await readFile(ryokuLog, "utf8"), /^run /m, "a voice question never changes the desktop");
+  assert.match(output(2), /read-only desktop access|did not approve/, "the change is refused or denied");
+});
+
 test("desktop manifest and schema fit the turn budget", timeout, async t => {
-  const [tool] = desktop(newThread("fixture"), "ask")();
+  const [tool] = desktop(newThread("fixture"), kitFor("chat", "full"))();
   const { run, ...schema } = tool;
   const manifest = String(await run({ action: "manifest" }, AbortSignal.timeout(5000)));
   assert.ok(Buffer.byteLength(manifest) <= 8192, `${Buffer.byteLength(manifest)} B manifest`);
