@@ -92,6 +92,10 @@ const fixture = String.raw`
       { id: "down", at: now - 200, role: "event", failed: true, text: "Ryoni could not start its agent on this computer." },
     ] });
   }
+  if (view.startsWith("action-chip")) {
+    // An answer that offers a desktop action has to say when that action cannot run.
+    messages[1].text = "Open the Style page and pick the mountain picture.\n\n[Open Style](ryoku-settings:style)";
+  }
   if (view === "failed-goal") {
     bot.purpose = "Check the acme/widgets GitHub repo for issues and PRs every 10 mins.";
     const title = "Check the open issues", error = "Tool call validation failed: attempted to call tool 'web<|channel|>commentary' which was not in request.tools";
@@ -258,6 +262,8 @@ const fixture = String.raw`
       window.computer({ ...task });
       return { ...result, computerTask: { ...task } };
     }
+    if (request.op === "ryoku-settings") return new Promise((_, reject) => setTimeout(() => reject(new Error("Ryoku Settings is unavailable here.")), 400));
+    if (request.op === "ryoku-native" && view === "action-chip-off") return { ...result, ryokuNative: { shell: false } };
     if (request.op === "ryoku-native" && !style) return { ...result, ryokuNative: { shell: !view.startsWith("welcome") || view === "welcome-ryoku" } };
     // The Ryoku offer only appears where the desktop agent manifest is live.
     if (view === "offer" && request.op === "ryoku-agent-info") return { ...result, ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
@@ -1451,6 +1457,29 @@ async function check(capture) {
     await picture("agent-failure-paused");
   }
 
+  // An action in an answer either works or says why not, in the answer itself.
+  async function actionChip() {
+    await load("action-chip,lithic-dark");
+    await find(".answer-action");
+    assert.equal(await read(() => document.querySelector(".answer-action").textContent), "Open Style");
+    await click(".answer-action");
+    assert.match(await read(() => document.querySelector(".answer-action").textContent), /Opening Style/, "the chip answers the click at once");
+    assert.equal(await read(() => document.querySelector(".answer-action").disabled), true, "and will not take the click twice");
+    await find('.answer-action-note[role="alert"]');
+    const note = await read(() => document.querySelector(".answer-action-note").innerText);
+    assert.match(note, /Ryoku did not open Style\./, "the failure is said in plain words");
+    assert.match(note, /then try again/, "with one next step");
+    assert.doesNotMatch(note, /unavailable here|Error|ENOENT/, "and no raw engine text");
+    await picture("action-chip-failed");
+    // A machine that is not running Ryoku says so instead of dropping the button out of the answer.
+    await load("action-chip-off,lithic-dark");
+    await until(() => !!document.querySelector(".answer-action-note"));
+    assert.equal(await read(() => !!document.querySelector(".answer-action")), false, "no button that cannot work");
+    assert.match(await read(() => document.querySelector(".answer-action-note").innerText), /not running Ryoku/);
+    assert.equal(await read(() => document.querySelector(".answer-action-note").getAttribute("role")), "note");
+    await picture("action-chip-no-desktop");
+  }
+
   async function interruptedGoal() {
     await load("failed-goal,lithic-dark");
     await find(".chat-task .run-failure");
@@ -1999,6 +2028,7 @@ async function check(capture) {
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
+  await actionChip();
   await agentFailure();
   await interruptedGoal();
   await savedReports();

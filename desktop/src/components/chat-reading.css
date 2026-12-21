@@ -17,3 +17,6 @@
 @media (prefers-reduced-motion: reduce) { .answer-selection { animation: none; } .turn-fold > summary svg { transition: none; } }
 :root[data-ryoku-reduced-motion] .answer-selection { animation: none; }
 :root[data-ryoku-reduced-motion] .turn-fold > summary svg { transition: none; }
+/* An answer's desktop action says what happened: opening, or why it did not. */
+.answer-action-note { color: var(--muted); font-size: 12px; }
+.answer-action-note[role="alert"] { color: var(--danger); }

@@ -12,13 +12,19 @@ import type { RyokuPage } from "../../ryoku-native-api";
 
 export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
   const host = useRyokuHost();
-  const [failed, setFailed] = useState(false);
-  const label = `Open ${ryokuPages[page]}`;
-  return host.status?.shell && window.ryoni ? <>
-    <Button type="button" size="xs" variant="outline" onClick={() => {
-      void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setFailed(false), () => setFailed(true));
-    }}>{label}</Button>{failed && <span role="alert"> Could not open {ryokuPages[page]}.</span>}
-  </> : null;
+  const [state, setState] = useState<"idle" | "opening" | "failed">("idle");
+  const name = ryokuPages[page];
+  // A desktop this machine does not run used to drop the button out of the answer in silence.
+  if (!window.ryoni || !host.status) return null;
+  if (!host.status.shell) return <span className="answer-action-note" role="note">{name} is a Ryoku desktop page, and this device is not running Ryoku.</span>;
+  return <>
+    <Button type="button" size="xs" variant="outline" className="answer-action" disabled={state === "opening"} onClick={() => {
+      setState("opening");
+      void window.ryoni!.engine({ op: "ryoku-settings", page }).then(
+        () => setState("idle"), () => setState("failed"));
+    }}>{state === "opening" ? `Opening ${name}…` : `Open ${name}`}</Button>
+    {state === "failed" && <span className="answer-action-note" role="alert"> Ryoku did not open {name}. Check that the desktop is running, then try again.</span>}
+  </>;
 }
 
 export function SourceLink({ url, title, children, describedBy }: { url: string; title?: string; children: ReactNode; describedBy?: string }) {
