@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { record, text } from "../adapter";
 
-export const imageResearch = "For pictures, call web_images once and let its gallery answer; you cannot see them. Never browse for pictures or write image links.";
+export const imageResearch = "For pictures, call web_images once and let its gallery answer. You cannot see them; never browse or write image links.";
 
 export function instructions(prowl: boolean, rtk: boolean, small: boolean, deferred: boolean, ryoport: boolean, browse: boolean) {
   return [
