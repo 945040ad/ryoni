@@ -987,7 +987,10 @@ test("a reachable desktop that was never connected reads as off", async t => {
   assertFakeRyoku();
   forgetRyokuManifest();
   assert.equal(await ryokuDesktopState(false), "off", "the desktop is there to look at, so the switch is the only reason it is quiet");
-  assert.equal(await ryokuDesktopState(true), "on");
+  assert.equal(await ryokuDesktopState(true), "on", "connected, so the desktop may be described");
+  await rm(cli);
+  forgetRyokuManifest();
+  assert.equal(await ryokuDesktopState(true), "off", "a desktop whose service is not answering is off too, not silently absent");
   assert.equal(await ryokuDesktopState(false, false), undefined, "with no Ryoku desktop there is nothing to offer");
   assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
   assert.match(ryokuDesktopOff, /offer to turn it on/);

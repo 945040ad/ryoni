@@ -31,8 +31,8 @@ export const ryokuDesktopOff = "Ryoku desktop control is off, so you cannot see 
  * invent around: it listed selection shortcuts and the palette while nothing on the screen was visible.
  */
 export async function ryokuDesktopState(enabled: boolean, shell = true) {
-  if (!shell || !await ryokuAgentAvailable()) return undefined;
-  return enabled ? "on" : "off";
+  if (!shell) return undefined;
+  return enabled && await ryokuAgentAvailable() ? "on" : "off";
 }
 
 export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });
