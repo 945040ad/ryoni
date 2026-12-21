@@ -1066,7 +1066,7 @@ async function check(capture) {
     assert.ok(await read(() => !window.actions.some(a => a.op === "send")));
     await picture("needs-provider");
     await click('.bot-model-start [aria-label="Add Ryoni provider"]');
-    await until(() => document.querySelector(".settings-page-content")?.textContent.includes("Ryoni providers"));
+    await until(() => document.querySelector(".settings-page-content")?.textContent.includes("Models and providers"));
     await read(() => { window.disconnected = false; });
     await click('[aria-label="Close settings"]');
     await until(() => !document.querySelector(".settings-modal-popup"));
@@ -1497,7 +1497,7 @@ async function check(capture) {
     await find(".oni-choice[data-selected]");
     assert.deepEqual(await read(() => window.helperModel), { harness: "ryoni", provider: "pool", model: "auto" });
     assert.equal(await read(() => document.querySelector("#oni-enabled").getAttribute("aria-checked")), "false");
-    await read(() => document.querySelector('[role="tab"][aria-label="Browser & desktop"]').focus());
+    await read(() => document.querySelector('[role="tab"][aria-label="Browser and computer"]').focus());
     await find("#omp-computer");
     await picture("browser-settings");
     await click("#visual-agent");

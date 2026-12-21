@@ -2,7 +2,7 @@ import { About, OmpRuntime } from "./release-settings";
 import { ChatSettings } from "./chat-settings";
 import { ChatsCircleIcon, ChatTeardropTextIcon, FlowArrowIcon, InfoIcon, VaultIcon } from "@phosphor-icons/react";
 import {
-  BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, KeyIcon as KeyRound, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
+  BrainIcon as Brain, BrowserIcon, DesktopTowerIcon, HardDrivesIcon, MicrophoneIcon, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch,
   PlayIcon, StackIcon, SlidersHorizontalIcon as SlidersHorizontal, TerminalWindowIcon as Terminal,
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useState } from "react";
@@ -17,7 +17,7 @@ import { BackgroundSettings } from "./background-settings";
 import type { Workspace } from "../model";
 import { defaultAutoSettleDays } from "../chat/thread-state";
 import { SettingsGroup } from "../ui/settings-group";
-import { TabsContent } from "../ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { SettingsPage, type SettingsDestination } from "./settings-page";
 import { BrowserSettings } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
@@ -39,42 +39,41 @@ const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: m
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
 const sections: SettingsDestination[] = [
-  { id: "general", label: "General", icon: SlidersHorizontal, group: "Preferences", heading: "General",
+  { id: "general", label: "General", icon: SlidersHorizontal, group: "Ryoni", heading: "General",
     keywords: "theme dark light color mode daemon background startup autostart notifications sound" },
-  { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Preferences", heading: "Chat appearance",
+  { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
     description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity" },
-  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Preferences", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary" },
-  { id: "providers", label: "Providers", icon: FlowArrowIcon, group: "Models & accounts", heading: "Ryoni providers",
+  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Ryoni", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary" },
+  { id: "models", label: "Models", icon: FlowArrowIcon, group: "Ryoni", heading: "Models and providers",
     keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
-    description: "Connect a local server, API key or subscription to Ryoni. Manage sign-in for other agents in All harnesses." },
-  { id: "harnesses", label: "All harnesses", icon: StackIcon, group: "Models & accounts", heading: "Harnesses",
-    keywords: "Ryoni OMP Claude Code Codex OpenCode Pi little-coder ACP agent client protocol Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
-    description: "Ryoni runs your chats. Other agents can take a chat too, each with its own sign-in, and share your notes, skills and connectors." },
-  { id: "credentials", label: "OMP accounts", icon: KeyRound, group: "Models & accounts",
-    keywords: "agent credentials connections authentication providers model subscription API key Ollama OpenAI ChatGPT Anthropic Claude Google Gemini OpenRouter Copilot",
-    description: "The providers OMP signs in to. Ryoni keeps its own in Providers." },
-  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop & tools",
+    description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents." },
+  { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop",
+    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness" },
+  { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop",
     description: "Ask about selected text without leaving the app you’re using.",
     keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
-  { id: "browser", label: "Browser & desktop", heading: "Browser and computer use", icon: BrowserIcon, group: "Desktop & tools", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless" },
-  { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop & tools",
-    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness" },
-  { id: "environments", label: "Environments", icon: HardDrivesIcon, group: "Desktop & tools", keywords: "remote SSH devices servers workspaces host port identity" },
-  { id: "memory", label: "Memory", icon: Brain, group: "Agent context", heading: "Shared notes",
-    description: "Project chats share these notes across harnesses. For a bot’s own notes, open its chat and choose Memory in Bot home.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
-  { id: "skills", label: "Skills", icon: Puzzle, group: "Agent context", keywords: "skill management installed excluded project user skill.md ponytail debug review",
-    description: "Skills in your profile work in every harness." },
-  { id: "prowl", label: "Prowl", icon: ScanSearch, group: "Agent context", heading: "Prowl",
-    keywords: "code intelligence index context savings projects structural search semantics local models tokens docs memory terminal install" },
-  { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Agent context", keywords: "apps plugins MCP tools integrations permissions bot grants" },
-  { id: "vault", label: "Agent Vault", icon: VaultIcon, group: "Agent context", keywords: "security secrets keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
-  { id: "omp", label: "OMP settings", icon: Terminal, group: "Advanced", description: "OMP’s version, updates, and everything OMP itself can be set to.",
-    keywords: "update automatically version runtime goals" },
-  { id: "omp-memory", label: "OMP memory", icon: Brain, group: "Advanced", description: "Only OMP reads these. Shared notes are under Memory." },
+  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless" },
+  { id: "agents", label: "Other agents", icon: StackIcon, group: "Agents",
+    keywords: "Ryoni OMP harnesses Claude Code Codex OpenCode Pi little-coder ACP Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
+    description: "Choose which agents can run your chats and manage their sign-ins." },
+  { id: "memory", label: "Memory", icon: Brain, group: "Agents", heading: "Shared notes",
+    description: "Project chats share these notes. For a bot’s own notes, choose Memory in Bot home.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
+  { id: "skills", label: "Skills", icon: Puzzle, group: "Agents", keywords: "skill management installed excluded project user skill.md ponytail debug review",
+    description: "Skills in your profile work with every agent." },
+  { id: "connectors", label: "Connectors", icon: PlugsIcon, group: "Agents", keywords: "apps plugins MCP tools integrations permissions bot grants" },
+  { id: "secrets", label: "Secrets", heading: "Secrets in Agent Vault", icon: VaultIcon, group: "Agents", keywords: "agent vault security keys Composio Infisical API credentials access permissions Varlock project MCP commands" },
+  { id: "code-search", label: "Code search", heading: "Code search with Prowl", icon: ScanSearch, group: "Advanced",
+    keywords: "prowl code intelligence index context savings projects structural search semantics local models tokens docs memory terminal install" },
+  { id: "remote-machines", label: "Remote machines", icon: HardDrivesIcon, group: "Advanced", keywords: "environments remote SSH devices servers workspaces host port identity" },
+  { id: "omp", label: "OMP", icon: Terminal, group: "Advanced", description: "Manage accounts, preferences and notes for Oh My Pi.",
+    keywords: "update automatically version runtime goals accounts credentials providers memory" },
   { id: "about", label: "About", icon: InfoIcon, group: "Advanced", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
 ];
-// links from before Providers took over the model pool
-const renamed: Record<string, string> = { pool: "providers" };
+const renamed: Record<string, string> = {
+  pool: "models", providers: "models", harnesses: "agents", browser: "browser-computer", vault: "secrets",
+  prowl: "code-search", environments: "remote-machines", credentials: "omp", "omp-memory": "omp",
+};
+const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp: "settings", "omp-memory": "memory" };
 
 type AppPreferences = Pick<Workspace, "theme" | "preferences">;
 
@@ -88,7 +87,13 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   credentialsChanged: () => void;
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
-  const [section, setSection] = useState(renamed[initialSection] ?? initialSection);
+  const [section, selectSection] = useState(renamed[initialSection] ?? initialSection);
+  const [ompTab, setOmpTab] = useState(ompTabs[initialSection] ?? "accounts");
+  function setSection(id: string) {
+    const tab = ompTabs[id];
+    if (tab) setOmpTab(tab);
+    selectSection(renamed[id] ?? id);
+  }
   const [notify, setNotify] = useState(alertMode);
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
@@ -96,7 +101,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
     ...value, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
   }));
-  const destinations = host.status?.shell ? sections : sections.filter(row => row.id !== "ryoku");
+  const destinations = host.status?.shell
+    ? sections.map(row => row.group === "Desktop" ? { ...row, group: "Ryoku" } : row)
+    : sections.filter(row => row.id !== "ryoku");
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
 
   return (
@@ -152,7 +159,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>
       </TabsContent>
       <TabsContent value="oni-helper" className="settings-fields"><OniHelperSettings call={call} navigate={setSection} /></TabsContent>
-      <TabsContent value="environments" className="settings-fields"><EnvironmentSettings /></TabsContent>
+      <TabsContent value="remote-machines" className="settings-fields"><EnvironmentSettings /></TabsContent>
       <TabsContent value="voice" className="settings-fields"><VoiceSettings project={project} projects={workspace.ompProjects} /></TabsContent>
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">
         <RyokuAgentSettings call={call} enabled={ryoku.agentDesktop} change={agentDesktop => setRyoku({ agentDesktop })} />
@@ -182,24 +189,33 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           {launchError && <p className="field settings-row" role="alert">The desktop action could not open.</p>}
         </SettingsGroup>
       </TabsContent>}
-      <TabsContent value="vault" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
+      <TabsContent value="secrets" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
         projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>
       <TabsContent value="connectors" className="settings-fields"><WorkspaceConnectors openVault={() => setSection("vault")} call={call} bots={workspace.bots} /></TabsContent>
-      <TabsContent value="browser" className="settings-fields"><BrowserSettings call={call} ryoku={host.status?.shell ? () => setSection("ryoku") : undefined}
+      <TabsContent value="browser-computer" className="settings-fields"><BrowserSettings call={call} ryoku={host.status?.shell ? () => setSection("ryoku") : undefined}
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>
-      <TabsContent value="providers" className="settings-fields"><Suspense><ModelPool call={call} /></Suspense></TabsContent>
-      <TabsContent value="credentials" className="settings-fields"><ProviderConnections call={call} credentialsChanged={credentialsChanged} /></TabsContent>
-      <TabsContent value="harnesses" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openProviders={() => setSection("providers")}
+      <TabsContent value="models" className="settings-fields"><Suspense><ModelPool call={call} /></Suspense></TabsContent>
+      <TabsContent value="agents" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openProviders={() => setSection("providers")}
         changeShared={patch => change(value => ({ ...value, preferences: { ...value.preferences, sharedModel: { ...value.preferences.sharedModel, ...patch } } }))} /></TabsContent>
       <Suspense fallback={<p role="status">Loading…</p>}>
-        <TabsContent value="omp" className="settings-fields"><OmpRuntime /><OmpSettingsPanel call={call} project={project} /></TabsContent>
-        <TabsContent value="prowl" className="settings-fields"><ProwlSettings call={call} project={project} enabled={workspace.preferences.prowlEnabled !== false}
+        <TabsContent value="omp" className="settings-fields">
+          <Tabs value={ompTab} onValueChange={setOmpTab}>
+            <TabsList aria-label="OMP pages">
+              <TabsTrigger value="accounts">Accounts</TabsTrigger>
+              <TabsTrigger value="settings">Settings</TabsTrigger>
+              <TabsTrigger value="memory">Memory</TabsTrigger>
+            </TabsList>
+            <TabsContent value="accounts" className="settings-fields"><ProviderConnections call={call} credentialsChanged={credentialsChanged} /></TabsContent>
+            <TabsContent value="settings" className="settings-fields"><OmpRuntime /><OmpSettingsPanel call={call} project={project} /></TabsContent>
+            <TabsContent value="memory" className="settings-fields"><OmpMemoryPanel call={call} cwd={project} /></TabsContent>
+          </Tabs>
+        </TabsContent>
+        <TabsContent value="code-search" className="settings-fields"><ProwlSettings call={call} project={project} enabled={workspace.preferences.prowlEnabled !== false}
           change={prowlEnabled => change(value => ({ ...value, preferences: { ...value.preferences, prowlEnabled } }))} /></TabsContent>
         <TabsContent value="skills" className="settings-fields"><OmpSkillsPanel call={call} cwd={project} /></TabsContent>
         <TabsContent value="memory" className="settings-fields"><SharedNotes call={call} project={project} /></TabsContent>
-        <TabsContent value="omp-memory" className="settings-fields"><OmpMemoryPanel call={call} cwd={project} /></TabsContent>
       </Suspense>
     </SettingsPage>
   );

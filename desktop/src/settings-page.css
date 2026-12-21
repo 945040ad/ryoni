@@ -48,13 +48,12 @@
 .settings-navigation-list [data-slot=tabs-trigger]:hover { background: var(--nav-hover); color: var(--ink); }
 .settings-navigation-list [data-slot=tabs-trigger][data-state=active] { background: var(--selection); color: var(--ink); }
 .settings-navigation-list [data-found] { outline: 1px solid var(--focus); outline-offset: -1px; color: var(--ink); }
-.settings-navigation-list [data-slot=tabs-trigger][data-state=active] > svg { color: var(--signal); }
 .settings-navigation-group, .settings-search-empty { color: var(--muted); font-size: 12px; padding: 14px 10px 4px; }
 .settings-navigation-group { font-weight: 600; }
 .settings-navigation-group:first-child { padding-block-start: 8px; }
 @media (min-width: 768px) and (max-height: 975px) {
-  .settings-navigation-list [data-slot=tabs-trigger] { min-height: 32px; }
-  .settings-navigation-group { padding-block: 10px 3px; }
+  .settings-navigation-list [data-slot=tabs-trigger] { min-height: 30px; }
+  .settings-navigation-group { padding-block: 8px 3px; }
 }
 .settings-navigation-list > .settings-search-empty { line-height: 1.55; font-weight: 400; }
 .settings-page { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
