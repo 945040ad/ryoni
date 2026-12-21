@@ -120,7 +120,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
     if (row && id === "browser-computer") setBrowserView("visual");
     selectSection(renamed[id] ?? id);
   }
-  const [notify, setNotify] = useState(alertMode);
+  const notify = workspace.preferences.chatAlerts ?? alertMode();
   const [launchError, setLaunchError] = useState(false);
   const host = useRyokuHost();
   const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? (host.status?.shell ? "ryoku" : "general");
@@ -167,7 +167,11 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           <div className="field settings-row" data-setting="chat-alerts"><span>When a chat finishes or needs you<small>Receive alerts while you’re in another chat or app.</small></span>
             <span className="settings-alerts">
               <Button type="button" size="sm" variant="ghost-muted" aria-label="Play both sounds" onClick={playBoth}><PlayIcon weight="fill" /> Play</Button>
-              <ChoiceSelect aria-label="When a chat finishes or needs you" value={notify} onValueChange={value => { setAlertMode(value as AlertMode); setNotify(value as AlertMode); }}>
+              <ChoiceSelect aria-label="When a chat finishes or needs you" value={notify} onValueChange={value => {
+                const chatAlerts = value as AlertMode;
+                setAlertMode(chatAlerts);
+                change(state => ({ ...state, preferences: { ...state.preferences, chatAlerts } }));
+              }}>
                 <option value="off">Off</option><option value="notifications">Notifications</option><option value="sound">Sound</option><option value="both">Both</option>
               </ChoiceSelect>
             </span></div>

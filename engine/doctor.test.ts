@@ -92,6 +92,33 @@ fi
   assert.ok(missing, "a missing executable falls back without dropping shell status");
 });
 
+test("engine chat notifications are plain, clickable and respect alert settings", async t => {
+  const { chatNotifications } = await import("./src/chat-notifications");
+  const notes = join(root, "notifications.log"), opened = join(root, "opened.log");
+  const read = (path: string) => readFile(path, "utf8").catch(() => "");
+  await writeFile(join(root, "bin/notify-send"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${notes}'\nprintf '%s\\n' open\n`, { mode: 0o755 });
+  await writeFile(join(root, "bin/ryoku-ryoni"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${opened}'\n`, { mode: 0o755 });
+  let mode: import("../desktop/src/model").AlertMode = "off";
+  const alerts = chatNotifications(true, () => mode);
+  t.after(() => alerts.close());
+  const link = { kind: "bot", botId: "bot-one", id: "thread-one" } as const;
+  alerts.send(link, "finished");
+  mode = "both";
+  alerts.view(link.id);
+  alerts.send(link, "finished");
+  alerts.view();
+  alerts.send({ ...link, id: "bad?message=text" }, "finished");
+  alerts.send(link, "finished");
+  alerts.send(link, "finished");
+  for (let i = 0; !await read(opened) && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(await read(opened), "ryoni://bot/bot-one/thread-one\n");
+  assert.deepEqual((await read(notes)).trimEnd().split("\n"), ["--app-name=Ryoni", "--expire-time=30000", "-A", "open=Open chat",
+    "--hint=boolean:suppress-sound:true", "--", "A chat finished"]);
+  alerts.send(link, "attention");
+  for (let i = 0; !(await read(notes)).includes("A chat needs you") && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.match(await read(notes), /--\nA chat needs you\n$/);
+});
+
 test("Doctor is added once, and stays away after the owner deletes it", async () => {
   assert.equal(await doctorAvailable(), true);
   const first = withDoctor(initialWorkspace())!;

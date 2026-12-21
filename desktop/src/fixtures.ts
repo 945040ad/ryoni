@@ -1,6 +1,6 @@
 import { readCharacter } from "./bot-characters";
 import { controllerDocuments } from "./controller-documents";
-import { chatMessageLimit, controllerBotId, defaultPreferences, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
+import { chatMessageLimit, controllerBotId, defaultPreferences, isAlertMode, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
 import { isHarness } from "./harness/harness-api";
 import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
@@ -88,6 +88,7 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
     sharedChats: state.sharedChats && typeof state.sharedChats === "object" ? Object.fromEntries(Object.entries(state.sharedChats)
       .flatMap(([id, chats]) => Array.isArray(chats) ? [[id, chats.filter(chat => typeof chat?.id === "string" && (chat.kind === "project" || chat.kind === "bot"))]] : [])) : undefined,
     preferences: {
+      chatAlerts: isAlertMode(state.preferences?.chatAlerts) ? state.preferences.chatAlerts : undefined,
       ...(reading && { reading: {
         size: reading.size === "compact" || reading.size === "large" ? reading.size : "standard",
         activity: reading.activity === "expanded" || reading.activity === "quiet" ? reading.activity : "summary",

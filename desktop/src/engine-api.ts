@@ -46,6 +46,7 @@ export type EngineRequest =
   | VisualBrowserRequest | RyoportRequest | RyokuAgentRequest | WorkspaceToolsRequest
   | HarnessRequest | PoolRequest | SharedMemoryRequest
   | { op: "get" }
+  | { op: "chat-alert-view"; chatId?: string }
   | { op: "init"; workspace: Workspace }
   | { op: "update"; revision: number; workspace: Workspace }
   | ({ op: "draft"; botId: string; text: string; files?: Attachment[]; background?: boolean } & ({ threadId?: string; newThread?: false } | { newThread: true; threadId?: never }))
@@ -85,6 +86,7 @@ export type EngineRequest =
   | { op: "stop" };
 
 export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, SharedMemoryReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
+  engineChatAlerts?: boolean;
   ompPromptHistory?: OmpTranscriptMessage[];
   chatImage?: string;
   pastedFile?: string;

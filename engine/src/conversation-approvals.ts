@@ -6,8 +6,9 @@ import { maskSecrets, secretLike } from "./secret-mask";
 type Decision = { allow: boolean; note?: string };
 const pending = new Map<string, { request: ConversationApproval; answer: (decision: Decision) => void | Promise<void> }>();
 
-let changed = () => {};
-export function onApprovalChange(listener: () => void) { changed = listener; }
+const listeners = new Set<() => void>();
+export function onApprovalChange(listener: () => void) { listeners.add(listener); }
+function changed() { for (const listener of listeners) listener(); }
 
 export function pendingConversationApprovals() {
   return [...pending.values()].map(value => value.request);

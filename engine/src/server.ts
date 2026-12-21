@@ -12,8 +12,9 @@ import { openTeamRuntime, toolReceipt } from "./team-runtime";
 import { openTaskFlow, questionTool, taskTool } from "./task-flow-runtime";
 import { ryoniChatLink } from "../../desktop/src/chat-links-api";
 import { assignmentSource, moveFlow, openingChoice, taskContext } from "./task-flow";
-import { withBotActivity } from "../../desktop/src/lib/task-view";
-import { chatGoal } from "../../desktop/src/task-flow-api";
+import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
+import { chatNotifications } from "./chat-notifications";
+import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
@@ -27,7 +28,7 @@ import { handleBotFiles, readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
-import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
+import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpFinished, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
 import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, showTrashFiles, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
 import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
@@ -55,7 +56,7 @@ import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src
 import type { OmpChatReply, OmpChatRequest, HarnessChatRequest, LocalChatRequest } from "../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../desktop/src/chat/transcript-api";
 import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/chat/thread-state";
-import { answerConversationApproval, pendingConversationApprovals } from "./conversation-approvals";
+import { answerConversationApproval, onApprovalChange, pendingConversationApprovals } from "./conversation-approvals";
 import { productContext, ryoniContext, conversationToolContext, conversationTools, sharedChatTool, workerWorkspaceTool } from "./conversation-tools";
 import { composerMentions, describeComposerMentions, shareChats } from "./composer-mentions";
 import { ompUsageOverview } from "./harness/omp/usage/usage";
@@ -105,10 +106,39 @@ const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines 
 const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
 const ryoportSource = () => store.read().workspace.preferences.ryoku?.isoSource;
 const ryoportContext = ryoportGuide;
+const engineChatAlerts = await installed("notify-send");
+const alerts = chatNotifications(engineChatAlerts, () => store.read().workspace.preferences.chatAlerts);
+if (engineChatAlerts) {
+  let asked = new Set<string>();
+  onApprovalChange(() => {
+    const approvals = pendingConversationApprovals();
+    for (const { id, origin } of approvals) {
+      if (asked.has(id)) continue;
+      const thread = origin.kind === "bot" ? store.read().workspace.threads.find(row => row.id === origin.id) : undefined;
+      if (thread) alerts.send({ kind: "bot", botId: thread.botId, id: thread.id }, "attention");
+      else if (origin.kind === "project") alerts.send({ kind: "omp", id: origin.id }, "attention");
+    }
+    asked = new Set(approvals.map(row => row.id));
+  });
+  let stages = new Map<string, string>(store.read().workspace.tasks.filter(isFlow).map(task => [task.id, task.flow.stage]));
+  store.onChange(() => {
+    const { tasks } = store.read().workspace;
+    const next = new Map<string, string>();
+    for (const task of tasks.filter(isFlow)) {
+      const { stage, fresh } = task.flow;
+      next.set(task.id, stage);
+      if (!stages.has(task.id) || stages.get(task.id) === stage || stage !== "ask" && !(stage === "done" && fresh)) continue;
+      const thread = task.threadId && { kind: "bot" as const, botId: task.botId, id: task.threadId };
+      const link = taskSource(tasks, task) || thread;
+      if (link) alerts.send(link, flowFailed(task.flow) ? "failed" : stage === "ask" ? "attention" : "finished");
+    }
+    stages = next;
+  });
+}
 
 function result(fields: Partial<EngineResponse> = {}): EngineResponse {
   const { revision, workspace } = store.read();
-  return { revision, workspace, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), ...fields };
+  return { revision, workspace, engineChatAlerts, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), ...fields };
 }
 
 async function writeNativeDraft(chatId: string, text: string, refuseOverwrite = false, expected?: string) {
@@ -142,7 +172,11 @@ function wakeThread(chatId: string, snoozeOnly = false) {
   });
 }
 
-trackOmpAttention(id => { void wakeThread(id, true).catch(error => console.error(error)); });
+trackOmpAttention(id => {
+  alerts.send({ kind: "omp", id }, "attention");
+  void wakeThread(id, true).catch(error => console.error(error));
+});
+trackOmpFinished(id => alerts.send({ kind: "omp", id }, "finished"));
 
 async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-organize" }>) {
   const { chatId, action, until } = request;
@@ -401,7 +435,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const asked = activity?.find(row => row.name === "ryoni_ask_owner" && row.state === "cancelled");
       if (asked) asked.state = "complete";
     }
-    await store.write(({ workspace }) => {
+    const saved = await store.write<boolean | undefined>(({ workspace }) => {
       const thread = workspace.threads.find(item => item.id === origin.id);
       if (!thread) return { result: undefined };
       const existing = work ? workspace.tasks.find(task => task.id === work.task.id)
@@ -434,8 +468,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       } else if (task && reply?.reviewedStorage) {
         next.tasks = replaceById(next.tasks, task);
       }
-      return { workspace: next, result: undefined };
+      return { workspace: next, result: !task?.flow && !stopped };
     });
+    if (saved) alerts.send({ kind: "bot", botId: bot.id, id: origin.id }, question ? "attention" : reply ? "finished" : "failed");
   })().catch(() => console.error("Ryoni could not save a turn.")).finally(() => {
     active.delete(origin.id);
     if (work?.routine) activeRoutines.delete(work.routine.id);
@@ -660,6 +695,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
   if (handingOff && request?.op !== "get") throw new OmpError("The background service is starting. Try again in a moment.");
   switch (request?.op) {
     case "get": return result();
+    case "chat-alert-view": alerts.view(request.chatId); return result();
     case "team-save": case "team-delete": case "team-keep": case "team-send": case "team-goal": case "team-control": return result(await teams.handle(request));
     case "task-create": case "task-answer": case "task-stop": case "task-archive": case "task-resume": case "task-seen": case "task-done": case "task-delete": case "task-assign":
       return result({ taskId: await flows.handle(request) });
@@ -1054,6 +1090,7 @@ async function shutdown(code = 0) {
   if (stopping) return;
   stopping = handingOff = true;
   clearInterval(timer);
+  alerts.close();
   await waitForChatTrash();
   clearSecretFiles();
   closeTerminals();

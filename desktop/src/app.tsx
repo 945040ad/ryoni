@@ -66,7 +66,7 @@ type Editor = BotEditor
   | { type: "choose-chat"; reply?: string; exclude?: string; sourceChat?: string; project?: string };
 
 export function App() {
-  const { workspace, live, setWorkspace, active, error, conversationApprovals, call } = useWorkspace();
+  const { workspace, live, setWorkspace, active, error, engineChatAlerts, conversationApprovals, call } = useWorkspace();
   const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
   const host = useRyokuNative(workspace.preferences.ryoku, workspace.theme);
   const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
@@ -126,6 +126,8 @@ export function App() {
   const timer = bot && timers[bot.id];
 
   useNotifications({ workspace, active, viewing: editor ? undefined : showingChat ? thread?.id : activity === "omp" ? ompChat : activity === "tasks" ? workspace.tasks.find(task => task.id === boardTask)?.threadId ?? boardTask : undefined, approvals: conversationApprovals, call, openTask: task => openTask(task), openInbox: () => { setEditor(undefined); selectActivity("inbox"); },
+    managed: engineChatAlerts && !environment,
+    saveMode: chatAlerts => setWorkspace(state => state.preferences.chatAlerts === undefined ? { ...state, preferences: { ...state.preferences, chatAlerts } } : state),
     openThread: (id, message) => { setCompactHome(false); selectThread(id, message); } });
 
   useEffect(() => {

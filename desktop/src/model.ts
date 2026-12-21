@@ -46,7 +46,11 @@ export interface ChatReading {
   activity?: "summary" | "expanded" | "quiet";
   wrapCode?: boolean;
 }
+export type AlertMode = "off" | "notifications" | "sound" | "both";
+export const isAlertMode = (value: unknown): value is AlertMode => value === "off" || value === "notifications" || value === "sound" || value === "both";
+
 export interface Preferences {
+  chatAlerts?: AlertMode;
   reading?: ChatReading;
   sharedModel: ModelSelection;
   knowledge: Record<keyof typeof knowledgeSources, boolean>;

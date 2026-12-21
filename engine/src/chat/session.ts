@@ -74,6 +74,8 @@ function closeSession(session: Session) {
 }
 
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
+let onFinished = (_id: string) => {};
+export function trackOmpFinished(callback: (id: string) => void) { onFinished = callback; }
 
 /** Delete closes the harness client first: a live run still holds its own chat file. */
 export async function dropChatSession(chatId: string) {
@@ -474,6 +476,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
       if (Array.isArray(details?.phases) && !details.uncommitted) session.detail.todoPhases = nativeTodos(details.phases);
     }
     const approvals = session.detail.dialogs?.length ?? 0;
+    const wasBusy = session.detail.busy;
     applyOmpEvent(session.detail, frame, output => commandOutput(session, output));
     if (frame.type === "message_end" && (frame.message as { role?: string } | undefined)?.role === "assistant") refreshUsage(session);
     if ((session.detail.dialogs?.length ?? 0) > approvals) onAttention(session.entry.id);
@@ -482,7 +485,10 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
       recordSubagent(session, frame.payload as NativeSubagent);
     }
     if (["goal_updated", "agent_start", "session_settled", "subagent_lifecycle"].includes(frame.type)) rememberWork(session);
-    if (frame.type === "session_settled") forgetSecrets();
+    if (frame.type === "session_settled") {
+      forgetSecrets();
+      if (wasBusy && !session.interrupting && !session.stopped) onFinished(session.entry.id);
+    }
     if (frame.type === "session_settled" && !session.pending && !session.interrupting) void archiveSettledTurn(session);
     notifyLive(session.entry.id);
     if ((frame.type === "session_settled" || frame.type === "btw_record" || frame.type === "subagent_lifecycle") && session.detached && canClose(session)) void closeSession(session);

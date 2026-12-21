@@ -12,6 +12,7 @@ export function useWorkspace() {
   const [initial] = useState(() => legacy ?? initialWorkspace());
   const [workspace, showWorkspace] = useState(initial);
   const [active, setActive] = useState<string[]>([]);
+  const [engineChatAlerts, setEngineChatAlerts] = useState(false);
   const [error, setError] = useState("");
   const [conversationApprovals, setConversationApprovals] = useState<ConversationApproval[]>([]);
   const [live, setLive] = useState<Record<string, TaskLive>>({});
@@ -23,7 +24,10 @@ export function useWorkspace() {
 
     function render() {
       showWorkspace(pending.reduce((value, edit) => edit(value), confirmed?.workspace ?? initial));
-      if (confirmed) setActive(confirmed.active);
+      if (confirmed) {
+        setActive(confirmed.active);
+        setEngineChatAlerts(confirmed.engineChatAlerts === true);
+      }
     }
 
     async function request(action: EngineRequest) {
@@ -112,5 +116,5 @@ export function useWorkspace() {
     return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
   }, [backend]);
 
-  return { workspace, live, active, error, conversationApprovals, setWorkspace: backend.edit, call: backend.call };
+  return { workspace, live, active, error, engineChatAlerts, conversationApprovals, setWorkspace: backend.edit, call: backend.call };
 }
