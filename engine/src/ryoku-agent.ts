@@ -80,28 +80,55 @@ const number = (value: unknown) => typeof value === "number" && Number.isFinite(
 
 /**
  * One plain sentence about the desktop the owner is sitting on, so "what theme am I on" and
- * "make my bar smaller" work without a description. Window titles stay out: they carry whatever
- * a person happened to open. Counts are real, the lists are short.
+ * "make my bar smaller" work without a description. Window titles and workspace names stay out:
+ * they carry whatever a person typed or opened. Counts are real, the lists are short.
  */
 export function describeRyokuDesktop(look: RyokuLook | undefined, state?: RyokuSessionState): string | undefined {
   const bits: string[] = [];
   const design = text(look?.design);
   if (design) bits.push(`${design[0].toUpperCase()}${design.slice(1)} look, ${look?.dark ? "dark" : "light"}`);
-  const outputs = Array.isArray(state?.outputs) ? state!.outputs as Record<string, unknown>[] : [];
-  if (outputs.length) {
-    const rooms = outputs.slice(0, 3).map(row => [text(row?.name), `${number(row?.width)}x${number(row?.height)}`,
+  const screens = Array.isArray(state?.outputs) ? state!.outputs as Record<string, unknown>[] : [];
+  if (screens.length) {
+    const rooms = screens.slice(0, 3).map(row => [text(row?.name), `${number(row?.width)}x${number(row?.height)}`,
       number(row?.scale) > 1 ? `scale ${number(row!.scale).toFixed(2).replace(/0$/, "")}` : "", row?.focused ? "focused" : ""]
       .filter(Boolean).join(" ")).filter(Boolean);
-    if (rooms.length) bits.push(`${outputs.length} display${outputs.length > 1 ? "s" : ""} (${rooms.join(", ")})`);
+    if (rooms.length) bits.push(`${screens.length} display${screens.length > 1 ? "s" : ""} (${rooms.join(", ")})`);
   }
-  const rooms = Array.isArray(state?.workspaces) ? state!.workspaces as Record<string, unknown>[] : [];
-  const active = rooms.find(row => row?.active === true) ?? rooms.find(row => text(row?.id) === text(state?.focusedOutput));
-  if (rooms.length && active) bits.push(`workspace ${text(active.id) || "?"} of ${rooms.length}`);
-  const apps = (Array.isArray(state?.windows) ? state!.windows as Record<string, unknown>[] : []).map(row => text(row?.appId)).filter(Boolean).slice(0, 4);
+  const workspaces = Array.isArray(state?.workspaces) ? state!.workspaces as Record<string, unknown>[] : [];
+  const focused = text(state?.focusedOutput) || screens.find(row => row?.focused)?.name as string | undefined;
+  const onScreen = (row: Record<string, unknown>) => !text(row?.output) || !focused || text(row?.output) === focused;
+  const shown = workspaces.filter(row => !special(row));
+  // The screen the owner is looking at has its own active workspace, and Hyprland marks one per
+  // display, so "active" alone can name a workspace they are not on.
+  const wanted = screens.find(row => text(row?.name) === focused) ?? screens.find(row => row?.focused);
+  const named = text(wanted?.activeWorkspace);
+  const front = workspaces.find(row => text(row?.id) === named && onScreen(row))
+    ?? shown.find(row => row?.active === true && onScreen(row)) ?? shown.find(row => row?.active === true);
+  // The scratchpad holds what the owner hid: it is not a numbered workspace and names no window.
+  const hidden = special(front);
+  const room = hidden ? undefined : workspaceNumber(front);
+  if (shown.length && front) bits.push(`workspace ${room ?? "?"} of ${shown.length}`);
+  // Hyprland and Umbriel list windows in creation order, so the front app has to be found by focus.
+  const id = hidden ? "" : text(front?.id);
+  const apps = id ? (Array.isArray(state?.windows) ? state!.windows as Record<string, unknown>[] : [])
+    .filter(row => text(row?.workspace) === id && !special(row))
+    .slice().sort((a, b) => (typeof a?.focusOrder === "number" ? a.focusOrder : Number.POSITIVE_INFINITY)
+      - (typeof b?.focusOrder === "number" ? b.focusOrder : Number.POSITIVE_INFINITY))
+    .map(row => text(row?.appId)).filter(Boolean).slice(0, 4) : [];
   if (apps.length) bits.push(`in front: ${apps.join(", ")}`);
   if (!bits.length) return undefined;
   return `Ryoku desktop right now: ${bits.join(". ")}.`.slice(0, 400);
 }
+
+// The scratchpad holds what the owner hid, and its workspace is not a number.
+const special = (row: Record<string, unknown> | undefined) => text(row?.id ?? row?.workspace).startsWith("special:") || row?.special === true;
+
+// A workspace is told by number: the id is the owner's label on Hyprland, and a label is not a fact.
+const workspaceNumber = (row: Record<string, unknown> | undefined) => {
+  const index = number(row?.index);
+  if (index >= 1) return Math.trunc(index);
+  return /^\d+$/.test(text(row?.id)) ? Number(text(row!.id)) : undefined;
+};
 
 const factsWindow = 15_000;
 let facts: { value: Promise<string | undefined>; expires: number; hesitate: number } | undefined;
@@ -128,6 +155,9 @@ export async function ryokuDesktopFacts(budget = 1000): Promise<string | undefin
       // Timed from the answer, so a slow desktop is not refreshed by everyone who waited for it.
       entry.expires = Date.now() + factsWindow;
       return line;
+    }).finally(() => {
+      // A read that answered late has its line in the cache: the next chat may use it now.
+      entry.hesitate = 0;
     });
     facts = entry;
   }
@@ -239,7 +269,10 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         if (JSON.stringify(current) !== JSON.stringify(request)) throw new OmpError("The desktop target changed during approval. Inspect the current state and request again.");
       }
       checkAccess();
-      return command(["run", ...(confirm ? ["--confirm"] : []), operation, ...args], signal);
+      const output = await command(["run", ...(confirm ? ["--confirm"] : []), operation, ...args], signal);
+      // Ryoni just changed the desktop, so the next chat must not be told the old "right now".
+      forgetRyokuDesktop();
+      return output;
     },
   };
 }

@@ -23,6 +23,8 @@ export function localCommand(program: string, args: string[], timeout = 4000, op
 }
 
 let native: { expires: number; value: Promise<RyokuNativeStatus> } | undefined;
+/** Drop the cached shell status, for a test that swapped the commands on PATH. */
+export function forgetRyokuNative() { native = undefined; }
 export async function ryokuNative(look = false): Promise<RyokuNativeStatus> {
   if (!native || native.expires <= Date.now()) native = { expires: Date.now() + 4000, value: Promise.all([
     installed("ryoku-shell"),

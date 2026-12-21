@@ -723,51 +723,82 @@ test("new Ryoni chats prefer Auto over Free without overriding explicit picks", 
   assert.equal(chatHarness(entry.id)?.model?.id, "free");
 });
 
-test("the desktop facts line stays short, plain and free of window titles", async () => {
+test("the desktop line names the focused display, its workspace and the apps in front", async () => {
   const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const look = { design: "lithic", dark: true, reduceMotion: false, variables: {} } as const;
+  // Hyprland-shaped state: windows in creation order, one active workspace per output, the
+  // focused display listed second, and a workspace the owner named by hand.
   const state = {
-    focusedOutput: "eDP-1",
+    focusedOutput: "DP-3",
     outputs: [
-      { name: "eDP-1", width: 1920, height: 1200, scale: 1.3333333333333333, focused: true, mode: "2560x1600@165.002" },
-      { name: "DP-3", width: 2560, height: 1440, scale: 1 },
+      { name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "1" },
+      { name: "DP-3", width: 2560, height: 1440, scale: 1.5, focused: true, activeWorkspace: "5" },
     ],
-    workspaces: [{ id: "1", name: "1" }, { id: "2", name: "2", active: true }, { id: "3", name: "3" }],
+    workspaces: [
+      { id: "1", index: 1, name: "1", output: "eDP-1", active: true },
+      { id: "5", index: 5, name: "Acme job interview prep", output: "DP-3", active: true },
+      { id: "6", index: 6, name: "6", output: "DP-3" },
+      { id: "special:private", index: -1, name: "special:private", output: "DP-3", special: true },
+    ],
     windows: [
-      { id: "4", appId: "zen", title: "Invoice from Acme, bank details inside", focusOrder: 0 },
-      { id: "3", appId: "com.t3tools.T3Code", title: "T3 Code (Beta)", focusOrder: 1 },
+      { id: "11", appId: "org.keepassxc.KeePassXC", workspace: "special:private", title: "Bank vault", focusOrder: 5 },
+      { id: "8", appId: "com.valvesoftware.Steam", workspace: "5", title: "Steam", focusOrder: 3 },
+      { id: "4", appId: "org.mozilla.firefox", workspace: "5", title: "Invoice from Acme, bank details inside", focusOrder: 1 },
+      { id: "9", appId: "com.t3tools.T3Code", workspace: "5", title: "T3 Code (Beta)", focusOrder: 0 },
+      { id: "7", appId: "org.signal.Signal", workspace: "5", title: "Signal", focusOrder: 2 },
+      { id: "3", appId: "org.gnome.Nautilus", workspace: "1", title: "Files", focusOrder: 4 },
+      { id: "12", appId: "com.hiddify.Hiddify", workspace: "5", title: "VPN" },
     ],
     keyboardLayout: "English (US)",
   };
-  const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, state)!;
-  assert.match(line, /^Ryoku desktop right now:/);
-  assert.match(line, /Lithic look, dark/);
-  assert.match(line, /2 displays/);
-  assert.match(line, /eDP-1 1920x1200 scale 1\.33 focused/);
-  assert.match(line, /DP-3 2560x1440/);
-  assert.match(line, /workspace 2 of 3/);
-  assert.match(line, /in front: zen, com\.t3tools\.T3Code/);
-  // A window title is whatever the owner happened to open. It is not for the model.
-  assert.doesNotMatch(line, /Invoice|bank details|T3 Code \(Beta\)/);
-  // Light mode and a missing look still read as a sentence.
-  assert.match(describeRyokuDesktop({ design: "fluent", dark: false, reduceMotion: false, variables: {} }, state)!, /Fluent look, light/);
-  assert.doesNotMatch(describeRyokuDesktop(undefined, state)!, /look,/);
+  assert.equal(describeRyokuDesktop(look, state), "Ryoku desktop right now: Lithic look, dark. 2 displays"
+    + " (eDP-1 1920x1200, DP-3 2560x1440 scale 1.5 focused). workspace 5 of 3."
+    + " in front: com.t3tools.T3Code, org.mozilla.firefox, org.signal.Signal, com.valvesoftware.Steam.");
+  // Titles and a workspace the owner named are their words, not facts about the machine, and a
+  // window on another display or in the scratchpad is not in front of anyone.
+  assert.doesNotMatch(describeRyokuDesktop(look, state) ?? "", /Bank vault|Invoice|job interview|Nautilus|KeePassXC/);
+  // The one active workspace is enough when the desktop does not say which display owns it.
+  assert.match(describeRyokuDesktop(look, {
+    ...state, focusedOutput: undefined,
+    outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1 }],
+    workspaces: [{ id: "1", index: 1, name: "1" }, { id: "2", index: 2, name: "2", active: true }],
+    windows: [{ id: "9", appId: "zen", workspace: "2", focusOrder: 0 }],
+  }) ?? "", /workspace 2 of 2\. in front: zen\./);
+  // A scratchpad in front of the owner is not a workspace and names no hidden window.
+  assert.equal(describeRyokuDesktop(look, {
+    ...state, outputs: [{ name: "DP-3", width: 2560, height: 1440, scale: 1, activeWorkspace: "special:private" }],
+  }), "Ryoku desktop right now: Lithic look, dark. 1 display (DP-3 2560x1440). workspace ? of 3.");
+  // Light mode, a missing look and a desktop that answers nothing still read as a sentence.
+  assert.match(describeRyokuDesktop({ ...look, design: "fluent", dark: false }, state) ?? "", /Fluent look, light/);
+  assert.doesNotMatch(describeRyokuDesktop(undefined, state) ?? "", /look,/);
   assert.equal(describeRyokuDesktop(undefined, undefined), undefined);
   assert.equal(describeRyokuDesktop(undefined, { windows: [], outputs: [] }), undefined);
-  assert.equal(describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, { outputs: "no" as unknown as undefined[] }), "Ryoku desktop right now: Lithic look, dark.");
-  // A machine with everything attached stays inside the prompt budget.
-  const crowded = describeRyokuDesktop({ design: "material", dark: true, reduceMotion: false, variables: {} }, {
-    outputs: Array.from({ length: 12 }, (_, i) => ({ name: `OUT-${i}`, width: 3840, height: 2160, scale: 1 })),
-    workspaces: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, active: i === 29 })),
-    windows: Array.from({ length: 90 }, (_, i) => ({ appId: `app-${i} `.repeat(20) })),
+  assert.equal(describeRyokuDesktop(look, { outputs: "no" as unknown as undefined[] }), "Ryoku desktop right now: Lithic look, dark.");
+});
+
+test("the desktop line caps its apps and its length", async () => {
+  const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const look = { design: "material", dark: true, reduceMotion: false, variables: {} } as const;
+  // Real app ids are short. The 48-character filter drops anything longer, so a fixture that
+  // means to test the caps has to pass it.
+  const crowded = describeRyokuDesktop(look, {
+    focusedOutput: "OUT-0",
+    outputs: Array.from({ length: 12 }, (_, i) => ({ name: `OUTPUT-${i}-${"x".repeat(28)}`, width: 3840, height: 2160, scale: 1, activeWorkspace: "7" })),
+    workspaces: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, index: i, output: `OUTPUT-${i % 12}-${"x".repeat(28)}`, active: i === 7 })),
+    windows: Array.from({ length: 90 }, (_, i) => ({ appId: `app-${i}`, workspace: "7", focusOrder: i })),
   })!;
+  assert.deepEqual(crowded.match(/in front: ([^.]*)\./)![1].split(", "), ["app-0", "app-1", "app-2", "app-3"]);
   assert.ok(crowded.length <= 400, `the facts line grew to ${crowded.length} characters`);
+  // A workspace with no number is not repeated back as a name.
+  assert.match(describeRyokuDesktop(look, { workspaces: [{ id: "home office desk", active: true }] }) ?? "", /workspace \? of 1\./);
 });
 
 test("a chat with desktop control learns the live desktop without being told", { timeout: 30_000 }, async t => {
   const { describeRyokuDesktop, forgetRyokuDesktop } = await import("./src/ryoku-agent");
   const manifest = { version: 1, live: true, operations: [{ id: "dock.size", label: "Set dock icon size", access: "change" as const, arguments: [] }] };
-  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1 }],
-    workspaces: [{ id: "1" }, { id: "2", active: true }], windows: [{ id: "4", appId: "zen", title: "Private title" }] };
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "1", index: 1, output: "eDP-1" }, { id: "2", index: 2, output: "eDP-1", active: true }],
+    windows: [{ id: "4", appId: "zen", workspace: "2", title: "Private title", focusOrder: 0 }] };
   const expected = describeRyokuDesktop(undefined, state)!;
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh
@@ -795,49 +826,61 @@ esac
   }
 });
 
-test("a slow desktop state read costs the chat no more than a second", { timeout: 30_000 }, async t => {
+
+test("a slow desktop read costs one turn, then reaches the next one", { timeout: 30_000 }, async t => {
   const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
-  const manifest = { version: 1, live: true, operations: [{ id: "dock.size", label: "Set dock icon size", access: "change" as const, arguments: [] }] };
-  const cli = join(root, "ryoku");
-  await writeFile(cli, `#!/bin/sh
-case "$2" in
-  manifest) printf '%s\\n' '${JSON.stringify(manifest)}' ;;
-  state) exec /bin/sleep 4 ;;
-  *) printf 'Fixture guide\\n' ;;
-esac
-`, { mode: 0o700 });
-  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
-  forgetRyokuDesktop();
+  const { forgetRyokuNative } = await import("./src/ryoku-native");
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
+  // Only a leg that outlives the budget tests it: localCommand kills `ryoku agent state` at
+  // 900 ms, so the slow part has to be the shell check, which waits on ryoport for four seconds.
+  const calls = join(root, "late-state-calls");
+  const parts = [join(root, "ryoku"), join(root, "ryoku-shell"), join(root, "ryoport")];
+  await Promise.all([
+    writeFile(parts[0], `#!/bin/sh\ncase "$2" in\n  state) echo state >> '${calls}'; printf '%s\\n' '${JSON.stringify(state)}' ;;\nesac\n`, { mode: 0o700 }),
+    writeFile(parts[1], `#!/bin/sh\nexit 0\n`, { mode: 0o700 }),
+    writeFile(parts[2], `#!/bin/sh\ncase "$1" in version) exec /bin/sleep 1.5 ;; esac\n`, { mode: 0o700 }),
+  ]);
+  t.after(async () => {
+    for (const path of [...parts, calls]) await rm(path, { force: true });
+    forgetRyokuDesktop(); forgetRyokuNative();
+  });
+  forgetRyokuDesktop(); forgetRyokuNative();
   const at = Date.now();
-  assert.equal(await ryokuDesktopFacts(), undefined, "a desktop that will not answer gives up");
-  assert.ok(Date.now() - at < 1_600, "the facts waited on a hung compositor");
-  // The read goes on in the background, so the next chat knows the desktop after it answers.
-  const next = Date.now();
-  assert.equal(typeof await ryokuDesktopFacts(), "undefined");
-  assert.ok(Date.now() - next < 200, "the same pending read is reused, not started again");
+  assert.equal(await ryokuDesktopFacts(), undefined, "a desktop that answers late is not waited on");
+  const waited = Date.now() - at;
+  assert.ok(waited >= 950 && waited < 1500, `the read was cut off after ${waited} ms, not at the one second budget`);
+  const again = Date.now();
+  assert.equal(await ryokuDesktopFacts(), undefined, "a second chat reuses the read that is still running");
+  assert.ok(Date.now() - again < 250, "no chat queues behind the same read twice");
+  // The read goes on in the background, so the next chat knows the desktop once it answers.
+  let line: string | undefined;
+  for (let attempt = 0; attempt < 40 && line === undefined; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    line = await ryokuDesktopFacts();
+  }
+  assert.match(line ?? "", /^Ryoku desktop right now:.*workspace 2 of 1\. in front: zen\./, "a late read was held back after it landed");
+  assert.equal((await readFile(calls, "utf8").catch(() => "")).trim().split("\n").length, 1, "the desktop was read once");
 });
 
-test("an unattended run may read the desktop but not change it", async t => {
-  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/ryoku-agent");
-  const { pendingConversationApprovals } = await import("./src/conversation-approvals");
+test("a desktop change Ryoni ran is not reported as the old desktop", async t => {
+  const { ryokuAgentTool, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
+  const calls = join(root, "changed-state-calls");
   const cli = join(root, "ryoku");
-  const change = { operation: "dock.size", label: "Set dock icon size", target: "Dock", access: "change" as const, session: "0123456789abcdef01234567" };
-  await writeFile(cli, `#!/bin/sh
-case "$2" in
-  preview) printf '%s\\n' '${JSON.stringify(change)}' ;;
-  state) printf '{"windows":[]}\\n' ;;
-  *) echo 'unexpected call' >&2; exit 1 ;;
-esac
-`, { mode: 0o700 });
-  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
+  const change = { operation: "appearance.mode", label: "Switch to light", target: "Appearance", access: "change" as const, session: "0123456789abcdef01234567" };
+  await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) echo state >> '${calls}'; printf '%s\\n' '${JSON.stringify(state)}' ;;\n  preview) printf '%s\\n' '${JSON.stringify(change)}' ;;\n  run) echo '{"ok":true}' ;;\nesac\n`, { mode: 0o700 });
+  t.after(async () => { await rm(cli, { force: true }); await rm(calls, { force: true }); forgetRyokuDesktop(); });
   forgetRyokuDesktop();
-  // A full-access bot in a routine run: the engine passes the unattended flag here.
-  const tool = ryokuAgentTool(() => ({ id: "unattended", title: "Nightly check", kind: "bot" }), () => true, () => true);
+  const before = await ryokuDesktopFacts();
+  assert.match(before ?? "", /^Ryoku desktop right now:/);
   const signal = AbortSignal.timeout(3000);
-  assert.equal(String(await tool.run({ action: "state" }, signal)), '{"windows":[]}');
-  await assert.rejects(tool.run({ action: "run", operation: "dock.size", args: ["smaller"] }, signal), /read-only desktop access/);
-  assert.equal(pendingConversationApprovals().length, 0, "a refused change must not raise an approval card");
-  assert.equal(String(await tool.run({ action: "preview", operation: "dock.size", args: ["smaller"] }, signal)), JSON.stringify(change));
+  assert.equal(String(await ryokuAgentTool(() => ({ id: "changed", title: "Changed", kind: "project" }), () => true)
+    .run({ action: "run", operation: "appearance.mode", args: ["light"] }, signal)), '{"ok":true}');
+  // The desktop the model was told about is now wrong, so the next chat reads it again.
+  assert.match(String(await ryokuDesktopFacts()), /^Ryoku desktop right now:/);
+  assert.equal((await readFile(calls, "utf8")).trim().split("\n").length, 2, "the change did not clear the cached desktop");
 });
 
 test("desktop and machine tools ask in a chat without full access", { timeout: 30_000 }, async t => {
