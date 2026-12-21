@@ -50,3 +50,14 @@ export function loadTool(names: string[], activate: (name: string) => void): Too
     },
   };
 }
+
+export const codingRules = [
+  "You can create and change files in the working folder with write and edit, and run commands there with bash.",
+  "When the user asks you to code, build or make something, create the files and run them, or at least check that they parse, before you answer. Never answer such a request with only a folder layout, setup steps or pasted code.",
+  "Use a clear placeholder for a value only the user has, such as an app ID, and say where it goes.",
+  "End with the files you made and the command that runs them.",
+].join("\n");
+export const noProjectRules = "This chat has no project and runs in the home folder. Put new work in a new folder and say where. Never write files into the home folder itself.";
+export const asksToBuild = (text: string) => !/^\s*(how|what|why|which|when|where|is|are|can|could|does|do|should|explain)\b/i.test(text)
+  && /\b(code|write|build|make|create|implement|generate|program)\b[\s\S]{0,80}\b(script|app|bot|program|tool|game|site|website|page|cli|server|project|function|extension|plugin|presence|files?)\b/i.test(text);
+export const buildNudge = "You described the work instead of doing it. Create the files in the working folder with write now, run or check them with bash, then reply with the files you made and the command to run them.";
