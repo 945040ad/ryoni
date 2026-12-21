@@ -272,6 +272,9 @@ const installFixture = `
     oniHelper: async (action) => {
       if (action === "preferences") return state;
       if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
+      if (action === "remove") return { missing: true, left: ["firefox", "zen"],
+        notice: "Oni Helper is off this account. Firefox still holds the Ryoku extension." };
+      if (action === "system-remove") return { notice: "Firefox no longer holds the Ryoku extension.", left: [] };
       if (action === "install") {
         window.__installs++;
         await new Promise(r => { release = r; });
@@ -332,9 +335,21 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         // bold row that reads like a setting.
         const empty = await el(".settings-empty");
         const emptyStyle = getComputedStyle(empty);
-        return { busyText, spinner, calls, errorText, notice,
-          emptyText: empty.textContent, emptyRole: empty.getAttribute("role"),
+        // Read the values now: the removal below replaces the node, and a live
+        // style of a detached element answers with nothing.
+        const emptyRow = { emptyText: empty.textContent, emptyRole: empty.getAttribute("role"),
           emptyInk: emptyStyle.color, emptyWeight: emptyStyle.fontWeight };
+        // Every browser the uninstaller left behind is named, each with its verb.
+        const removeButton = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Remove Oni Helper");
+        removeButton.click();
+        const confirm = await el("[data-app-modal].settings-confirm-popup");
+        [...confirm.querySelectorAll("button")].find(b => b.textContent === "Remove Oni Helper").click();
+        const left = await el('[aria-label="Take the Ryoku extension out of Firefox"]');
+        const leftRows = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
+        left.click();
+        for (let i = 0; i < 200 && document.querySelectorAll(".settings-row[data-tone=danger]").length > 1; ++i) await wait(25);
+        const after = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
+        return { busyText, spinner, calls, errorText, notice, ...emptyRow, leftRows: leftRows, after };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -343,7 +358,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
-  const { busyText, spinner, calls, errorText, notice, emptyText, emptyRole, emptyInk, emptyWeight } = JSON.parse(output.trim());
+  const { busyText, spinner, calls, errorText, notice, emptyText, emptyRole, emptyInk, emptyWeight, leftRows, after } = JSON.parse(output.trim());
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
@@ -353,4 +368,10 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.equal(emptyRole, "status");
   assert.equal(emptyWeight, "400", "an empty row is not a row label");
   assert.notEqual(emptyInk, "rgb(255, 255, 255)", "an empty row reads muted");
+  // A leftover system policy is named browser by browser, and each row ends in a
+  // control, not in a terminal command the owner has to type.
+  assert.equal(leftRows.length, 2, "only one leftover browser was named");
+  assert.ok(leftRows.some(line => line.includes("Firefox")), "Firefox is missing from the leftover rows");
+  assert.ok(leftRows.some(line => line.includes("Zen")), "Zen is missing from the leftover rows");
+  assert.deepEqual(after, [leftRows[1]], "a row stayed after the read said it was clear");
 });

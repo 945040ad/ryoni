@@ -27,8 +27,10 @@ export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
 export type OniSetup = "install" | "update" | "start" | "remove";
 export type OniAction = "exclusions" | "include" | "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
-  "browser-install" | "browser-remove" | "browser-open";
-export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean };
+  "browser-install" | "browser-remove" | "browser-open" | "system-remove";
+// left: the system browsers that still hold the Ryoku policy, from the read after
+// the privileged verb, so a row can offer the one action that finishes it.
+export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean; left?: string[] };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -61,6 +63,16 @@ export function oniSetupFailure(action: OniSetup, stderr: string) {
 // CLI call outlives a status read and stays under register.py's own bound.
 const oniAdminBound = 100_000;
 
+// Ryoku's system setup can leave a policy in these two, and the uninstaller names
+// each one it could not take back.
+const systemBrowsers: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
+// One line per browser, in the uninstaller's own words: only the last line used to
+// survive, so with two browsers left the person heard about one of them.
+const oniLines = (stderr: string) => [...new Set(stderr.trim().split("\n")
+  .map(line => line.trim()).filter(line => /ryoku browser remove [a-z-]+/.test(line)))].join(" ").slice(0, 600);
+const oniLeftovers = (stderr: string) => [...new Set([...stderr.matchAll(/ryoku browser remove ([a-z-]+)/g)]
+  .map(match => match[1]).filter(id => id in systemBrowsers))];
+
 function setup(action: OniSetup): Promise<OniReply> {
   const installer = bundled();
   if ((action === "install" || action === "update") && !installer)
@@ -75,7 +87,9 @@ function setup(action: OniSetup): Promise<OniReply> {
     : action === "remove" ? ["/bin/sh", [uninstaller!]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
   return new Promise(resolve => execFile(run[0], run[1], { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
     resolve(error ? { error: oniSetupFailure(action, stderr) || (action === "remove" ? oniFailures.remove : oniFailures.start) }
-      : stderr.trim() ? { notice: stderr.trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300), noticeRole: "attention" } : {})));
+      : stderr.trim() ? { notice: action === "remove" ? oniLines(stderr) || stderr.trim().split("\n").at(-1)?.slice(0, 300)
+          : stderr.trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300),
+        left: action === "remove" ? oniLeftovers(stderr) : undefined, noticeRole: "attention" } : {})));
 }
 
 export async function updateOniOnStart(): Promise<OniReply> {
@@ -231,16 +245,39 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
       ? `${name} is still connected to Oni. ${row?.automatic ? "Finish the administrator prompt, then press Disconnect again." : `Open ${name} and remove the Ryoku extension, or press Disconnect again.`}`
       : `${name} still lacks the Ryoku extension. Press Connect again and allow the administrator prompt.` };
   }
+  if (action === "system-remove") {
+    // Oni Helper is usually gone when this is asked: Ryoni itself was removed.
+    // Ryoku's own privileged verb takes the policy back, and the read after the
+    // password prompt is what the owner is told, never the verb's own stdout.
+    if (typeof patch !== "string" || !(patch in systemBrowsers)) throw new Error("Invalid browser.");
+    const name = systemBrowsers[patch];
+    await new Promise<void>(resolve => execFile("ryoku", ["browser", "remove", patch], { timeout: oniAdminBound },
+      () => resolve()));
+    const answer = await new Promise<Record<string, unknown> | undefined>(resolve => execFile("ryoku", ["browser", "status", patch],
+      { timeout: 10_000 }, (error, stdout) => {
+        if (error) return resolve(undefined);
+        try { resolve(JSON.parse(stdout)); } catch { resolve(undefined); }
+      }));
+    if (!answer) return { notice: `${name} was not answered. It may still hold the Ryoku extension. Try again, or restart Ryoni.`,
+      noticeRole: "error", left: [patch] };
+    return answer.held === true || answer.installed === true
+      ? { notice: `${name} still holds the Ryoku extension. Allow the administrator prompt, or remove it in ${name}.`,
+        noticeRole: "error", left: [patch] }
+      : { notice: `${name} no longer holds the Ryoku extension.`, left: [] };
+  }
   if (action === "install" || action === "start" || action === "remove") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
     const done = await setup(action);
     if (done.error) return done;
     if (action === "remove") {
       // The uninstaller names in its own words what it could not take back, such
-      // as a system browser policy an administrator prompt refused.
-      const left = done.notice;
-      return { missing: true, notice: left ? `Oni Helper is off this account. ${left}`
-        : "Oni Helper removed. Settings and saved excerpts stayed here." };
+      // as a system browser policy an administrator prompt refused. Every browser
+      // is said, and each one gets the row that finishes it.
+      const left = done.left ?? [];
+      const said = (done.notice ?? "").trim();
+      return { missing: true, left, notice: said ? `Oni Helper is off this account. ${said}`
+        : left.length ? `Oni Helper is off this account. ${left.map(id => `${systemBrowsers[id]} may still hold the Ryoku extension.`).join(" ")}`
+          : "Oni Helper removed. Settings and saved excerpts stayed here." };
     }
     const reply = await oniHelper("preferences");
     return done.notice ? { ...reply, notice: done.notice, noticeRole: done.noticeRole } : reply;

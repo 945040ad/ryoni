@@ -17,6 +17,9 @@ import { oniChoice, oniEmberRow, type OniCatalog } from "./oni-helper-catalog";
 import "./oni-helper-settings.css";
 
 const oniHarnesses = ["ryoni", "pi", "omp"] as const;
+// The browsers Ryoku's system setup can hold a policy for. Oni Helper is gone by
+// the time one is left behind, so this page names them itself.
+const systemNames: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
 
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
@@ -31,7 +34,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [installing, setInstalling] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole">>();
+  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole" | "left">>();
+  const [cleaning, setCleaning] = useState("");
   const [integration, setIntegration] = useState<OniReply>();
   const [exclusions, setExclusions] = useState<OniReply["exclusions"]>();
   const loadExclusions = useCallback(() => {
@@ -156,12 +160,33 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     } else setError(result?.error || "Oni Helper was not removed. Try again.");
   }
 
+  // Ryoni's own verb takes a leftover policy back and answers with what is left,
+  // so a row goes away only when the read after the password prompt says it does.
+  async function takeBack(id: string) {
+    if (cleaning) return;
+    setCleaning(id);
+    const reply = await window.ryoni?.oniHelper("system-remove", id).catch(() => undefined);
+    setCleaning("");
+    if (!reply) { setError("Oni Helper did not answer. Try again."); return; }
+    const left = (notice?.left ?? []).filter(entry => entry !== id).concat(reply.left ?? []);
+    setNotice({ notice: reply.notice, noticeRole: reply.noticeRole, left });
+  }
+
+  // One row per system browser that still holds the extension after the removal.
+  const leftoverRows = (notice?.left ?? []).map(id => <div key={id} className="field settings-row" data-tone="danger">
+    <span>{systemNames[id]} still holds the Ryoku extension<small>
+      Ryoku's system setup added it, so taking it back asks for an administrator's password.</small></span>
+    <Button size="sm" variant="outline" aria-label={`Take the Ryoku extension out of ${systemNames[id]}`}
+      disabled={!!pending || installing || removing || !!cleaning} onClick={() => void takeBack(id)}>{cleaning === id ? "Taking back…" : "Take it back"}</Button>
+  </div>);
+
   const removeControls = <>
     <div className="field settings-row">
       <span>Remove Oni Helper<small>Stops Oni in every app on this computer.</small></span>
       <Button size="sm" variant="outline" aria-label="Remove Oni Helper"
         disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
     </div>
+    {leftoverRows}
     <Overlay aboveSettings open={confirmRemove} close={() => { if (!removing) setConfirmRemove(false); }}
       title="Remove Oni Helper?"
       description="This removes its service, shortcuts and browser connections. Settings and saved excerpts stay on this computer."
@@ -188,7 +213,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     <Button size="sm" disabled={installing || removing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
-  </section>{setup !== "missing" && removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
+  </section>{setup === "missing" ? leftoverRows : removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
     <span role="alert">{error}</span>
     <Button variant="outline" size="sm" onClick={retry}>Try again</Button>
   </div> : <SettingsSkeleton />}</SettingsGroup>;

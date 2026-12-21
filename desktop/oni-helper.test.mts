@@ -255,6 +255,44 @@ console.log(JSON.stringify({ browsers: JSON.parse(read("rows.json") || "[]"), me
 const browserRow = (id, name, extra) => ({ id, name, family: "firefox", available: true, registered: true,
   installed: false, pending: false, signed: true, default: false, ...extra });
 
+test("a policy the uninstaller left behind is named, one browser at a time", async () => {
+  const bundle = join(home, "bundle-left");
+  await mkdir(bundle);
+  // register.py prints one line per browser it could not take back and exits 0.
+  await writeFile(join(bundle, "install.sh"), "");
+  await writeFile(join(bundle, "uninstall.sh"), `#!/bin/sh
+echo "Firefox still holds the Ryoku extension that Ryoku's system setup added. Run ryoku browser remove firefox to take it back." >&2
+echo "Zen may still hold the Ryoku extension that Ryoku's system setup added. Run ryoku browser remove zen to take it back." >&2
+`);
+  // The read back after the privileged verb: Firefox answers, Zen does not.
+  await writeFile(join(home, "ryoku"), `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "browser status firefox") console.log(JSON.stringify({ available: true, installed: false, held: false }));
+else if (args === "browser remove firefox") console.log(JSON.stringify({ available: true, installed: false, held: false }));
+else if (args === "browser status zen") { console.error("ryoku: no answer"); process.exit(1); }
+else if (args === "browser remove zen") process.exit(126);
+else process.exit(1);
+`, { mode: 0o755 });
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    const reply = await oniHelper("remove");
+    assert.equal(reply.missing, true);
+    assert.match(reply.notice ?? "", /Firefox still holds/);
+    assert.match(reply.notice ?? "", /Zen may still hold/);
+    assert.deepEqual(reply.left, ["firefox", "zen"]);
+    // One verb answers for one browser; the page keeps the others on the list.
+    let done = await oniHelper("system-remove", "firefox");
+    assert.equal(done.notice, "Firefox no longer holds the Ryoku extension.");
+    assert.deepEqual(done.left, []);
+    done = await oniHelper("system-remove", "zen");
+    assert.match(done.notice ?? "", /Zen was not answered/);
+    assert.match(done.notice ?? "", /may still hold/);
+    assert.deepEqual(done.left, ["zen"]);
+    await assert.rejects(oniHelper("system-remove", "brave"));
+    await assert.rejects(oniHelper("system-remove", undefined));
+  } finally { delete process.env.RYONI_ONI_HELPER; }
+});
+
 test("a status read that did not answer is never called clear", async () => {
   await writeFile(helper, browserStub);
   const set = async rows => { await writeFile(join(home, "rows.json"), JSON.stringify(rows));

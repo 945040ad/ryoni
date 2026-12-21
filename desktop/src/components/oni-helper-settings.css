@@ -27,3 +27,6 @@
 .oni-more-browsers summary { display: flex; align-items: center; gap: 6px; padding: 8px 2px; cursor: pointer; color: var(--muted); font-size: 12px; }
 .oni-more-browsers summary:hover { color: var(--ink); }
 .oni-more-browsers[open] summary > svg { transform: rotate(90deg); }
+/* A browser whose system policy outlived the uninstall is the page's one danger
+   row: ink only, no stripe and no filled button. */
+.settings-page .settings-row.field[data-tone="danger"] > span > small { color: var(--danger); }
