@@ -18,6 +18,16 @@ export const unattended = (work?: { task: { flow?: unknown }; routine?: unknown;
 export const busySkip = (timed: boolean | undefined, error: string | undefined) =>
   !!timed && !!error && /current turn to finish/i.test(error) ? "Skipped: the bot was still working on another turn." : undefined;
 
+/**
+ * Which run a bot's answer came from, and what the owner should see it called. A timer's answer
+ * lands in the same thread as the owner's own messages, so it has to say it came from a routine.
+ */
+export function runOrigin(work?: { task: Task; routine?: unknown; timed?: boolean; inbound?: boolean }) {
+  if (!work) return {};
+  if (work.inbound) return { run: "connector" as const };
+  return work.timed && work.routine ? { run: "scheduled" as const, routine: work.task.title } : { run: "manual" as const };
+}
+
 export function runnableTask(workspace: Workspace, task: Task) {
   if (task.assignment || task.botId === controllerBotId) return false;
   const bot = workspace.bots.find(item => item.id === task.botId);

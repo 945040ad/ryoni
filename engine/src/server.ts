@@ -47,7 +47,7 @@ import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
 import { installed, watchRyokuLook } from "./ryoku-native";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
-import { busySkip, nextOccurrence, runnableTask, syncSchedule, unattended } from "./schedule";
+import { busySkip, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
@@ -461,7 +461,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         id: messageId, role: reply || question ? "bot" : "event", text: question ?? (reply ? withGitHubAttachments(reply.text, githubItems) : skipped ?? error), at,
         taskId: reply?.reviewedStorage ? task?.id : undefined, tool: reply?.reviewedStorage ? "storage-review" : undefined,
         workerIds: reply && workers.size ? [...workers] : undefined,
-        model: reply?.model, activity, run: work && (work.inbound ? "connector" : scheduled ? "scheduled" : "manual"), failed: !reply && !question && !skipped || undefined,
+        model: reply?.model, activity, ...runOrigin(work), failed: !reply && !question && !skipped || undefined,
       };
       const next = updateThread(workspace, { ...thread, messages: [...thread.messages, response] }, false);
       const stopped = live.signal.aborted;

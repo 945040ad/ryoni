@@ -5,6 +5,7 @@ import { MessageTimeline } from "./message-timeline";
 import { ryoniChatLink } from "../chat-links-api";
 import { useChatTasks } from "./chat-tasks";
 import { RunFailure } from "./run-failure";
+import { scheduleMark } from "../lib/bot-runs";
 import { githubWatchFor } from "../bot-connectors-api";
 import { GitHubWatch } from "./bot-connectors";
 import { PromptActions, PromptText, ReplyActions } from "./prompt-actions";
@@ -404,7 +405,7 @@ export function Conversation(props: Props) {
         <div className="message-body">
           <div className="message-meta"><strong>{bot.name}</strong><time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>
             {message.preview && <small>Example</small>}
-            {message.run === "scheduled" && <small>Scheduled run</small>}
+            {message.run === "scheduled" && <small>{scheduleMark(message.routine)}</small>}
             {message.run === "connector" && <small>Connector run</small>}
             {message.model && <small title={providerName(message.model.provider)}><RouteLabel provider={message.model.provider} id={message.model.id} /></small>}
             {message.tool === "storage-review" && <small>Downloads reviewed</small>}

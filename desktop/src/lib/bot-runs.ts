@@ -110,3 +110,6 @@ export function runResult(bot: Bot, activities: { kind?: string; name?: string; 
     access.screen === "off" && "no screen control, nobody is there to answer"].filter(Boolean).join("; ");
   return [used.length ? `Used ${used.slice(0, 3).join(", ")}${used.length > 3 ? ", more" : ""}` : "", `Runs alone: ${blocked}.`].filter(Boolean).join(". ");
 }
+
+/** A routine's answer lands in the same thread as the owner's messages, so it says where it came from. */
+export const scheduleMark = (name?: string) => name ? `From schedule: ${name}` : "From schedule";

@@ -5,7 +5,7 @@ import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { chatWords, routineWords, runResult, runNote, runWords } from "./src/lib/bot-runs";
+import { chatWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
 import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -307,4 +307,9 @@ test("A goal says its status in plain words, with no bare fraction", () => {
   const nearly = [{ ...steps[2], status: "done" as const }, steps[0], steps[1], { ...steps[3], status: "canceled" as const }];
   assert.equal(goalProgress(goal, nearly), "Paused, 3 of 3 steps done");
   assert.equal(goalProgress(goal, [{ ...steps[0], status: "canceled" as const }]), "Paused, no steps yet");
+});
+
+test("a scheduled answer is marked with the routine the owner named", () => {
+  assert.equal(scheduleMark("Check nightly builds"), "From schedule: Check nightly builds");
+  assert.equal(scheduleMark(), "From schedule", "a run saved before the name existed still says where it came from");
 });

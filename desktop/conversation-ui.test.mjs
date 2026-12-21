@@ -92,6 +92,14 @@ const fixture = String.raw`
       { id: "down", at: now - 200, role: "event", failed: true, text: "Ryoni could not start its agent on this computer." },
     ] });
   }
+  if (view === "schedule-mark") {
+    // A timer's answer lands in the same thread as the owner's own messages.
+    Object.assign(thread, { title: "Nightly builds", messages: [
+      { id: "ask", at: now - 500, role: "user", text: "Any nightly failures today?" },
+      { id: "reply", at: now - 400, role: "bot", text: "Two, both on the ARM image. The x86 run passed.", model },
+      { id: "timer", at: now - 200, role: "bot", run: "scheduled", routine: "Check nightly builds", text: "Nightly check: two ARM failures, x86 passed.", model },
+    ] });
+  }
   if (view.startsWith("action-chip")) {
     // An answer that offers a desktop action has to say when that action cannot run.
     messages[1].text = "Open the Style page and pick the mountain picture.\n\n[Open Style](ryoku-settings:style)";
@@ -338,7 +346,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "schedule-mark"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1457,6 +1465,15 @@ async function check(capture) {
     await picture("agent-failure-paused");
   }
 
+  // A scheduled run says it came from the schedule, in the thread where it landed.
+  async function scheduleMarker() {
+    await load("schedule-mark,lithic-dark");
+    const marks = await read(() => [...document.querySelectorAll(".message-meta small")].map(el => el.textContent).filter(text => text.includes("schedule")));
+    assert.deepEqual(marks, ["From schedule: Check nightly builds"], "the routine is named, not just flagged");
+    assert.equal(await read(() => document.querySelectorAll(".bot-message").length), 2);
+    await picture("schedule-marker");
+  }
+
   // An action in an answer either works or says why not, in the answer itself.
   async function actionChip() {
     await load("action-chip,lithic-dark");
@@ -2028,6 +2045,7 @@ async function check(capture) {
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
+  await scheduleMarker();
   await actionChip();
   await agentFailure();
   await interruptedGoal();

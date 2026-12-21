@@ -127,6 +127,8 @@ export interface Message {
   model?: { provider: string; id: string };
   tool?: "storage-review";
   run?: "manual" | "scheduled" | "connector";
+  /** The routine that posted this, by the name the owner gave it. Only with run "scheduled". */
+  routine?: string;
   failed?: boolean;
   /** What the owner attached to this message. */
   references?: ComposerMentionOption[];
