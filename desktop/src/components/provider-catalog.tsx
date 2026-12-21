@@ -46,7 +46,7 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version, fre
   const connect = (entry: CatalogEntry) => <RyoniConnections entry={entry} row={row} busy={busy} call={call} change={change} refresh={refresh}
     mode={door === "plan" ? "plan" : door === "key" ? "key" : undefined} />;
 
-  return <section className="pool-lane provider-catalog" aria-label="Add a provider">
+  return <section className="pool-lane provider-catalog" data-setting="provider-add" aria-label="Add a provider">
     <div className="settings-section-heading"><h2>Add a provider</h2><p>How do you want to pay for answers?</p></div>
     <div className="provider-doors" role="radiogroup" aria-label="How to pay">
       {doors.map(([id, label, about]) => <button type="button" key={id} role="radio" aria-checked={door === id}

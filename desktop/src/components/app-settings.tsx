@@ -40,22 +40,35 @@ const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ de
 
 const sections: SettingsDestination[] = [
   { id: "general", label: "General", icon: SlidersHorizontal, group: "Ryoni", heading: "General",
-    keywords: "theme dark light color mode daemon background startup autostart notifications sound" },
+    keywords: "theme dark light color mode daemon background startup autostart notifications sound",
+    rows: [["color-mode", "Color mode", "theme dark light appearance"], ["chat-alerts", "Chat alerts", "notifications sound finish needs you"],
+      ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"]] },
   { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",
-    description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity" },
-  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Ryoni", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary" },
+    description: "Adjust how you read project and bot conversations.", keywords: "size font type zoom compact text message spacing code wrap lines tools activity steps work summary quiet expanded hide threads settle inactive inactivity",
+    rows: [["chat-text", "Text and spacing", "font size zoom compact large composer"], ["completed-work", "Completed work", "tools activity steps summary quiet expanded"],
+      ["wrap-code", "Wrap code lines", "line breaks horizontal scroll"], ["settle-chats", "Settle inactive chats", "archive idle history threads days"]] },
+  { id: "voice", label: "Voice", icon: MicrophoneIcon, group: "Ryoni", keywords: "microphone dictation speech to text transcription translation read aloud speak replies text to speech espeak playback project dictionary vocabulary",
+    rows: [["dictation", "Dictation in chat", "speech to text enable microphone"], ["transcription", "Transcribe with", "local device remote cloud"],
+      ["voice-language", "Language", "transcription locale"], ["voice-input", "Input device", "microphone audio recording"],
+      ["test-microphone", "Test microphone", "mic input level"]] },
   { id: "models", label: "Models", icon: FlowArrowIcon, group: "Ryoni", heading: "Models and providers",
     keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
-    description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents." },
+    description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents.",
+    rows: [["ryoni-auto", "Ryoni Auto", "model pool fallback free paid default"], ["provider-add", "Add a provider", "API key free plan paid subscription custom server local ollama"]] },
   { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop",
-    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness" },
+    keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness",
+    rows: [["ryoku-look", "Follow Ryoku appearance", "style design colors motion theme look"], ["ryoport", "Ryoport integration", "machines SSH servers containers"],
+      ["ryoku-desktop-control", "Agent desktop control", "approval permission local commands"], ["computer-model", "Model for computer use", "voice tasks automatic model"]] },
   { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop",
     description: "Ask about selected text without leaving the app you’re using.",
     keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
-  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless" },
+  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless",
+    rows: [["browser-access", "Agent access", "browser control permissions"], ["browser-panel", "Open panel on use", "show activity sidebar"],
+      ["browser-viewport", "Default viewport", "browser size fit resolution"], ["web-appearance", "Web appearance", "page colors color mode dark light"]] },
   { id: "agents", label: "Other agents", icon: StackIcon, group: "Agents",
     keywords: "Ryoni OMP harnesses Claude Code Codex OpenCode Pi little-coder ACP Gemini Kimi Kiro Qwen Goose install sign in login account ChatGPT Copilot default model bots agents programs",
-    description: "Choose which agents can run your chats and manage their sign-ins." },
+    description: "Choose which agents can run your chats and manage their sign-ins.",
+    rows: [["new-chat-agent", "New chats use", "default agent harness"], ["default-bot-model", "Default for bots", "shared fallback model"]] },
   { id: "memory", label: "Memory", icon: Brain, group: "Agents", heading: "Shared notes",
     description: "Project chats share these notes. For a bot’s own notes, choose Memory in Bot home.", keywords: "memory shared notes about me user instructions learned hindsight mnemopi agents.md" },
   { id: "skills", label: "Skills", icon: Puzzle, group: "Agents", keywords: "skill management installed excluded project user skill.md ponytail debug review",
@@ -113,10 +126,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="general" className="settings-fields">
         <h2 className="settings-subtitle">Appearance</h2>
         {ryoku.native && host.status?.shell && host.status.look ? <SettingsGroup>
-          <div className="field settings-row"><span>Following Ryoku<small>Style, colors and motion come from the desktop.</small></span>
+          <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku<small>Style, colors and motion come from the desktop.</small></span>
             <Button size="sm" variant="outline" onClick={() => setSection("ryoku")}>Ryoku settings</Button></div>
         </SettingsGroup> : <SettingsGroup>
-          <label className="field settings-row">
+          <label className="field settings-row" data-setting="color-mode">
             <span>Color mode<small>Applies to this device.</small></span>
             <ChoiceSelect aria-label="Color mode" value={theme} onValueChange={selectedValue => {
               const nextTheme = selectedValue === "light" ? "light" : "dark";
@@ -128,7 +141,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>}
         <h2 className="settings-subtitle">Notifications</h2>
         <SettingsGroup title="Notifications">
-          <div className="field settings-row"><span>When a chat finishes or needs you<small>Receive alerts while you’re in another chat or app.</small></span>
+          <div className="field settings-row" data-setting="chat-alerts"><span>When a chat finishes or needs you<small>Receive alerts while you’re in another chat or app.</small></span>
             <span className="settings-alerts">
               <Button type="button" size="sm" variant="ghost-muted" aria-label="Play both sounds" onClick={playBoth}><PlayIcon weight="fill" /> Play</Button>
               <ChoiceSelect aria-label="When a chat finishes or needs you" value={notify} onValueChange={value => { setAlertMode(value as AlertMode); setNotify(value as AlertMode); }}>
@@ -145,7 +158,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         }))} />
         <h2 className="settings-subtitle">Project history</h2>
         <SettingsGroup title="Chats">
-          <label className="field settings-row">
+          <label className="field settings-row" data-setting="settle-chats">
             <span>Settle inactive chats<small>Moves idle chats to Settled.</small></span>
             <ChoiceSelect aria-label="Settle inactive chats" value={ompAutoSettleDays === null ? "off" : ompAutoSettleDays ?? defaultAutoSettleDays}
               onValueChange={selectedValue => {
@@ -164,14 +177,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">
         <RyokuAgentSettings call={call} enabled={ryoku.agentDesktop} change={agentDesktop => setRyoku({ agentDesktop })} />
         <SettingsGroup>
-          <div className="field settings-row"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>Use the design, colors, and motion selected in Ryoku Settings.</small></label>
+          <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>Use the design, colors, and motion selected in Ryoku Settings.</small></label>
             <Switch id="ryoku-look" checked={ryoku.native} onCheckedChange={native => setRyoku({ native })} /></div>
           {ryoku.native && !host.status.look && <p className="field settings-row" role="status">Waiting for the local Ryoku appearance bridge.</p>}
           {ryoku.native && <div className="field settings-row"><span>Desktop style<small>Change the look for Ryoku apps.</small></span>
             <Button type="button" size="sm" variant="outline" onClick={() => {
               void window.ryoni?.engine({ op: "ryoku-style-settings" }).then(() => setLaunchError(false), () => setLaunchError(true));
             }}>Open Style settings</Button></div>}
-          <div className="field settings-row"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
+          <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
             ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel and enable agent access.`
             : "Ryoport is unavailable on this machine."}</small></label>
             <Switch id="ryoport-integration" checked={ryoku.machines} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>

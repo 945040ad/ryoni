@@ -126,7 +126,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
         {(Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]).map(([id, item]) => {
           const ready = item.tiers.every(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
-          return <button type="button" key={id} className="pool-model-chip" data-ready={ready || undefined} disabled={!ready || result === "running"}
+          return <button type="button" key={id} className="pool-model-chip" data-setting={id === "auto" ? "ryoni-auto" : undefined} data-ready={ready || undefined} disabled={!ready || result === "running"}
             onClick={() => void test(undefined, id)} title={ready ? `Send a short test through ${item.name}` : undefined}>
             <span className="pool-dot" aria-hidden="true" />
             <strong>{item.name}</strong>

@@ -148,11 +148,11 @@ export function VoiceSettings({ project, projects }: { project?: string; project
   return <>
     <section className="voice-settings-section" aria-label="Voice input preferences">
       <SettingsGroup>
-        <div className="field settings-row">
+        <div className="field settings-row" data-setting="dictation">
           <label htmlFor="voice-enabled">Dictation in chat<small>Review and edit the transcript before sending.</small></label>
           <Switch id="voice-enabled" checked={prefs.enabled} disabled={!window.ryoni} onCheckedChange={enabled => updateVoicePreferences({ enabled })} />
         </div>
-        <label className="field settings-row">
+        <label className="field settings-row" data-setting="transcription">
           <span>Transcribe with<small>{cloud ? `Recordings go to ${cloudVoiceLabels[cloud]}. Provider charges and retention policies may apply.`
             : destination === "environment" ? "Recordings go to the connected SSH host for local transcription there."
               : "Recordings stay on this desktop."}</small></span>
@@ -201,7 +201,7 @@ export function VoiceSettings({ project, projects }: { project?: string; project
               <Button size="sm" variant="outline" disabled={!!download} onClick={() => void installRemote()}><DownloadSimpleIcon /> Download Whisper Tiny</Button>}
           </div>}
         </>}
-        <label className="field settings-row">
+        <label className="field settings-row" data-setting="voice-language">
           <span>Language<small>Available languages depend on the speech model.</small></span>
           <ChoiceSelect aria-label="Speech language" value={prefs.language ?? "auto"} onValueChange={language => updateVoicePreferences({ language: language === "auto" ? undefined : language })}>
             <option value="auto">Model default</option>{languages.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -222,7 +222,7 @@ export function VoiceSettings({ project, projects }: { project?: string; project
     <section className="voice-settings-section" aria-labelledby="voice-mic-heading">
       <h3 id="voice-mic-heading">Microphone</h3>
       <SettingsGroup>
-        <label className="field settings-row">
+        <label className="field settings-row" data-setting="voice-input">
           <span>Input device</span>
           <ChoiceSelect aria-label="Dictation microphone" value={prefs.microphone ?? "default"} onValueChange={microphone => updateVoicePreferences({ microphone: microphone === "default" ? undefined : microphone })}>
             <option value="default">System default</option>
@@ -230,7 +230,7 @@ export function VoiceSettings({ project, projects }: { project?: string; project
             {devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
           </ChoiceSelect>
         </label>
-        <div className="field settings-row">
+        <div className="field settings-row" data-setting="test-microphone">
           <span>Test microphone<small>Record up to 10 seconds and play it back.</small></span>
           {capture.phase !== "idle" && testMode === "mic" ? <VoiceTake capture={capture} />
             : <Button size="sm" variant="outline" disabled={!window.ryoni || capture.phase !== "idle"} onClick={() => {

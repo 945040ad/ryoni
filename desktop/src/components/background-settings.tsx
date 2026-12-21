@@ -26,10 +26,10 @@ export function BackgroundSettings() {
   }
 
   return <SettingsGroup title="Background service">
-    <div className="settings-row field"><span>Start at sign-in<small>Keeps chats, routines, and connectors available with the window closed.</small></span>
+    <div className="settings-row field" data-setting="start-at-sign-in"><span>Start at sign-in<small>Keeps chats, routines, and connectors available with the window closed.</small></span>
       <Switch aria-label="Start Ryoni at sign-in" checked={!!status?.enabled} disabled={!status?.available || pending}
         pending={pending ? "saving" : undefined} onCheckedChange={value => void change(value)} />
     </div>
-    <div className="settings-row field"><span>Service status</span><small role="status">{error || (!status ? "Checking…" : !status.available ? "User service unavailable" : status.running ? "Running" : "Not started at sign-in")}</small></div>
+    <div className="settings-row field" data-setting="service-status"><span>Service status</span><small role="status">{error || (!status ? "Checking…" : !status.available ? "User service unavailable" : status.running ? "Running" : "Not started at sign-in")}</small></div>
   </SettingsGroup>;
 }

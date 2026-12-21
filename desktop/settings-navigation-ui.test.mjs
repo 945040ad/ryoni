@@ -58,7 +58,20 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
           };
         }));
       }
-      console.log(JSON.stringify(samples));
+      await read(() => document.querySelector('input[aria-label="Search settings"]').focus());
+      web.insertText("archive");
+      await wait(100);
+      const result = await read(() => document.querySelector('.settings-search-results [data-found]')?.textContent);
+      web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+      await wait(150);
+      const row = await read(() => {
+        const el = document.querySelector('[data-setting="settle-chats"].settings-search-target-pulse');
+        if (!el) return null;
+        const box = el.getBoundingClientRect();
+        const page = el.closest('.settings-page-scroll').getBoundingClientRect();
+        return { visible: box.top >= page.top && box.bottom <= page.bottom, title: document.querySelector('h1')?.textContent };
+      });
+      console.log(JSON.stringify({ samples, result, row }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -67,5 +80,8 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  assert.deepEqual(JSON.parse(output.trim()), [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
+  const { samples, result, row } = JSON.parse(output.trim());
+  assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
+  assert.equal(result, "Settle inactive chats");
+  assert.deepEqual(row, { visible: true, title: "Chat appearance" });
 });

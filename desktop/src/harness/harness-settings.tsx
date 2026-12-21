@@ -62,7 +62,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
 
   return <>
     <SettingsGroup>
-      <div className="field settings-row"><span>New chats use<small>You can switch in the middle of a chat. The new one reads what was said so far.</small></span>
+      <div className="field settings-row" data-setting="new-chat-agent"><span>New chats use<small>You can switch in the middle of a chat. The new one reads what was said so far.</small></span>
         <ChoiceSelect aria-label="New chats use" value={defaultHarness} disabled={!harnesses.length || !!busy}
           onValueChange={id => void run("default", { op: "harness-default", id: id as HarnessId }, "Could not change what new chats use.")}>
           {usable.map(row => {
@@ -106,7 +106,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
     </SettingsGroup>
     <AcpAgents call={call} changed={() => void request({ op: "harnesses" })} />
     <section className="settings-subsection" aria-labelledby="shared-model-heading">
-      <div className="settings-section-heading"><h2 id="shared-model-heading">Default for bots</h2><p>Bots without a model of their own use this one.</p></div>
+      <div className="settings-section-heading" data-setting="default-bot-model"><h2 id="shared-model-heading">Default for bots</h2><p>Bots without a model of their own use this one.</p></div>
       <ModelFields call={call} value={shared} change={changeShared} />
     </section>
   </>;

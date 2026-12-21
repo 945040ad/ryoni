@@ -13,21 +13,21 @@ export function ChatSettings({ reading = {}, change }: { reading?: ChatReading; 
   const size = reading.size ?? "standard";
   return <>
     <SettingsGroup>
-      <div className="field settings-row">
+      <div className="field settings-row" data-setting="chat-text">
         <span>Text and spacing<small>Applies to messages and your composer.</small></span>
         <div className="reading-sizes" role="group" aria-label="Text and spacing">
           {(["compact", "standard", "large"] as const).map(value => <button key={value} type="button" aria-pressed={size === value}
             onClick={() => change({ size: value })}>{value[0].toUpperCase() + value.slice(1)}</button>)}
         </div>
       </div>
-      <label className="field settings-row"><span>Completed work<small>Errors, approvals and results stay visible.</small></span>
+      <label className="field settings-row" data-setting="completed-work"><span>Completed work<small>Errors, approvals and results stay visible.</small></span>
         <ChoiceSelect aria-label="Completed work" value={reading.activity ?? "summary"} onValueChange={value => change({ activity: value as ChatReading["activity"] })}>
           <option value="summary">Show summary</option>
           <option value="expanded">Expand steps</option>
           <option value="quiet">Hide routine steps</option>
         </ChoiceSelect>
       </label>
-      <div className="field settings-row">
+      <div className="field settings-row" data-setting="wrap-code">
         <label htmlFor="chat-wrap">Wrap code lines<small>Override this on any code block.</small></label>
         <Switch id="chat-wrap" checked={!!reading.wrapCode} onCheckedChange={wrapCode => change({ wrapCode })} />
       </div>

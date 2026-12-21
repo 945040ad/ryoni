@@ -17,7 +17,10 @@ export interface SettingsDestination {
   heading?: string;
   description?: string;
   keywords?: string;
+  rows?: readonly (readonly [key: string, label: string, keywords: string])[];
 }
+
+type SearchResult = { id: string; label: string; row?: string };
 
 export function SettingsPage({ title, scope, sections, selected, change, close, beforeClose, formId, submit, actions, children, bot }: {
   title: string;
@@ -37,6 +40,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(-1);
+  const [target, setTarget] = useState<SearchResult>();
   const results = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [compact, setCompact] = useState(() => matchMedia(compactNavigation).matches);
@@ -49,16 +53,47 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
 
   const active = sections.find(section => section.id === selected) ?? sections[0];
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const matches = terms.length ? sections.filter(section => {
-    const text = [section.label, section.group, section.heading, section.description, section.keywords].join(" ").toLocaleLowerCase();
+  const matchesText = (...values: (string | undefined)[]) => {
+    const text = values.join(" ").toLocaleLowerCase();
     return terms.every(term => text.includes(term));
-  }).sort((a, b) => Number(b.label.toLocaleLowerCase().startsWith(terms[0])) - Number(a.label.toLocaleLowerCase().startsWith(terms[0]))) : sections;
-  const index = cursor >= 0 && cursor < matches.length ? cursor : terms.length ? 0 : matches.indexOf(active);
+  };
+  const searchGroups = terms.length ? sections.flatMap(section => {
+    const { id, label } = section;
+    const rows: SearchResult[] = (section.rows ?? []).filter(([, title, words]) => matchesText(title, words, label))
+      .map(([row, title]) => ({ id, row, label: title }));
+    const sectionMatch = matchesText(label, section.group, section.heading, section.description, section.keywords);
+    return sectionMatch || rows.length ? [{ id, label, rows, sectionMatch }] : [];
+  }).sort((a, b) => Number(b.label.toLocaleLowerCase().startsWith(terms[0])) - Number(a.label.toLocaleLowerCase().startsWith(terms[0]))) : [];
+  const matches: readonly SearchResult[] = terms.length ? searchGroups.flatMap(({ id, label, rows, sectionMatch }) => [
+    ...(sectionMatch ? [{ id, label }] : []), ...rows,
+  ]) : sections;
+  const preferred = matches.findIndex(item => !item.row && item.label.toLocaleLowerCase() === terms.join(" "));
+  const index = cursor >= 0 && cursor < matches.length ? cursor : terms.length
+    ? preferred >= 0 ? preferred : Math.max(0, matches.findIndex(item => item.row))
+    : sections.indexOf(active);
   const found = matches[index];
   const navigating = !!terms.length || cursor >= 0;
 
-  function changeSection(id: string) {
+  useEffect(() => {
+    const container = scroll.current;
+    if (!target?.row || target.id !== active.id || !container) return;
+    let marked: HTMLElement | undefined;
+    const reveal = () => {
+      marked = Array.from(container.querySelectorAll<HTMLElement>("[data-setting]")).find(row => row.dataset.setting === target.row && row.getClientRects().length);
+      if (!marked) return false;
+      marked.scrollIntoView({ block: "nearest", behavior: "instant" });
+      marked.classList.add("settings-search-target-pulse");
+      return true;
+    };
+    // Some panels load on demand. Wait for the row instead of mounting every page for search.
+    const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
+    if (!reveal()) observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "open"] });
+    return () => { observer.disconnect(); marked?.classList.remove("settings-search-target-pulse"); };
+  }, [target, active.id]);
+
+  function changeSection(id: string, row?: SearchResult) {
     change(id);
+    setTarget(row?.row ? row : undefined);
     setCursor(-1);
     setQuery("");
     setExpanded(false);
@@ -90,11 +125,11 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
                     event.preventDefault();
                     const next = (index + (event.key === "ArrowUp" ? -1 : 1) + matches.length) % matches.length;
                     setCursor(next);
-                    results.current?.querySelectorAll('[role="tab"]')[next]?.scrollIntoView({ block: "nearest" });
+                    results.current?.querySelectorAll('button')[next]?.scrollIntoView({ block: "nearest" });
                   } else if (event.key === "Enter" && found) {
                     event.preventDefault();
-                    changeSection(found.id);
-                    scroll.current?.focus();
+                    changeSection(found.id, found);
+                    scroll.current?.focus({ preventScroll: true });
                   } else if (event.key === "Escape" && (query || expanded)) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -108,20 +143,28 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
             <Button className="settings-search-close" variant="ghost-muted" size="icon-sm" aria-label="Close search"
               onClick={() => { setExpanded(false); setQuery(""); setCursor(-1); }}><X /></Button>
           </div>
-          <span className="sr-only" role="status">{navigating && found ? `${found.label}, ${matches.indexOf(found) + 1} of ${matches.length}. Press Enter to open.` : ""}</span>
-          <TabsList ref={results} className="settings-navigation-list selection-track" aria-label={title}>
-            {matches.map(({ id, label, icon: Icon, group }, index) => {
+          <span className="sr-only" role="status">{navigating && found ? `${found.label}, ${index + 1} of ${matches.length}. Press Enter to open.` : ""}</span>
+          {terms.length ? <div ref={results} className="settings-navigation-list settings-search-results" aria-label="Search results">
+            {searchGroups.map(group => <div key={group.id} className="settings-search-group">
+              {group.sectionMatch ? <button type="button" data-found={found?.id === group.id && !found.row || undefined}
+                onClick={() => changeSection(group.id)}>{group.label}</button> : <p>{group.label}</p>}
+              {group.rows.map(row => <button type="button" className="settings-search-row" key={row.row}
+                data-found={found?.id === row.id && found.row === row.row || undefined}
+                onClick={() => changeSection(row.id, row)}>{row.label}</button>)}
+            </div>)}
+            {!matches.length && <p className="settings-search-empty" role="status">No matching settings. Try a shorter search.</p>}
+          </div> : <TabsList ref={results} className="settings-navigation-list selection-track" aria-label={title}>
+            {sections.map(({ id, label, icon: Icon, group }, index) => {
               const tab = <TabsTrigger value={id} data-found={navigating && id === found?.id || undefined} aria-label={label} onClick={() => {
                 if (id === active.id && (query || expanded)) changeSection(id);
               }}><Icon /><span>{label}</span></TabsTrigger>;
               return <Fragment key={id}>
-                {group && group !== matches[index - 1]?.group && <div className="settings-navigation-group" aria-hidden="true">{group}</div>}
+                {group && group !== sections[index - 1]?.group && <div className="settings-navigation-group" aria-hidden="true">{group}</div>}
                 {compact ? <Tooltip label={label} side="right" disabled={expanded} target={tab} /> : tab}
               </Fragment>;
             })}
-            {!matches.length && <p className="settings-search-empty" role="status">No matching settings. Try a shorter search.</p>}
             <SelectionMotion selector="[data-slot=tabs-trigger][data-state=active]" />
-          </TabsList>
+          </TabsList>}
         </nav>
         <main className="settings-page" aria-label={title}>
           <header className="settings-page-bar">

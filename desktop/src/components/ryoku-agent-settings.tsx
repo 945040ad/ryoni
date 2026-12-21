@@ -27,7 +27,7 @@ function ComputerModel({ call }: { call: EngineCall }) {
   const [provider, id] = settings?.model ? settings.model.split(/\/(.*)/s) : [];
   const chosen = provider && id ? { harness: "ryoni" as const, provider, id } : undefined;
   return <SettingsGroup>
-    <div className="field settings-row">
+    <div className="field settings-row" data-setting="computer-model">
       <span>Model for computer use
         <small>{chosen ? modelText(chosen) : settings?.automatic ? `Automatic: ${modelText(settings.automatic)}`
           : "Connect a model in Providers or sign in to Ryoku Ember in Ryoku Settings."}</small>
@@ -57,7 +57,7 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
 
   return <>
     <SettingsGroup>
-      <div className="field settings-row">
+      <div className="field settings-row" data-setting="ryoku-desktop-control">
         <label htmlFor="ryoku-agent-desktop">Agent desktop control
           <small>Let project chats and bots use local commands. Disruptive changes ask for approval.</small>
         </label>

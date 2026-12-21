@@ -85,15 +85,15 @@ export function BrowserSettings({ call, value, change, ryoku }: {
     </> : <>
     <h3 className="browser-settings-heading">Chat browser</h3>
     <SettingsGroup title="Visual browser">
-      <div className="field settings-row"><label htmlFor="visual-agent">Agent access<small>Let an agent browse in its own chat. Use Take control to step in, then return control when you’re ready.</small></label>
+      <div className="field settings-row" data-setting="browser-access"><label htmlFor="visual-agent">Agent access<small>Let an agent browse in its own chat. Use Take control to step in, then return control when you’re ready.</small></label>
         <Switch id="visual-agent" checked={value.agent} onCheckedChange={agent => change({ agent })} /></div>
-      <div className="field settings-row"><label htmlFor="visual-open">Open panel on use<small>Show browser and desktop activity when an agent starts.</small></label>
+      <div className="field settings-row" data-setting="browser-panel"><label htmlFor="visual-open">Open panel on use<small>Show browser and desktop activity when an agent starts.</small></label>
         <Switch id="visual-open" checked={value.openPanel} onCheckedChange={openPanel => change({ openPanel })} /></div>
-      <label className="field settings-row"><span>Default viewport<small>Applies to new browser sessions.</small></span>
+      <label className="field settings-row" data-setting="browser-viewport"><span>Default viewport<small>Applies to new browser sessions.</small></span>
         <ChoiceSelect aria-label="Default viewport" value={value.viewport} onValueChange={selectedValue => change({ viewport: selectedValue as VisualBrowserPreferences["viewport"] })}>
           {Object.entries(browserViewports).map(([id, viewport]) => <option key={id} value={id}>{id === "fit" ? viewport.label : viewport.label + " · " + viewport.width + " × " + viewport.height}</option>)}
         </ChoiceSelect></label>
-      <label className="field settings-row"><span>Web appearance<small>Sets the color preference for pages in new sessions.</small></span>
+      <label className="field settings-row" data-setting="web-appearance"><span>Web appearance<small>Sets the color preference for pages in new sessions.</small></span>
         <ChoiceSelect aria-label="Web appearance" value={value.appearance} onValueChange={selectedValue => change({ appearance: selectedValue as VisualBrowserPreferences["appearance"] })}>
           <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
         </ChoiceSelect></label>
