@@ -8,6 +8,7 @@ import type { VisualBrowserPreferences } from "./visual-browser-api";
 import type { HarnessId } from "./harness/harness-api";
 import type { TaskFlow } from "./task-flow-api";
 import type { RyokuPreferences } from "./ryoku-native-api";
+import { defaultRyokuPreferences } from "./ryoku-native-api";
 
 export const chatMessageLimit = 24_000;
 
@@ -61,6 +62,9 @@ export const defaultPreferences: Preferences = {
   knowledge: { prowl: false, vault: false, commands: false },
   prowlEnabled: true,
   preferRtk: true,
+  // The engine reads these with `=== true` and Settings with `!== false`, so a new workspace
+  // has to name them or the two disagree until something writes.
+  ryoku: defaultRyokuPreferences,
 };
 
 export const controllerBotId = "controller";
@@ -202,7 +206,7 @@ export interface Workspace {
   teams?: WorkerTeam[];
   archivedRooms?: Pick<WorkerTeam, "id" | "name" | "members" | "posts">[];
   goals?: TeamGoal[];
-  version: 3;
+  version: 2;
   bots: Bot[];
   threads: Thread[];
   tasks: Task[];
@@ -222,6 +226,10 @@ export interface Workspace {
   sharedChats?: Record<string, SharedChat[]>;
   /** Ryoni gave this Ryoku desktop its Doctor. Only the engine changes this. */
   doctorAdded?: boolean;
+  /** Ryoni moved this workspace to the companion look default. Top level: an older build keeps it. */
+  ryokuDefaults?: number;
+  /** The owner answered the one-time Ryoku integration card either way. It is never shown again. */
+  ryokuInvite?: number;
 }
 
 export function newBot(): Bot {

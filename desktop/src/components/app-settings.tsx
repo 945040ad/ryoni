@@ -90,7 +90,7 @@ const renamed: Record<string, string> = {
 };
 const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp: "settings", "omp-memory": "memory" };
 
-type AppPreferences = Pick<Workspace, "theme" | "preferences">;
+type AppPreferences = Pick<Workspace, "theme" | "preferences" | "ryokuDefaults">;
 
 export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection }: {
   workspace: AppPreferences & Pick<Workspace, "bots" | "ompProjects">;
@@ -130,7 +130,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const ember = ryoni?.connections?.includes("ember");
   const ryoku = { ...defaultRyokuPreferences, ...workspace.preferences.ryoku };
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
-    ...value, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
+    // Any explicit choice marks the one-time look repair done, so a workspace written by an
+    // older engine that is still running is not moved back on the next start.
+    ...value, ryokuDefaults: 1, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
   }));
   const destinations = host.status?.shell
     ? sections.map(row => row.group === "Desktop" ? { ...row, group: "Ryoku" } : row)

@@ -56,36 +56,40 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
   assert.ok(withDoctor(gone, true)!.bots.some(bot => bot.id === doctorBotId));
 });
 
-test("workspace defaults follow Ryoku, and a legacy off is repaired once", () => {
+test("the look follows Ryoku, the legacy off is repaired once, and the other switches are left alone", () => {
   const fresh = initialWorkspace();
-  assert.equal(fresh.version, 3);
+  // The file format stays at 2, so a released Ryoni still reads what this build saves.
+  assert.equal(fresh.version, 2);
+  // A new workspace names all three switches, so the engine and Settings agree from the first start.
+  assert.deepEqual(fresh.preferences.ryoku, defaultRyokuPreferences);
   assert.equal(followsDesktop(fresh.preferences.ryoku), true);
   assert.deepEqual(fresh.preferences.sharedModel, ryoniAuto);
-  // No saved choice at all: Ryoni wears the desktop's look and the Ryoku integration is on.
   const existing = normalizeWorkspace({ ...fresh, preferences: {} })!;
   assert.equal(existing.preferences.ryoku?.native, true);
   assert.equal(existing.preferences.ryoku?.machines, true);
   assert.equal(existing.preferences.ryoku?.agentDesktop, true);
+  assert.equal(existing.ryokuDefaults, 1, "the one-time look repair is marked");
   assert.deepEqual(existing.preferences.sharedModel, ryoniAuto);
-  // Until version 3 the normalizer wrote `native: false` and both integration switches off
-  // into every workspace it loaded, so an older file cannot be told apart from an owner who
-  // turned this off on purpose. Those files are moved to the companion defaults once.
-  const legacy = normalizeWorkspace({ ...fresh, version: 2, preferences: {
+  // Builds before this one wrote `native: false` into every workspace they loaded, so a stored
+  // off cannot be told apart from the default. Only the look is repaired; desktop control and
+  // Ryoport are permissions and keep their stored value, and the first chat screen offers them.
+  const legacy = normalizeWorkspace({ ...fresh, preferences: {
     ryoku: { native: false, machines: false, agentDesktop: false },
   } })!;
-  assert.equal(legacy.version, 3);
+  assert.equal(legacy.version, 2);
+  assert.equal(legacy.ryokuDefaults, 1);
   assert.equal(legacy.preferences.ryoku?.native, true);
-  assert.equal(legacy.preferences.ryoku?.machines, true);
-  assert.equal(legacy.preferences.ryoku?.agentDesktop, true);
+  assert.equal(legacy.preferences.ryoku?.machines, false);
+  assert.equal(legacy.preferences.ryoku?.agentDesktop, false);
   assert.equal(followsDesktop(legacy.preferences.ryoku), true);
   const first = normalizeWorkspace({ ...fresh, version: 1, preferences: {
     ryoku: { native: false, machines: false, agentDesktop: false },
   } })!;
   assert.equal(first.preferences.ryoku?.native, true);
-  assert.equal(first.preferences.ryoku?.agentDesktop, true);
-  // From version 3 the switch belongs to the owner and is respected.
+  assert.equal(first.preferences.ryoku?.agentDesktop, false);
+  // Once marked, the look belongs to the owner and a stored off is respected.
   const chosen = { harness: "ryoni", provider: "pool", model: "free" };
-  const saved = normalizeWorkspace({ ...fresh, preferences: {
+  const saved = normalizeWorkspace({ ...fresh, ryokuDefaults: 1, preferences: {
     sharedModel: chosen, ryoku: { ...defaultRyokuPreferences, native: false, machines: false, agentDesktop: false },
   } })!;
   assert.equal(followsDesktop(saved.preferences.ryoku), false);
@@ -95,6 +99,32 @@ test("workspace defaults follow Ryoku, and a legacy off is repaired once", () =>
   assert.equal(saved.preferences.sharedModel.model, "free");
   assert.equal(saved.preferences.sharedModel.provider, chosen.provider);
   assert.equal(saved.preferences.sharedModel.harness, chosen.harness);
+});
+
+test("a workspace saved by this build is still read by a released Ryoni", () => {
+  const saved = normalizeWorkspace(initialWorkspace())!;
+  // Released builds (unstable-dev desktop/src/fixtures.ts) load a workspace only when it passes
+  // this gate, and they throw "Ryoni could not read the saved workspace." otherwise, which
+  // stops the engine at startup. Everything this branch adds sits in fields they pass through.
+  const passes = [1, 2].includes(saved.version) && Array.isArray(saved.bots)
+    && [saved.threads, saved.tasks, saved.routines, saved.runs, saved.approvals].every(Array.isArray)
+    && !!saved.selectedThreads && ["dark", "light"].includes(saved.theme);
+  assert.ok(passes, `a released Ryoni would refuse version ${saved.version}`);
+  // The old normalizer rebuilds preferences.ryoku, so a marker kept inside it would be lost on
+  // a round-trip through an older engine. Top-level fields survive its `...state` spread.
+  assert.equal(saved.ryokuDefaults, 1);
+  const olderEngine = { ...saved };
+  delete olderEngine.preferences.ryoku;
+  assert.equal(normalizeWorkspace(olderEngine)!.ryokuDefaults, 1, "an older engine keeps the marker and does not repair twice");
+});
+
+test("a first engine start has the same integration switches as Settings", async () => {
+  const { openStore } = await import("./src/store");
+  const ryoku = (await openStore()).read().workspace.preferences.ryoku;
+  // engine/src/server.ts reads `=== true`, Settings reads `!== false`: an unset group disagreed.
+  assert.equal(ryoku?.native, true);
+  assert.equal(ryoku?.machines === true, true, "the engine offers Ryoport on a fresh install");
+  assert.equal(ryoku?.agentDesktop === true, true, "the engine offers desktop control on a fresh install");
 });
 
 test("a repair asks, takes the password in a private card, and never returns it", async () => {

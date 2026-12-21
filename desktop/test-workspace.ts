@@ -30,7 +30,7 @@ export function initialWorkspace(): Workspace {
     newController(),
   ];
   return {
-    version: 3, bots, selectedBot: diskId, selectedThreads: { [diskId]: diskThread }, theme: "dark", preferences: defaultPreferences,
+    version: 2, bots, selectedBot: diskId, selectedThreads: { [diskId]: diskThread }, theme: "dark", preferences: defaultPreferences,
     threads: [{ id: diskThread, botId: diskId, title: "Storage review", messages: [], draft: "", files: [] }],
     tasks: [{ id: diskTask, botId: diskId, title: "Review Downloads", detail: "Measure file types and available space.", status: "planned", threadId: diskThread, action: "storage-review" }],
     routines: [],

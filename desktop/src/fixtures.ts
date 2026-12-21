@@ -20,7 +20,7 @@ export function newController(): Bot {
 export function initialWorkspace(): Workspace {
   const home = "controller-home";
   return {
-    version: 3, bots: [newController()], selectedBot: controllerBotId, selectedThreads: { [controllerBotId]: home },
+    version: 2, bots: [newController()], selectedBot: controllerBotId, selectedThreads: { [controllerBotId]: home },
     theme: "dark", preferences: defaultPreferences,
     threads: [{ id: home, botId: controllerBotId, title: "Home Chat", messages: [], draft: "", files: [] }],
     tasks: [], routines: [], runs: [], approvals: [],
@@ -45,14 +45,15 @@ function modelSelection(value?: Partial<Omit<ModelSelection, "harness">> & { har
 
 export function normalizeWorkspace(input: unknown): Workspace | undefined {
   const state = input as (Omit<Workspace, "version" | "bots"> & { version: number; bots: (Omit<Bot, "harness"> & { harness?: string })[] }) | null;
-  if (!state || ![1, 2, 3].includes(state.version) || !Array.isArray(state.bots)
+  if (!state || ![1, 2].includes(state.version) || !Array.isArray(state.bots)
     || ![state.threads, state.tasks, state.routines, state.runs, state.approvals].every(Array.isArray)
     || !state.selectedThreads || !["dark", "light"].includes(state.theme)) return;
   const roster: typeof state.bots = state.bots.some(bot => bot.id === controllerBotId) ? state.bots : [...state.bots, newController()];
   const reading = state.preferences?.reading;
   return {
     ...state,
-    version: 3,
+    version: 2,
+    ryokuDefaults: state.ryokuDefaults ?? 1,
     selectedBot: roster.some(bot => bot.id === state.selectedBot) ? state.selectedBot : roster[0].id,
     bots: roster.map(({ harness, ...bot }) => {
       if (bot.memoryUse !== undefined && bot.memoryUse !== "all" && bot.memoryUse !== "chat") bot.memoryUse = "off";
@@ -98,14 +99,14 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },
       prowlEnabled: state.preferences?.prowlEnabled !== false,
       preferRtk: state.preferences?.preferRtk !== false,
-      // Ryoni is Ryoku's companion, so the look and the integration start on. Until version 3 the
-      // normalizer wrote all three off into every workspace it loaded, which cannot be told apart
-      // from an owner who turned them off, so those files are moved once and switches are respected
-      // from version 3 on.
+      // Ryoni is Ryoku's companion, so the look starts on. Builds before this one wrote
+      // `native: false` into every workspace they loaded, so a stored off there cannot be told
+      // apart from the default and is repaired once, then marked. Desktop control and Ryoport
+      // are permissions: they keep their stored value and the first chat screen offers them.
       ryoku: {
-        native: state.version < 3 || followsDesktop(state.preferences?.ryoku),
-        machines: state.version < 3 || state.preferences?.ryoku?.machines !== false,
-        agentDesktop: state.version < 3 || state.preferences?.ryoku?.agentDesktop !== false,
+        native: state.ryokuDefaults === undefined || followsDesktop(state.preferences?.ryoku),
+        machines: state.preferences?.ryoku?.machines !== false,
+        agentDesktop: state.preferences?.ryoku?.agentDesktop !== false,
         isoSource: typeof state.preferences?.ryoku?.isoSource === "string" && state.preferences.ryoku.isoSource.startsWith("/") &&
           state.preferences.ryoku.isoSource.length <= 4096 ? state.preferences.ryoku.isoSource : undefined },
       visualBrowser: {
