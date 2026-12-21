@@ -14,6 +14,8 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
 }
 .omp-pick { min-width: 0; }
+/* A short card is the shape of its own content. It does not stretch to a taller neighbour's row. */
+.omp-pick-compact { align-self: start; }
 .omp-pick > .omp-source-button {
   display: grid; align-content: start; inline-size: 100%; block-size: 100%; padding: 0; overflow: clip; text-align: start;
   border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised);

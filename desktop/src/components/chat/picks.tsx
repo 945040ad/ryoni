@@ -1,6 +1,6 @@
 import { GlobeHemisphereWestIcon as Globe2, StarIcon as Star } from "@phosphor-icons/react";
 import { SourceLink } from "./message-link";
-import { hostOf, money, useLocalImage } from "./transcript";
+import { hostOf, money, useLocalImage, useLocalPicture } from "./transcript";
 import type { OmpActivity, OmpPick } from "../../chat/transcript-api";
 import "./picks.css";
 
@@ -10,15 +10,18 @@ import "./picks.css";
  * host, not a tall empty well. A price the page never listed says so.
  */
 function PickCard({ pick }: { pick: OmpPick }) {
-  const thumb = useLocalImage(pick.image);
-  const mark = useLocalImage(thumb ? undefined : pick.favicon);
+  const shot = useLocalPicture(pick.image);
+  // The shape comes from the reference the engine sent, so a pick with a picture is a well from the first paint.
+  const well = !!pick.image && !shot.failed;
+  const mark = useLocalImage(well ? undefined : pick.favicon);
   const cost = money(pick);
   const remembered = cost !== undefined && pick.priceSource === "model";
   const host = pick.url ? hostOf(pick.url) : "";
   const badge = pick.badge && <b className="omp-pick-badge">{pick.badge}</b>;
   const body = <>
-    {thumb
-      ? <span className="omp-pick-shot"><img src={thumb} alt="" decoding="async" />{badge}</span>
+    {well
+      ? <span className="omp-pick-shot">{shot.source ? <img src={shot.source} alt="" decoding="async" />
+        : <Globe2 size={20} aria-hidden="true" />}{badge}</span>
       : (host || badge) && <span className="omp-pick-top">
         {!!host && (mark ? <img className="omp-pick-mark" src={mark} alt="" decoding="async" />
           : <Globe2 className="omp-pick-mark" size={13} aria-hidden="true" />)}
@@ -35,10 +38,10 @@ function PickCard({ pick }: { pick: OmpPick }) {
         {pick.rating !== undefined && <span className="omp-pick-rating"><Star size={11} aria-hidden="true" />{pick.rating.toFixed(1)}</span>}
       </span>}
       <span className="omp-pick-why">{pick.why}</span>
-      {!!host && !!thumb && <small>{host}</small>}
+      {!!host && well && <small>{host}</small>}
     </span>
   </>;
-  return <li className="omp-pick">
+  return <li className={well ? "omp-pick" : "omp-pick omp-pick-compact"}>
     {pick.url ? <SourceLink url={pick.url} title={pick.name}>{body}</SourceLink>
       : <div className="omp-source-button">{body}</div>}
   </li>;

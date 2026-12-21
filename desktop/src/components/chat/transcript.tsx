@@ -165,8 +165,24 @@ export function useLocalImage(image?: ChatImageRef) {
   return loaded?.id === id ? loaded?.source : undefined;
 }
 
-export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
-const sourceLetter = (url: string) => hostOf(url).replace(/^www\./u, "").charAt(0).toUpperCase() || "•";
+/**
+ * A cached picture, and whether the engine turned it down. A card takes its shape from the reference the
+ * engine sent rather than from the wait, so a pick with a picture does not paint as a short row first.
+ */
+export function useLocalPicture(image?: ChatImageRef) {
+  const [state, setState] = useState<{ id: string; source?: string }>();
+  const id = image?.id;
+  useEffect(() => {
+    if (!image) return;
+    let active = true;
+    void localImage(image).then(source => { if (active) setState({ id: image.id, ...(source ? { source } : {}) }); });
+    return () => { active = false; };
+  }, [id]);
+  const ready = state?.id === id ? state : undefined;
+  return { source: ready?.source, failed: !!ready && ready.source === undefined };
+}
+
+export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };const sourceLetter = (url: string) => hostOf(url).replace(/^www\./u, "").charAt(0).toUpperCase() || "•";
 
 function SourceMark({ image, letter }: { image?: ChatImageRef; letter: string }) {
   const source = useLocalImage(image);
