@@ -17,7 +17,8 @@ import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 import { mentionBlock, turnContext } from "./attachment-context";
-import { forgetRyokuDesktopTurn, ryokuDesktopTurn } from "./ryoku-agent";
+import { forgetRyokuDesktopTurn, ryokuDesktopTurn, toolLadder } from "./ryoku-agent";
+import { botKit, botRun } from "./bot-kit";
 
 const storageTool = {
   name: "review_downloads_storage", label: "Review Downloads", loadMode: "essential",
@@ -38,27 +39,25 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const mode = inbound ? "connector" : (conversational ? "chat" : "automation");
   const documents = await readBotDocuments(bot, !visual?.team && usesBotMemory(bot, mode, !!visual?.ownerChat));
   const context = botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
-  const toolAccess = !manager && direct && !inbound && bot.permission !== "read-only";
-  const approvalUi = toolAccess || !!(direct && !inbound && visual?.interactiveHost);
+  const run = botRun(manager, inbound, direct, !!visual?.team);
+  const kit = botKit(run, bot.permission, visual?.desktop, { direct, interactiveHost: visual?.interactiveHost,
+    automation: visual?.automation, teamWeb: visual?.team?.web });
   const home = await openBotHome(bot.id);
   const project = direct && !inbound && !manager ? visual?.project ?? bot.project : undefined;
   const cwd = project ? await projectDirectory(project) : home;
   const directory = await botSessionDirectory(home, thread.id);
   live?.signal.throwIfAborted();
-  const prompt = visual ? `${context}\n\n${visual.context}` : context;
-  live?.phase(`Connecting to ${harnessNames[choice.harness ?? "omp"]}`);
   const tools = toolsForHome?.(cwd) ?? [];
+  const ladder = (run === "chat" || run === "unattended") && toolLadder({ ...kit, desktop: tools.some(tool => tool.name === "ryoni_ryoku") });
+  const prompt = [context, visual?.context, ladder].filter(Boolean).join("\n\n");
+  live?.phase(`Connecting to ${harnessNames[choice.harness ?? "omp"]}`);
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
-  if (toolAccess) flags.push("--tools", `read,grep,glob,edit,write,bash${visual?.desktop ? ",eval" : ""}`, "--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
-  else if (visual?.team?.web && !manager) flags.push("--tools", "web_search");
-  else if (approvalUi) flags.push("--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
-  else if (visual?.automation) flags.push("--approval-mode", "yolo");
-  const restrictedTools = visual?.team?.web && !manager ? "web" : "none";
+  if (kit.ompTools) flags.push("--tools", kit.ompTools);
+  if (kit.approval) flags.push("--approval-mode", kit.approval);
   const other = choice.harness && choice.harness !== "omp" ? await openBotChat(choice, directory, cwd, {
-    instructions: prompt, access: visual?.automation || bot.permission === "full" ? "full" : "ask",
-    builtins: toolAccess ? "all" : restrictedTools,
+    instructions: prompt, access: kit.access, builtins: kit.builtins,
   }) : undefined;
-  const client = other?.client ?? await openOmp(cwd, flags, approvalUi ? "bot-tools" : "restricted", visual?.team?.web);
+  const client = other?.client ?? await openOmp(cwd, flags, kit.approvalUi ? "bot-tools" : "restricted", kit.web);
   const canceled = new AbortController();
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
   const desktopKey = `bot:${thread.id}`;
@@ -66,7 +65,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") forgetRyokuDesktopTurn(desktopKey);
     live?.frame(frame);
   });
-  const stopApprovals = approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
+  const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
   let scan: Promise<string> | undefined;
   let reviewedStorage = false;
   try {

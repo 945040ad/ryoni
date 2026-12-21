@@ -6,16 +6,34 @@ import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
 import { localCommand, ryokuNative } from "./ryoku-native";
 
-export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting a desktop change and wait for their decision. If the desktop tool refuses or cannot preview a change, explain what stopped it without retrying through the shell. Only use the desktop for the user's requested work.";
+export type ScreenUse = "allow" | "ask" | "off";
+
+export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean; screen: ScreenUse }): string {
+  if (!kit.desktop) return [kit.shell && "Use bash and file reads for system facts and files.", kit.web && "Use web tools for the web."].filter(Boolean).join(" ");
+  const steps = [
+    "A Ryoku operation: call ryoni_ryoku search with the owner's intent and run the operation it finds. For music in Ryotunes, run music.play with the song or artist as one string; it opens Ryotunes, plays a match and checks playback in one call.",
+    kit.shell && "When search finds no operation: a shell command with bash, or a file read. Reference results are Super+K shell commands; run them with bash. Run commands headless, never by typing into a terminal window.",
+    kit.web && "For the web: web_search, then read the best pages in the chat. Use the visible browser only if the owner asks for it.",
+    kit.screen === "off" ? "Screen, pointer, ui and keyboard operations are off in runs nobody is watching. When nothing above can do the task, report what is missing."
+      : "Last: screen, pointer, ui and keyboard operations, only when nothing above can do it. First write one line saying why, and pass the same line as reason." + (kit.screen === "ask" ? " Screen control asks the owner first." : ""),
+  ].filter(Boolean).map((step, i) => `${i + 1}. ${step}`);
+  return ["Pick the most direct way to do a task, in this order:", ...steps,
+    "State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting a desktop change and wait for their decision. If the owner declines or the desktop refuses a change, say what stopped it and do not make the same change another way. Only use the desktop for the user's requested work."].join("\n");
+}
+
+export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });
 
 const id = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const sections = ["all", "windows", "workspaces", "outputs", "keyboard", "apps"];
 const command = (args: string[], signal?: AbortSignal) => localCommand("ryoku", ["agent", ...args], 22_000, { signal });
 
-const screenApps = "use apps on screen when you ask";
+export function isScreenControl(id: string) {
+  return /^(pointer|ui|screen)\./.test(id) || ["keyboard.key", "keyboard.type", "terminal.type"].includes(id);
+}
+
+const screenApps = "use apps on screen, last resort";
 const groupLabels: Readonly<Record<string, string>> = {
-  manager: "check system health in RyoManager", pointer: screenApps, ui: screenApps, screen: screenApps,
-  keyboard: "switch keyboard layouts", "keyboard.key": screenApps, "keyboard.type": screenApps,
+  manager: "check system health in RyoManager", keyboard: "switch keyboard layouts",
   window: "arrange windows", workspace: "switch and organize workspaces",
   shell: "open the launcher, overview and Ryoku Settings", session: "lock or suspend",
   system: "check updates, restart or shut down", power: "manage power profiles",
@@ -32,13 +50,13 @@ export function summarizeRyokuManifest(info: RyokuAgentManifest): string | undef
   for (const op of info.operations) {
     if (typeof op?.id !== "string" || op.id.length > 64 || !id.test(op.id)) continue;
     const group = op.id.split(".", 1)[0];
-    const label = Object.hasOwn(groupLabels, op.id) ? groupLabels[op.id] : Object.hasOwn(groupLabels, group) ? groupLabels[group] : undefined;
+    const label = isScreenControl(op.id) ? screenApps : Object.hasOwn(groupLabels, group) ? groupLabels[group] : undefined;
     if (!label) continue;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   // Keep even the small groups: operation count does not measure how often a
   // user needs the action, and the whole list still fits in the prompt.
-  const labels = [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b));
+  const labels = [...counts].sort(([a, n], [b, m]) => Number(a === screenApps) - Number(b === screenApps) || m - n || a.localeCompare(b));
   if (!labels.length) return;
   const lines = ["Ryoku desktop control is on. Available actions by group (counts for context, not for the reply):"];
   for (let i = 0; i < labels.length; i += 4) lines.push(labels.slice(i, i + 4).map(([label, count]) => `${label} (${count})`).join("; ") + ".");
@@ -234,16 +252,19 @@ async function preview(operation: string, args: string[], signal: AbortSignal) {
   return result;
 }
 
-export function ryokuAgentTool(origin: () => ConversationApproval["origin"], enabled: () => boolean, readOnly = () => false): HostTool {
+export function ryokuAgentTool(origin: () => ConversationApproval["origin"], enabled: () => boolean, readOnly = () => false,
+  options: { screen: () => ScreenUse; shell: boolean } = { screen: () => "allow", shell: true }): HostTool {
+  let screenApproval: Promise<void> | undefined;
   return {
     name: "ryoni_ryoku", label: "Ryoku desktop", loadMode: "essential",
-    description: "Use the local Ryoku desktop through its CLI. Search matches the intent against runnable operations, apps, and Super+K commands. For music in Ryotunes, run music.play with the artist or song in args. It opens the app and verifies playback. Run applies a manifest operation and asks the owner before every change.",
+    description: "Search local Ryoku operations, apps and Super+K commands. Super+K commands run in bash, not here. For Ryotunes, music.play takes a song or artist and verifies playback. Screen, pointer, ui and keyboard operations are the last resort and need a reason. Run applies a manifest operation and asks the owner before every change.",
     parameters: { type: "object", required: ["action"], additionalProperties: false, properties: {
       action: { type: "string", enum: ["search", "manifest", "guide", "reference", "state", "preview", "run"] },
-      query: { type: "string", description: "The intent or terms to look up for search or reference." },
+      query: { type: "string", description: "Intent for search or reference." },
       section: { type: "string", enum: sections },
-      operation: { type: "string", description: "Exact operation ID from manifest." },
-      args: { type: "array", maxItems: 8, items: { type: "string" }, description: "Arguments in manifest order. Use exact IDs from state." },
+      operation: { type: "string", description: "Operation ID from manifest." },
+      args: { type: "array", maxItems: 8, items: { type: "string" }, description: "Ordered arguments. Use exact IDs from state." },
+      reason: { type: "string", maxLength: 200, description: "Required for screen, pointer, ui and keyboard operations: one line on why no Ryoku operation, shell command or web tool can do this." },
     } },
     async run(input, signal) {
       signal.throwIfAborted();
@@ -251,8 +272,20 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         if (!enabled()) throw new OmpError("Desktop control is off. The owner can enable it in Ryoni Settings › Ryoku.");
       }
       checkEnabled();
-      if (input.action === "guide") return command(["prompt"], signal);
-      if (input.action === "manifest") return command(["manifest"], signal);
+      if (input.action === "guide") return `${await command(["prompt"], signal)}\nIn Ryoni, check Ryoku operations, shell commands from reference and web tools before computer use; screen operations need a reason.`;
+      if (input.action === "manifest") {
+        const operations = (await catalog())?.info.operations;
+        if (!operations) throw new OmpError("The Ryoku operation catalog is unavailable.");
+        const lines: string[] = [];
+        let bytes = 0;
+        for (const { id, access, label } of operations) {
+          const line = `${id} (${access}): ${label}`;
+          bytes += Buffer.byteLength(line) + 1;
+          if (bytes > 8192) break;
+          lines.push(line);
+        }
+        return lines.join("\n");
+      }
       if (input.action === "reference" || input.action === "search") {
         if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 240 || input.query.includes("\0")) {
           throw new OmpError("Enter a command search under 240 characters.");
@@ -271,11 +304,29 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         throw new OmpError("Send ordered arguments as strings.");
       }
       const operation = input.operation;
+      const manifest = (await catalog())?.info;
+      if (manifest && !manifest.operations.some(op => op?.id === operation)) {
+        throw new OmpError(`That is not a Ryoku operation. A Super+K command from search runs with bash${options.shell ? "." : ", which this run does not have."} Use an operation ID from search. Do not retry it.`);
+      }
+      if (isScreenControl(operation)) {
+        const screen = options.screen();
+        if (screen === "off") throw new OmpError("Screen control is off in runs nobody is watching. Use an operation, a command or a web tool, or report what you could not do. Do not retry it.");
+        const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+        if (!reason || reason.length > 200 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(reason)) {
+          throw new OmpError("Say in reason, in one line under 200 characters, why no Ryoku operation, shell command or web tool can do this, then call again.");
+        }
+        if (screen === "ask") {
+          screenApproval ??= approveConversationAction({ action: "ryoku-desktop", origin: origin(), target: "Screen control", detail: reason }, signal);
+          await screenApproval;
+        }
+      }
+      checkEnabled();
+      signal.throwIfAborted();
       const request = await preview(operation, args, signal);
       if (input.action === "preview") return JSON.stringify(request);
       function checkAccess() {
         checkEnabled();
-        if (request.access !== "read" && readOnly()) throw new OmpError("This chat has read-only desktop access, so nothing can be changed here.");
+        if (request.access !== "read" && readOnly()) throw new OmpError("This chat has read-only desktop access, so nothing can be changed here. Do not retry it.");
       }
       checkAccess();
       if (request.access !== "read") {

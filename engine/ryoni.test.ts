@@ -616,7 +616,7 @@ test("Ryoni lists the live desktop groups in plain words", async t => {
     id, label: "Fixture", access: "read" as const, arguments: [],
   })) } as const;
   const summary = summarizeRyokuManifest(info)!;
-  assert.match(summary, /use apps on screen when you ask \(8\)/);
+  assert.match(summary.split("\n").at(-2)!, /use apps on screen, last resort \(9\)\.$/);
   assert.match(summary, /switch keyboard layouts \(1\)/);
   assert.match(summary, /open installed apps \(1\)/);
   assert.match(summary, /switch and organize workspaces \(1\)/);

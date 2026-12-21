@@ -16,6 +16,7 @@ import { chatGoal } from "../../desktop/src/task-flow-api";
 import { harnessOf } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
+import { botKit, botRun } from "./bot-kit";
 import { openBotConnectors } from "./bot-connectors";
 import { githubOpenTool, withGitHubAttachments } from "./bot-connector-sources";
 import { openBotApps } from "./bot-apps";
@@ -346,13 +347,14 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         fullAccess: direct && (!work || handed) && (origin.permission ?? bot.permission) === "full" };
       const assignmentOrigin = () => ({ ...turnOrigin, ownerQuestion: ownerChat ? openingChoice(text) : undefined });
       const connectorTarget = { kind: "bot" as const, id: bot.id };
+      const kit = botKit(botRun(manager, !!work?.inbound, direct, false), profile.permission);
       const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
         const { workspace } = store.read();
         const currentBot = workspace.bots.find(row => row.id === bot.id);
         const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
         // An unattended run gains nothing by changing the desktop: nobody is there to undo it.
         return unattended(work) || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
-      })] : [];
+      }, { screen: () => unattended(work) ? "off" : kit.screen, shell: kit.shell })] : [];
       // A scheduled check has nobody to approve a repair, so it only looks and reports.
       const doctorTools = doctor ? [doctorTool(() => turnOrigin, () => {
         const { workspace } = store.read();
@@ -360,10 +362,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         return unattended(work) || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
-      const desktopContext = [desktop && ryokuAgentContext, doctor && doctorContext].filter(Boolean).join("\n");
+      const desktopContext = doctor ? doctorContext : "";
       const watch = turnOrigin.fullAccess && !manager && githubWatchFor(bot.purpose);
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
-        ...ownTools,
         ...(watch ? [githubOpenTool(watch, data => { githubItems = data; })] : []),
         showTool(() => ({ ...turnOrigin, cwd })),
         ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
@@ -379,9 +380,10 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...(codeIntelligence ? [prowlTool(() => cwd, prowlEnabled)] : []),
         ...(direct && !manager && browserPreferences().agent ? [visualBrowserTool(() => `bot-${origin.id}`, browserPreferences)] : []),
         ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
+        ...ownTools,
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoportContext}\n${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : ownTools.length ? { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work } : undefined);
     }
@@ -536,7 +538,7 @@ const conversationEnvironment = {
 };
 exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt. Put an owner decision needed before work in question.`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, signal) => [
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() ? ryoportContext + "\n" : ""}${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
