@@ -76,7 +76,10 @@ export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => voi
             {startingPoints.map(({ id, title, icon: Icon }) =>
               <Button key={id} variant="ghost-muted" size="sm" onClick={() => enter(id)}><Icon aria-hidden="true" />{title}</Button>)}
           </div>
-          <Button variant="ghost-muted" onClick={() => enter("skip")}>{replay ? "Back to settings" : "Explore first"}</Button>
+          <div className="welcome-skip">
+            <Button variant="ghost-muted" onClick={() => enter("skip")}>{replay ? "Back to settings" : "Explore first"}</Button>
+            {!replay && <small>You can skip all three. A chat needs one model only: a free provider, a local server, or Ryoku Ember when you are signed in.</small>}
+          </div>
         </footer>
       </div>
     </section>

@@ -44,6 +44,9 @@
 .welcome-copy footer { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 18px; }
 .welcome-other { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .welcome-other > span { color: var(--subtle); font-size: 12px; margin-inline-end: 4px; }
+/* The way in that asks for nothing says what it still needs. */
+.welcome-skip { display: grid; gap: 5px; justify-items: start; }
+.welcome-skip small { color: var(--subtle); font-size: 12px; line-height: 1.5; max-width: 46ch; }
 .ry-about { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: start; margin-block-end: 4px; }
 .ry-about button { margin-inline-start: auto; }
 .ry-about .rail-mark { width: 54px; height: 54px; }
