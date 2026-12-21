@@ -281,7 +281,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     <Popover.Trigger render={<Button ref={trigger} size="sm" disabled={!!triggerHarness && modelLocked}
       className={inSettings ? "omp-model-trigger" : "omp-composer-chip omp-model-trigger"}
       variant={inSettings || placement === "bottom" ? "outline" : "ghost-muted"}
-      aria-label={`Model: ${modelName ?? defaultLabel}`}
+      aria-label={`${triggerHarness ? `Model for ${harnessNames[triggerHarness]}` : "Model"}: ${modelName ?? defaultLabel}`}
       title={`Model: ${modelName ?? defaultLabel}${model && initialHarness === inUse ? ` · ${providerName(model.provider)}` : ""}`} />}>
       {triggerText ?? (model ? <>{!forHarness && <HarnessMark harness={inUse} size={14} />}<span className="omp-model-name">{modelName}</span></> : useDefault || forHarness ? <span className="omp-model-name">{defaultLabel}</span> : "Choose model")}
       {!triggerText && currentEffort && (hasEffort || configurableModel) && <span className="omp-effort-label">{label(currentEffort)}</span>}

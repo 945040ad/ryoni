@@ -80,7 +80,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
           }
           throw Error("Timed out waiting for " + selector);
         };
-        await getElement('[aria-label="Choose model for Pi"]');
+        await getElement('[aria-label^="Model for Pi:"]');
         await document.fonts.ready;
         const shortcut = await getElement('[aria-label="Super plus Alt plus Space"]');
         if (shortcut.querySelectorAll("kbd").length !== 3) throw Error("Missing keys");
@@ -99,7 +99,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const bounds = await run(async () => {
           await wait(250);
           const harness = innerWidth === 1080 || innerWidth === 480 ? "OMP" : "Pi";
-          const button = await getElement('[aria-label="Choose model for ' + harness + '"]');
+          const button = await getElement('[aria-label^="Model for ' + harness + ':"]');
           button.scrollIntoView({ block: "nearest" });
           button.focus();
           const modal = document.querySelector("[data-app-modal]");
@@ -133,7 +133,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
       }
 
       const rail = await run(async () => {
-        (await getElement('[aria-label="Choose model for OMP"]')).click();
+        (await getElement('[aria-label^="Model for OMP:"]')).click();
         await getElement('.harness-rail [aria-label="OMP"][aria-pressed="true"]');
         await getElement('.omp-popup-option[aria-current="true"]:not(:disabled)');
         const names = [...document.querySelectorAll(".harness-rail [aria-pressed]")].map(el => el.ariaLabel);
@@ -159,14 +159,14 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
       press("Down");
       press("Enter");
       const choice = await run(async () => {
-        const selected = await getElement('.oni-choice[data-selected]:has([aria-label="Choose model for Pi"])');
-        const button = await getElement('[aria-label="Choose model for OMP"][aria-expanded="false"]');
+        const selected = await getElement('.oni-choice[data-selected]:has([aria-label^="Model for Pi:"])');
+        const button = await getElement('[aria-label^="Model for OMP:"][aria-expanded="false"]');
         await wait(200);
         return [selected.querySelector("strong").textContent, selected.querySelector("p").textContent, document.activeElement === button];
       });
       const visible = await run(async () => {
         await getElement("body:not(:has(.omp-model-popup))");
-        (await getElement('[aria-label="Choose model for Pi"]')).click();
+        (await getElement('[aria-label^="Model for Pi:"]')).click();
         const current = await getElement('.omp-popup-option[aria-current="true"]:not(:disabled)');
         await wait(200);
         const list = current.parentElement.getBoundingClientRect();
