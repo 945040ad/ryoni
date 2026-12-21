@@ -15,6 +15,8 @@ export interface BotRow {
   /** One muted line: what it is doing now or the last thing it did. */
   line: string;
   run: RunKind;
+  /** The bot is answering somewhere of its own, not only in a task run. */
+  working: boolean;
   ago: string;
   needsYou: boolean;
   task?: Task;
@@ -55,21 +57,30 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
   const recent = open && [...open.messages].reverse().find(message => message.role !== "event" && !message.source && !message.preview);
   const draft = open && draftForPreview("bot-" + open.id, open.draft);
   const next = groups.find(row => row.group === "next")?.task;
+  // A plain chat the bot is answering is work too: the engine marks the thread working for it.
+  const busy = threads.some(item => working.includes(item.id));
   const run: RunKind = isRoutine(ws, job) ? "routine" : "chat";
   const lead = run === "routine" ? "Routine: " : "";
   const needsYou = !!approval || !!asking;
+  const held = bot.paused ? "Paused, it takes no work until you resume it" : "";
+  const at = recent?.at ?? lastAt(open);
   // The row itself carries the "needs you" words, so this line stays the thing it is waiting on.
-  const line = needsYou
+  const said = needsYou
     ? approval?.action === "remember" ? "a note to review"
       : approval?.target && approval.target !== bot.name ? approval.target : job?.title || "an answer"
     : job ? lead + (taskLine(ws, job, undefined, approvals) || job.title)
-      : bot.paused ? "Paused, it takes no work until you resume it"
-        : draft ? `Draft: ${snippet(draft) || "code"}`
-          : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
-          : next ? `Next: ${next.title}`
-            : bot.id === controllerBotId ? "Hands out the work and checks it"
-              : bot.jobTitle && bot.jobTitle !== bot.name ? bot.jobTitle : bot.purpose || "New bot";
-  return { bot, chats, current: chats.find(chat => chat.id === open?.id), line, run, ago: ago(recent?.at ?? lastAt(open), now), needsYou, task: job };
+      : busy ? `Working: ${snippet(recent?.text ?? "") || "on your message"}`
+        : held ? held
+          : draft ? `Draft: ${snippet(draft) || "code"}`
+            : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
+              : next ? `Next: ${next.title}`
+                : bot.id === controllerBotId ? "Hands out the work and checks it"
+                  : bot.jobTitle && bot.jobTitle !== bot.name ? bot.jobTitle : bot.purpose || "New bot";
+  return {
+    bot, chats, current: chats.find(chat => chat.id === open?.id), run, working: busy, needsYou, task: job,
+    line: bot.paused && said !== held ? `${said} · Paused` : said,
+    ago: ago(at, now),
+  };
 }
 
 /**
@@ -86,6 +97,6 @@ export function botSections(ws: Workspace,
   });
   const bots = ws.bots.map(bot => botRow(ws, bot, working, approvals, now));
   const rank = (row: BotRow) => Number(row.needsYou) * 4 + Number(row.run === "routine" && !!row.task?.running) * 2
-    + Number(row.chats.some(chat => chat.ago === "now")) - Number(row.bot.id === controllerBotId);
+    + Number(row.working || row.chats.some(chat => chat.ago === "now")) - Number(row.bot.id === controllerBotId);
   return { teams, bots: bots.sort((a, b) => rank(b) - rank(a) || (a.bot.id === controllerBotId ? 1 : 0) - (b.bot.id === controllerBotId ? 1 : 0)) };
 }

@@ -169,6 +169,24 @@ test("A paused bot says paused in the header, never a next run", () => {
   assert.ok(!paused.title.includes("next"), paused.title);
 });
 
+test("A bot answering in a plain chat reads as working, and a paused bot stays visible", () => {
+  const ws = initialWorkspace();
+  const now = Date.now();
+  ws.threads.push(thread("disk-live", "demo:disk", "Second look", now - 60_000));
+  const row = botSections(ws, { working: ["disk-live"], now }).bots.find(item => item.bot.id === "demo:disk")!;
+  assert.equal(row.working, true);
+  assert.match(row.line, /^Working/);
+  assert.equal(botSections(ws, { working: ["disk-live"], now }).bots.find(item => item.bot.id === "demo:memory")!.working, false);
+  const held = {
+    ...ws,
+    bots: ws.bots.map(bot => bot.id === "demo:disk" ? { ...bot, paused: true } : bot),
+    tasks: ws.tasks.map(task => task.id === "downloads-pass" ? { ...task, status: "working" as const } : task),
+  };
+  const job = botSections(held, { now }).bots.find(item => item.bot.id === "demo:disk")!;
+  assert.match(job.line, /is working/);
+  assert.match(job.line, /Paused/);
+});
+
 test("A chat with its own access is described by that access, and its routines by the bot's", () => {
   const ws = initialWorkspace();
   const bot = ws.bots.find(row => row.id === "demo:disk")!;
