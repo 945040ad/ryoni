@@ -30,6 +30,7 @@ import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
 import { PickCards } from "./picks";
 import { PageCard, PageCards } from "./page-card";
 import { pageGroup } from "../../lib/page-cards";
+import { FileResultActions } from "./file-result-actions";
 import "./transcript.css";
 
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
@@ -309,6 +310,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     {surface && context?.showPanel && <button type="button" className="watch-action" data-surface={surface} onClick={() => context.showPanel?.(surface)}>
       {surface === "browser" ? <><BrowserIcon /> Show browser</> : <><MonitorIcon /> Show desktop</>}<ChevronRight />
     </button>}
+    {row.state === "complete" && row.resultFile && <FileResultActions path={row.resultFile} />}
     {!!row.images?.length && <div className="omp-tool-screenshots"><SentChatImages images={row.images} chatId={chatId} label="Tool screenshots" /></div>}
   </li>;
 }
@@ -416,6 +418,7 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
   if (shown) return <>
     <OmpActivityGroup items={items.slice(0, at)} chatId={chatId} />
     <ShownView media={shown} markdown={text => <OmpAnswerBody text={text} />} />
+    {items[at].state === "complete" && items[at].resultFile && <FileResultActions path={items[at].resultFile} />}
     <OmpActivityGroup items={items.slice(at + 1)} chatId={chatId} />
   </>;
   const unique = new Map<string, OmpActivity>();

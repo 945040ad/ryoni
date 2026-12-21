@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test, { after } from "node:test";
@@ -117,6 +117,29 @@ test("engine chat notifications are plain, clickable and respect alert settings"
   alerts.send(link, "attention");
   for (let i = 0; !(await read(notes)).includes("A chat needs you") && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.match(await read(notes), /--\nA chat needs you\n$/);
+});
+
+test("file handoff uses fixed Ryoku roles and stays in the chat folder", async () => {
+  const { ryokuResultFile } = await import("./src/ryoku-result-file");
+  const folder = join(root, "project");
+  const log = join(root, "apps.log");
+  await writeFile(join(root, "bin/ryoku-app"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\n`, { mode: 0o755 });
+  await mkdir(folder);
+  const file = join(folder, "report with spaces.md");
+  await writeFile(file, "# Report\n");
+  await writeFile(join(folder, ".hidden"), "private");
+  await writeFile(join(root, "outside"), "outside");
+  await symlink(join(root, "outside"), join(folder, "link"));
+  for (const unsafe of ["../outside", "link", ".hidden", ".", "missing", "a\0b"]) assert.equal(await ryokuResultFile(folder, unsafe, "editor"), false);
+  await assert.rejects(ryokuResultFile(folder, file, "terminal"), /Choose Files or Editor/);
+  assert.equal(await ryokuResultFile(folder, file, "check"), true);
+  await assert.rejects(readFile(log));
+  assert.equal(await ryokuResultFile(folder, "report with spaces.md", "files"), true);
+  const read = () => readFile(log, "utf8").catch(() => "");
+  for (let i = 0; !(await read()).includes(folder) && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(await ryokuResultFile(folder, file, "editor"), true);
+  for (let i = 0; !(await read()).includes(file) && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(await read(), `files\n--\n${folder}\neditor\n--\n${file}\n`);
 });
 
 test("Doctor is added once, and stays away after the owner deletes it", async () => {

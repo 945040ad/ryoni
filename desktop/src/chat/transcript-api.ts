@@ -94,6 +94,7 @@ export interface OmpActivity {
   visual?: "browser" | "computer" | "machine";
   images?: ChatImageRef[];
   shown?: ShownMedia;
+  resultFile?: string;
   children?: OmpActivity[];
 }
 

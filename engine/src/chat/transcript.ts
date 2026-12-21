@@ -221,6 +221,10 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.summary = summary(input.title);
     if (status === "complete" && isShownMedia(meta.shown)) activity.shown = meta.shown;
   }
+  if (name === "write" || name === "edit" || name === "ryoni_show") {
+    const file = input.path ?? input.file_path;
+    if (typeof file === "string" && file.trim() && file.length <= 4096 && !/[\p{Cc}\p{Cf}]/u.test(file)) activity.resultFile = file;
+  }
   if (name === "bash") activity.summary = summary(input.command);
   if (name === "read" || name === "edit" || name === "write") activity.summary = summary(input.path ?? input.file_path);
   if (name === "grep" || name === "find") activity.summary = summary(input.pattern ?? input.query);
@@ -285,7 +289,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
-    picks: value.picks ?? current.picks, page: value.page ?? current.page,
+    picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
     prowl: value.prowl && { ...current.prowl, ...value.prowl },

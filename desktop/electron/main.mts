@@ -187,6 +187,7 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
   if (restarting) await restarting;
   const environment = scope ? scope.id : ssh.active;
   const remote = !!environment;
+  if (remote && request?.op === "ryoku-result-file") throw new Error("Open This computer to hand files to desktop apps.");
   if (request?.op === "computer-task" || request?.op === "computer-control" || request?.op === "computer-status") {
     if (remote) throw new Error("Open This computer to work on desktop tasks.");
     const stopping = request.op === "computer-control" && (request.action === "pause" || request.action === "cancel");

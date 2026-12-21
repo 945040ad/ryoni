@@ -14,6 +14,7 @@ import { ryoniChatLink } from "../../desktop/src/chat-links-api";
 import { assignmentSource, moveFlow, openingChoice, taskContext } from "./task-flow";
 import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatNotifications } from "./chat-notifications";
+import { ryokuResultFile } from "./ryoku-result-file";
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
@@ -825,6 +826,15 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "secret-answer": await answerSecretRequest(request.approvalId, request.values); return result();
     case "shown-text": return result({ shownText: await shownText(request.id) });
+    case "ryoku-result-file": {
+      const { workspace } = store.read();
+      const thread = request.threadId && workspace.threads.find(item => item.id === request.threadId);
+      const bot = thread ? workspace.bots.find(item => item.id === thread.botId) : undefined;
+      const task = thread ? workspace.tasks.find(item => item.threadId === thread.id && item.botId === thread.botId) : undefined;
+      const folder = bot ? task?.flow?.project ?? bot.project ?? await openBotHome(bot.id)
+        : request.chatId ? (await findOmpChat(request.chatId).catch(() => undefined))?.cwd : undefined;
+      return result({ ryokuResultFile: await ryokuResultFile(folder, request.path, request.action) });
+    }
     case "shown-path": {
       const thread = request.threadId && store.read().workspace.threads.find(item => item.id === request.threadId);
       const folder = thread ? await openBotHome(thread.botId) : request.chatId ? (await findOmpChat(request.chatId).catch(() => undefined))?.cwd : undefined;

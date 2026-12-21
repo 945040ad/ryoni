@@ -244,7 +244,8 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
 @media (max-width: 540px) {
   .omp-activity-line:not(:has(.omp-source-marks)) .omp-activity-count { display: none; }
 }
-.omp-tool-screenshots { margin: 4px 0 8px 24px; }
+.omp-tool-screenshots, .omp-file-result-actions { margin: 4px 0 8px 24px; }
+.omp-file-result-actions { flex-wrap: wrap; }
 .omp-tool-screenshots .chat-image-sent img { max-width: min(210px, 44vw); max-height: 116px; }
 
 .omp-live-response[data-writing] .message-body .omp-native-response:last-child > :last-child::after {

@@ -11,7 +11,7 @@ import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { recoveryAction } from "./src/harness/omp/recovery";
 import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
-import { applyTranscriptEvent } from "./src/chat/transcript";
+import { applyTranscriptEvent, nativeTranscript } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
 
 test("conversation titles keep the first question intact and truncate gracefully", () => {
@@ -41,6 +41,16 @@ test("subagent lifecycle and nested tools retain the assignment and provider und
   assert.equal(agents[0].state, "complete");
   assert.equal(agents[0].provider, "local");
   assert.equal(agents[0].children?.[0].summary, "menu.tsx");
+});
+
+test("a saved file result keeps its path after the tool completes", () => {
+  const path = "reports/weekly report.md";
+  const [reply] = nativeTranscript([
+    { role: "assistant", content: [{ type: "toolCall", id: "write-1", name: "write", arguments: { path } }] },
+    { role: "toolResult", toolName: "write", toolCallId: "write-1", content: [{ type: "text", text: "Saved" }] },
+  ], "fixture");
+  assert.equal(reply.activity?.[0].state, "complete");
+  assert.equal(reply.activity?.[0].resultFile, path);
 });
 
 test("lineage includes only validated OMP descendants and pages backwards without duplicates", async t => {
