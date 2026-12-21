@@ -190,7 +190,7 @@ async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: 
   assert.equal(status.defaultHarness, "ryoni");
   const model = harnessModels("ryoni").find(row => row.id === "example");
   assert.ok(model);
-  return { requests, model };
+  return { requests, model, baseUrl };
 }
 
 test("Ryoni streams from a local model, honours approvals and resumes without a CLI", { timeout: 30_000 }, async t => {
@@ -1494,4 +1494,76 @@ test("a full-access chat runs Studio writes with no card", async t => {
   // The consent says a full-access chat asks for nothing, and Card Studio has no approval of its own.
   assert.deepEqual(asked, []);
   assert.deepEqual(called, names);
+});
+
+/** The pool's paid lane on the scripted server, so a chat really routes through the gateway.
+ *  These tests go last: a desktop host tool asks Ryoni for the live manifest, whose three second
+ *  cache would otherwise answer for the desktop tests that run after them. */
+async function poolLane(t: TestContext, replies: ModelStep[]) {
+  // a wide window on both lanes, so nothing is deferred because of size alone
+  const { requests, baseUrl } = await localModel(t, replies, 131_072);
+  const { poolRequest, stopPool } = await import("./src/harness/ryoni/pool");
+  const provider = "custom.lane";
+  // a real pool lane reports a wide window, so nothing about it is deferred because of size
+  await harnessRequest({ op: "harness-connect", id: "ryoni", provider, baseUrl, models: ["example"], contextWindow: 131_072 });
+  await poolRequest({ op: "pool-set", provider, on: true });
+  await harnessRequest({ op: "harnesses", refresh: true });
+  t.after(async () => {
+    stopPool();
+    await poolRequest({ op: "pool-set", provider, forget: true });
+    await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider });
+  });
+  const model = harnessModels("ryoni").find(row => row.provider === "pool" && row.id === "paid");
+  assert.ok(model, "the member opens the pool's paid lane");
+  return { requests, model };
+}
+
+const laneHost = ["ryoni_show", "ryoni_secret", "ryoni_memory", "ryoni_bots", "ryoni_automations", "ryoni_teams",
+  "ryoni_tasks", "ryoni_workspace", "ryoni_prowl", "ryoni_browser", "ryoni_ryoku"]
+  // schemas about the size of the real workspace tools, so the byte drop the owner needs is visible
+  .map(name => ({ name, label: name, description: `${name} fixture. ${"What it changes on the desktop and how the answer comes back. ".repeat(16)}`,
+    parameters: { type: "object", properties: { action: { type: "string", description: "What to do." }, target: { type: "string", description: "What to do it to." } } } }));
+
+test("a pool turn carries only the tools a coding chat needs", { timeout: 30_000 }, async t => {
+  const { requests, model } = await poolLane(t, ["answer", "answer"]);
+  const open = (id: string, use: typeof model) => openChatClient(harnessAdapter("ryoni"), { chat: { id, cwd: root, path: join(root, `${id}.jsonl`) },
+    model: use, instructions: "Brief.", access: "full", models: () => harnessModels("ryoni"), remember() {} });
+  const sent = async (id: string, use: typeof model) => {
+    const client = await open(id, use);
+    try {
+      await client.request("set_host_tools", { tools: laneHost });
+      const at: number = requests.length;
+      await client.prompt("Check the pool.");
+      const tools = requests[at].tools!;
+      return { names: tools.map(tool => tool.function.name), bytes: JSON.stringify(tools).length, system: String(requests[at].messages[0].content) };
+    } finally { await client.close(); }
+  };
+  const direct = await sent("lane-direct", harnessModels("ryoni").find(row => row.provider === "local" && row.id === "example")!);
+  const lane = await sent("lane-pool", model);
+  // The pool's free tiers cut a request off on size, so its optional workspace tools wait behind load_tool.
+  for (const name of ["write", "edit", "bash", "read", "ls", "show_picks", "load_tool", "ryoni_prowl", "ryoni_secret",
+    "ryoni_workspace", "ryoni_tasks", "ryoni_bots", "ryoni_ryoku"]) assert.ok(lane.names.includes(name), name);
+  for (const name of ["ryoni_show", "ryoni_memory", "ryoni_automations", "ryoni_teams", "ryoni_browser"])
+    assert.ok(!lane.names.includes(name), `${name} waits behind load_tool`);
+  assert.equal(requests[0].messages[0].role, "system");
+  assert.match(lane.system, /load_tool/);
+  assert.ok(direct.names.includes("ryoni_show") && !direct.names.includes("load_tool"), "another provider keeps the full list");
+  t.diagnostic(`First request tool schemas: direct ${direct.bytes} B, pool ${lane.bytes} B`);
+  assert.ok(lane.bytes < direct.bytes - 4_000, `the pool lane sends far less than ${direct.bytes} B, got ${lane.bytes} B`);
+});
+
+test("a pool build reply that stayed in prose is nudged with a call required", { timeout: 30_000 }, async t => {
+  const prose = "Here is the script.\n```js\nconsole.log('presence');\n```";
+  const wrote = { name: "write", args: { path: "lane-presence.js", content: "console.log('presence');" } };
+  const { requests, model } = await poolLane(t, [{ text: prose }, wrote, "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "lane-nudge", cwd: root, path: join(root, "lane-nudge.jsonl") },
+    model, instructions: "Brief.", access: "full", models: () => harnessModels("ryoni"), remember() {} });
+  try {
+    assert.equal(await client.prompt("Code a Discord Rich Presence script for Hollow Knight."), "Turn complete.");
+    assert.equal(requests.length, 3, "the prose route is asked once, through the gateway");
+    assert.equal(requests[0].tool_choice, undefined, "an ordinary answer is never forced to call a tool");
+    assert.equal(requests[1].tool_choice, "required", "the nudged tool turn asks for a call");
+    assert.equal(requests[2].tool_choice, undefined, "only that one turn asks for it");
+    assert.match(await readFile(join(root, "lane-presence.js"), "utf8"), /console\.log/);
+  } finally { await client.close(); }
 });

@@ -83,8 +83,13 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   let panelRequested = false;
   // Keep enough room for a reply on 4K models. They can request the same tools by name.
   const tiny = model.contextWindow < 8192;
-  const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"] : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks"];
-  const deferred = !options.ephemeral && (tiny || small && full && !options.persona) && host.length > 4
+  // A pool route reports a wide window, but the free tiers behind it cut a request off on size, so
+  // they defer the optional workspace tools like a small model does. Bot answers and desktop actions
+  // stay pinned: the owner asks those in chat, and companion work runs on ryoni_ryoku.
+  const pooled = model.provider === "pool";
+  const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
+    : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
+  const deferred = !options.ephemeral && (tiny || (small || pooled) && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => name !== panelTool && !pinned.includes(name)) : [];
   const desktop = host.some(t => t.name === "ryoni_ryoku");
   // Some chats never get desktop control whatever the owner chose: the Controller,
