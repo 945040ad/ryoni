@@ -51,6 +51,8 @@ const fixture = String.raw`
     Object.assign(chat, { cwd: "/home/tester", local: true, workdir: "/home/tester/Ryoni/Keyboard navigation", title: "Keyboard navigation" });
     // The reply wrote a file, so its footer may offer the folder it wrote into.
     messages[1].activity.push({ id: "wrote", name: "write", kind: "tool", state: "complete", summary: "shortlist.md" });
+    // The route that answered, so the reply line has a provider, a model and a cost to lay out.
+    messages[1].model = { provider: "ryoni", id: "pool:groq/openai/gpt-oss-120b" };
     window.revealed = [];
   }
   if (view === "needs-provider") {
@@ -973,6 +975,17 @@ async function check(capture) {
       await picture("folder-look-" + look);
     }
     await load("folder,lithic-dark");
+    // A narrow reply line cuts the model and keeps what the answer cost.
+    const cut = await read(() => {
+      const label = document.querySelector(".reply-model .route-label");
+      label.style.maxWidth = "150px";
+      const model = label.querySelector("[data-cut]");
+      const parts = [...label.querySelectorAll("span")].map(el => el.textContent);
+      const shown = { title: label.title, parts, cut: model.scrollWidth > model.clientWidth + 1 };
+      label.style.maxWidth = "";
+      return JSON.stringify(shown);
+    });
+    assert.deepEqual(JSON.parse(cut), { title: "Groq · GPT-OSS 120B · free", parts: ["Groq", "GPT-OSS 120B", "free"], cut: true });
     await read(() => document.querySelector('.chat-folder-trigger').focus());
     await key("Enter");
     await find('[aria-label="Chat folder"] [role=menuitem]');
