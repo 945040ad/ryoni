@@ -59,6 +59,11 @@ export function updateStagedOmpChat(entry: Entry, action: "sync" | "create" | "d
   });
 }
 
+/** Delete holds the pending record in the chat trash until it expires or comes back. */
+export function forgetStagedOmpChat(id: string) {
+  return changeStaged(current => current.has(id) ? new Map([...current].filter(([key]) => key !== id)) : undefined);
+}
+
 export function retireStagedOmpChats(saved: Entry[]) {
   return changeStaged(current => {
     const persisted = saved.filter(entry => current.get(entry.id)?.path === entry.path);

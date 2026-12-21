@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { isAbsolute } from "node:path";
-import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
+import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest, HarnessChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
@@ -73,6 +73,19 @@ function closeSession(session: Session) {
 }
 
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
+
+/** Delete closes the harness client first: a live run still holds its own chat file. */
+export async function dropChatSession(chatId: string) {
+  const handle = sessions.get(chatId);
+  if (!handle) return;
+  const session = await handle.catch(() => undefined);
+  if (!session) { sessions.delete(chatId); return; }
+  if (!canClose(session)) throw new OmpError("Stop this conversation before deleting it.");
+  await closeSession(session);
+  storedEvents.delete(chatId);
+  redirects.delete(chatId);
+  errors.delete(chatId);
+}
 
 export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: ChatTools, features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined, initialize: typeof saveInitialAccess) {
@@ -753,7 +766,7 @@ async function harnessPicker(harness: HarnessId, query: unknown, chatId?: string
   return { rows: rows.slice(0, 100), recent: 0, total: rows.length };
 }
 
-export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp-chat-organize" }>, modelContext = ""): Promise<OmpChatReply> {
+export async function ompChatRequest(request: HarnessChatRequest, modelContext = ""): Promise<OmpChatReply> {
   if (request.op === "omp-chats") return { ompChats: await ompChats(!!request.refresh), ompLocalHost: hostname() };
   if (request.op === "omp-chat-activity") return { ompChatActivity: await ompChatActivity() };
   if (request.op === "omp-chat-model" || request.op === "omp-chat-thinking") return changeModel(request);

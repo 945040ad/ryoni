@@ -144,9 +144,8 @@ export type OmpChatRequest =
   | { op: "omp-chats"; refresh?: boolean }
   | { op: "omp-chat-activity" }
   | { op: "omp-chat-organize"; chatId: string; action: OmpThreadAction; until?: number }
-  | { op: "omp-chat-delete"; chatId: string }
   | { op: "omp-chat-delete"; chatIds: string[] }
-  | { op: "omp-chat-restore"; chatId: string }
+  | { op: "omp-chat-restore"; chatIds: string[] }
   | { op: "omp-chat-trash" }
   | { op: "omp-chat-purge"; chatId: string }
   | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string }
@@ -165,6 +164,10 @@ export type OmpChatRequest =
   | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume"; value?: string }
   | { op: "omp-chat-queue"; chatId: string; action: "steer" | "follow_up" | "force_steer" | "remove"; text: string; queue?: "steering" | "followUp" }
   | { op: "omp-chat-queue"; chatId: string; action: "force_queue" };
+
+/** Ryoni answers these itself; they never reach a harness client. */
+export type LocalChatRequest = Extract<OmpChatRequest, { op: "omp-chat-organize" | "omp-chat-delete" | "omp-chat-restore" | "omp-chat-trash" | "omp-chat-purge" }>;
+export type HarnessChatRequest = Exclude<OmpChatRequest, LocalChatRequest>;
 
 export interface OmpHistoryEntry { id: string; label: string; depth: number; current: boolean; }
 

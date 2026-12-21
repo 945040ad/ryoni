@@ -16,6 +16,7 @@ import { retireStagedOmpChats, stagedOmpChats } from "./staged-chats";
 import { chatImageBlock, chatImageReference, maxToolImageBytes } from "../chat-images";
 import { parseMasked } from "../secret-mask";
 import { chatHarness } from "../harness/chat-state";
+import { trashedChatIds } from "./chat-trash";
 
 type RecordEntry = {
   id?: string; type?: string; title?: string; name?: string; cwd?: string; parentId?: string; timestamp?: string;
@@ -161,7 +162,7 @@ function list(refresh = false) {
 }
 
 export async function ompChats(refresh = false): Promise<OmpChat[]> {
-  const [entries, staged] = await Promise.all([list(refresh), stagedOmpChats()]);
+  const [entries, staged, trashed] = await Promise.all([list(refresh), stagedOmpChats(), trashedChatIds()]);
   if (staged.size) void retireStagedOmpChats(entries).catch(() => undefined);
   for (const entry of entries) {
     const pending = unsaved.get(entry.id);
@@ -171,7 +172,7 @@ export async function ompChats(refresh = false): Promise<OmpChat[]> {
   const known = new Map(staged);
   for (const entry of entries) known.set(entry.id, entry);
   for (const entry of unsaved.values()) known.set(entry.id, entry);
-  return [...known.values()].sort((left, right) => right.updated - left.updated).map(entry => {
+  return [...known.values()].filter(entry => !trashed.has(entry.id)).sort((left, right) => right.updated - left.updated).map(entry => {
     const chat = publicEntry(entry);
     if (!chat.forkedFrom) return chat;
     const title = known.get(chat.forkedFrom.id)?.title ?? chat.forkedFrom.title;
@@ -181,6 +182,7 @@ export async function ompChats(refresh = false): Promise<OmpChat[]> {
 
 export async function findOmpChat(id: string) {
   if (typeof id !== "string" || !sessionId.test(id)) throw new OmpError("This chat is unavailable.");
+  if ((await trashedChatIds()).has(id)) throw new OmpError("This chat is unavailable.");
   const known = unsaved.get(id) ?? catalog.find(item => item.id === id) ?? (await list()).find(item => item.id === id);
   if (known) return known;
   const chat = (await stagedOmpChats()).get(id);
@@ -188,6 +190,13 @@ export async function findOmpChat(id: string) {
   // Clearing a restored draft must leave its open composer usable until the next launch.
   rememberOmpChat(chat);
   return chat;
+}
+
+/** Delete takes the chat out of every live view of it. The trash manifest is what brings it back. */
+export function forgetOmpChat(entry: Entry) {
+  unsaved.delete(entry.id);
+  catalog = catalog.filter(item => item.id !== entry.id);
+  transcripts.delete(entry.path);
 }
 
 /** The chat file holds what was said. Which harness goes on with it is kept beside it. */
