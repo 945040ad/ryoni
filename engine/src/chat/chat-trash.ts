@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { cp, readFile, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { ProjectChatAccess, Workspace } from "../../../desktop/src/model";
+import type { DeletedChat } from "../../../desktop/src/chat/chat-api";
 import { chatTrashDays, type OmpThreadState } from "../../../desktop/src/chat/thread-state";
 import { chatHarness, putChatRecord, takeChatRecord, type ChatHarness } from "../harness/chat-state";
 import { OmpError } from "../harness/omp/client";
 import { engineHome } from "../paths";
 import type { Entry } from "./saved-chats";
 
-export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean }
 /** What Ryoni keeps beside the transcript, so undo returns the chat as the owner left it. */
 export interface ChatRecords { draft?: string; state?: OmpThreadState; access?: ProjectChatAccess; staged?: Entry }
 interface Kept extends DeletedChat { record?: ChatHarness; data?: ChatRecords; moved: { name: string; from: string }[] }
