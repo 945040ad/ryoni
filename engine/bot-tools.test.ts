@@ -241,8 +241,8 @@ test("a voice ask on an Ask bot reads the desktop with no harness card", timeout
   ]);
   const bot = botFor("ask"), thread = newThread(bot.id), kit = kitFor("asked", "ask");
   const cards: string[] = [], harness: string[] = [];
-  onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.target); answerConversationApproval(card.id, true); } });
-  t.after(() => onApprovalChange(() => {}));
+  const off = onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.target); answerConversationApproval(card.id, true); } });
+  t.after(off);
   const reply = await turn(bot, selection, { thread, kind: "asked", tools: desktop(thread, kit),
     frame: item => { if ((item as { approval?: boolean }).approval) harness.push(String((item as { title?: string }).title)); } });
   assert.equal(reply.text, "Turn complete.");
@@ -254,10 +254,11 @@ test("a voice ask on an Ask bot reads the desktop with no harness card", timeout
   assert.match(output(2), /read-only desktop access|did not approve/, "the change is refused or denied");
 });
 
-test("a chat that must ask looks once per turn", timeout, async () => {
+test("a chat that must ask looks once per turn", timeout, async t => {
   await writeFile(ryokuLog, "");
   const cards: string[] = [];
-  onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.target); answerConversationApproval(card.id, true); } });
+  const off = onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.target); answerConversationApproval(card.id, true); } });
+  t.after(off);
   const origin = { kind: "project" as const, id: "gate-chat", title: "Gate", cwd: root };
   const tool = ryokuAgentTool(() => origin, () => true, () => false, { screen: () => "ask", shell: true, turn: () => turn });
   const look = () => tool.run({ action: "run", operation: "ui.locate", reason }, AbortSignal.timeout(5000));
