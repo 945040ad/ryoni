@@ -16,20 +16,26 @@ const snapshotChars = 4000;
 const mostText = 12_000;
 const mostValue = 12_000;
 const mostReply = Math.ceil(maxToolImageBytes / 3) * 4 + 64_000;
-/** The page's own words for a control. Over-asking is the safe side, so both reads are broad. */
 const passwordField = /password|passwd|\bpwd\b|\bcvv\b|\bsecret\b/iu;
-/** A control that can send the form, or change what the page holds: button, image, checkbox, radio, submit. */
-const canSend = (target: string) => /\bbutton\b|\bsubmit\b|role=("?)(?:button|checkbox|radio|submit)\1|type=("?)(?:submit|image|button|checkbox|radio)\2|\bform\b/iu.test(target);
-/** A link is a way to another page, so its destination is what needs the owner, not the click. */
-const isLink = (target: string) => /^a\s|\brole=("?)link\1|\bhref=/iu.test(target);
-const linkHref = (target: string) => /\bhref=("?)([^"\s>]+)\1/iu.exec(target)?.[2];
-/** Enter and Return submit. A name the model gave the key is not what matters; what it does does. */
-const submitsKey = (key: string) => /enter|return/iu.test(key);
+const sends = /^(?:submit|image|button|checkbox|radio|select|combobox|switch)$/iu;
+const submitsKey = (key: string) => /enter|return|space/iu.test(key);
+const unknownRef = () => new Error("Unknown element ref. Take a snapshot first.");
+
+function controlRefs(snapshot: string) {
+  const [url, title, ...lines] = snapshot.split("\n");
+  const refs = new Set<string>();
+  if (!url?.startsWith("URL: ") || !title?.startsWith("Title:")) return refs;
+  for (const line of lines.slice(lines[0] === "" ? 1 : 0)) {
+    const control = /^ref=(e\d+-\d+) [\w-]+ "(?:[^"\\]|\\.)*" role=[\w-]+\b/u.exec(line);
+    if (!control) break;
+    refs.add(control[1]);
+  }
+  return refs;
+}
 
 const cut = (value: string, limit = mostText) => value.length > limit ? `${value.slice(0, limit).trimEnd()}\n(Cut short: the page had more.)` : value;
 const words = (value: unknown, limit: number) => typeof value === "string" && value.length <= limit ? value.trim() : "";
-/** Only the element's own label and type. A field's value can be the owner's password. */
-const described = (value: string) => value.replace(/\bvalue\s*=\s*"[^"]*"/giu, "").replace(/\s+/gu, " ").trim().slice(0, 200);
+
 
 type Reply = { text: string; image?: ChatImageBlock };
 
@@ -42,15 +48,17 @@ function replyOf(result: Record<string, unknown>): Reply {
   return { text: said, ...(image && { image: chatImageBlock(image, maxToolImageBytes) }) };
 }
 
-/** What one element is, asked of the page itself when only a selector is known. */
+// A ref's label can say anything. Check the actual element and never read its value.
+// Obscura 0.2.7 assigns data-obscura-ref during snapshot; evaluate leaves those refs intact.
 const describeExpression = (selector: string) => `(() => {
   const match = document.querySelector(${JSON.stringify(selector)});
-  if (!match) return "missing";
-  const element = match.closest("button,input,a,select,textarea") || match;
+  if (!match) return "null";
+  const element = match.closest("button,input,a,select,textarea,[role]") || match;
   const tag = element.tagName.toLowerCase();
-  return [tag, "type=" + (element.type || ""), "name=" + (element.name || ""), element.href ? "href=" + element.href : "",
-    element.form || element.closest("form") ? "submits a form" : ""]
-    .filter(part => part !== "type=" && part !== "name=" && part).join(" ");
+  return JSON.stringify({ tag, type: element.type, name: element.name, role: element.getAttribute("role"),
+    field: [element.id, element.getAttribute("autocomplete"), element.getAttribute("aria-label")].join(" "),
+    href: tag === "a" && element.href, form: !!(element.form || element.closest("form")),
+    scripted: element.hasAttribute("onclick") || element.hasAttribute("download") });
 })()`;
 
 class ObscuraBrowser {
@@ -198,37 +206,37 @@ export function webBrowseTool(options: {
   const pages = options.pages ?? new PageRegistry();
   const ask = options.ask ?? (async () => true);
   const browser = new ObscuraBrowser(binary, options.idleMs ?? idleAfter);
-  // The last snapshot is what a ref points at, so a step knows what it is about to touch.
-  let snapshot = "";
+  let refs = new Set<string>(), address: URL | undefined;
   let steps: Promise<unknown> = Promise.resolve();
   const shutdown = new AbortController();
 
   async function describe(ref: string | undefined, selector: string | undefined, signal: AbortSignal) {
-    if (selector) return described((await browser.call("browser_evaluate", { expression: describeExpression(selector) }, signal)).text);
-    if (!ref) return "";
-    if (!snapshot.includes(`ref=${ref} `)) {
-      snapshot = (await browser.call("browser_snapshot", { max_chars: snapshotChars }, signal)).text;
-      if (!snapshot.includes(`ref=${ref} `)) return "";
-    }
-    return described(snapshot.split("\n").find(line => line.startsWith(`ref=${ref} `))?.replace(/^ref=\S+\s+/u, "") ?? "");
+    if (ref && (!browser.running || !refs.has(ref))) throw unknownRef();
+    const at = ref ? `[data-obscura-ref="${ref}"]` : selector;
+    if (!at) return record(undefined);
+    const reply = await browser.call("browser_evaluate", { expression: describeExpression(at) }, signal);
+    let target = record(undefined);
+    try { target = record(JSON.parse(reply.text)); } catch { /* A result without structured fields cannot describe a control. */ }
+    if (ref && !target.tag) throw unknownRef();
+    return target;
   }
 
-  /**
-   * The page an action runs on, for the approval line. Every step that can move the page clears the
-   * cached snapshot, so what is cached is current; after a clear, a max_chars 0 snapshot asks only for
-   * the address and the title.
-   */
   async function here(stop: AbortSignal) {
-    if (snapshot) return snapshotUrl(snapshot);
-    const reply = await browser.call("browser_snapshot", { max_chars: 0 }, stop).catch(() => undefined);
-    return reply ? snapshotUrl(reply.text) : "the current page";
+    const reply = await browser.call("browser_evaluate", { expression: "location.href" }, stop);
+    const next = readTarget(reply.text);
+    if (next?.href !== address?.href) refs.clear();
+    address = next;
+    return address?.href ?? "the current page";
   }
 
-  // Everything the browser answers with is the page talking: Ryoni's own line goes first, the reply is
-  // marked as data, and a closing tag inside it cannot end the block early.
+  const canSend = (target: Record<string, unknown>) => !target.tag || target.form === true || target.scripted === true ||
+    [target.tag, target.type, target.role].some(value => typeof value === "string" && sends.test(value));
+  const label = (element: string, target: Record<string, unknown>) =>
+    `${element}${target.form === true ? " (submits a form)" : ""}`;
+
   const step = (action: string, reply: Reply, target?: string) => ({
     content: [...text(reply.text
-      ? `Result of ${action} in the agent browser, on ${target || snapshotUrl(snapshot)}.\n${untrusted(target || snapshotUrl(snapshot), cut(reply.text))}`
+      ? `Result of ${action} in the agent browser, on ${address?.href ?? "the current page"}.\n${untrusted(address?.hostname ?? "the current page", cut(reply.text))}`
       : `Done: ${action}`), ...(reply.image ? [reply.image] : [])],
     details: { step: { action, ...(target && { target }) } },
   });
@@ -277,79 +285,73 @@ export function webBrowseTool(options: {
             pages.note(url.href);
             stop.throwIfAborted();
             const reply = await browser.call("browser_navigate", { url: url.href }, stop);
-            snapshot = "";
+            refs.clear();
+            address = url;
             return step("open", reply, url.href);
           }
           case "snapshot": {
             const reply = await browser.call("browser_snapshot", { max_chars: snapshotChars }, stop);
-            snapshot = reply.text;
-            return step("snapshot", reply, words(/^Title:\s*(.+)$/mu.exec(reply.text)?.[1], 160) || undefined);
+            refs = controlRefs(reply.text);
+            address = readTarget(reply.text.split("\n")[0]?.replace(/^URL: /u, ""));
+            return step("snapshot", reply);
           }
           case "click": {
             if (!element) throw new Error("Choose an element ref or a selector to click.");
             const target = await describe(ref, selector, stop);
-            // A link is a way to another page, so the destination is what the owner is asked about. A
-            // control that can send the form, and anything the page will not describe, asks too.
-            if (isLink(target)) {
-              const href = linkHref(target);
-              if (!href) {
-                if (!await ask("Open a page in the agent browser", `${element} on ${await here(stop)}: the page does not say where it goes`))
-                  throw new Error("The owner declined that click.");
-              } else {
-                const to = readTarget(href);
-                if (!to) throw new Error("That link leaves the public web, so the agent will not follow it.");
-                if (!pages.exact(to.href) && !await ask("Open a page in the agent browser", to.href)) throw new Error("The owner declined to open that page.");
-                pages.note(to.href);
-              }
-            } else if (!target || target === "missing" || canSend(target)) {
-              if (!await ask("Click a possible submit control", `${target || element} on ${await here(stop)}`)) throw new Error("The owner declined that click.");
+            // Only a plain anchor has a destination we can check before acting. Other controls may
+            // run scripts or submit forms, even if the page describes them as links.
+            if (canSend(target) || target.tag !== "a" || !target.href) {
+              if (!await ask("Click a possible submit control", `${label(element, target)} on ${await here(stop)}`))
+                throw new Error("The owner declined that click.");
+            } else {
+              const to = readTarget(target.href);
+              if (!to) throw new Error("That link leaves the public web, so the agent will not follow it.");
+              if (!pages.exact(to.href) && !await ask("Open a page in the agent browser", to.href)) throw new Error("The owner declined to open that page.");
+              pages.note(to.href);
             }
             stop.throwIfAborted();
             const clicked = await browser.call("browser_click", { ...(ref && { ref }), ...(selector && { selector }) }, stop);
-            snapshot = "";
-            return step("click", clicked, target || element);
+            await here(stop);
+            return step("click", clicked, element);
           }
           case "fill":
           case "type": {
             if (!element) throw new Error("Choose an element ref or a selector for the text.");
             if (value === undefined) throw new Error("Give the text to enter.");
             const target = await describe(ref, selector, stop);
-            if ((!target || target === "missing" || passwordField.test(target)) &&
-                !await ask("Type into a possible password field", `${target || element} on ${await here(stop)}`))
+            const field = [target.type, target.name, target.field].filter(value => typeof value === "string").join(" ");
+            if ((!target.tag || passwordField.test(field)) &&
+                !await ask("Type into a possible password field", `${label(element, target)} on ${await here(stop)}`))
               throw new Error("The owner declined that step.");
             stop.throwIfAborted();
             await browser.call(action === "fill" ? "browser_fill" : "browser_type",
               { ...(ref && { ref }), ...(selector && { selector }), ...(action === "fill" ? { value } : { text: value }) }, stop);
-            snapshot = "";
-            return step(action, { text: "Entered text." }, target || element);
+            return step(action, { text: "Entered text." }, element);
           }
           case "key": {
             const key = words(args.key, 40);
             if (!key) throw new Error("Name a key, for example Enter or Tab.");
-            if (submitsKey(key) && !await ask("Press Enter in the agent browser", `${key} on ${await here(stop)}: this may submit the form.`))
+            if (ref) await describe(ref, undefined, stop);
+            if (submitsKey(key) && !await ask("Press a key in the agent browser", `${key} on ${await here(stop)}: this may submit the form.`))
               throw new Error("The owner declined that key press.");
             stop.throwIfAborted();
-            const pressed = await browser.call("browser_press_key", { key, ...(selector && { selector }) }, stop);
-            snapshot = "";
+            const at = ref ? `[data-obscura-ref="${ref}"]` : selector;
+            const pressed = await browser.call("browser_press_key", { key, ...(at && { selector: at }) }, stop);
             return step("key", pressed, key);
           }
           case "select": {
             if (!selector || value === undefined) throw new Error("Give a selector and the option to select.");
             const target = await describe(undefined, selector, stop);
-            // Choosing an option can post the form it sits in.
-            if ((!target || target === "missing" || canSend(target)) &&
-                !await ask("Change a control in the agent browser", `${target || selector}: this can send the form it belongs to.`))
+            if (!await ask("Change a control in the agent browser", `${label(selector, target)} on ${await here(stop)}: this can submit the form.`))
               throw new Error("The owner declined that change.");
             stop.throwIfAborted();
             const chosen = await browser.call("browser_select_option", { selector, value }, stop);
-            snapshot = "";
-            return step("select", chosen, target || described(selector));
+            return step("select", chosen, selector);
           }
           case "wait": {
             if (!selector) throw new Error("Give a selector to wait for.");
             const seconds = Math.min(30, Math.max(1, Math.trunc(Number(args.seconds) || 10)));
             const waited = await browser.call("browser_wait_for", { selector, timeout: seconds }, stop);
-            snapshot = "";
             return step("wait", waited, selector);
           }
           case "screenshot": {
@@ -360,7 +362,7 @@ export function webBrowseTool(options: {
           }
           case "close": {
             try { if (browser.running) await browser.call("browser_close", {}, stop); }
-            finally { await browser.close(); snapshot = ""; }
+            finally { await browser.close(); refs.clear(); address = undefined; }
             return step("close", { text: "The page browser is closed." });
           }
           default: throw new Error("Choose a browser action.");
@@ -368,6 +370,3 @@ export function webBrowseTool(options: {
         } finally { release(); }
   }
 }
-
-/** The address the browser is on, for an approval line. The snapshot starts with it. */
-const snapshotUrl = (snapshot: string) => /^URL:\s*(\S+)/mu.exec(snapshot)?.[1] ?? "the current page";

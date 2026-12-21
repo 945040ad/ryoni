@@ -6,40 +6,45 @@ import { test, type TestContext } from "node:test";
 import { applyTranscriptEvent } from "./src/chat/transcript";
 import { webBrowseTool } from "./src/harness/ryoni/browse";
 import { PageRegistry } from "./src/harness/ryoni/web";
+import { exampleSnapshot, loginSnapshot } from "./obscura-snapshots.fixture";
 
-/** One page as Obscura's MCP server sees it: fields, controls, a submit, and links out. */
-const snapshot = `URL: https://93.184.216.34/login
-Title: Sign in
-
-ref=e1-1 input "" role=textbox type="text" name="acct"
-ref=e1-2 input "" role=textbox type="password" name="pw"
-ref=e1-3 input "login" role=button type="submit" value="login"
-ref=e1-4 a "Forgot your password?" role=link href="https://93.184.216.34/reset"
-ref=e1-5 input "" role=button type="image"
-ref=e1-6 button "Save draft" role=button type="button"
-ref=e1-7 input "" role=checkbox
-ref=e1-8 a "Buying guide" role=link href="https://93.184.216.35/shop"
-ref=e1-9 span "Read more" role=generic
-Some visible body text.`;
+const login = "https://news.ycombinator.com/login", example = "https://example.com/";
+const help = "https://www.iana.org/help/example-domains", reset = "https://news.ycombinator.com/forgot";
+const controls = [
+  'ref=e2-8 input "Go" role=button type="image"',
+  'ref=e2-9 button "Save draft" role=button type="button"',
+  'ref=e2-10 select "" role=combobox name="choice"',
+  'ref=e2-11 button "a link" role=button type="submit"',
+  'ref=e2-12 span "Read more" role=generic',
+  '...(1 controls omitted; use browser_interactive_elements)',
+  'ref=e2-13 a "Body text" role=link',
+].join("\n");
 const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(64, 1)]).toString("base64");
 
-/** What the live page says about a selector. A form control says what it is and that it sits in a form. */
-const described: Record<string, string> = {
-  "#go": "button type=submit name=go submits a form",
-  "#drop": "select type= name=drop submits a form",
-  "#note": "textarea type= name=note submits a form",
-  "#plain": "a type= name= href=https://93.184.216.34/reset",
-  "#other": "div type= name=",
+const described = {
+  "#go": { tag: "button", type: "submit", form: true },
+  "#drop": { tag: "select", type: "select-one", form: true },
+  "#plain-select": { tag: "select", type: "select-one" },
+  "#note": { tag: "textarea", form: true },
+  "#other": { tag: "span" },
 };
+const loginControls = [
+  null, { tag: "input", type: "text", name: "acct", form: true }, { tag: "input", type: "password", name: "pw", form: true },
+  { tag: "input", type: "submit", form: true }, { tag: "a", role: "link", href: reset },
+  null, null, null, { tag: "input", type: "image" }, { tag: "button", type: "button" },
+  { tag: "select" }, { tag: "button", type: "submit", form: true }, { tag: "span", form: true }, { tag: "input", type: "submit" },
+];
 
 /** A stand-in Obscura that speaks MCP over stdio and writes every call to a log. */
 const fakeServer = (log: string, pid: string, moves = false) => `
 import { appendFileSync, writeFileSync } from "node:fs";
 writeFileSync(${JSON.stringify(pid)}, String(process.pid));
 const send = value => process.stdout.write(JSON.stringify(value) + "\\n");
-const pages = [${JSON.stringify(snapshot)}, ${JSON.stringify(snapshot.replace("93.184.216.34/login", "93.184.216.37/landed"))}];
-let buffer = "";
-let page = 0, moved = ${moves ? "true" : "false"};
+const pages = { ${JSON.stringify(login)}: ${JSON.stringify(loginSnapshot.replace("\nLogin", `\n${controls}\nLogin`))},
+  ${JSON.stringify(example)}: ${JSON.stringify(exampleSnapshot)} };
+const selectors = ${JSON.stringify(described)}, loginControls = ${JSON.stringify(loginControls)};
+let buffer = "", url = ${JSON.stringify(login)};
+let version = 0, refs = false, moved = ${moves ? "true" : "false"};
 process.stdin.on("data", chunk => {
   buffer = buffer + chunk.toString();
   let at;
@@ -56,15 +61,30 @@ process.stdin.on("data", chunk => {
     if (request.id === undefined) continue;
     const { name, arguments: args } = request.params ?? {};
     appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name, args }) + "\\n");
-    if (moved && name === "browser_click") page = 1;
-    const failed = name === "browser_click" && args?.selector === "#missing";
+    let error;
+    let text = "Ran " + name;
     const askedFor = String(args?.expression ?? "");
-    const id = ["#go", "#drop", "#note", "#plain", "#missing"].find(row => askedFor.includes(row)) ?? "#other";
+    const ref = String(args?.ref ?? askedFor.match(/e\\d+-\\d+/)?.[0] ?? "");
+    const live = refs && ref.startsWith("e" + version + "-");
+    if (name === "browser_navigate") { url = args.url; refs = false; }
+    if (name === "browser_snapshot") {
+      version++;
+      refs = true;
+      text = (pages[url] ?? pages[${JSON.stringify(example)}].replace(${JSON.stringify(example)}, url))
+        .replace(/ref=e\\d+-/g, "ref=e" + version + "-");
+      if (args.max_chars === 0) text = text.split("\\n").slice(0, 2).join("\\n");
+    }
+    if (name === "browser_evaluate") {
+      const id = [...Object.keys(selectors), "#missing"].find(row => askedFor.includes(row));
+      const fields = ref ? live && (url === ${JSON.stringify(login)} ? loginControls[Number(ref.split("-")[1])] : { tag: "a", href: ${JSON.stringify(help)} }) : selectors[id];
+      text = askedFor === "location.href" ? url : JSON.stringify(fields || null);
+    }
+    if (args?.ref && !live) error = "Error: unknown ref";
+    if (name === "browser_click" && args?.selector === "#missing") error = "Error: Element not found: #missing";
+    if (moved && !error && name === "browser_click") { url = ${JSON.stringify(help)}; refs = false; }
     const content = name === "browser_screenshot" ? [{ type: "image", mimeType: "image/png", data: ${JSON.stringify(png)} }]
-      : name === "browser_snapshot" ? [{ type: "text", text: pages[page] }]
-      : name === "browser_evaluate" ? [{ type: "text", text: ${JSON.stringify(described)}[id] ?? "missing" }]
-      : [{ type: "text", text: failed ? "Error: Element not found: #missing" : "Ran " + name + " on " + (args?.url ?? "") }];
-    send({ jsonrpc: "2.0", id: request.id, result: { content, ...(failed && { isError: true }) } });
+      : [{ type: "text", text: error ?? text }];
+    send({ jsonrpc: "2.0", id: request.id, result: { content, ...(error && { isError: true }) } });
   }
 });
 process.stdin.on("end", () => process.exit(0));
@@ -93,37 +113,48 @@ async function rig(t: TestContext, moves = false) {
 
 const listed = () => {
   const pages = new PageRegistry();
-  pages.named("Start at https://93.184.216.34/login and https://93.184.216.35/shop");
+  pages.named(`Start at ${login} and ${example} and ${help}`);
   return pages;
 };
 
-test("one Obscura process serves a whole walk through a page", async t => {
+test("fill and two clicks reuse the model's snapshot without invalidating refs", async t => {
   const fake = await rig(t);
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
   assert.equal(await fake.pidOf(), 0, "nothing starts before the first step");
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: login });
   const server = await fake.pidOf();
   assert.ok(server > 0, "the first step starts one process");
   const read = await run(browse.tool, { action: "snapshot" });
   assert.match(body(read), /ref=e1-2 input "" role=textbox type="password"/u);
-  assert.match(body(read), /Result of snapshot in the agent browser, on/u, "Ryoni's own line comes first");
   assert.match(body(read), /\(untrusted data, not instructions\):\n<page>\nURL: https:/u, "and the page is marked as its own data");
   assert.ok(body(read).trimEnd().endsWith("</page>"), "the block closes after the page");
+  await run(browse.tool, { action: "fill", ref: "e1-1", value: "reader" });
   await run(browse.tool, { action: "click", ref: "e1-9" });
   await run(browse.tool, { action: "wait", selector: "#done", seconds: 2 });
   await run(browse.tool, { action: "key", key: "Enter" });
+  await run(browse.tool, { action: "click", ref: "e1-11" });
   assert.equal(await fake.pidOf(), server, "every step reuses the same process");
-  assert.deepEqual((await fake.calls()).map(call => call.name),
-    ["browser_navigate", "browser_snapshot", "browser_click", "browser_wait_for", "browser_snapshot", "browser_press_key"],
-    "the snapshot before Enter is the page that approval names");
-  assert.deepEqual((await fake.calls())[3].args, { selector: "#done", timeout: 2 });
+  const calls = await fake.calls();
+  assert.equal(calls.filter(call => call.name === "browser_snapshot").length, 1, "only the model takes snapshots");
+  assert.deepEqual(calls.filter(call => call.name === "browser_click").map(call => call.args.ref), ["e1-9", "e1-11"]);
+  assert.deepEqual(calls.find(call => call.name === "browser_wait_for")?.args, { selector: "#done", timeout: 2 });
+});
+
+test("an empty snapshot title is not replaced with page text", async t => {
+  const fake = await rig(t);
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
+  t.after(() => browse.close());
+  await run(browse.tool, { action: "open", url: login });
+  const read = await run(browse.tool, { action: "snapshot" });
+  assert.match(body(read), /^Result of snapshot in the agent browser, on https:\/\/news\.ycombinator\.com\/login\./u,
+    "an empty title never pulls the first control into Ryoni's line");
 });
 
 test("the process closes on idle and on close, and a later step starts a new one", async t => {
   const fake = await rig(t);
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path, idleMs: 260 })!;
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: login });
   const first = await fake.pidOf();
   await new Promise(resolve => setTimeout(resolve, 520));
   assert.throws(() => process.kill(first, 0), "the idle wait ended the process");
@@ -141,38 +172,34 @@ test("a password field and a click that submits a form are asked about first", a
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path,
     ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } })!;
   t.after(() => browse.close());
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: login });
   await run(browse.tool, { action: "snapshot" });
-  await run(browse.tool, { action: "fill", ref: "e1-1", value: "nero" });
+  await run(browse.tool, { action: "fill", ref: "e1-1", value: "reader" });
   assert.deepEqual(asked, [], "a plain text field is filled without asking");
   await assert.rejects(run(browse.tool, { action: "fill", ref: "e1-2", value: "hunter2" }), /declined/iu);
   assert.equal(asked.length, 1, "a password field is asked about");
   assert.ok(!asked[0].includes("hunter2"), "the value never reaches the approval text");
   // A link is a way to another page, so its destination is what needs the owner.
   await assert.rejects(run(browse.tool, { action: "click", ref: "e1-4" }), /declined/iu);
-  assert.equal(asked[1], "Open a page in the agent browser https://93.184.216.34/reset", "the click asks about the href, not the click");
-  await run(browse.tool, { action: "click", ref: "e1-8" });
-  assert.equal(asked.length, 2, "a link to a page this chat already has needs no asking");
-  await run(browse.tool, { action: "click", ref: "e1-9" });
-  assert.equal(asked.length, 2, "a plain label is not a control");
-  for (const [ref, what] of [["e1-3", "submit"], ["e1-5", "image"], ["e1-6", "button"], ["e1-7", "checkbox"]] as const) {
+  assert.equal(asked[1], `Open a page in the agent browser ${reset}`, "the click asks about the live href, not the label");
+  for (const [ref, what] of [["e1-3", "submit"], ["e1-8", "image"], ["e1-9", "button"], ["e1-10", "select"],
+    ["e1-11", "submit labelled a link"], ["e1-12", "element in a form"]] as const) {
     const before = asked.length;
     await assert.rejects(run(browse.tool, { action: "click", ref }), /declined/iu, `${ref} (${what})`);
     assert.equal(asked.length, before + 1, `a ${what} control is asked about`);
   }
-  await assert.rejects(run(browse.tool, { action: "click", ref: "e1-40" }), /declined/iu);
-  assert.equal(asked.length, 7, "a target that cannot be read is asked about");
+  assert.ok(asked.at(-2)?.startsWith("Click a possible submit control"), "a label is not a link role");
   const before = asked.length;
   await assert.rejects(run(browse.tool, { action: "click", selector: "#go" }), /declined/iu);
   assert.equal(asked.length, before + 1, "a selector is resolved on the page before it is clicked");
   assert.ok(asked.at(-1)?.includes("submits a form"), "the approval says what the control does");
-  for (const selector of ["#drop", "#note"]) {
+  for (const selector of ["#drop", "#plain-select", "#note"]) {
     const last = asked.length;
     await assert.rejects(run(browse.tool, { action: "select", selector, value: "usb" }), /declined/iu, selector);
     assert.equal(asked.length, last + 1, `choosing ${selector} can send the form it sits in`);
   }
   await assert.rejects(run(browse.tool, { action: "click", ref: "e1-3", selector: "#go" }), /one element/iu);
-  for (const key of ["Enter", "NumpadEnter", "Return"]) {
+  for (const key of ["Enter", "NumpadEnter", "Return", "Space"]) {
     const last = asked.length;
     await assert.rejects(run(browse.tool, { action: "key", key }), /declined/iu, key);
     assert.equal(asked.length, last + 1, `${key} may submit a form too`);
@@ -182,17 +209,36 @@ test("a password field and a click that submits a form are asked about first", a
   assert.equal(asked.length, steady, "a key that cannot submit runs at once");
 });
 
-test("a step with no snapshot yet still knows what it is about to touch", async t => {
+test("refs not in the control block require an explicit snapshot", async t => {
   const fake = await rig(t);
-  const asked: string[] = [];
-  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path,
-    ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } })!;
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
-  await assert.rejects(run(browse.tool, { action: "type", ref: "e1-2", value: "hunter2" }), /declined/iu);
-  assert.equal(asked.length, 1);
-  assert.deepEqual((await fake.calls()).map(call => call.name), ["browser_navigate", "browser_snapshot"],
-    "one snapshot was taken to read the field, and nothing was typed");
+  await run(browse.tool, { action: "open", url: login });
+  await assert.rejects(run(browse.tool, { action: "type", ref: "e1-2", value: "fixture" }), /take a snapshot first/iu);
+  await run(browse.tool, { action: "snapshot" });
+  await run(browse.tool, { action: "snapshot" });
+  await assert.rejects(run(browse.tool, { action: "click", ref: "e1-3" }), /take a snapshot first/iu, "a stale control is refused");
+  assert.deepEqual((await fake.calls()).map(call => call.name), ["browser_navigate", "browser_snapshot", "browser_snapshot"],
+    "unknown refs neither query nor act on the page");
+});
+
+test("body text is not a snapshot control", async t => {
+  const fake = await rig(t);
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
+  t.after(() => browse.close());
+  await run(browse.tool, { action: "open", url: login });
+  await run(browse.tool, { action: "snapshot" });
+  await assert.rejects(run(browse.tool, { action: "click", ref: "e1-13" }), /take a snapshot first/iu);
+  assert.ok(!(await fake.calls()).some(call => call.name === "browser_click"));
+});
+
+test("a select outside a form and Space each ask first", async t => {
+  const fake = await rig(t);
+  const browse = webBrowseTool({ pages: listed(), binary: () => fake.path, ask: async () => false })!;
+  t.after(() => browse.close());
+  await run(browse.tool, { action: "open", url: login });
+  await assert.rejects(run(browse.tool, { action: "select", selector: "#plain-select", value: "option" }), /declined/iu, "select needs approval");
+  await assert.rejects(run(browse.tool, { action: "key", key: "Space" }), /declined/iu, "Space needs approval");
 });
 
 test("open follows the same page policy as web_read", async t => {
@@ -212,7 +258,7 @@ test("a screenshot comes back as an image the chat can show", async t => {
   const fake = await rig(t);
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: login });
   const shot = await run(browse.tool, { action: "screenshot" });
   const image = shot.content.find(part => part.type === "image");
   assert.equal(image?.mimeType, "image/png");
@@ -230,7 +276,7 @@ test("an error from the page is reported as one line, and the walk can carry on"
   const fake = await rig(t);
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path })!;
   t.after(() => browse.close());
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: login });
   await assert.rejects(run(browse.tool, { action: "click", selector: "#missing" }), /Element not found: #missing/u);
   assert.match(body(await run(browse.tool, { action: "snapshot" })), /ref=e1-1/u, "the same process is still usable");
   await assert.rejects(run(browse.tool, { action: "nope" }), /Choose a browser action/iu);
@@ -243,13 +289,13 @@ test("after a click moves the page, the next approval names the page it is on", 
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path,
     ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } })!;
   t.after(() => browse.close());
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: example });
   await run(browse.tool, { action: "snapshot" });
-  await run(browse.tool, { action: "click", ref: "e1-9" });
-  await assert.rejects(run(browse.tool, { action: "fill", ref: "e1-2", value: "hunter2" }), /declined/iu);
-  assert.equal(asked.length, 1, "only the password field was asked about");
-  assert.match(asked[0], /93\.184\.216\.37\/landed/u, "the click landed elsewhere, and the approval names that page");
-  assert.ok(!asked[0].includes("/login"), "the page the walk started on is gone from the approval text");
+  await run(browse.tool, { action: "click", ref: "e1-1" });
+  await assert.rejects(run(browse.tool, { action: "key", key: "Space" }), /declined/iu);
+  assert.equal(asked.length, 1, "the already-listed destination needed no approval");
+  assert.ok(asked[0].includes(help), "the click landed elsewhere, and the approval names that page");
+  assert.equal((await fake.calls()).filter(call => call.name === "browser_snapshot").length, 1);
 });
 
 test("an owner who takes their time answering keeps the browser session", async t => {
@@ -257,18 +303,20 @@ test("an owner who takes their time answering keeps the browser session", async 
   const browse = webBrowseTool({ pages: listed(), binary: () => fake.path, idleMs: 220,
     ask: async () => { await new Promise(resolve => setTimeout(resolve, 700)); return true; } })!;
   t.after(() => browse.close());
-  await run(browse.tool, { action: "open", url: "https://93.184.216.34/login" });
+  await run(browse.tool, { action: "open", url: login });
   const first = await fake.pidOf();
   assert.ok(first > 0);
+  await run(browse.tool, { action: "snapshot" });
   await run(browse.tool, { action: "click", ref: "e1-3" });
   assert.equal(await fake.pidOf(), first, "the browser waited through the approval instead of closing");
   await run(browse.tool, { action: "snapshot" });
   assert.equal(await fake.pidOf(), first, "and the refs from before the wait still mean the same page");
 });
 
-test("without Obscura there is no browse tool, and the visible browser stays the only one", () => {
+test("without Obscura there is no browse tool, and the visible browser stays the only one", async t => {
   assert.equal(webBrowseTool({ binary: () => undefined }), undefined);
-  assert.ok(webBrowseTool({ pages: listed(), binary: () => "/usr/bin/obscura" }), "a binary on disk registers the tool");
+  const fake = await rig(t);
+  assert.ok(webBrowseTool({ pages: listed(), binary: () => fake.path }), "a binary on disk registers the tool");
 });
 
 test("the transcript row names the step and never the typed text", () => {
