@@ -7,7 +7,7 @@ import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../..
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
 import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, readOmpMessages, rememberOmpChat, type Entry } from "./saved-chats";
-import { refuseDeletingChat } from "./chat-trash";
+import { deletingChats, refuseDeletingChat, trashedChatIds } from "./chat-trash";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import { ChatWriter } from "../harness/chat-file";
 import { chatHarness, defaultHarness, harnessOf, nativeFiles, updateChatHarness } from "../harness/chat-state";
@@ -832,7 +832,14 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
     }
   }
   switch (request.op) {
-    case "omp-chat": return { ompChat: await getDetail(chatId) };
+    case "omp-chat": {
+      if (deletingChats.has(chatId)) return {};
+      const ompChat = await getDetail(chatId).catch(async error => {
+        if (deletingChats.has(chatId) || await trashedChatIds().then(ids => ids.has(chatId), () => false)) return undefined;
+        throw error;
+      });
+      return { ompChat };
+    }
     case "omp-connect": await connect(chatId, request.refresh); return { ompChat: await getDetail(chatId) };
     case "omp-send": return { ompChat: await sendToChat(request, modelContext) };
     case "omp-disconnect": {

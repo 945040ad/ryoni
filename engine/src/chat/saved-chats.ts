@@ -96,7 +96,8 @@ async function item(path: string, updated: number): Promise<ScannedChat | undefi
   const first = records.find(entry => entry.message?.role === "user");
   const titleRecord = records.findLast(entry => entry.type === "session_info" || entry.type === "title");
   const goal = records.find(row => row.type === "mode_change" && row.mode === "goal")?.data?.goal?.objective;
-  const title = titleRecord?.name || titleRecord?.title || header.title || transcriptText(first?.message) || (typeof goal === "string" ? goal : "");
+  const named = titleRecord?.name || titleRecord?.title || header.title;
+  const title = (named !== "New conversation" && named) || transcriptText(first?.message) || (typeof goal === "string" ? goal : "") || named;
   const reply = records.findLast(entry => entry.message?.role === "assistant")?.message;
   const model = sessionModel(records.findLast(entry => entry.type === "model_change")) ?? nativeModel({ id: reply?.model, provider: reply?.provider });
   if (!first && !title && !parent) return;

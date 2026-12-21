@@ -1,17 +1,22 @@
 // Deleting a chat must keep Ryoni's own data recoverable and never touch another agent's files.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs, { chmod, mkdir, lstat, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { Workspace } from "../desktop/src/model";
 import type { Entry } from "./src/chat/saved-chats";
 
-const scratch = await mkdtemp(join(tmpdir(), "ryoni-chat-delete-"));
+const child = process.argv[2] === "trash-crash-probe";
+const scratch = child ? process.argv[3] : await mkdtemp(join(tmpdir(), "ryoni-chat-delete-"));
 const actual = join(scratch, "actual"), root = join(scratch, "linked");
-await mkdir(actual);
-await symlink(actual, root, "dir");
+if (!child) {
+  await mkdir(actual);
+  await symlink(actual, root, "dir");
+}
 process.env.RYONI_ENGINE_HOME = root;
 process.env.HOME = root;
 process.env.PATH = root;
@@ -49,14 +54,73 @@ const gone = async (path: string) => !(await exists(path));
 
 const { ompChats, ompSessionRoots, findOmpChat } = await import("./src/chat/saved-chats");
 const { chatHarness, createRyoniChat, updateChatHarness } = await import("./src/harness/chat-state");
-const { deleteChatBatch, recoverChatTrash } = await import("./src/chat/trash-requests");
+const { deleteChatBatch, recoverChatTrash, restoreChatBatch } = await import("./src/chat/trash-requests");
 const { openStore } = await import("./src/store");
 const { ompChatRequest } = await import("./src/chat/session");
 const { chatDataRoots, deleteBlocker, deleteStoredChat, deletedChats, purgeStoredChat, restoreStoredChat, trashedChatIds,
-  withoutChatRecords, withChatRecords, chatTrashBusy, trackChatTrash, waitForChatTrash } = await import("./src/chat/chat-trash");
+  withoutChatRecords, withChatRecords, chatTrashBusy, trackChatTrash, waitForChatTrash, showTrashFiles } = await import("./src/chat/chat-trash");
 
 const roots = async () => chatDataRoots(await ompSessionRoots());
 const listed = async (id: string) => !!(await ompChats(true)).find(chat => chat.id === id);
+
+const crashId = "crash-window";
+if (child) {
+  const phase = process.argv[4], step = Number(process.argv[5]);
+  const store = await openStore();
+  if (phase === "recover") {
+    await recoverChatTrash(store);
+    if (!await listed(crashId)) {
+      assert.ok((await deletedChats()).some(row => row.id === crashId && !row.attention), "the chat must remain recoverable");
+      assert.equal((await restoreChatBatch([crashId], store)).ompRestored.length, 1);
+    }
+    assert.equal(await readFile(sessionFile(crashId), "utf8"), transcript(crashId));
+    assert.equal(await readFile(join(sessionFile(crashId).slice(0, -6), "helper.jsonl"), "utf8"), "subagent");
+    assert.equal(store.read().workspace.ompDrafts?.[crashId], "unsent draft");
+  } else {
+    await createRyoniChat(crashId, { harness: "ryoni" });
+    await store.write(({ workspace }) => ({ workspace: { ...workspace, ompDrafts: { [crashId]: "unsent draft" } }, result: undefined }));
+    const dir = join(trash, crashId);
+    const checkpoint = (method: (...args: any[]) => Promise<unknown>) => async (...args: any[]) => {
+      const result = await method(...args);
+      if (args.some(path => typeof path === "string" && (path === dir || path.startsWith(dir + "/"))) && ++mutations === step) process.exit(77);
+      return result;
+    };
+    let mutations = 0;
+    if (phase === "restoring") assert.equal((await deleteChatBatch([crashId], store, async () => undefined, async () => {}))[0].status, "deleted");
+    const methods = ["mkdir", "writeFile", "rename", "link", "unlink", "rmdir"] as const;
+    Object.assign(fs, Object.fromEntries(methods.map(name => [name, checkpoint(fs[name])])));
+    syncBuiltinESMExports();
+    if (phase === "restoring") assert.equal((await restoreChatBatch([crashId], store)).ompRestored.length, 1);
+    else assert.equal((await deleteChatBatch([crashId], store, async () => undefined, async () => {}))[0].status, "deleted");
+  }
+  process.exit(0);
+}
+
+test("a fresh engine can reopen a chat after each on-disk trash checkpoint", async t => {
+  const local = await mkdtemp(join(tmpdir(), "ryoni-crash-probe-"));
+  t.after(() => rm(local, { recursive: true, force: true }));
+  const run = (home: string, phase: string, step = 0) => spawnSync(process.execPath,
+    [fileURLToPath(import.meta.url), "trash-crash-probe", home, phase, String(step)], { timeout: 5000, encoding: "utf8" });
+  for (const phase of ["moving", "restoring"]) {
+    let interrupted = 0;
+    for (let step = 1; step < 60; step++) {
+      const home = join(local, `${phase}-${step}`), target = join(home, "actual"), linked = join(home, "linked");
+      await mkdir(target, { recursive: true });
+      await symlink(target, linked, "dir");
+      const path = sessionFile(crashId).replace(root, linked), children = path.slice(0, -6);
+      await mkdir(children, { recursive: true });
+      await writeFile(path, transcript(crashId, join(linked, "garden")));
+      await writeFile(join(children, "helper.jsonl"), "subagent");
+      const gone = run(home, phase, step);
+      if (!gone.status) break;
+      assert.equal(gone.status, 77, gone.stderr);
+      interrupted++;
+      const recovered = run(home, "recover");
+      assert.equal(recovered.status, 0, `${phase} step ${step}: ${recovered.stderr}`);
+    }
+    assert.ok(interrupted >= 6, `${phase} should exercise each file and manifest step`);
+  }
+});
 
 test("a symlinked engine home works but a planted trash symlink is refused", async t => {
   const id = "linked-engine", before = await seed(id);
@@ -161,6 +225,29 @@ test("trash work stays busy across the full request and shutdown drains it", asy
     await drained;
     assert.equal(chatTrashBusy(), false);
   } finally { gate.resolve(); await running; }
+});
+
+test("Show files opens only the verified chat trash directory", async t => {
+  const dir = join(trash, "open-trash"), other = join(trash, "linked-trash");
+  const opener = join(root, "xdg-open"), log = join(root, "opened-folder");
+  await mkdir(dir, { recursive: true });
+  t.after(async () => { for (const path of [dir, other, opener, log]) await rm(path, { recursive: true, force: true }); });
+  await symlink(scratch, other, "dir");
+  await writeFile(join(dir, "manifest.json"), "unreadable journal");
+  await writeFile(opener, '#!/bin/sh\nprintf "%s" "$1" > "$HOME/opened-folder"\n', { mode: 0o700 });
+  await assert.rejects(showTrashFiles("linked-trash"), /verify this trash manifest/i);
+  assert.ok(await gone(log));
+  await showTrashFiles("open-trash");
+  assert.equal(await readFile(log, "utf8"), join(actual, "chat-trash", "open-trash"));
+});
+
+test("an untitled saved chat is named by its first message", async () => {
+  const id = "untitled-chat";
+  const text = await seed(id);
+  await writeFile(sessionFile(id), text + JSON.stringify({ type: "session_info", name: "New conversation" }) + "\n");
+  await ompChats(true);
+  const entry = await findOmpChat(id);
+  assert.equal(entry.title, "Plan the garden beds");
 });
 
 test("a chat that is still running says why it cannot be deleted", () => {
@@ -508,6 +595,7 @@ test("a workspace write during delete survives and a send cannot reopen the chat
     read: store.read,
     async write(change) {
       assert.equal(await readFile(join(trash, id, "chat.jsonl"), "utf8"), transcript(id), "files moved before the workspace write");
+      assert.equal((await ompChatRequest({ op: "omp-chat", chatId: id })).ompChat, undefined, "an in-flight read does not report the chat missing");
       await store.write(({ workspace }) => ({ result: undefined, workspace: {
         ...workspace, ompDrafts: { ...workspace.ompDrafts, [mine]: "landed during delete", [id]: "latest draft in the deleted chat" },
       } }));

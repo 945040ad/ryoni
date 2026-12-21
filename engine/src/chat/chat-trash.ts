@@ -418,7 +418,7 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
   return view(value);
 }
 
-type Reapply = (id: string, data: ChatRecords) => Promise<void>;
+type Reapply = (id: string, data: ChatRecords, moving?: boolean) => Promise<void>;
 
 async function returnChat(row: Kept, sessionRoots: string[], reapply?: Reapply, recovering = false) {
   const { id } = row;
@@ -428,7 +428,8 @@ async function returnChat(row: Kept, sessionRoots: string[], reapply?: Reapply, 
     const saved = await stat(join(kept(id), item.name));
     if (!item.object && correctType(item, saved) && !recovering) item.object = fileObject(saved);
   }
-  await writeKept({ ...row, planned, phase: "restoring" });
+  const moving = recovering && row.phase === "moving";
+  if (!moving) await writeKept({ ...row, planned, phase: "restoring" });
   let failure: unknown;
   for (const item of planned) {
     try {
@@ -437,8 +438,8 @@ async function returnChat(row: Kept, sessionRoots: string[], reapply?: Reapply, 
     } catch (error) { if (!recovering) throw error; failure ??= error; }
   }
   if (failure) throw failure;
-  if (row.record) await putChatRecord(id, row.record);
-  await reapply?.(id, row.data ?? {});
+  if (row.record && (!moving || !chatHarness(id))) await putChatRecord(id, row.record);
+  await reapply?.(id, row.data ?? {}, moving);
   if (!row.own) await changeHidden(current => current.filter(item => hiddenId(item) !== id), sessionRoots);
   await removeRestored(id);
   return { chat: view(row), data: row.data ?? {} };
@@ -452,9 +453,9 @@ export async function recoverTrash(reapply: Reapply) {
       if (!row) {
         const files = await readdir(kept(id), { withFileTypes: true });
         if (files.every(file => file.isFile() && isTemp(file.name))) await removeRestored(id);
-      } else if (sessionRoots && (row.phase === "moving" || row.phase === "restoring")) {
+      } else {
         await removeTemps(id);
-        await returnChat(row, sessionRoots, reapply, true);
+        if (sessionRoots && (row.phase === "moving" || row.phase === "restoring")) await returnChat(row, sessionRoots, reapply, true);
       }
     } catch { /* Keep the entry visible for manual recovery. */ }
   }

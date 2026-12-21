@@ -56,12 +56,16 @@ export async function deleteChatBatch(ids: string[], store: Store, activity: (id
   return results;
 }
 
-async function reapplyChat(store: Store, id: string, data: ChatRecords) {
-  if (data.staged) await updateStagedOmpChat(data.staged, data.staged.draftOnly ? "draft" : "create");
-  await store.write(({ workspace }) => ({ result: undefined, workspace: withChatRecords(workspace, id, data) }));
+async function reapplyChat(store: Store, id: string, data: ChatRecords, moving = false) {
+  if (data.staged && (!moving || !(await stagedOmpChats()).has(id))) {
+    await updateStagedOmpChat(data.staged, data.staged.draftOnly ? "draft" : "create");
+  }
+  await store.write(({ workspace }) => ({ result: undefined,
+    workspace: withChatRecords(workspace, id, moving ? { ...data, ...withoutChatRecords(workspace, id).data } : data),
+  }));
 }
 
-export const recoverChatTrash = (store: Store) => recoverTrash((id, data) => reapplyChat(store, id, data));
+export const recoverChatTrash = (store: Store) => recoverTrash((id, data, moving) => reapplyChat(store, id, data, moving));
 
 export async function restoreChatBatch(ids: string[], store: Store) {
   const ompRestored: DeletedChat[] = [], ompRestoreFailures: ChatTrashFailure[] = [];
