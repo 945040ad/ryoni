@@ -59,7 +59,7 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
     <SettingsGroup>
       <div className="field settings-row" data-setting="ryoku-desktop-control">
         <label htmlFor="ryoku-agent-desktop">Agent desktop control
-          <small>Let project chats and bots use local commands. Disruptive changes ask for approval.</small>
+          <small>Chats know your look, displays and the app in front of them, and can use local commands. Disruptive changes ask for approval.</small>
         </label>
         <Switch id="ryoku-agent-desktop" checked={enabled} disabled={!enabled && !info?.manifest.live} onCheckedChange={change} />
       </div>
