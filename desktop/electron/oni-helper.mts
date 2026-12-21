@@ -13,9 +13,11 @@ export type OniChange = { enabled: boolean } | { browser: boolean } | OniSelecti
 // missing: not installed; stopped: its service is off; outdated: too old for Ryoni
 // notice: the install finished but left something out, e.g. a shortcut already in use
 const browsers = ["zen", "firefox", "librewolf", "chromium", "google-chrome", "brave", "microsoft-edge", "vivaldi"];
+const browserStates = ["ready", "awaiting-selection", "palette-only", "helper-off"] as const;
 export type OniBrowser = {
   id: string; name: string; gecko: boolean; default: boolean; registered: boolean; installed: boolean;
   connected: boolean; pending: boolean; signed: boolean; unpacked?: string;
+  state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniAction = "install" | "start" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
@@ -104,11 +106,17 @@ async function integrations(repair: boolean, command: string[] = ["list"]): Prom
     keys: keys.data.keys.slice(0, 100), ready: keys.data.ready === true, available: keys.data.available === true,
   } : undefined;
   const connected = status.data?.connected as Record<string, unknown> | undefined;
+  const states = status.data?.states as Record<string, unknown> | undefined;
+  const features = status.data?.features as Record<string, unknown> | undefined;
+  const prefs = status.data?.preferences as Record<string, unknown> | undefined;
   const rows: OniBrowser[] = [];
   if (Array.isArray(list.data?.browsers)) for (const row of list.data.browsers) {
     if (!row || row.available !== true || !browsers.includes(row.id) || typeof row.name !== "string") continue;
+    const state = row.registered !== true ? undefined : prefs?.enabled === false || prefs?.browser === false ? "helper-off"
+      : browserStates.find(value => value === states?.[row.id]) ?? (connected?.[row.id] === true ? "awaiting-selection"
+        : Array.isArray(features?.[row.id]) ? "palette-only" : undefined);
     rows.push({ id: row.id, name: row.name.slice(0, 60), gecko: row.family === "firefox", default: row.default === true,
-      registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true,
+      registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }

@@ -5,8 +5,12 @@ import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 
 function instruction(row: OniBrowser) {
-  if (row.connected) return row.gecko ? "Connected. Choose “Help with selections” in the Ryoku menu to allow page access." : "Connected to Oni Helper.";
   if (!row.registered) return "Connect this browser to the desktop.";
+  if (row.state === "ready") return "Ready. Oni received a selection from this browser.";
+  if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
+  if (row.state === "awaiting-selection") return "Connected. Select text on a web page to check that Oni receives it.";
+  if (row.state === "palette-only" || (row.gecko && row.installed && !row.pending))
+    return `Palette only. Open the Ryoku menu in ${row.name} and turn on Help with selections.`;
   if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
   if (row.installed) return `Open or restart ${row.name} to reconnect.`;
   if (row.signed && row.gecko) return "Open the signed extension to approve installation.";
@@ -21,12 +25,12 @@ export function OniConnections({ browsers, pending, run }: {
   const others = browsers.filter(row => !primary.includes(row));
   function render(row: OniBrowser) {
     const manual = row.registered && !row.connected && !row.installed;
-    return <div key={row.id} className="field settings-row oni-browser" data-live={row.connected || undefined}>
-      {row.connected ? <PlugsConnectedIcon weight="duotone" size={21} /> : <GlobeHemisphereWestIcon size={21} />}
+    return <div key={row.id} className="field settings-row oni-browser" data-live={row.state === "ready" || undefined}>
+      {row.state === "ready" ? <PlugsConnectedIcon weight="duotone" size={21} /> : <GlobeHemisphereWestIcon size={21} />}
       <div className="oni-browser-label">
         <strong>{row.name}</strong>{row.default && <span>Default</span>}
-        <small>{confirm === row.id ? row.gecko ? "Disconnect Firefox, Zen and LibreWolf? They share the desktop connection."
-          : `Disconnect ${row.name} from Oni Helper?` : instruction(row)}</small>
+        <small>{confirm === row.id ? (row.gecko ? "Firefox, Zen and LibreWolf share this connection. " : "") +
+          "Oni will stop receiving selections through this browser connection." : instruction(row)}</small>
         {manual && row.unpacked && <code>{row.unpacked}</code>}
       </div>
       <div className="oni-browser-actions">

@@ -147,17 +147,18 @@ test("shortcuts and extension state distinguish a live connection, pending insta
   await writeFile(helper, `#!${process.execPath}
 const args = process.argv.slice(2).join(" ");
 if (args.startsWith("shortcuts ")) console.log(JSON.stringify({ available: true, ready: args.endsWith("repair"), keys: "SUPER + ALT + Space" }));
-else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, preferences: { exclusions: ["private"] } }));
+else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, states: { chromium: "ready", firefox: "palette-only" }, preferences: { exclusions: ["private"] } }));
 else if (["browser list", "browser install zen", "browser open zen", "browser remove zen"].includes(args)) console.log(JSON.stringify({
   browsers: [{ id: "zen", name: "Zen", family: "firefox", registered: true, pending: true, default: true, available: true, signed: true, path: "/private/file.xpi" },
     { id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true },
+    { id: "firefox", name: "Firefox", registered: true, installed: true, family: "firefox", available: true },
     { id: "unknown", available: true }, { id: "brave", available: false }], message: args, history: "private" }));
 else process.exit(1);
 `);
   const result = await oniHelper("integrations");
   assert.equal(result.shortcut?.ready, false);
   assert.equal(result.shortcut?.keys, "SUPER + ALT + Space");
-  assert.deepEqual(result.browsers?.map(row => [row.id, row.connected, row.pending]), [["zen", false, true], ["chromium", true, false]]);
+  assert.deepEqual(result.browsers?.map(row => [row.id, row.state, row.pending]), [["zen", undefined, true], ["chromium", "ready", false], ["firefox", "palette-only", false]]);
   assert.doesNotMatch(JSON.stringify(result), /private/);
   assert.equal((await oniHelper("repair")).shortcut?.ready, true);
   for (const verb of ["install", "open", "remove"])

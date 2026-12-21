@@ -28,8 +28,8 @@ const fixture = `
     if (action === "configure") Object.assign(preferences, patch, { configured: true });
     if (action === "integrations" || action === "repair") return {
       shortcut: { keys: "SUPER + ALT + Space", ready: action === "repair", available: true },
-      browsers: [{ id: "zen", default: true, name: "Zen", registered: true, installed: true, gecko: true, pending: true },
-        { id: "brave", name: "Brave", registered: false }, { id: "chromium", name: "Chromium", connected: true, registered: true, installed: true }],
+      browsers: [{ id: "zen", default: true, name: "Zen", registered: true, installed: true, gecko: true, state: "palette-only" },
+        { id: "brave", name: "Brave", registered: false }, { id: "chromium", name: "Chromium", state: "ready", connected: true, registered: true, installed: true }],
     };
     return { preferences: { ...preferences } };
   }};
@@ -85,7 +85,8 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const shortcut = await getElement('[aria-label="Super plus Alt plus Space"]');
         if (shortcut.querySelectorAll("kbd").length !== 3) throw Error("Missing keys");
         const row = await getElement(".oni-browser");
-        if (!row.textContent.includes("Restart Zen") || !document.querySelector(".oni-browser[data-live]")) throw Error("Connection states");
+        if (!row.textContent.includes("Open the Ryoku menu in Zen and turn on Help with selections") ||
+            !document.querySelector(".oni-browser[data-live]")?.textContent.includes("Oni received a selection")) throw Error("Connection states");
         const repair = [...document.querySelectorAll("button")].find(el => el.textContent === "Repair");
         repair.click();
         await wait(60);
