@@ -182,7 +182,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     if (!options.ephemeral) events.native(threadId, string(thread.path));
   } catch (error) {
     await client.close();
-    if (options.ephemeral) throw error;
+    if (options.strict) throw error;
     throw new OmpError(readableFailure(name, error instanceof Error ? error.message : ""));
   }
 

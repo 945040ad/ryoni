@@ -66,7 +66,8 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
     await mkdir(dirname(extension), { recursive: true, mode: 0o700 });
     await writeFile(extension, toolsExtension, { mode: 0o600 });
     const sessions = join(engineHome, "harness", id, "sessions"), bare = options.builtins !== "all";
-    const session = options.ephemeral ? ["--no-session", "--no-mcp", "--no-prompt-templates"]
+    // Pi before 1.0.4, and the one inside little-coder, refuse --no-mcp. RYONI_ONLY keeps MCP tools out of side questions.
+    const session = options.ephemeral ? ["--no-session", "--no-prompt-templates", ...(options.strict ? ["--no-mcp"] : [])]
       : ["--session-dir", sessions, ...(options.resume ? ["--session", options.resume] : [])];
     const args = [...session, "--extension", extension,
       options.persona ? "--system-prompt" : "--append-system-prompt", options.instructions,
@@ -99,7 +100,7 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
     let textOnly = false;
     try {
       const state = await client.request("get_state", {}, 45_000);
-      if (options.ephemeral) {
+      if (options.strict) {
         const model = record(state.model);
         if (state.sessionFile || options.model && (model.provider !== options.model.provider || model.id !== options.model.id))
           throw new OmpError("Pi did not open the requested model without a session.");
@@ -110,7 +111,7 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
         .catch(() => undefined);
     } catch (error) {
       await client.close();
-      if (options.ephemeral) throw error;
+      if (options.strict) throw error;
       throw new OmpError(readableFailure(name, error instanceof Error ? error.message : ""));
     }
     return {

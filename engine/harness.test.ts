@@ -240,4 +240,59 @@ test("pending chats retain their identity without blocking drafts in saved chats
   assert.ok(!(await stagedOmpChats()).has(created.id));
 });
 
+test("a side question starts with the flags its harness knows and keeps a readable failure", async t => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { claude } = await import("./src/harness/claude/claude");
+  const { codex } = await import("./src/harness/codex/codex");
+  const { littleCoder } = await import("./src/harness/pi/pi");
+  const home = await mkdtemp(join(root, "side-"));
+  const original = { ...process.env };
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  Object.assign(process.env, { HOME: home, TMPDIR: home, RYONI_ENGINE_HOME: root, PATH: root });
+  t.after(() => { for (const key of Object.keys(process.env)) delete process.env[key]; Object.assign(process.env, original); });
+  const program = (name: string, body: string) => writeFile(join(root, name), `#!${process.execPath}\n${body}`, { mode: 0o700 });
+  // little-coder 1.20 carries Pi 0.83, which stops at a flag it does not know.
+  await program("little-coder", `
+const args = process.argv.slice(2), send = value => console.log(JSON.stringify(value));
+require("node:fs").writeFileSync(process.env.HOME + "/little-coder-args", JSON.stringify(args));
+if (args.includes("--no-mcp")) { console.error("Error: Unknown option: --no-mcp"); process.exit(1); }
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, type } = JSON.parse(line);
+  send({ type: "response", id, success: true, data: type === "get_state" ? { model: { provider: "local", id: "small" } } : type === "get_commands" ? { commands: [] } : {} });
+  if (type !== "prompt") return;
+  send({ type: "message_start", message: { role: "assistant" } });
+  send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Side answer" } });
+  send({ type: "message_end", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Side answer" }] } });
+  send({ type: "agent_settled" });
+});`);
+  await program("codex", `
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, method } = JSON.parse(line);
+  if (id === undefined) return;
+  console.log(JSON.stringify(method === "thread/start" ? { id, error: { code: -32000, message: "unauthorized: refresh failed for api_key=sk-test-123456" } }
+    : { id, result: method === "config/read" ? { config: {} } : {} }));
+});`);
+  await program("claude", `console.error("Error: Invalid API key · Please run /login sk-test-123456"); process.exit(1);`);
+  const ask = async (adapter: HarnessAdapter) => {
+    const client = await openChatClient(adapter, { chat: { id: `chat-side-${adapter.id}`, path: join(home, `${adapter.id}.jsonl`), cwd: home },
+      model: { provider: "local", id: "small" }, instructions: "", models: () => [], remember: () => {} });
+    t.after(() => client.close());
+    await client.request("btw", { question: "What was decided?" });
+    for (let i = 0; i < 250; i++) {
+      const { records } = await client.request<{ records: { answer: string; status: string }[] }>("get_btw_history");
+      if (records[0]?.status !== "running") return records[0]!.answer;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail(`${adapter.id} never answered`);
+  };
+  assert.equal(await ask(littleCoder), "Side answer");
+  const args: string[] = JSON.parse(await readFile(join(home, "little-coder-args"), "utf8"));
+  assert.ok(args.includes("--no-session") && !args.includes("--session-dir"), "nothing is saved for a side question");
+  for (const adapter of [codex, claude]) {
+    const answer = await ask(adapter);
+    assert.match(answer, /is not signed in\. Sign in from Settings/);
+    assert.doesNotMatch(answer, /sk-test|api_key|Invalid API key/);
+  }
+});
+
 await import("./omp-providers.test");

@@ -25,6 +25,9 @@ export interface HarnessStart {
   persona?: boolean;
   tools: { url: string; token: string; owner?: ToolOwner };
   ephemeral?: boolean;
+  /** Oni Helper's one-off turn: refuse to start rather than save it or load the user's own setup,
+   *  and keep the program's error for Oni Helper's fixed messages. Side questions are only ephemeral. */
+  strict?: boolean;
   skills: string[];
 }
 

@@ -194,7 +194,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
       input: { hint: string(row.argumentHint) || undefined } }] : []));
   } catch (error) {
     await client.close();
-    if (options.ephemeral) throw error;
+    if (options.strict) throw error;
     throw new OmpError(readableFailure(name, error instanceof Error ? error.message : ""));
   }
   const write = (said: string, images: { mimeType: string; data: string }[] = []) => {
