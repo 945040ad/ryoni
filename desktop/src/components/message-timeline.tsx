@@ -112,7 +112,9 @@ export function MessageTimeline({ messages, viewport, content, jump }: {
       }}
       onPointerUp={event => { if (event.pointerType !== "mouse") setHovered(undefined); }}>
       <div className="message-timeline-ticks">
-        {messages.map((item, index) => <i key={item.id} id={optionId(item.id)} role="option" tabIndex={-1} aria-selected={index === position}
+        {/* No tabindex on a dash: the strip keeps focus itself, as it did as a slider, and each
+            dash only carries the turn's name for a reader. */}
+        {messages.map((item, index) => <i key={item.id} id={optionId(item.id)} role="option" aria-selected={index === position}
           aria-label={`Message ${index + 1} of ${count}: ${label(item)}`} data-current={index === position || undefined} data-preview={index === preview || undefined} />)}
       </div>
     </div>

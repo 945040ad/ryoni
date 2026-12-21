@@ -46,6 +46,11 @@ const fixture = String.raw`
     ];
   }
   if (view === "bot-project") bot.project = "/workspace/garden";
+  if (view === "folder") {
+    // A chat with no project keeps its own folder. Home is only where it started.
+    Object.assign(chat, { cwd: "/home/tester", local: true, workdir: "/home/tester/Ryoni/Keyboard navigation", title: "Keyboard navigation" });
+    window.revealed = [];
+  }
   if (view === "needs-provider") {
     Object.assign(bot, { provider: "auto", model: "", harness: undefined });
     Object.assign(thread, { messages: [], draft: "Help me plan my first week." });
@@ -278,6 +283,10 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
+    if (view === "folder" && request.op === "omp-workspace-status") {
+      window.statusCwds = [...(window.statusCwds ?? []), request.cwd];
+      return { ...result, ompWorkspaceStatus: { cwd: request.cwd, hostname: "tester", ports: [] } };
+    }
     if (request.op === "shown-text") return { ...result, shownText: view === "report-goal"
       ? "## Open issues\n\n![Menu screenshot](images/menu.png)" : "Local output" };
     if (request.op === "workspace-file") return { ...result, workspaceFile: { path: request.path, text: "setOpen(false);\ntrigger.current?.focus();", size: 39 } };
@@ -321,6 +330,7 @@ const fixture = String.raw`
         harness: "ryoni", provider: "pool", model: "auto" } };
     },
     selectOmpDirectory: async () => "/workspace/garden",
+    revealWorkspace: path => { (window.revealed ??= []).push(path); return true; },
     desktopRecovery: (key, ...args) => args.length ? !!recovery.set(key, args[0]) : recovery.get(key),
     watchComputer: respond => { window.computer = respond; respond(null); return () => { window.computer = undefined; }; },
     speechAvailable: async () => true,
@@ -664,12 +674,19 @@ async function check(capture) {
     await load("welcome");
     await click(".welcome-paths button:nth-child(3)");
     await find(".new-chat-intro");
+    // The draft names the model Settings saved, not the first row that provider happens to list.
+    assert.equal(await read(() => document.querySelector(".omp-model-trigger")?.getAttribute("aria-label")), "Model: Ryoni Auto");
     await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
     if (capture) await wait(280);
     await picture("new-chat");
     assert.equal(await read(() => window.actions.some(a => a.op === "omp-send")), false);
     await load("welcome");
     await picture("welcome");
+    // The way in that asks for nothing says what a first answer still needs.
+    assert.match(await read(() => document.querySelector(".welcome-skip small").textContent), /one model only/);
+    await click(".welcome-skip button");
+    await until(() => !document.querySelector(".welcome-paths"));
+    await load("welcome");
     await click(".welcome-other button:first-of-type");
     await find(".bot-starters");
     assert.equal(await read(() => localStorage.getItem("ryoni.welcome.v1")), "done");
@@ -912,6 +929,45 @@ async function check(capture) {
     await click(".omp-dialog-option:last-child");
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-dialog-answer").map(a => [a.dialogId, a.answer.value])),
       [["visible", "Approve Once"], ["truncated", "Deny"], ["command", "Deny"], ["edit", "Deny"], ["write", "Deny"], ["unknown", "Deny"]]);
+  }
+
+  // A chat's own folder stays reachable next to the workspace strip, and both follow that folder.
+  async function chatFolderChip() {
+    const folder = "/home/tester/Ryoni/Keyboard navigation";
+    win.setContentSize(1440, 900);
+    await load("folder,lithic-dark");
+    await find(".omp-workspace-strip");
+    const chip = await read(() => {
+      const el = document.querySelector(".chat-folder-trigger");
+      return el && { name: el.getAttribute("aria-label"), title: el.title };
+    });
+    assert.ok(chip, "the Local chip is there while the workspace strip is showing");
+    assert.match(chip.name, /^Local/, "and it reads as the chat's own folder");
+    assert.equal(chip.title, folder);
+    await until(() => (window.statusCwds ?? []).length > 0);
+    assert.deepEqual(await read(() => [...new Set(window.statusCwds)]), [folder], "the strip asks about the chat folder, never home");
+    await read(() => {
+      const el = document.querySelector(".chat-folder-trigger");
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse" }));
+      el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+    });
+    await find('[aria-label="Chat folder"] [role=menuitem]');
+    const items = await read(() => [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].map(el => el.textContent));
+    assert.deepEqual(items, ["Open folder", "Save as project"]);
+    await read(() => { document.querySelector('[aria-label="Chat folder"] [role=menuitem]').click(); });
+    await until(() => (window.revealed ?? []).length > 0);
+    assert.deepEqual(await read(() => window.revealed), [folder], "Open folder shows the chat folder");
+    await read(() => document.querySelector('.omp-workspace-folder').click());
+    await until(() => (window.revealed ?? []).length > 1);
+    assert.deepEqual(await read(() => window.revealed), [folder, folder], "and so does the strip's own reveal");
+    await read(() => document.querySelector('.chat-folder-trigger').click());
+    await find('[aria-label="Chat folder"] [role=menuitem]');
+    await read(() => { [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].at(-1).click(); });
+    await until(() => window.actions.some(action => action.op === "omp-project-add"));
+    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],
+      "Save as project offers the chat folder");
+    await picture("chat-folder-chip");
   }
 
   async function projectChat() {
@@ -1836,6 +1892,7 @@ async function check(capture) {
   await createBot();
   await reviewRequests();
   await projectChat();
+  await chatFolderChip();
   await desktopControl();
   await readingSettings();
   await discussReply();

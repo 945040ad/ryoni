@@ -7,7 +7,7 @@ export function RouteLabel({ provider, id }: { provider: string; id: string }) {
   if (!route) return <>{modelLabel(provider, id)}</>;
   const parts = [route.provider, route.model, route.cost].filter(Boolean) as string[];
   return <span className="route-label" title={parts.join(" · ")}>
-    {parts.map((part, index) => <Fragment key={part}>
+    {parts.map((part, index) => <Fragment key={`${index}-${part}`}>
       {index > 0 && <i aria-hidden="true">·</i>}
       <span data-cut={index === (route.model ? 1 : 0) || undefined}>{part}</span>
     </Fragment>)}
