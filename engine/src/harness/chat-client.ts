@@ -23,6 +23,8 @@ export interface ChatClientOptions {
   instructions: string;
   builtins?: HarnessStart["builtins"];
   persona?: boolean;
+  /** The typed part of a bot turn, before the worker brief or history is added. */
+  ownerText?: string | (() => string);
   /** Oni Helper's one-off chat: nothing saved, and the harness refuses to start otherwise. */
   ephemeral?: boolean;
   /** Stops a harness that is still starting. */
@@ -307,10 +309,9 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const note = pendingNote;
     pendingNote = "";
     if (stopping) throw new OmpError(`${name} stopped this turn.`);
-    // Only what the owner typed themselves names a page the agent may open without asking. The mention
-    // block carries other chats' answers and a bot turn carries Ryoni's own history, where a model can
-    // put a link. A persona, bot or team turn names nothing.
-    await live.send(note ? `${note}\n\n${said}` : said, images, options.persona ? "" : displayUserText(said));
+    // Mention blocks and bot history can contain links written by a model. Only the typed part
+    // names a page or asks for the panel.
+    await live.send(note ? `${note}\n\n${said}` : said, images, (typeof options.ownerText === "function" ? options.ownerText() : options.ownerText) ?? (options.persona ? "" : displayUserText(said)));
   }
 
   async function begin(said: string, images: ChatImageBlock[] = []) {

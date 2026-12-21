@@ -102,11 +102,11 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
     /** The bot's turn ended. Returns the workspace with the result filed. */
     report: flow.applyReport,
     ended(taskId: string) { going.delete(taskId); tick(); },
-    async handle(request: TaskFlowRequest) {
+    async handle(request: TaskFlowRequest, ownerText = request.op === "task-create" ? request.text : "") {
       let taskId = "taskId" in request ? request.taskId : undefined;
       const stopping: string[] = [];
       switch (request.op) {
-        case "task-create": taskId = await store.write(({ workspace }) => flow.createFlow(workspace, request)); break;
+        case "task-create": taskId = await store.write(({ workspace }) => flow.createFlow(workspace, request, ownerText)); break;
         case "task-answer": await save(ws => flow.answerFlow(ws, request.taskId, request.text)); break;
         case "task-resume": await save(ws => flow.resumeFlow(ws, request.taskId)); break;
         case "task-done": await save(ws => flow.closeFlow(ws, request.taskId)); break;
@@ -178,7 +178,7 @@ export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, o
     run: async (input, signal) => {
       const ws = store.read().workspace;
       const name = (id: string) => ws.bots.find(bot => bot.id === id)?.name ?? "Former bot";
-      const { ownerQuestion, ...from } = origin();
+      const { ownerQuestion, ownerText, ...from } = origin();
       const source = flow.assignmentSource(ws, from);
       const row = (task: FlowTask) => ({
         inThisChat: !!source.sourceChat && task.flow.sourceChat === source.sourceChat, taskId: task.id, title: task.title,
@@ -190,7 +190,7 @@ export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, o
         !task.flow.parentId && (input.scope !== "chat" || !!source.sourceChat && task.flow.sourceChat === source.sourceChat)).slice(-40).reverse().map(row));
       const approve = (target: string, detail: string) => approveConversationAction({ action: "assign", target, detail, origin: from }, signal);
       if (input.action === "assign" || input.action === "create" && input.start === false) {
-        return JSON.stringify(await assignWorker(store, { ...from, ownerQuestion }, { ...input, prompt: input.prompt || input.text }, signal, flows.tick));
+        return JSON.stringify(await assignWorker(store, { ...from, ownerQuestion, ownerText }, { ...input, prompt: input.prompt || input.text }, signal, flows.tick));
       }
       if (input.action === "create") {
         const request = { text: input.text || input.prompt, botId: input.botId || undefined, question: ownerQuestion ?? input.question,
@@ -201,7 +201,7 @@ export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, o
         const detail = [task.flow.request, task.flow.project && "In " + task.flow.project,
           task.flow.question && "First question: " + task.flow.question].filter(Boolean).join("\n\n");
         await approve(request.botId ? name(String(request.botId)) : "Controller", detail);
-        const taskId = await flows.handle({ op: "task-create", ...request } as TaskFlowRequest);
+        const taskId = await flows.handle({ op: "task-create", ...request } as TaskFlowRequest, ownerText ?? "");
         if (flow.needsAnswer(task)) return JSON.stringify({ taskId, status: "needs-you", next: flow.waitingForOwner });
         return JSON.stringify({ taskId, status: "handed over", next: "Work is monitored in this conversation. Report it as started. Use read to check the result before claiming completion." });
       }

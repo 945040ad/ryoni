@@ -16,8 +16,10 @@ export interface TaskNote {
 
 export interface TaskFlow {
   stage: TaskStage;
-  /** The owner's own words. Controller rewrites the title and the brief, never this. */
+  /** The request given to Controller, which may be written by a bot at handoff. */
   request: string;
+  /** Only text typed by the owner can name a page or request the browser panel. */
+  ownerText?: string;
   /** Why Controller chose this bot. */
   reason?: string;
   criteria?: string;

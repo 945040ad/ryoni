@@ -126,7 +126,7 @@ export async function assignWorker(store: Store, origin: Origin, input: Record<s
   const assigned = await store.write(({ workspace }) => {
     signal.throwIfAborted();
     const source = assignmentSource(workspace, origin);
-    const created = createFlow(workspace, { text: brief, botId: bot.id, question, ...source, project: input.project || source.project });
+    const created = createFlow(workspace, { text: brief, botId: bot.id, question, ...source, project: input.project || source.project }, origin.ownerText);
     const waiting = needsAnswer(flowTask(created.workspace, created.result));
     return { workspace: starting ? created.workspace : stopFlow(created.workspace, created.result),
       result: { status: !starting ? "held" : waiting ? "needs-you" : "queued", taskId: created.result, title: title || detail.split("\n")[0].slice(0, 100), bot: botHome(workspace, bot),

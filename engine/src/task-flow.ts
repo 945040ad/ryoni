@@ -37,7 +37,7 @@ export function flowTask(ws: Workspace, id: string): FlowTask {
 const put = (ws: Workspace, ...tasks: FlowTask[]): Workspace => ({ ...ws, tasks: tasks.reduce<Workspace["tasks"]>(replaceById, ws.tasks) });
 const worker = (ws: Workspace, id: unknown) => ws.bots.find(bot => bot.id === id && bot.id !== controllerBotId);
 
-export type TaskOrigin = ConversationApproval["origin"] & { botId?: string; cwd?: string; ownerQuestion?: string };
+export type TaskOrigin = ConversationApproval["origin"] & { botId?: string; cwd?: string; ownerQuestion?: string; ownerText?: string };
 
 /** Preserve a direct request to choose first, even if a model rewrites it as a choice for the worker. */
 export function openingChoice(text?: string) {
@@ -71,10 +71,11 @@ export function taskContext(ws: Workspace, sourceChat: string) {
   return `Ryoni work linked to this conversation, newest first: ${rows.join(", ")}. For a follow-up use ryoni_tasks action read with the relevant taskId. If asked what the bot found, answer from that report alone. Only inspect files, unrelated chats or run tools for independent verification if asked. Keep IDs private unless requested.`;
 }
 
-export function createFlow(ws: Workspace, input: { text: unknown; question?: unknown; botId?: unknown; project?: unknown; sourceChat?: unknown; goal?: boolean }) {
+export function createFlow(ws: Workspace, input: { text: unknown; question?: unknown; botId?: unknown; project?: unknown; sourceChat?: unknown; goal?: boolean }, typed?: string) {
   if (typeof input.text === "string" && input.text.length > chatMessageLimit) throw new OmpError("A task can be at most 24,000 characters.");
   const request = clean(input.text, chatMessageLimit);
   if (!request) throw new OmpError("Write what needs doing.");
+  const ownerText = maskSecrets(clean(typed, chatMessageLimit));
   if (input.botId !== undefined && !worker(ws, input.botId)) throw new OmpError("Choose a bot for this task, or leave it to Controller.");
   const project = clean(input.project, 4096);
   if (project && !project.startsWith("/")) throw new OmpError("Choose a project folder.");
@@ -88,7 +89,7 @@ export function createFlow(ws: Workspace, input: { text: unknown; question?: unk
   const [first, ...rest] = request.split("\n");
   const task: FlowTask = { ...newTask(picked?.id ?? controllerBotId), title: first.slice(0, 100), action: "prompt",
     detail: first.length > 100 ? request : rest.join("\n").trim(),
-    flow: { stage: picked ? "ready" : "assign", request, tries: 0, project: project || undefined,
+    flow: { stage: picked ? "ready" : "assign", request, ...(ownerText && { ownerText }), tries: 0, project: project || undefined,
       ...(source && { sourceChat: ryoniChatLink(source), ...(input.goal === true && { goal: true }) }),
       log: [{ at: Date.now(), kind: "created" }, ...picked ? [{ at: Date.now(), kind: "assigned" as const, botId: picked.id, text: "You chose this bot." }] : []] } };
   const question = maskSecrets(clean(input.question, 1200)) || openingChoice(request);
@@ -215,7 +216,7 @@ export function applyAssign(ws: Workspace, taskId: string, reply: string): { wor
   const children = parts.map(({ owner, title: name, text, criteria, after }, index): FlowTask => ({
     ...newTask(owner.id), id: ids[index], title: name || `${title}, part ${index + 1}`, detail: text, action: "prompt",
     // Only earlier parts can come first, so a muddled reply can never make two parts wait for each other.
-    flow: { stage: "ready", request: text, parentId: task.id, project: task.flow.project, criteria, tries: 0, hired: hired(owner) || undefined,
+    flow: { stage: "ready", request: text, ownerText: task.flow.ownerText, parentId: task.id, project: task.flow.project, criteria, tries: 0, hired: hired(owner) || undefined,
       after: after.filter((from: unknown) => Number.isInteger(from) && (from as number) >= 0 && (from as number) < index).map((from: number) => ids[from]),
       log: [{ at: Date.now(), kind: "assigned", botId: owner.id }] },
   }));

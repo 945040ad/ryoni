@@ -30,7 +30,7 @@ const storageTool = {
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
-  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; keep?: boolean;
+  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; keep?: boolean; ownerText?: string;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
@@ -55,14 +55,17 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
   if (kit.ompTools) flags.push("--tools", kit.ompTools);
   if (kit.approval) flags.push("--approval-mode", kit.approval);
+  const owner = { text: "" };
   const warm = await acquireBotClient(thread.id, { harness, provider: choice.provider, model: choice.model, thinkingLevel: choice.thinkingLevel,
     cwd, directory, flags, permission: bot.permission, builtins: kit.builtins, access: kit.access, approvalUi: kit.approvalUi, web: kit.web }, !!visual?.keep, async () => {
     live?.phase(`Connecting to ${harnessNames[harness]}`);
     if (harness === "omp") return { client: await openOmp(cwd, flags, kit.approvalUi ? "bot-tools" : "restricted", kit.web) };
-    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins });
-    return { client: other.client, other };
+    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins, ownerText: () => owner.text });
+    return { client: other.client, other, owner };
   });
   const { client, other } = warm;
+  // A warm client outlives this turn, so the typed text is set again on every turn.
+  if (warm.owner) warm.owner.text = visual?.ownerText ?? "";
   const canceled = new AbortController();
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
   const desktopKey = `bot:${thread.id}`;

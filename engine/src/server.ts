@@ -347,7 +347,8 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const secrets = direct && !manager && profile.permission !== "read-only";
       const turnOrigin = { kind: "bot" as const, id: origin.id, botId: bot.id, title: `${bot.name} › ${origin.title}`,
         fullAccess: direct && (!work || handed) && (origin.permission ?? bot.permission) === "full" };
-      const assignmentOrigin = () => ({ ...turnOrigin, ownerQuestion: ownerChat ? openingChoice(text) : undefined });
+      const assignmentOrigin = () => ({ ...turnOrigin, ownerQuestion: ownerChat ? openingChoice(text) : undefined,
+        ownerText: ownerChat ? text : undefined });
       const connectorTarget = { kind: "bot" as const, id: bot.id };
       const kit = botKit(botRun(manager, !!work?.inbound, direct, false), profile.permission);
       const screen = unattended(work) ? "off" : kit.screen;
@@ -386,7 +387,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...ownTools,
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, keep: true, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, keep: true, ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
           : { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, keep: true });
     }
@@ -545,9 +546,9 @@ exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
-  ...botAutomationTools(store, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()) }), undefined, flows.tick),
+  ...botAutomationTools(store, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() }), undefined, flows.tick),
   teamTool(store, localOrigin(getChat())),
-  taskTool(store, flows, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()) })),
+  taskTool(store, flows, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() })),
   ...conversationTools(conversationEnvironment, () => {
     const chat = getChat();
     return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };

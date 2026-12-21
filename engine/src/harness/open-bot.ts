@@ -10,7 +10,7 @@ import { OmpError } from "./omp/client";
 import { botHarnessModel, harnessAdapter, harnessModels, usableHarness } from "./registry";
 
 /** Opens the newest chat in a bot's folder, the one OMP would open, so a bot keeps its memory when its harness changes. */
-export async function openBotChat(choice: ModelSelection, directory: string, cwd: string, options: Pick<ChatClientOptions, "instructions" | "builtins" | "access">) {
+export async function openBotChat(choice: ModelSelection, directory: string, cwd: string, options: Pick<ChatClientOptions, "instructions" | "builtins" | "access" | "ownerText">) {
   const harness = usableHarness(choice.harness) as Exclude<HarnessId, "omp">;
   const known = await botHarnessModel(harness, choice.provider, choice.model);
   // Some CLIs allow explicit model IDs that they do not advertise.

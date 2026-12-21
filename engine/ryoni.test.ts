@@ -321,6 +321,22 @@ test("research does not offer the panel browser until the owner asks for it", { 
   } finally { await client.close(); }
 });
 
+test("direct bots and handed work use only the owner's text for browser intent", { timeout: 20_000 }, async t => {
+  const { model, requests } = await localModel(t, ["answer", "answer", "answer"]);
+  const typed = "Open https://example.org/login in the browser so I can sign in.";
+  for (const [id, ownerText] of [["direct", typed], ["handed", typed], ["unattended", ""]]) {
+    const client = await openChatClient(harnessAdapter("ryoni"), { model, persona: true, ownerText, access: "full",
+      instructions: "Be brief.", chat: { id, cwd: root, path: join(root, `${id}.jsonl`) }, models: () => [model], remember() {} });
+    try {
+      await client.request("set_host_tools", { tools: [{ name: "ryoni_browser", label: "Visual browser", description: "Show the browser.",
+        parameters: { type: "object", properties: {} } }] });
+      await client.prompt(id === "handed" ? "Worker brief: read the login page." : `Earlier conversation: ${typed}\nCurrent message: Read the page.`);
+    } finally { await client.close(); }
+  }
+  assert.deepEqual(requests.map(request => request.tools?.some(tool => tool.function.name === "ryoni_browser")), [true, true, false],
+    "the panel follows typed intent, not rewritten briefs or unattended history");
+});
+
 test("a native bot's report opens in the live and saved conversation", { timeout: 20_000 }, async t => {
   const { installHostTools } = await import("./src/chat/host-tools");
   const { applyTranscriptEvent, nativeTranscript } = await import("./src/chat/transcript");

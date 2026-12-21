@@ -54,6 +54,17 @@ test("handoffs retain a return link without adding the original chat to either a
   assert.throws(() => createFlow(base, { text: "x".repeat(24001) }), /24,000/);
 });
 
+test("handoffs keep typed browser intent separate from the worker brief", () => {
+  const typed = "Open https://example.org/login in the browser so I can sign in.";
+  const brief = { text: "Review the page at https://example.net instead." };
+  const { workspace, result } = createFlow(base, brief, typed);
+  assert.equal(flowTask(workspace, result).flow.ownerText, typed, "the handoff retains the owner's typed text");
+  const split = applyAssign(workspace, result, choose([part(first.id), part(second.id)])).workspace;
+  assert.deepEqual(partsOf(split, result).map(task => task.flow.ownerText), [typed, typed]);
+  const unattended = createFlow(base, brief);
+  assert.equal(flowTask(unattended.workspace, unattended.result).flow.ownerText, undefined, "a generated brief names no page on the owner's behalf");
+});
+
 test("a chat goal can be paused, resumed and cleared without destroying the worker history", () => {
   const sourceChat = "ryoni://chat/goal-chat";
   const { workspace, result } = createFlow(base, { goal: true, text: "Review the changes", sourceChat, botId: first.id });

@@ -4,7 +4,7 @@ import type { openBotChat } from "./harness/open-bot";
 import { OmpError, type OmpClient } from "./harness/omp/client";
 import type { openBotSession } from "./harness/omp/models/connections";
 
-type Client = { client: OmpClient; other?: Awaited<ReturnType<typeof openBotChat>> };
+type Client = { client: OmpClient; other?: Awaited<ReturnType<typeof openBotChat>>; owner?: { text: string } };
 type Warm = Client & {
   id: string; key: string; session?: Awaited<ReturnType<typeof openBotSession>>;
   current: Map<string, HostTool>; disposeHost?: () => void; hostRevision: string; signal?: AbortSignal;
