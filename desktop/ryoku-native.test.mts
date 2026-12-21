@@ -11,3 +11,7 @@ test("Ryoni follows the desktop's style unless the person turned it off", () => 
   // Settings saves the whole group, so a stored off survives the defaults laid under it
   assert.equal(followsDesktop({ ...defaultRyokuPreferences, ...{ native: false, machines: true } }), false);
 });
+
+test("a Ryoku desktop has its companion switched on before anyone touches Settings", () => {
+  assert.deepEqual(defaultRyokuPreferences, { native: true, machines: true, agentDesktop: true });
+});

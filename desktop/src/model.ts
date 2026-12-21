@@ -202,7 +202,7 @@ export interface Workspace {
   teams?: WorkerTeam[];
   archivedRooms?: Pick<WorkerTeam, "id" | "name" | "members" | "posts">[];
   goals?: TeamGoal[];
-  version: 2;
+  version: 3;
   bots: Bot[];
   threads: Thread[];
   tasks: Task[];

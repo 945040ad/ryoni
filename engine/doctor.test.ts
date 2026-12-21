@@ -56,28 +56,42 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
   assert.ok(withDoctor(gone, true)!.bots.some(bot => bot.id === doctorBotId));
 });
 
-test("workspace defaults follow Ryoku for a new workspace and keep a saved choice", () => {
+test("workspace defaults follow Ryoku, and a legacy off is repaired once", () => {
   const fresh = initialWorkspace();
+  assert.equal(fresh.version, 3);
   assert.equal(followsDesktop(fresh.preferences.ryoku), true);
   assert.deepEqual(fresh.preferences.sharedModel, ryoniAuto);
-  // No saved choice at all: a new workspace follows the Ryoku desktop.
+  // No saved choice at all: Ryoni wears the desktop's look and the Ryoku integration is on.
   const existing = normalizeWorkspace({ ...fresh, preferences: {} })!;
   assert.equal(existing.preferences.ryoku?.native, true);
+  assert.equal(existing.preferences.ryoku?.machines, true);
+  assert.equal(existing.preferences.ryoku?.agentDesktop, true);
   assert.deepEqual(existing.preferences.sharedModel, ryoniAuto);
-  // Ryoni wrote `native: false` for every workspace it loaded until 92e2f69, so an
-  // older file cannot be told apart from an owner who turned this off on purpose.
-  // Existing users are left alone: a saved false stays false.
-  const legacy = normalizeWorkspace({ ...fresh, preferences: {
+  // Until version 3 the normalizer wrote `native: false` and both integration switches off
+  // into every workspace it loaded, so an older file cannot be told apart from an owner who
+  // turned this off on purpose. Those files are moved to the companion defaults once.
+  const legacy = normalizeWorkspace({ ...fresh, version: 2, preferences: {
     ryoku: { native: false, machines: false, agentDesktop: false },
   } })!;
-  assert.equal(legacy.preferences.ryoku?.native, false);
-  assert.equal(followsDesktop(legacy.preferences.ryoku), false);
+  assert.equal(legacy.version, 3);
+  assert.equal(legacy.preferences.ryoku?.native, true);
+  assert.equal(legacy.preferences.ryoku?.machines, true);
+  assert.equal(legacy.preferences.ryoku?.agentDesktop, true);
+  assert.equal(followsDesktop(legacy.preferences.ryoku), true);
+  const first = normalizeWorkspace({ ...fresh, version: 1, preferences: {
+    ryoku: { native: false, machines: false, agentDesktop: false },
+  } })!;
+  assert.equal(first.preferences.ryoku?.native, true);
+  assert.equal(first.preferences.ryoku?.agentDesktop, true);
+  // From version 3 the switch belongs to the owner and is respected.
   const chosen = { harness: "ryoni", provider: "pool", model: "free" };
   const saved = normalizeWorkspace({ ...fresh, preferences: {
-    sharedModel: chosen, ryoku: { ...defaultRyokuPreferences, native: false, machines: true },
+    sharedModel: chosen, ryoku: { ...defaultRyokuPreferences, native: false, machines: false, agentDesktop: false },
   } })!;
   assert.equal(followsDesktop(saved.preferences.ryoku), false);
-  assert.equal(saved.preferences.ryoku?.machines, true);
+  assert.equal(saved.preferences.ryoku?.native, false);
+  assert.equal(saved.preferences.ryoku?.machines, false);
+  assert.equal(saved.preferences.ryoku?.agentDesktop, false);
   assert.equal(saved.preferences.sharedModel.model, "free");
   assert.equal(saved.preferences.sharedModel.provider, chosen.provider);
   assert.equal(saved.preferences.sharedModel.harness, chosen.harness);
