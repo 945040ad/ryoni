@@ -47,10 +47,14 @@ export function runNote(ws: Workspace, bot: Bot, timers: BotTimers = {}) {
   const open = ws.routines.filter(routine => routine.botId === bot.id && !routine.completed);
   const next = botSchedules(ws, timers).find(row => row.botId === bot.id && !row.paused && row.nextAt);
   const own = open.length ? `${open.length} ${open.length === 1 ? "routine" : "routines"}` : "";
+  // The scheduler skips every routine of a paused bot, so a next time here would be a promise it
+  // cannot keep. The count stays: the routines exist, they just wait for the owner.
+  const state = bot.paused ? "paused" : next?.nextAt ? `next ${when.format(next.nextAt)}` : "";
+  const note = [own, state].filter(Boolean).join(", ");
   return {
     use: verb(chatAccess(botAccess(bot)), true),
-    note: [own, next?.nextAt ? `next ${when.format(next.nextAt)}` : ""].filter(Boolean).join(", "),
-    title: `${chatWords(botAccess(bot))} ${routineWords(botAccess(bot))}`,
+    note,
+    title: `${chatWords(botAccess(bot))} ${routineWords(botAccess(bot))}${note ? ` ${note}.` : ""}`,
   };
 }
 

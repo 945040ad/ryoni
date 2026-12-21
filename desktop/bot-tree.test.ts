@@ -5,7 +5,7 @@ import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { chatWords, routineWords, runResult } from "./src/lib/bot-runs";
+import { chatWords, routineWords, runResult, runNote } from "./src/lib/bot-runs";
 import { goalAccepted, goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -155,6 +155,18 @@ test("A routine run says so on the row, a chat does not", () => {
   const routine = botSections(ws, {}).bots.find(row => row.bot.id === "demo:disk")!;
   assert.equal(routine.run, "routine");
   assert.match(routine.line, /^Routine/);
+});
+
+test("A paused bot says paused in the header, never a next run", () => {
+  const ws = initialWorkspace();
+  const bot = ws.bots.find(row => row.id === "demo:disk")!;
+  const task = { ...newTask("demo:disk"), id: "nightly", title: "Check space", status: "planned" as const };
+  ws.tasks.push(task);
+  ws.routines.push({ ...newRoutine("demo:disk", task.id), nextAt: Date.now() + 3_600_000 });
+  assert.match(runNote(ws, bot).note, /^1 routine, next /);
+  const paused = runNote(ws, { ...bot, paused: true });
+  assert.equal(paused.note, "1 routine, paused");
+  assert.ok(!paused.title.includes("next"), paused.title);
 });
 
 test("Run words come from the kit's own grants, so a row never promises more than a turn can do", () => {
