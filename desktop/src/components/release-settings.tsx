@@ -90,7 +90,7 @@ export function OmpRuntime() {
       <small>{info?.pending ? "Checking for an update…" : info?.message ||
         (info?.lastCheck ? "Last checked " + new Date(info.lastCheck).toLocaleString() : "Comes with Ryoni")}</small></span>
       <Button variant="outline" size="sm" disabled={busy || info?.pending} onClick={() => void request("check")}>
-        {busy || info?.pending ? <ArrowsClockwiseIcon className="animate-spin" /> : <ArrowClockwiseIcon />} Check now
+        {busy || info?.pending ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <ArrowClockwiseIcon />} Check now
       </Button>
     </div>
     <UpdateSwitch value={!!info?.automatic} busy={!info || busy || !!info.pending} set={value => void request("set", value)} />
@@ -118,12 +118,12 @@ export function About({ welcome, preferRtk, setRtk }: { welcome: () => void; pre
   return <>
     <div className="ry-about">
       <span className="rail-mark" />
-      <div><h2>Ryoni {info && <span>{info.source ?? `v${info.version}`}</span>}</h2><p>An agent app with its own harness · Linux x86-64</p></div>
+      <div><h2>Ryoni {info && <span>{info.source ?? `v${info.version}`}</span>}</h2><p>Chat and work with agents on Linux x86-64</p></div>
       <Button variant="outline" size="sm" onClick={welcome}>Show welcome</Button>
     </div>
     <DesktopUpdateSettings />
     <SettingsGroup title="Runtime on this device">
-      <div className="field settings-row"><span>Prowl {info?.prowl && "v" + info.prowl}<small>Code search and indexing · Updates with Ryoni</small></span></div>
+      <div className="field settings-row"><span>Prowl {info?.prowl && "v" + info.prowl}<small>Code search for agents. Updates with Ryoni.</small></span></div>
       {info?.rtk && <div className="field settings-row">
         <label htmlFor="prefer-rtk">Prefer RTK v{info.rtk}
           <small>{info.rtkDisabled ? "Disabled by RTK_DISABLED on this device." : "Ryoni shortens supported Git and test output automatically. Other agents get a suggestion."}</small>

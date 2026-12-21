@@ -37,14 +37,14 @@ export function AcpAgents({ call, changed }: { call: EngineCall; changed: () => 
   }, [known, query]);
 
   return <section className="settings-subsection acp-agents" aria-labelledby="acp-heading">
-    <div className="settings-section-heading"><h2 id="acp-heading">ACP agents</h2>
-      <p>Agents that speak the Agent Client Protocol run as harnesses here: pick one in any chat under ACP agents. Ryoni asks before they run commands or change files.</p></div>
+    <div className="settings-section-heading"><h2 id="acp-heading">Add another agent</h2>
+      <p>Choose one from the ACP list or add your own command. In chat, find it under ACP agents. Ryoni asks before it runs commands or changes files.</p></div>
     {agents?.length ? <ul className="acp-list">{agents.map(agent => <li key={agent.id}>
       <span className="pool-initial" aria-hidden="true">{agent.name.slice(0, 1)}</span>
       <span><strong>{agent.name}</strong><code>{[agent.command.split("/").at(-1), ...agent.args].join(" ")}{agent.models?.length ? ` · ${agent.models.length} models` : ""}</code></span>
       <Button size="icon-sm" variant="ghost-muted" aria-label={`Remove ${agent.name}`} disabled={!!busy}
         onClick={() => void act(agent.id, { op: "acp-remove", id: "acp", agent: agent.id }, `${agent.name} removed.`)}><TrashIcon /></Button>
-    </li>)}</ul> : agents && <p className="acp-empty">No agents yet.</p>}
+    </li>)}</ul> : agents && <p className="acp-empty">No extra agents added.</p>}
     {!adding ? <Button size="sm" variant="outline" onClick={() => setAdding(true)}><PlusIcon /> Add agent</Button> : <div className="acp-add">
       <label className="acp-search"><MagnifyingGlassIcon aria-hidden="true" />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={known.length ? `Search ${known.length} agents in the ACP registry` : "Reading the ACP registry…"}

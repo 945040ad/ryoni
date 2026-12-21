@@ -55,7 +55,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
 
   const ask = useCallback(async (request: Parameters<EngineCall>[0]) => {
     try { const reply = await call(request); setProblem(""); apply(reply); return reply; }
-    catch (error) { setProblem(error instanceof Error ? error.message : "The model pool did not answer."); }
+    catch (error) { setProblem(error instanceof Error ? error.message : "Could not load provider status."); }
   }, [call, apply]);
 
   useEffect(() => {
@@ -99,7 +99,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
 
   const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Your providers"}>
     {tier === "paid" ? <div className="settings-section-heading"><h2>Your providers</h2>
-      <p>What you connected: Ember, plans and keys. Pick any of their models in a chat, or switch one on to back Ryoni Auto and Ryoni Paid.</p></div>
+      <p>Pick a model from one of these providers, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
       : <p className="pool-note">Tried from the top. Drag to change the order. One that fails rests for a while, then comes back.</p>}
     <ol className="pool-cards">
       {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={providerOf(member)}
@@ -114,18 +114,18 @@ export function ModelPool({ call }: { call: EngineCall }) {
   </section>;
 
   return <div className="pool">
-    <section className="pool-hero" aria-label="Model pool">
+    <section className="pool-hero" aria-label="Ryoni models">
       <div className="pool-hero-copy">
-        <h2>One model, every provider behind it</h2>
-        <p>Pick <strong>Ryoni Free</strong> in any chat. Ryoni sends each request to the first provider that can take it.
-          When one is busy, out of quota or down, the next one answers and the chat never sees the switch.</p>
+        <h2>Ryoni models</h2>
+        <p>Start new chats with <strong>Ryoni Auto</strong>. It tries free providers first, then the paid ones you turn on. If a provider can’t answer, Ryoni tries the next one.</p>
       </div>
       <SettingsGroup>
-        {(Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]).map(([id, item]) => {
+        {(["auto", "free", "paid"] as const).map(id => {
+          const item = poolModels[id];
           const ready = item.tiers.every(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
           return <div key={id} className="field settings-row" data-setting={id === "auto" ? "ryoni-auto" : undefined}>
-            <span>{item.name}<small>{ready ? item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on one of your providers below" : "Needs a free and a paid provider"}</small></span>
+            <span>{item.name}<small>{ready ? item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on a paid provider below" : "Turn on a free provider and a paid provider"}</small></span>
             <Button size="sm" variant="outline" aria-label={`Test ${item.name}`} disabled={!ready || result === "running"}
               onClick={() => void test(undefined, id)}>{result === "running" ? "Testing…" : "Test"}</Button>
           </div>;
@@ -258,8 +258,8 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       </span>}
       <Meter member={member} provider={provider} />
       {member.latency !== undefined && member.state === "ready" && <span className="pool-latency">{whole.format(member.latency)} ms</span>}
-      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Not in the pool" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
-      {usable && <Switch size="compact" checked={member.on} aria-label={paid ? `Back the pool with ${provider.name}` : `Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
+      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Off for Auto and Paid" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
+      {usable && <Switch size="compact" checked={member.on} aria-label={paid ? `Use ${provider.name} for Ryoni Auto and Paid` : `Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
       <Button size="icon-xs" variant="ghost-muted" aria-label={open ? `Close ${provider.name}` : `Open ${provider.name}`} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
       </div>
     </div>
@@ -276,7 +276,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       </form>}
       {paid && <div className="pool-route">
         {member.gateway && !member.subscription ? <label><Switch size="compact" checked={!member.direct} onCheckedChange={on => void change({ direct: !on })} />
-          <span><strong>Pass through the gateway</strong>Lets other tools on this computer use {provider.name} through the pool. Off: only Ryoni calls it, directly.</span></label>
+          <span><strong>Share with other apps</strong>Let other apps on this computer use {provider.name}. Off: only Ryoni uses it.</span></label>
           : <p className="pool-note"><strong>Direct only.</strong> {member.subscription ? `${provider.name} plans may only be used by their own client, so Ryoni calls it directly and never passes it to other tools.`
             : `${provider.name} has no OpenAI-compatible endpoint, so Ryoni calls it with its own client.`}</p>}
       </div>}
@@ -337,7 +337,7 @@ function Elsewhere({ pool }: { pool: PoolStatus }) {
   const claude = `ANTHROPIC_BASE_URL=${pool.url.replace(/\/v1\/?$/, "")} ANTHROPIC_AUTH_TOKEN=${pool.token} claude`;
   return <section className="pool-lane" aria-label="Use the pool in other tools">
     <div className="settings-section-heading"><h2>Use it in other tools</h2>
-      <p>The pool speaks the OpenAI and Anthropic APIs on this computer while Ryoni runs. Claude Code, Pi, OpenCode and any OpenAI-compatible app can use it.</p></div>
+      <p>Send requests from Claude Code, Pi, OpenCode or another compatible app while Ryoni runs on this computer.</p></div>
     <dl className="pool-endpoint">
       <div><dt>Base URL</dt><dd><code>{pool.url}</code><Button size="icon-xs" variant="ghost-muted" aria-label="Copy base URL" onClick={() => copy("url", pool.url!)}>{copied === "url" ? <CheckIcon /> : <CopyIcon />}</Button></dd></div>
       <div><dt>API key</dt><dd><code>{shown ? pool.token : "ryoni-pool-••••••••"}</code>

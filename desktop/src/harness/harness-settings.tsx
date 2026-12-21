@@ -16,14 +16,14 @@ import { HarnessSetup, openSetupNext, setupHarnesses } from "./harness-setup";
 import "./harness-settings.css";
 
 const about: Record<HarnessId, string> = {
-  ryoni: "Ryoni’s own harness. Every provider in Providers, behind one model.",
+  ryoni: "Ryoni’s built-in agent uses the providers you connect in Models.",
   omp: "Oh My Pi uses its own sign-in and supports goals with a token budget.",
   claude: "Anthropic’s coding agent, with your Claude account.",
   codex: "OpenAI’s coding agent, with your ChatGPT account.",
   opencode: "Open source, works with any provider.",
   pi: "Small, open source, and works with any provider.",
   "little-coder": "Pi set up for small models that run on this computer.",
-  acp: "Gemini CLI, Goose, Kimi, Qwen Code and any other agent that speaks ACP.",
+  acp: "Connect Gemini CLI, Goose, Kimi or other compatible agents.",
 };
 
 function Command({ children }: { children: string }) {
@@ -37,7 +37,7 @@ function Command({ children }: { children: string }) {
 function facts(row: HarnessStatus) {
   if (!row.installed) return "Not installed";
   const models = row.models.length;
-  const account = row.id === "ryoni" ? row.connections?.map(id => ryoniProviders[id]).join(", ")
+  const account = row.id === "ryoni" ? row.connections?.map(id => ryoniProviders[id] ?? id).filter(Boolean).join(", ")
     : row.account ?? (row.signedIn && (row.id === "claude" || row.id === "codex") ? "Signed in" : undefined);
   return [row.version, account, models ? `${models} ${models === 1 ? "model" : "models"}` : undefined].filter(Boolean).join(" · ");
 }
@@ -63,7 +63,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
 
   return <>
     <SettingsGroup>
-      <div className="field settings-row" data-setting="new-chat-agent"><span>New chats use<small>You can switch in the middle of a chat. The new one reads what was said so far.</small></span>
+      <div className="field settings-row" data-setting="new-chat-agent"><span>New chats use<small>You can switch agents without losing the conversation.</small></span>
         <ChoiceSelect aria-label="New chats use" value={defaultHarness} disabled={!harnesses.length || !!busy}
           onValueChange={id => void run("default", { op: "harness-default", id: id as HarnessId }, "Could not change what new chats use.")}>
           {usable.map(row => {
@@ -75,7 +75,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
     </SettingsGroup>
     <div className="harness-list-head"><h2>On this computer</h2>
       <Button size="icon-sm" variant="ghost-muted" aria-label="Check again" title="Check again" disabled={!!busy}
-        onClick={() => void run("refresh", { op: "harnesses", refresh: true }, "Could not check the harnesses.")}><ArrowsClockwiseIcon className={busy === "refresh" ? "animate-spin motion-reduce:animate-none" : undefined} /></Button></div>
+        onClick={() => void run("refresh", { op: "harnesses", refresh: true }, "Could not check which agents are available.")}><ArrowsClockwiseIcon className={busy === "refresh" ? "animate-spin motion-reduce:animate-none" : undefined} /></Button></div>
     {error && <p className="harness-error" role="alert">{error}</p>}
     <SettingsGroup className="harness-list">
       {!harnesses.length && !error && <SettingsSkeleton rows={4} />}
@@ -90,7 +90,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
           {row.id === "little-coder" && row.installed && row.enabled && <p className="harness-next">Add your models in <code>~/.config/little-coder/models.json</code></p>}
         </div>
         <span className="harness-actions">
-          {row.id === "ryoni" && <Button size="sm" variant="outline" onClick={openProviders}>Providers</Button>}
+          {row.id === "ryoni" && <Button size="sm" variant="outline" onClick={openProviders}>Models</Button>}
           {setup && <Button size="sm" variant={row.signedIn === false && setupOpen !== row.id ? "outline" : "ghost-muted"} aria-expanded={setupOpen === row.id}
             onClick={() => setSetupOpen(open => open === row.id ? undefined : row.id)}>{row.signedIn === false ? "Sign in" : row.id === "opencode" ? "Accounts" : "Account"}</Button>}
           {row.id === "omp" ? <><Button size="sm" variant="ghost-muted" onClick={openAccounts}>Accounts</Button><Button size="sm" variant="ghost-muted" onClick={openOmp}>Settings</Button></>

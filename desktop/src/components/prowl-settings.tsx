@@ -150,10 +150,10 @@ export function ProwlSettings({ call, project, enabled, change }: {
   const available = !!snapshot?.version;
   return <div className="prowl-settings">
     <SettingsGroup>
-      <div className="settings-row field"><span>Use Prowl in chats<small>Make Ryoni’s cited code intelligence available to agents in their workspace.</small></span>
-        <Switch aria-label="Use Prowl in chats" checked={enabled} onCheckedChange={change} />
+      <div className="settings-row field"><span>Use code search in chats<small>Let agents find relevant code and cite its location.</small></span>
+        <Switch aria-label="Use code search in chats" checked={enabled} onCheckedChange={change} />
       </div>
-      <div className="settings-row field"><span>Local engine<small>{available ? `Prowl ${snapshot.version}` : refreshing ? "Checking Prowl…" : overviewFailed ? "Could not read Prowl status" : "Prowl is unavailable on this device"}</small></span>
+      <div className="settings-row field"><span>Code search on this device<small>{available ? `Prowl ${snapshot.version}` : refreshing ? "Checking Prowl…" : overviewFailed ? "Could not read Prowl status" : "Prowl is unavailable on this device"}</small></span>
         <Button size="icon-sm" variant="ghost-muted" aria-label="Refresh Prowl projects" title="Refresh Prowl projects" disabled={refreshing} onClick={() => void refresh(true)}><RotateCw /></Button>
       </div>
       <TerminalProwl />
@@ -180,16 +180,16 @@ export function ProwlSettings({ call, project, enabled, change }: {
             <div><dt>Relations</dt><dd>{index ? count.format(index.edges) : "—"}</dd></div>
             <div><dt>Resources</dt><dd>{index ? count.format(index.resources) : "—"}</dd></div>
           </dl>
-          {!!index?.chunks ? <label className="prowl-index-progress"><span>Semantic coverage</span>
+          {!!index?.chunks ? <label className="prowl-index-progress"><span>Search coverage</span>
             <progress max={index.chunks} value={index.embedded} /><small>{count.format(index.embedded)} / {count.format(index.chunks)}</small></label>
-            : <small>{current.countersUnavailable ? "Index counters unavailable" : !current.indexed ? "Index pending" : index ? "Lexical index ready"
+            : <small>{current.countersUnavailable ? "Index counters unavailable" : !current.indexed ? "Index pending" : index ? "Text search is ready"
               : detail?.path === current.path ? "Index details unavailable" : "Reading index details…"}</small>}
           {current.lastIndex && <small>Last indexed {new Date(current.lastIndex).toLocaleString()}</small>}
         </>}
       </div>
     </section>
     <section className="prowl-settings-panel" aria-labelledby="prowl-toolkit-heading">
-      <header><h3 id="prowl-toolkit-heading">Toolkit</h3></header>
+      <header><h3 id="prowl-toolkit-heading">Run a Prowl command</h3></header>
       <div className="prowl-toolkit-tabs" role="group" aria-label="Prowl toolkit category">
         {groups.map(item => <button key={item} type="button" disabled={!!job} aria-pressed={group === item} onClick={() => {
           setGroup(item);

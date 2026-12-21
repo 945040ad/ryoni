@@ -30,7 +30,7 @@ function ComputerModel({ call }: { call: EngineCall }) {
     <div className="field settings-row" data-setting="computer-model">
       <span>Model for computer use
         <small>{chosen ? modelText(chosen) : settings?.automatic ? `Automatic: ${modelText(settings.automatic)}`
-          : "Connect a model in Providers or sign in to Ryoku Ember in Ryoku Settings."}</small>
+          : "Connect a provider in Models or use your Ryoku Ember account."}</small>
       </span>
       <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
         open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}

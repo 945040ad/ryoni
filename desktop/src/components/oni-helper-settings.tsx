@@ -176,21 +176,21 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     {integration?.browsers && !integration.outdated && <OniConnections browsers={integration.browsers} pending={busy} run={check} />}
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">
-        <div><h2 id="oni-default">Default harness and model</h2>
+        <div><h2 id="oni-default">Default model</h2>
           <p>Only Oni uses this default. When you send, the provider receives your question and any text or screenshots you include.</p>
         </div>
         {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}
-          aria-label="Refresh harnesses and models" title="Refresh harnesses and models" onClick={retry}>
+          aria-label="Refresh agents and models" title="Refresh agents and models" onClick={retry}>
           <ArrowsClockwiseIcon className={!catalog ? "animate-spin motion-reduce:animate-none" : undefined} />
         </Button>}
       </div>
       {remote ? <SettingsGroup><div className="field settings-row"><span>Oni runs locally.<small>Open This computer to choose a model.</small></span>
-        <Button size="sm" variant="outline" onClick={() => navigate("environments")}>Environments</Button>
+        <Button size="sm" variant="outline" onClick={() => navigate("environments")}>Remote machines</Button>
       </div></SettingsGroup> :
       <SettingsGroup className="harness-list">
         {!current && oniChoice(catalog, "ryoni").accepts?.("pool", "auto") && <div className="field settings-row">
           <span>Start with Ryoni Auto<small>Use your connected providers in order. Only Oni Helper’s model changes.</small></span>
-          <Button size="sm" disabled={!!pending} onClick={() => void update({ harness: "ryoni", provider: "pool", model: "auto" })}>Use Ryoni Auto</Button>
+          <Button size="sm" variant="outline" disabled={!!pending} onClick={() => void update({ harness: "ryoni", provider: "pool", model: "auto" })}>Use Ryoni Auto</Button>
         </div>}
         {oniHarnesses.map(id => {
           const { problem, destination, accepts } = oniChoice(catalog, id);
@@ -208,7 +208,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
             </div>
             <div className="harness-actions">
               {problem ? destination && <Button size="sm" variant="outline" onClick={() => navigate(destination)}>
-                {destination === "credentials" ? "OMP" : "Other agents"}</Button> :
+                {destination === "credentials" ? "OMP accounts" : "Other agents"}</Button> :
                 <ModelPicker call={call} settingsMenu={{ initial: id, choices }} model={current} modelLocked={!!pending}
                   open={open === id} setOpen={show => setOpen(show ? id : undefined)} triggerText={selected ? "Change model" : "Choose model"}
                   manage={() => navigate("harnesses")} credentials={() => navigate("credentials")}
