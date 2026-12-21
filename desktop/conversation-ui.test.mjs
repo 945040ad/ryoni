@@ -1588,9 +1588,10 @@ async function check(capture) {
   }
 
   // Deleting a chat has to be reachable from the row itself, and reversible.
-  async function deleteChats() {
+  async function deleteChats(look) {
     win.setContentSize(1440, 900);
-    await load("delete");
+    await load(look ? "delete," + look : "delete");
+    const shot = name => picture(look ? name + "-" + look : name);
     const row = '.omp-project-chat[aria-label="Keyboard navigation"]';
     const items = ".omp-thread-menu [role=menuitem]";
     const pick = async want => {
@@ -1607,19 +1608,19 @@ async function check(capture) {
     const menu = await read(selector => [...document.querySelectorAll(selector)].map(node => node.textContent), items);
     assert.match(menu.join("|"), /Settle chat\s*E/, "the menu names the settle key");
     assert.match(menu.join("|"), /Delete chat…/);
-    await picture("chat-menu");
+    await shot("chat-menu");
     await pick("Delete chat");
     await find(".overlay-content");
     const asked = await read(() => document.querySelector(".overlay-content").innerText);
     assert.match(asked, /Delete "Keyboard navigation"\?/, "the dialog names the chat");
     assert.match(asked, /Recently deleted/);
-    await picture("delete-confirm");
+    await shot("delete-confirm");
     await click('.overlay-footer [data-variant="destructive"]');
     await until(() => window.actions.some(action => action.op === "omp-chat-delete" && action.chatIds.join() === "sample-chat"));
     await until(selector => !document.querySelector(selector), row);
     await find(".omp-chat-toast");
     assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Chat deleted/);
-    await picture("deleted-toast");
+    await shot("deleted-toast");
     await click(".omp-chat-toast button");
     await until(() => window.actions.some(action => action.op === "omp-chat-restore" && action.chatIds.join() === "sample-chat"));
     await until(selector => !!document.querySelector(selector), row);
@@ -1644,7 +1645,7 @@ async function check(capture) {
     const many = await read(() => document.querySelector(".overlay-content").innerText);
     assert.match(many, /Delete "Old notes"\?/);
     assert.match(many, /OMP wrote this chat\. Ryoni removes it from your list and keeps the file\./, "another agent's file is not at risk");
-    await picture("delete-settled");
+    await shot("delete-settled");
     await click('.overlay-footer [data-variant="destructive"]');
     await until(() => window.actions.some(action => action.op === "omp-chat-delete" && action.chatIds.join() === "settled-chat"));
     await until(() => !document.querySelector('.omp-thread-row [aria-label="Old notes"]'));
@@ -1665,6 +1666,7 @@ async function check(capture) {
 
   await firstDraft();
   await deleteChats();
+  await deleteChats("material-light");
   await customBot();
   await firstGoal();
   await interruptedGoal();

@@ -73,7 +73,7 @@ export function updateChatHarness(chatId: string, change: Partial<Omit<ChatHarne
   return save(cleared ? previous?.native?.ryoni : undefined);
 }
 
-/** Delete keeps the record in the chat trash so undo can put it back exactly. Passing nothing restores "no record". */
+/** Delete keeps the harness record in the chat trash so undo can put it back exactly. */
 export function takeChatRecord(chatId: string): ChatHarness | undefined {
   const previous = saved.chats[chatId];
   if (!previous) return;
@@ -82,6 +82,7 @@ export function takeChatRecord(chatId: string): ChatHarness | undefined {
   return previous;
 }
 
+/** Restore puts the record back, or takes it away again when the chat never had one. */
 export async function putChatRecord(chatId: string, record: ChatHarness | undefined) {
   if (record) saved.chats[chatId] = record;
   else delete saved.chats[chatId];
