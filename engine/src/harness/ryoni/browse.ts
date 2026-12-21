@@ -18,7 +18,13 @@ const mostValue = 12_000;
 const mostReply = Math.ceil(maxToolImageBytes / 3) * 4 + 64_000;
 /** The page's own words for a control. Over-asking is the safe side, so both reads are broad. */
 const passwordField = /password|passwd|\bpwd\b|\bcvv\b|\bsecret\b/iu;
-const submitsForm = (description: string) => /submit/iu.test(description) || /\bbutton\b/iu.test(description) && /\bform\b/iu.test(description);
+/** A control that can send the form, or change what the page holds: button, image, checkbox, radio, submit. */
+const canSend = (target: string) => /\bbutton\b|\bsubmit\b|role=("?)(?:button|checkbox|radio|submit)\1|type=("?)(?:submit|image|button|checkbox|radio)\2|\bform\b/iu.test(target);
+/** A link is a way to another page, so its destination is what needs the owner, not the click. */
+const isLink = (target: string) => /^a\s|\brole=("?)link\1|\bhref=/iu.test(target);
+const linkHref = (target: string) => /\bhref=("?)([^"\s>]+)\1/iu.exec(target)?.[2];
+/** Enter and Return submit. A name the model gave the key is not what matters; what it does does. */
+const submitsKey = (key: string) => /enter|return/iu.test(key);
 
 const cut = (value: string, limit = mostText) => value.length > limit ? `${value.slice(0, limit).trimEnd()}\n(Cut short: the page had more.)` : value;
 const words = (value: unknown, limit: number) => typeof value === "string" && value.length <= limit ? value.trim() : "";
@@ -42,7 +48,8 @@ const describeExpression = (selector: string) => `(() => {
   if (!match) return "missing";
   const element = match.closest("button,input,a,select,textarea") || match;
   const tag = element.tagName.toLowerCase();
-  return [tag, "type=" + (element.type || ""), "name=" + (element.name || ""), element.form || element.closest("form") ? "submits a form" : ""]
+  return [tag, "type=" + (element.type || ""), "name=" + (element.name || ""), element.href ? "href=" + element.href : "",
+    element.form || element.closest("form") ? "submits a form" : ""]
     .filter(part => part !== "type=" && part !== "name=" && part).join(" ");
 })()`;
 
@@ -156,6 +163,16 @@ class ObscuraBrowser {
     this.idle.unref?.();
   }
 
+  /**
+   * Keep the browser open until a whole step is done, approval wait included. Without this the idle
+   * timer starts between two calls and a slow owner comes back to a closed session.
+   */
+  hold() {
+    clearTimeout(this.idle);
+    this.queued++;
+    return () => { if (--this.queued === 0) this.rest(); };
+  }
+
   get running() { return !!this.child; }
 
   async close() {
@@ -196,6 +213,17 @@ export function webBrowseTool(options: {
     return described(snapshot.split("\n").find(line => line.startsWith(`ref=${ref} `))?.replace(/^ref=\S+\s+/u, "") ?? "");
   }
 
+  /**
+   * The page an action runs on, for the approval line. Every step that can move the page clears the
+   * cached snapshot, so what is cached is current; after a clear, a max_chars 0 snapshot asks only for
+   * the address and the title.
+   */
+  async function here(stop: AbortSignal) {
+    if (snapshot) return snapshotUrl(snapshot);
+    const reply = await browser.call("browser_snapshot", { max_chars: 0 }, stop).catch(() => undefined);
+    return reply ? snapshotUrl(reply.text) : "the current page";
+  }
+
   const step = (action: string, reply: Reply, target?: string) => ({
     content: [...text(cut(reply.text || `Done: ${action}`)), ...(reply.image ? [reply.image] : [])],
     details: { step: { action, ...(target && { target }) } },
@@ -227,6 +255,10 @@ export function webBrowseTool(options: {
   };
 
   async function act(input: unknown, stop: AbortSignal) {
+        // One hold for the whole step, approval wait included: an owner who takes a minute to answer must
+        // not come back to a closed browser and a ref that no longer exists.
+        const release = browser.hold();
+        try {
         stop.throwIfAborted();
         const args = record(input), action = words(args.action, 20);
         const ref = words(args.ref, 40) || undefined, selector = words(args.selector, 600) || undefined;
@@ -252,44 +284,73 @@ export function webBrowseTool(options: {
           case "click": {
             if (!element) throw new Error("Choose an element ref or a selector to click.");
             const target = await describe(ref, selector, stop);
-            if ((!target || submitsForm(target) || /^button\b/iu.test(target) && !/type[= ]+["']?button\b/iu.test(target)) &&
-                !await ask("Click a possible submit control", `${target || element} on ${snapshotUrl(snapshot)}`))
-              throw new Error("The owner declined that click.");
+            // A link is a way to another page, so the destination is what the owner is asked about. A
+            // control that can send the form, and anything the page will not describe, asks too.
+            if (isLink(target)) {
+              const href = linkHref(target);
+              if (!href) {
+                if (!await ask("Open a page in the agent browser", `${element} on ${await here(stop)}: the page does not say where it goes`))
+                  throw new Error("The owner declined that click.");
+              } else {
+                const to = readTarget(href);
+                if (!to) throw new Error("That link leaves the public web, so the agent will not follow it.");
+                if (!pages.exact(to.href) && !await ask("Open a page in the agent browser", to.href)) throw new Error("The owner declined to open that page.");
+                pages.note(to.href);
+              }
+            } else if (!target || target === "missing" || canSend(target)) {
+              if (!await ask("Click a possible submit control", `${target || element} on ${await here(stop)}`)) throw new Error("The owner declined that click.");
+            }
             stop.throwIfAborted();
-            return step("click", await browser.call("browser_click", { ...(ref && { ref }), ...(selector && { selector }) }, stop), target || element);
+            const clicked = await browser.call("browser_click", { ...(ref && { ref }), ...(selector && { selector }) }, stop);
+            snapshot = "";
+            return step("click", clicked, target || element);
           }
           case "fill":
           case "type": {
             if (!element) throw new Error("Choose an element ref or a selector for the text.");
             if (value === undefined) throw new Error("Give the text to enter.");
             const target = await describe(ref, selector, stop);
-            if ((!target || passwordField.test(target)) && !await ask("Type into a possible password field", `${target || element} on ${snapshotUrl(snapshot)}`))
+            if ((!target || target === "missing" || passwordField.test(target)) &&
+                !await ask("Type into a possible password field", `${target || element} on ${await here(stop)}`))
               throw new Error("The owner declined that step.");
             stop.throwIfAborted();
             await browser.call(action === "fill" ? "browser_fill" : "browser_type",
               { ...(ref && { ref }), ...(selector && { selector }), ...(action === "fill" ? { value } : { text: value }) }, stop);
+            snapshot = "";
             return step(action, { text: "Entered text." }, target || element);
           }
           case "key": {
             const key = words(args.key, 40);
             if (!key) throw new Error("Name a key, for example Enter or Tab.");
-            if (/^enter$/iu.test(key) && !await ask("Press Enter in the agent browser", "This may submit the current form."))
+            if (submitsKey(key) && !await ask("Press Enter in the agent browser", `${key} on ${await here(stop)}: this may submit the form.`))
               throw new Error("The owner declined that key press.");
             stop.throwIfAborted();
-            return step("key", await browser.call("browser_press_key", { key, ...(selector && { selector }) }, stop), key);
+            const pressed = await browser.call("browser_press_key", { key, ...(selector && { selector }) }, stop);
+            snapshot = "";
+            return step("key", pressed, key);
           }
           case "select": {
             if (!selector || value === undefined) throw new Error("Give a selector and the option to select.");
-            return step("select", await browser.call("browser_select_option", { selector, value }, stop), described(selector));
+            const target = await describe(undefined, selector, stop);
+            // Choosing an option can post the form it sits in.
+            if ((!target || target === "missing" || canSend(target)) &&
+                !await ask("Change a control in the agent browser", `${target || selector}: this can send the form it belongs to.`))
+              throw new Error("The owner declined that change.");
+            stop.throwIfAborted();
+            const chosen = await browser.call("browser_select_option", { selector, value }, stop);
+            snapshot = "";
+            return step("select", chosen, target || described(selector));
           }
           case "wait": {
             if (!selector) throw new Error("Give a selector to wait for.");
             const seconds = Math.min(30, Math.max(1, Math.trunc(Number(args.seconds) || 10)));
-            return step("wait", await browser.call("browser_wait_for", { selector, timeout: seconds }, stop), selector);
+            const waited = await browser.call("browser_wait_for", { selector, timeout: seconds }, stop);
+            snapshot = "";
+            return step("wait", waited, selector);
           }
           case "screenshot": {
             const reply = await browser.call("browser_screenshot", {}, stop);
-            return step("screenshot", { ...reply, text: reply.text || `Screenshot of ${snapshotUrl(snapshot)}` });
+            return step("screenshot", { ...reply, text: reply.text || `Screenshot of ${await here(stop)}` });
           }
           case "close": {
             try { if (browser.running) await browser.call("browser_close", {}, stop); }
@@ -298,6 +359,7 @@ export function webBrowseTool(options: {
           }
           default: throw new Error("Choose a browser action.");
         }
+        } finally { release(); }
   }
 }
 
