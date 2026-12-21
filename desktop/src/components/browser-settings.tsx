@@ -21,6 +21,18 @@ export function BrowserSettings({ call, value, change, ryoku, view: section, onV
   /** AppSettings owns the sub-view, so a row search can bring the row back on screen. */
   view: BrowserView; onView: (view: BrowserView) => void;
 }) {
+  const [agentBrowser, setAgentBrowser] = useState<string>();
+  // Which engine reads a page for an agent. It changes only when Obscura is installed or removed.
+  useEffect(() => {
+    let active = true;
+    void call({ op: "agent-browser" }).then(reply => {
+      if (!active) return;
+      if (!reply?.agentBrowser) { setAgentBrowser("Could not read which browser agents use."); return; }
+      const version = reply.agentBrowser.obscura;
+      setAgentBrowser(version ? `Obscura ${version}. Agents browse in the chat.` : "Chromium in the panel");
+    }).catch(() => { if (active) setAgentBrowser("Could not read which browser agents use."); });
+    return () => { active = false; };
+  }, [call]);
   const [native, setNative] = useState<OmpSettingsCatalog>();
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -88,6 +100,7 @@ export function BrowserSettings({ call, value, change, ryoku, view: section, onV
     </> : <>
     <h3 className="browser-settings-heading">Chat browser</h3>
     <SettingsGroup title="Visual browser">
+      <div className="field settings-row" data-setting="agent-browser"><span>Agent browser<small>{agentBrowser ?? "Checking which browser agents use…"}</small></span></div>
       <div className="field settings-row" data-setting="browser-access"><label htmlFor="visual-agent">Agent access<small>Let an agent browse in its own chat. Use Take control to step in, then return control when you’re ready.</small></label>
         <Switch id="visual-agent" checked={value.agent} onCheckedChange={agent => change({ agent })} /></div>
       <div className="field settings-row" data-setting="browser-panel"><label htmlFor="visual-open">Open panel on use<small>Show browser and desktop activity when an agent starts.</small></label>

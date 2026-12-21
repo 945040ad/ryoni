@@ -1,0 +1,190 @@
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ChatImageRef } from "../../../../desktop/src/chat-images-api";
+import { credentialInLink } from "../../../../desktop/src/chat/transcript-api";
+import { maskSecrets } from "../../secret-mask";
+import { record, text } from "../adapter";
+import { obscuraBinary, obscuraMarkdown } from "./obscura";
+import {
+  enrichTimeout, factsFor, listingImage, metaContent, pageFacts, plainText, publicUrl, readPage,
+  rememberRead, requestPage, siteIcon, PageRegistry, type PageRequest, type ReadFacts,
+} from "./web";
+
+// Reading a page is the step between a search and an answer, so it happens in the chat: Obscura
+// renders the page, Ryoni keeps the text and draws a card. The visible browser stays shut until the
+// owner asks for it, and a page nobody in this chat named is asked about first.
+const mostReads = 3;
+const modelChars = 12_000;
+const blockedWords = /verify you are human|just a moment|checking your browser|before you continue|access denied|are you a (?:human|robot)|captcha|unusual traffic|enable javascript and cookies|security check|request blocked/iu;
+
+export type AskOwner = (title: string, detail: string) => Promise<boolean>;
+
+/** A page Ryoni may read: public, no credential in it, no fragment. Anything else is refused. */
+export function readTarget(value: unknown) {
+  if (typeof value !== "string" || value.length > 2000) return undefined;
+  const line = value.trim();
+  if (!/^https?:\/\//iu.test(line) || maskSecrets(line) !== line) return undefined;
+  const url = publicUrl(line);
+  if (!url) return undefined;
+  if (credentialInLink(line, url.pathname)) return undefined;
+  // The same address with its escapes opened has to read as clean too.
+  try {
+    const rest = decodeURIComponent(line);
+    if (credentialInLink(rest, URL.canParse(rest) ? new URL(rest).pathname : rest)) return undefined;
+  } catch { return undefined; }
+  url.hash = "";
+  return url;
+}
+
+/**
+ * These tools ask about the page or the field themselves, because only they know which one it is. The
+ * blanket approval in the harness would ask a second time, or ask about a page the owner already named.
+ */
+export const pageTools = ["web_search", "show_picks", "web_read", "web_browse"];
+
+/** A challenge instead of an article. Only a short body counts, so a review that mentions a block still reads. */
+export function blockedText(markdown: string) {
+  const words = markdown.replace(/[#*_`>[\]()!-]+/gu, " ").replace(/\s+/gu, " ").trim();
+  return words.length < 20 || (words.length < 1200 && blockedWords.test(words));
+}
+
+/** The plain text pass for a page read without Obscura. Block tags keep the shape of the page. */
+export function htmlToText(html: string, limit = modelChars) {
+  const markup = html.slice(0, 400_000), lower = markup.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  const parts: string[] = [];
+  for (let pos = 0; pos < markup.length;) {
+    const start = markup.indexOf("<", pos);
+    parts.push(markup.slice(pos, start < 0 ? undefined : start));
+    if (start < 0) break;
+    const comment = markup.startsWith("<!--", start);
+    const end = markup.indexOf(comment ? "-->" : ">", start + 1);
+    if (end < 0) break;
+    pos = end + (comment ? 3 : 1);
+    if (comment) continue;
+    const tag = /^<(\/?)([a-z0-9]+)\b/u.exec(lower.slice(start, Math.min(pos, start + 32)));
+    const closing = tag?.[1], name = tag?.[2] ?? "";
+    if (!closing && /^(?:script|style|noscript|template|svg)$/u.test(name)) {
+      const close = lower.indexOf(`</${name}>`, pos);
+      if (close < 0) break;
+      pos = close + name.length + 3;
+    } else if (!closing && /^h[1-6]$/u.test(name)) parts.push("\n# ");
+    else if (!closing && name === "li") parts.push("\n- ");
+    else if (name === "br" || closing && /^(?:p|div|section|article|tr|h[1-6]|ul|ol|table|blockquote|header|footer|li|figure)$/u.test(name)) parts.push("\n");
+    else parts.push(" ");
+  }
+  const joined = parts.join("").split("\n").map(line => plainText(line, 600)).filter(Boolean).join("\n");
+  return joined.length > limit ? `${joined.slice(0, limit).trimEnd()}\n` : joined;
+}
+
+export interface PageRead {
+  url: string;
+  title: string;
+  site?: string;
+  description?: string;
+  price?: number;
+  currency?: string;
+  /** Cached in the engine. The card never hotlinks the host. */
+  image?: ChatImageRef;
+  favicon?: ChatImageRef;
+  readAt: string;
+  engine: "obscura" | "http";
+  chars?: number;
+  /** The site answered with a challenge instead of the page. */
+  blocked?: boolean;
+}
+
+const titleOf = (html: string) => plainText(metaContent(html, ["og:title", "twitter:title"])
+  ?? /<title\b[^>]{0,400}>([\s\S]{0,400}?)<\/title>/iu.exec(html)?.[1] ?? "", 160) || undefined;
+const describe = (html: string) => plainText(metaContent(html, ["og:description", "description", "twitter:description"]) ?? "", 220) || undefined;
+const heading = (markdown: string) => plainText(/^#\s+(.+)$/mu.exec(markdown)?.[1] ?? "", 160) || undefined;
+
+interface CardFacts { url: string; html: string; title?: string; description?: string; site?: string; price?: number; currency?: string; image?: ChatImageRef; favicon?: ChatImageRef }
+
+/** One plain HTTP read for the card. A page that refuses leaves the card bare; it never fails the read. */
+async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, seen: ReadFacts): Promise<CardFacts | undefined> {
+  const budget = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
+  try {
+    const found = await readPage(request, href, budget);
+    if (!found) return undefined;
+    const host = found.url.hostname, facts = pageFacts(found.html), cached = factsFor(seen, href);
+    const [image, favicon] = await Promise.all([
+      cached.image ? Promise.resolve(cached.image) : listingImage(request, facts.image, found.url, `Page image for ${host}`, budget).catch(() => undefined),
+      cached.favicon ? Promise.resolve(cached.favicon)
+        : siteIcon(request, facts.icon, found.url, `Site icon for ${host}`, budget).catch(() => undefined),
+    ]);
+    // Whatever this read found is what a pick card in this chat may use without fetching again.
+    rememberRead(seen, href, { host, readAt: new Date().toISOString(), ...(image && { image }), ...(favicon && { favicon }),
+      ...(facts.price !== undefined && { price: facts.price, ...(facts.currency && { currency: facts.currency }) }),
+      ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) });
+    return { url: found.url.href, html: found.html, title: titleOf(found.html), description: describe(found.html),
+      ...(facts.site && { site: facts.site }), ...(facts.price !== undefined && { price: facts.price }),
+      ...(facts.currency && { currency: facts.currency }), ...(image && { image }), ...(favicon && { favicon }) };
+  } catch { return undefined; }
+}
+
+export function webReadTool(options: {
+  request?: PageRequest; seen?: ReadFacts; pages?: PageRegistry; ask?: AskOwner; binary?: () => string | undefined;
+} = {}): ToolDefinition {
+  const request = options.request ?? requestPage;
+  const seen = options.seen ?? new Map();
+  const pages = options.pages ?? new PageRegistry();
+  const ask = options.ask ?? (async () => true);
+  const binary = options.binary ?? obscuraBinary;
+  let running = 0;
+  const waiting: (() => void)[] = [];
+
+  return {
+    name: "web_read", label: "Read a web page",
+    description: "Read one public web page and return its text as markdown. Read-only. Use it on the best web_search results before you answer. Ryoni shows the page to the user as a card, so write what the page adds instead of pasting it back. When a site blocks automated reading, say so and offer the browser; do not retry it.",
+    parameters: { type: "object", required: ["url"], properties: {
+      url: { type: "string", minLength: 8, maxLength: 2000, description: "The http or https page to read." },
+    } },
+    async execute(_id, input, signal) {
+      const stop = signal ?? new AbortController().signal;
+      stop.throwIfAborted();
+      const target = readTarget(record(input).url);
+      if (!target) throw new Error("Use a public http or https address with no credentials in it.");
+      if (!pages.exact(target.href) && !await ask("Read a web page", target.href)) throw new Error("The owner declined to read that page.");
+      pages.note(target.href);
+      stop.throwIfAborted();
+      // Three reads at once is enough to compare a few pages, and one slow page cannot hold the chat.
+      if (running >= mostReads) await new Promise<void>(resolve => waiting.push(resolve));
+      else running++;
+      try {
+        stop.throwIfAborted();
+        const readAt = new Date().toISOString(), host = target.hostname, engineBinary = binary();
+        const engine = engineBinary ? "obscura" : "http";
+        const [pageResult, cardResult] = await Promise.allSettled([
+          engineBinary ? obscuraMarkdown(target.href, { signal: stop, binary: engineBinary }) : undefined,
+          cardFacts(request, target.href, stop, seen),
+        ]);
+        stop.throwIfAborted();
+        if (pageResult.status === "rejected") throw pageResult.reason;
+        const rendered = pageResult.value, card = cardResult.status === "fulfilled" ? cardResult.value : undefined;
+        if (!rendered && !card?.html) throw new Error("That page could not be read.");
+        const markdown = rendered?.markdown ?? htmlToText(card!.html);
+        if (blockedText(markdown)) return {
+          content: text(`This site blocked automated reading: ${target.href}\nTell the owner and offer to open it in the browser instead. Do not quote the challenge.`),
+          details: { page: { url: target.href, title: host, readAt, engine, blocked: true } satisfies PageRead },
+        };
+        const chars = markdown.length;
+        const read = markdown.length > modelChars
+          ? `${markdown.slice(0, modelChars).trimEnd()}\n\n(Cut short: the page held ${chars} characters. Search again or read another page for the rest.)`
+          : markdown;
+        const title = card?.title ?? heading(markdown) ?? host;
+        const page: PageRead = { url: card?.url ?? target.href, title, readAt, engine, chars,
+          ...(card?.site && { site: card.site }), ...(card?.description && { description: card.description }),
+          ...(card?.price !== undefined && { price: card.price, ...(card.currency && { currency: card.currency }) }),
+          ...(card?.image && { image: card.image }), ...(card?.favicon && { favicon: card.favicon }) };
+        const money = card?.price === undefined ? "" : ` · ${card.price.toFixed(2)} ${card.currency ?? ""}`.trimEnd();
+        return {
+          content: text(`Read “${title}” on ${host}${money} (${engine === "obscura" ? "Obscura" : "a plain HTTP read"}, ${chars} characters, read ${readAt}).\n\n${read}`),
+          details: { page },
+        };
+      } finally {
+        const next = waiting.shift();
+        if (next) next();
+        else running--;
+      }
+    },
+  };
+}

@@ -1,0 +1,52 @@
+/* Pages an agent read. The picture and the icon come from the engine cache, never from the host. */
+.omp-page-item { min-width: 0; }
+.omp-page, .omp-page-item > .omp-source-button {
+  display: grid; align-content: start; min-width: 0; max-inline-size: 340px; overflow: clip; text-align: start;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised);
+}
+.omp-page-item > .omp-source-button { inline-size: 100%; padding: 0; }
+.omp-page-item > .omp-source-button:is(:hover, :focus-visible) { border-color: var(--edge); background: var(--hover); color: var(--ink); }
+.omp-page-item > .omp-source-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.omp-page-item > .message-copy { display: none; }
+/* Article and product pictures are usually on white, so they sit contained on a neutral well. */
+.omp-page-shot {
+  display: grid; place-items: center; aspect-ratio: 16 / 9; max-block-size: 150px; overflow: clip;
+  border-block-end: 1px solid var(--line); background: var(--surface);
+}
+.omp-page-shot img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.omp-page-text { display: grid; gap: 3px; align-content: start; min-width: 0; padding: 8px 9px 9px; }
+.omp-page-item .omp-page-title {
+  color: var(--ink); font-size: 12.5px; font-weight: 550; line-height: 1.35; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.omp-page-item .omp-page-host { margin-inline-start: 0; display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--subtle); font-size: 10.5px; }
+.omp-page-host span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.omp-page-item .omp-page-why {
+  color: var(--muted); font-size: 11.5px; line-height: 1.45; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.omp-page-facts { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.omp-page-facts strong { color: var(--ink); font-size: 13.5px; font-weight: 620; font-variant-numeric: tabular-nums; }
+.omp-page-facts small { color: var(--subtle); font-size: 10.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A site that refused the read needs the owner, so this is the one amber line in the card. */
+.omp-page-blocked {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 0 9px 9px;
+  color: var(--muted); font-size: 11px; line-height: 1.4;
+}
+.omp-page-open {
+  display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 2px 7px;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--paper);
+  color: var(--warning); font-size: 11px; font-weight: 550;
+}
+.omp-page-open:is(:hover, :focus-visible) { border-color: var(--edge); background: var(--hover); }
+.omp-page-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.omp-pages { margin-block: 3px 6px; }
+.omp-pages-grid {
+  display: grid; gap: 8px; padding: 3px 0 4px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+}
+.omp-pages-grid :is(.omp-page, .omp-page-item > .omp-source-button) { max-inline-size: none; }
+/* A phone column has no room for two cards side by side. */
+@media (max-width: 560px) {
+  .omp-pages-grid { grid-template-columns: minmax(0, 1fr); }
+}

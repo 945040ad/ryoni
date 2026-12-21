@@ -258,7 +258,7 @@ function* jsonLd(html: string): Generator<string> {
   }
 }
 
-function metaContent(html: string, keys: string[]) {
+export function metaContent(html: string, keys: string[]) {
   for (const { tag } of tags(html, "meta")) {
     const key = (attribute(tag, "property") ?? attribute(tag, "name") ?? attribute(tag, "itemprop") ?? "").toLowerCase();
     if (keys.includes(key)) { const content = attribute(tag, "content"); if (content) return content; }
@@ -374,7 +374,7 @@ export async function readPage(request: PageRequest, href: string, signal: Abort
 export const listingImage = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
   downloadImage(request, assetUrl(href, base), thumbBytes, label, signal);
 
-const siteIcon = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
+export const siteIcon = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
   downloadImage(request, assetUrl(href, base) ?? `https://${base.hostname}/favicon.ico`, iconBytes, label, signal);
 
 /** What one page read told this chat. A price without a host is a price nobody checked. */
@@ -421,25 +421,61 @@ export function factsFor(facts: ReadFacts, url: string): PageFact {
 }
 
 /**
- * The pages a session's web_search handed the model, and the exact address it returned for each.
- * show_picks reads nothing else. Matching drops the query and fragment, so a pick that copied a link
- * with tracking still finds its page; fetching keeps it, because that query came from the provider.
+ * The pages this chat may open without being asked again: what web_search handed the model, what the
+ * owner typed, and what a read or a browse already opened. show_picks matches a link with its query
+ * stripped and then fetches the exact address the provider returned, because that query came from the
+ * provider and not from the model. web_read and web_browse match the whole address: a new query is new
+ * data, so it needs its own approval.
  */
-export class ListedPages {
-  private readonly urls = new Map<string, string>();
+export class PageRegistry {
+  /** pageKey of a searched page to the address the provider gave for it. */
+  private readonly found = new Map<string, string>();
+  /** Whole addresses the owner named or this chat already opened. */
+  private readonly opened = new Set<string>();
+
+  /** A public address with nothing a fragment can hide. Anything else is not a page this chat knows. */
+  private address(value: unknown) {
+    if (typeof value !== "string" || value.length > 2000) return undefined;
+    const url = publicUrl(value.trim());
+    if (!url) return undefined;
+    url.hash = "";
+    return url.href;
+  }
+
+  note(value: unknown) {
+    const href = this.address(value);
+    if (!href) return;
+    this.opened.delete(href);
+    this.opened.add(href);
+    while (this.opened.size > mostPages) this.opened.delete(this.opened.keys().next().value!);
+  }
 
   listed(urls: string[]) {
     for (const url of urls) {
-      const key = pageKey(url);
-      this.urls.delete(key);
-      this.urls.set(key, url);
+      const href = this.address(url);
+      if (!href) continue;
+      const key = pageKey(href);
+      this.found.delete(key);
+      this.found.set(key, href);
     }
-    while (this.urls.size > mostPages) this.urls.delete(this.urls.keys().next().value!);
+    while (this.found.size > mostPages) this.found.delete(this.found.keys().next().value!);
   }
 
-  /** The address to read for a pick, or nothing when the search never named that page. */
+  /** Only what the owner typed names a page. Model text, chat history and tool output never do. */
+  named(text: unknown) {
+    if (typeof text !== "string" || text.length > 200_000) return;
+    for (const { 0: found } of text.matchAll(/https?:\/\/[^\s<>"'`)\]},;]+/giu)) this.note(found);
+  }
+
+  /** The address show_picks may read for a pick, or nothing when the search never named that page. */
   readable(url: string) {
-    return this.urls.get(pageKey(url));
+    return this.found.get(pageKey(url));
+  }
+
+  /** web_read and web_browse: this very address is one this chat already has. */
+  exact(url: unknown) {
+    const href = this.address(url);
+    return !!href && (this.opened.has(href) || [...this.found.values()].includes(href));
   }
 }
 
@@ -545,7 +581,7 @@ async function search(query: string, limit: number, signal: AbortSignal) {
 const price = (source: WebSource) => source.price === undefined ? undefined
   : `${source.price.toFixed(2)} ${source.currency ?? "(currency not listed)"}`;
 
-export function webSearchTool(request = requestPage, seen: ReadFacts = new Map(), pages = new ListedPages()): ToolDefinition {
+export function webSearchTool(request = requestPage, seen: ReadFacts = new Map(), pages = new PageRegistry()): ToolDefinition {
   return {
     name: "web_search", label: "Search the web",
     description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni lists the sources under the search step, and shows results that have a picture or a price as cards. Cite the sources you rely on instead of pasting long link lists.",

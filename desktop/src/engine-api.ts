@@ -58,6 +58,8 @@ export type EngineRequest =
   | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[] }
   | { op: "computer-control"; action: "pause" | "resume" | "cancel"; expected?: ComputerTarget }
   | { op: "computer-status" }
+  // What agents use to read a page. Obscura's version when it is installed, else nothing.
+  | { op: "agent-browser" }
   // model: "provider/id", or "" to take the first connected provider
   | { op: "computer-settings" }
   | { op: "computer-settings-set"; model: string }
@@ -95,6 +97,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   messageId?: string;
   voiceReply?: { done: boolean; text?: string; failed?: boolean };
   computerTask?: ComputerResult | null;
+  agentBrowser?: { obscura?: string };
   computerSettings?: { enabled?: boolean; route?: string[]; model: string; automatic: { provider: string; id: string } | null };
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;

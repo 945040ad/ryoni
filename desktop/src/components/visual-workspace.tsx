@@ -14,6 +14,7 @@ import { ComputerTask } from "./computer-task";
 import { MachineWorkspace } from "./machine-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
+import { opensPanel } from "../lib/visual-open";
 import type { RightPanelControls } from "./right-panel";
 import "./visual-workspace.css";
 
@@ -45,7 +46,7 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
     previous.current = { scope, open };
     if (!live?.length && dismissed.current === scope) dismissed.current = "";
     if (!scope || !autoOpen || dismissed.current === scope) return;
-    const newest = visualRows(live ?? []).filter(row => row.visual === "computer" || row.name === "ryoni_browser").at(-1);
+    const newest = opensPanel(live);
     if (!newest?.visual || seen.current.calls.has(newest.id)) return;
     if (seen.current.calls.size > 100) seen.current.calls.clear();
     seen.current.calls.add(newest.id);

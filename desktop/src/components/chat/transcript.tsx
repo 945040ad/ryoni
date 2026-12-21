@@ -27,11 +27,12 @@ import { SentReferences } from "../composer-mentions";
 import { SourceSeen } from "./source-facts";
 import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
 import { PickCards } from "./picks";
+import { PageCard, PageCards } from "./page-card";
+import { pageGroup } from "../../lib/page-cards";
 import "./transcript.css";
 
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
   "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td"];
-
 const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
 // A step that reports the action it took is named by its surface, and the action carries the tense.
 const surfaces = new Map([["ryoni_ryoku", "Ryoku"], ["ryoni_ryoport", "Ryoport"], ["ryoni_bots", "Bots"],
@@ -182,9 +183,10 @@ export function useLocalPicture(image?: ChatImageRef) {
   return { source: ready?.source, failed: !!ready && ready.source === undefined };
 }
 
-export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };const sourceLetter = (url: string) => hostOf(url).replace(/^www\./u, "").charAt(0).toUpperCase() || "•";
+export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
+export const sourceLetter = (url: string) => hostOf(url).replace(/^www\./u, "").charAt(0).toUpperCase() || "•";
 
-function SourceMark({ image, letter }: { image?: ChatImageRef; letter: string }) {
+export function SourceMark({ image, letter }: { image?: ChatImageRef; letter: string }) {
   const source = useLocalImage(image);
   return <span className="omp-source-mark">
     {source ? <img src={source} alt="" decoding="async" /> : <b aria-hidden="true">{letter}</b>}
@@ -347,6 +349,7 @@ export function OmpTranscriptActivity({ items, chatId, live = false, nested = fa
       if (row.kind === "subagent") return <SubagentActivity row={row} chatId={chatId} key={row.id} />;
       if (row.name === "ryoni_prowl") return <ProwlActivityRow row={row} key={row.id} />;
       if (row.name === "show_picks" && row.picks?.length) return <PickCards row={row} key={row.id} />;
+      if (row.name === "web_read" && row.page) return <PageCard row={row} key={row.id} />;
       return <ActivityRow row={row} chatId={chatId} key={row.id} />;
     })}
   </ul>;
@@ -421,8 +424,9 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
   }
   items = [...unique.values()];
   const prowl = items.filter(row => row.name === "ryoni_prowl" && !stays(row));
-  const foreground = items.filter(row => stays(row) || row.kind === "subagent");
-  const complete = items.filter(row => !foreground.includes(row) && !prowl.includes(row));
+  const pages = pageGroup(items);
+  const foreground = pages.rest.filter(row => stays(row) || row.kind === "subagent");
+  const complete = pages.rest.filter(row => !foreground.includes(row) && !prowl.includes(row));
   const agents = foreground.filter(row => row.kind === "subagent");
   const grouped = agents.length > 4;
   const visible = grouped ? foreground.filter(row => row.kind !== "subagent") : foreground;
@@ -437,6 +441,7 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
     </details> : <OmpTranscriptActivity items={prowl} />}
     {grouped && <AgentBatch rows={agents} chatId={chatId} />}
     {!!visible.length && <OmpTranscriptActivity items={visible} chatId={chatId} live={visible.some(row => row.state === "running")} />}
+    {!!pages.rows.length && <ul className="omp-activity-list"><PageCards rows={pages.rows} open={pages.open} /></ul>}
   </>;
 }
 

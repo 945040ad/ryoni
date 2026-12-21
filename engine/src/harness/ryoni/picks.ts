@@ -5,7 +5,7 @@ import { maskSecrets, secretLike } from "../../secret-mask";
 import { list, record, text } from "../adapter";
 import {
   amount, currencyCode, enrichTimeout, factsFor, listingImage, listingKey, pageFacts, publicUrl, readPage,
-  rememberRead, requestPage, ListedPages, type PageFact, type PageRequest, type ReadFacts,
+  rememberRead, requestPage, PageRegistry, type PageFact, type PageRequest, type ReadFacts,
 } from "./web";
 
 // Search answers are mostly articles, so the model names the actual products here and Ryoni draws
@@ -62,7 +62,7 @@ const score = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 5 ? Math.round(value * 10) / 10 : undefined;
 
 export function showPicksTool(request: PageRequest = requestPage, seen: ReadFacts = new Map(),
-  pages = new ListedPages()): ToolDefinition {
+  pages = new PageRegistry()): ToolDefinition {
   return {
     name: "show_picks", label: "Show picks",
     description: "Show the products or places you recommend as cards above your answer, with price, rating, reason and picture. Read-only. The user reads the cards, so your answer should compare them in two or three sentences instead of listing them again.",

@@ -314,7 +314,7 @@ export function watchVisualBrowser(scope: string, send: (reply: { visualBrowser?
 export function visualBrowserTool(scope: () => string, preferences: () => VisualBrowserPreferences): HostTool {
   return {
     name: "ryoni_browser", label: "Visual browser", loadMode: "essential",
-    description: "Use a Chromium tab the user can watch and take over in Ryoni. Use this for visible browser work. OMP's native browser remains available for headless work. Take a screenshot to receive the actual frame, or snapshot to read accessible labels.",
+    description: "Open a Chromium tab the user can watch and take over in Ryoni. Use it only when the user asks to watch or take over the browser, when a page needs the user to sign in, or when the user agrees to open a site that blocked automated reading. Reading or working through a page yourself stays in the chat: use web_read or web_browse, never this tool. Take a screenshot to receive the actual frame, or snapshot to read accessible labels.",
     parameters: { type: "object", required: ["action"], additionalProperties: false, properties: {
       action: { type: "string", enum: agentActions }, url: { type: "string" }, tabId: { type: "string" },
       selector: { type: "string" }, text: { type: "string" }, x: { type: "number" }, y: { type: "number" },

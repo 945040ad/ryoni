@@ -4,7 +4,7 @@ import type { OmpPick } from "../desktop/src/chat/transcript-api";
 import { applyTranscriptEvent } from "./src/chat/transcript";
 import { rememberSecret } from "./src/secret-mask";
 import { showPicksTool, type ListedPick } from "./src/harness/ryoni/picks";
-import { factsFor, listingKey, webSearchTool, ListedPages, type ReadFacts } from "./src/harness/ryoni/web";
+import { factsFor, listingKey, webSearchTool, PageRegistry, type ReadFacts } from "./src/harness/ryoni/web";
 
 // Offline fixtures use literal public addresses, so no page or picture read needs a DNS answer.
 const png = new Uint8Array(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(64, 1)]));
@@ -51,8 +51,8 @@ const pick = (rest: Record<string, unknown> = {}) => ({ name: "Keychron C2 Pro",
   url: "https://93.184.216.34/board", why: "Hot swappable and wireless under the budget.", ...rest });
 
 /** The pages this run pretends web_search handed the model. show_picks reads no other address. */
-function listed(...urls: string[]): ListedPages {
-  const pages = new ListedPages();
+function listed(...urls: string[]): PageRegistry {
+  const pages = new PageRegistry();
   pages.listed(urls);
   return pages;
 }
@@ -258,7 +258,7 @@ test("the list needs a title and two complete picks, and stops at eight", async 
 });
 
 test("a pick reuses the picture an earlier search in this session already fetched", async t => {
-  const seen: ReadFacts = new Map(), pages = new ListedPages();
+  const seen: ReadFacts = new Map(), pages = new PageRegistry();
   const reads: string[] = [];
   const request = async (url: URL) => { reads.push(url.href); return shop(url); };
   serve(t, address => address.startsWith("https://html.duckduckgo.com") ? html(searchResults) : new Response("no", { status: 404 }));
@@ -281,7 +281,7 @@ test("a pick reuses the picture an earlier search in this session already fetche
 });
 
 test("a pick with no picture carries the site icon the search already cached", async t => {
-  const seen: ReadFacts = new Map(), pages = new ListedPages();
+  const seen: ReadFacts = new Map(), pages = new PageRegistry();
   const reads: string[] = [];
   const request = async (url: URL) => { reads.push(url.href); return shop(url); };
   serve(t, address => address.startsWith("https://html.duckduckgo.com") ? html(twoResults) : new Response("no", { status: 404 }));

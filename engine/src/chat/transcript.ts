@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
+import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpPage, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { OmpFrame } from "../harness/omp/client";
 import { prowlOperations } from "../prowl-catalog";
 import { prowlReferences } from "../prowl-references";
@@ -100,6 +100,27 @@ function picks(value: unknown) {
     found.push(pick);
   }
   return found.length ? found : undefined;
+}
+
+/** What a page card needs: the address, a title, and only the facts the engine bounded. */
+function pageRead(value: unknown): OmpPage | undefined {
+  const row = record(value), url = ompSourceUrl(row.url), title = summary(row.title, 160);
+  if (!url || !title) return undefined;
+  const readAt = typeof row.readAt === "string" && Date.parse(row.readAt) ? new Date(row.readAt).toISOString() : undefined;
+  // A blocked page keeps its address only, so no challenge text reaches the card.
+  if (row.blocked === true) return { url, title, blocked: true, ...(readAt && { readAt }) };
+  const page: OmpPage = { url, title };
+  const site = summary(row.site, 60), description = summary(row.description, 220);
+  const image = imageRef(row.image, "Page image"), favicon = imageRef(row.favicon, "Site icon");
+  const cost = price(row.price);
+  const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+  if (site) page.site = site;
+  if (description) page.description = description;
+  if (image) page.image = image;
+  if (favicon) page.favicon = favicon;
+  if (cost !== undefined) { page.price = cost; if (currency) page.currency = currency; }
+  if (readAt) page.readAt = readAt;
+  return page;
 }
 
 function state(value: unknown): OmpActivityState {
@@ -207,6 +228,17 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.summary = summary(meta.title ?? input.title, 120);
     activity.picks = picks(meta.picks);
   }
+  if (name === "web_read") {
+    const read = pageRead(meta.page);
+    if (read) activity.page = read;
+    activity.summary = summary(read?.title ?? input.url, 160);
+  }
+  // The typed text stays out of the transcript: a form field can hold the owner's password.
+  if (name === "web_browse") {
+    const step = record(meta.step);
+    activity.summary = summary([step.action ?? input.action, step.target ?? input.url ?? input.ref ?? input.selector ?? input.key]
+      .filter(value => typeof value === "string").join(" · "), 160);
+  }
   if (name === "task" || name === "spawn_agent") {
     const agents = items(meta.results).length ? items(meta.results) : items(meta.progress).length ? items(meta.progress)
       : items(input.tasks).length ? items(input.tasks) : input.name ? [input] : [];
@@ -239,7 +271,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
-    picks: value.picks ?? current.picks,
+    picks: value.picks ?? current.picks, page: value.page ?? current.page,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
     prowl: value.prowl && { ...current.prowl, ...value.prowl },

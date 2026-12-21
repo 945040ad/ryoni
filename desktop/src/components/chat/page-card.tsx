@@ -1,0 +1,72 @@
+import { BrowserIcon, CaretRightIcon as ChevronRight, GlobeHemisphereWestIcon as Globe2 } from "@phosphor-icons/react";
+import { useContext } from "react";
+import { pageLabel } from "../../lib/page-cards";
+import { ago } from "../../lib/relative-time";
+import { ompSourceUrl, type OmpActivity, type OmpPage } from "../../chat/transcript-api";
+import { ShownContext } from "../shown-media";
+import { SourceLink } from "./message-link";
+import { hostOf, money, sourceLetter, SourceMark, useLocalImage } from "./transcript";
+import "./page-card.css";
+
+/** When the engine read it. A price and a fact go stale, so the card says how old it is. */
+function readWhen(page: OmpPage) {
+  const at = page.readAt ? Date.parse(page.readAt) : NaN;
+  if (!Number.isFinite(at)) return "";
+  const when = ago(at);
+  return when === "Now" ? "Just read" : `Read ${when} ago`;
+}
+
+function PageBody({ page }: { page: OmpPage }) {
+  const picture = useLocalImage(page.image);
+  const host = hostOf(page.url), site = page.site && page.site !== host ? `${page.site} · ` : "";
+  const cost = money(page), when = readWhen(page);
+  return <>
+    {picture && <span className="omp-page-shot"><img src={picture} alt="" decoding="async" /></span>}
+    <span className="omp-page-text">
+      <span className="omp-page-title">{page.title}</span>
+      <small className="omp-page-host"><SourceMark image={page.favicon} letter={sourceLetter(page.url)} />
+        <span>{site}{host}</span></small>
+      {page.description && <span className="omp-page-why">{page.description}</span>}
+      {(cost || when) && <span className="omp-page-facts">
+        {cost && <strong>{cost}</strong>}
+        {when && <small>{when}</small>}
+      </span>}
+    </span>
+  </>;
+}
+
+/** A page the agent read. The picture comes from the engine cache, never from the host. */
+export function PageCard({ row }: { row: OmpActivity }) {
+  const page = row.page, context = useContext(ShownContext);
+  if (!page) return null;
+  const url = ompSourceUrl(page.url);
+  // A blocked site needs the owner, so the card says so and offers the browser instead of a link.
+  if (page.blocked) return <li className="omp-activity-item omp-page-item" data-state={row.state} data-blocked>
+    <div className="omp-page omp-page-stopped">
+      <PageBody page={{ ...page, description: undefined }} />
+      <p className="omp-page-blocked">This site blocked automated reading.
+        {context?.browse && <button type="button" className="omp-page-open" onClick={() => context.browse?.(page.url)}>
+          <BrowserIcon size={13} aria-hidden="true" />Open in browser</button>}
+      </p>
+    </div>
+  </li>;
+  const body = <PageBody page={page} />;
+  return <li className="omp-activity-item omp-page-item" data-state={row.state}>
+    {url ? <SourceLink url={url} title={page.title}>{body}</SourceLink> : <div className="omp-page">{body}</div>}
+  </li>;
+}
+
+/** Several reads in one turn fold under one row. One read is just its card. */
+export function PageCards({ rows, open }: { rows: readonly OmpActivity[]; open?: boolean }) {
+  if (!rows.length) return null;
+  if (rows.length === 1) return <PageCard row={rows[0]} />;
+  const label = pageLabel(rows.length);
+  return <li className="omp-activity-item omp-pages-item">
+    <details className="omp-activity-group omp-pages" open={open || undefined}>
+      <summary><ChevronRight size={13} /><Globe2 size={13} /><span>{label}</span></summary>
+      <div className="omp-activity-group-body">
+        <ul className="omp-pages-grid" aria-label={label}>{rows.map(row => <PageCard row={row} key={row.id} />)}</ul>
+      </div>
+    </details>
+  </li>;
+}

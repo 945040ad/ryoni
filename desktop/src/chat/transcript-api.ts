@@ -41,6 +41,23 @@ export interface OmpPick {
   favicon?: ChatImageRef;
 }
 
+/** One page an agent read, shown in the chat as a card. */
+export interface OmpPage {
+  url: string;
+  title: string;
+  site?: string;
+  description?: string;
+  price?: number;
+  currency?: string;
+  /** Cached in the engine, so the page is never hotlinked from the chat. */
+  image?: ChatImageRef;
+  favicon?: ChatImageRef;
+  /** When the engine read this page, ISO 8601. */
+  readAt?: string;
+  /** The site refused automated reading, so the card offers to open it in the browser. */
+  blocked?: boolean;
+}
+
 export interface ProwlReference {
   path: string;
   start?: number;
@@ -69,6 +86,7 @@ export interface OmpActivity {
   mode?: "help" | "execute";
   sources?: OmpSource[];
   picks?: OmpPick[];
+  page?: OmpPage;
   prowl?: ProwlActivity;
   visual?: "browser" | "computer" | "machine";
   images?: ChatImageRef[];
@@ -113,9 +131,14 @@ function tokenRun(pathname: string) {
   return false;
 }
 
-/** A link that carries a credential. The address is kept out of the transcript and never fetched. */
-export function credentialInLink(url: URL) {
-  return secretPath.test(url.href) || tokenRun(url.pathname);
+/**
+ * A link that carries a credential, so the transcript hides it and the engine never fetches it. The whole
+ * address is read for a `password=` pair or a key shape; the random-run test looks at the path alone, so a
+ * long tracking parameter cannot hide behind it. An ordinary product slug is neither.
+ */
+export function credentialInLink(href: string | URL, path = typeof href === "string" ? href : href.pathname) {
+  const address = typeof href === "string" ? href : href.href;
+  return secretPath.test(address) || tokenRun(path);
 }
 
 function browserLink(value: unknown, preview: boolean) {
@@ -123,7 +146,7 @@ function browserLink(value: unknown, preview: boolean) {
   try {
     const url = new URL(value);
     const local = preview && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if ((!local && url.protocol !== "https:") || url.username || url.password || credentialInLink(url)) return undefined;
+    if ((!local && url.protocol !== "https:") || url.username || url.password || credentialInLink(url.pathname)) return undefined;
     url.search = "";
     url.hash = "";
     return url.href;

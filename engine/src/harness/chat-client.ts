@@ -306,7 +306,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const note = pendingNote;
     pendingNote = "";
     if (stopping) throw new OmpError(`${name} stopped this turn.`);
-    await live.send(note ? `${note}\n\n${said}` : said, images);
+    await live.send(note ? `${note}\n\n${said}` : said, images, said);
   }
 
   async function begin(said: string, images: ChatImageBlock[] = []) {

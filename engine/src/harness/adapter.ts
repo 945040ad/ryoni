@@ -67,7 +67,7 @@ export interface HarnessRun {
     cancel(id: string): Promise<void>;
   };
   stale?(): boolean;
-  send(text: string, images: ChatImageBlock[]): Promise<void>;
+  send(text: string, images: ChatImageBlock[], ownerText?: string): Promise<void>;
   /** Adds to the turn that is already running. Without it, Ryoni waits for the turn to end. */
   steer?(text: string): Promise<void>;
   /** Pending steering still owned by the harness, available to restore on Stop. */

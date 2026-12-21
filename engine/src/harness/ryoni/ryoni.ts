@@ -16,7 +16,11 @@ import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContex
 import { instructions, loadTool, skillTool } from "./prompt";
 import { createSubagents } from "./subagents";
 import { showPicksTool } from "./picks";
-import { requestPage, ListedPages, type ReadFacts, webSearchTool } from "./web";
+import { webBrowseTool, type BrowseHandle } from "./browse";
+import { obscuraBinary } from "./obscura";
+import { asksForPanel } from "./panel-intent";
+import { pageTools, webReadTool } from "./read";
+import { requestPage, PageRegistry, type ReadFacts, webSearchTool } from "./web";
 
 function interactiveTools(events: HarnessEvents): ToolDefinition[] {
   return [{
@@ -55,16 +59,21 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort);
   const sdk = await loadSdk();
   const full = options.builtins === "all";
+  // A form-filling browser needs the approval path, so only a chat with the full tools gets one.
+  const obscura = full ? obscuraBinary() : undefined;
   const small = model.contextWindow <= 32768;
   const builtInSkills = join(dirname(process.argv[1]), "..", "skills-native");
   const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full ? [...options.skills, builtInSkills] : [] });
   const catalog = small ? { ...skills, skills: skills.skills.map(skill => ({ ...skill, disableModelInvocation: true })) } : skills;
   const host = owner?.tools() ?? [];
+  const panelTool = "ryoni_browser";
+  const hasPanel = host.some(tool => tool.name === panelTool);
+  let panelRequested = false;
   // Keep enough room for a reply on 4K models. They can request the same tools by name.
   const tiny = model.contextWindow < 8192;
   const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"] : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks"];
   const deferred = !options.ephemeral && (tiny || small && full && !options.persona) && host.length > 4
-    ? host.map(tool => tool.name).filter(name => !pinned.includes(name)) : [];
+    ? host.map(tool => tool.name).filter(name => name !== panelTool && !pinned.includes(name)) : [];
   const desktop = host.some(t => t.name === "ryoni_ryoku");
   // Some chats never get desktop control whatever the owner chose: the Controller,
   // and work that arrives from a connector. So this must not send them to the switch.
@@ -74,7 +83,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     : !options.ephemeral && await installed("ryoku-shell")
       ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings." : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length, host.some(t => t.name === "ryoni_ryoport")),
+    !!deferred.length, host.some(t => t.name === "ryoni_ryoport"), !!obscura),
     desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
@@ -99,12 +108,23 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     },
   }));
   // Read-only and keyless, so any chat or bot that may use tools can search without asking first.
+  // A page the model picks is fetched only by the full tools: a search-only bot searches and nothing more.
+  const listings: ReadFacts = new Map();
+  const pages = new PageRegistry();
+  let browse: BrowseHandle | undefined;
   if (options.builtins !== "none") {
-    const listings: ReadFacts = new Map();
-    const pages = new ListedPages();
     customTools.push(webSearchTool(requestPage, listings, pages));
-    // Picks fetch the page behind a link, so they go with the full tools and not with search only.
-    if (full) customTools.push(showPicksTool(requestPage, listings, pages));
+    if (full) {
+      // Reading a page is asked about only when nobody in this chat named it: a search returned it, or the
+      // owner wrote it. web_read and web_browse ask for the page themselves, so the harness does not ask twice.
+      const ask = options.access !== "full"
+        ? (title: string, detail: string) => events.approve({ title, detail }).then(value => value !== "deny")
+        : async () => true;
+      customTools.push(showPicksTool(requestPage, listings, pages), webReadTool({ request: requestPage, seen: listings, pages, ask }));
+      // Without Obscura there is no headless browser, and ryoni_browser stays the only one.
+      browse = webBrowseTool({ pages, ask, binary: () => obscura });
+      if (browse) customTools.push(browse.tool);
+    }
   }
   const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
     prowl: customTools.find(tool => tool.name === "ryoni_prowl") }) : undefined;
@@ -116,7 +136,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (!options.persona) customTools.push(...interactiveTools(events));
   }
 
-  if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name])));
+  if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name, ...(panelRequested ? [panelTool] : [])])));
 
   const sessions = join(agentDir, "sessions");
   if (!options.ephemeral) await mkdir(sessions, { mode: 0o700, recursive: true });
@@ -125,19 +145,20 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const sessionManager = options.ephemeral ? sdk.SessionManager.inMemory(cwd)
     : path ? sdk.SessionManager.open(path, sessions) : sdk.SessionManager.create(cwd, sessions);
   const tools = [...(full ? ["read", "edit", "write", "ls"] : []), ...customTools.map(tool => tool.name)];
-  const initial = tools.filter(name => !deferred.includes(name));
+  const initial = tools.filter(name => name !== panelTool && !deferred.includes(name));
   const { session } = await sdk.createAgentSession({
     cwd, agentDir, modelRuntime, model, sessionManager, resourceLoader: resources,
     settingsManager: sdk.SettingsManager.inMemory(sessionSettings(model.contextWindow)),
     thinkingLevel, tools, customTools,
   });
 
-  if (deferred.length) session.setActiveToolsByName(initial);
+  if (deferred.length || hasPanel) session.setActiveToolsByName(initial);
   setupContext(session, model.contextWindow, desktop);
   const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {
     const { toolCall: { name }, args } = context;
+    if (name === panelTool && !panelRequested) return { block: true, reason: "Keep research in the chat. The owner can open the panel from a page card." };
     // Sibling tools may run in parallel before the question reaches the host.
     if (questions && name !== "ryoni_ask_owner" && context.assistantMessage.content.some(
       part => part.type === "toolCall" && part.name === "ryoni_ask_owner",
@@ -146,7 +167,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
-    if ((full || hostTool) && options.access !== "full" && !studioReadTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "web_search", "show_picks", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
+    if ((full || hostTool) && options.access !== "full" && !studioReadTools.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
@@ -175,9 +196,15 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const stale = () => revision !== providerRevision() || harnessOff("ryoni");
   return {
     stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
-    async send(message, images) {
+    async send(message, images, ownerText = message) {
       if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
       if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
+      pages.named(ownerText);
+      if (hasPanel) {
+        panelRequested = asksForPanel(ownerText);
+        const active = session.getActiveToolNames().filter(name => name !== panelTool);
+        session.setActiveToolsByName(panelRequested ? [...active, panelTool] : active);
+      }
       await session.prompt(message, { images }).catch(error => { throw new OmpError(maskSecrets(error instanceof Error ? error.message : "Ryoni could not reach the model.")); });
     },
     async steer(message) {
@@ -188,7 +215,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     interrupt: async () => { await Promise.all([session.abort(), subagents?.stop()]); },
     async close() {
       unsubscribe();
-      await Promise.all([session.isStreaming && session.abort(), subagents?.stop()]);
+      await Promise.all([session.isStreaming && session.abort(), subagents?.stop(), browse?.close()]);
       session.dispose();
       events.closed();
     },

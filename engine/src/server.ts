@@ -1,4 +1,5 @@
 import { poolRequest } from "./harness/ryoni/pool";
+import { obscuraVersion } from "./harness/ryoni/obscura";
 import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -98,7 +99,7 @@ const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "
   ? "\nRyoni includes RTK. Prefer `rtk git status` for an overview and `rtk test <command>` for noisy test suites when shell access is allowed. Use the original command for exact output, patches, pipelines or scripts. Never rerun a side effect for more output."
   : "";
 const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
-const visualContext = "When the ryoni_browser tool is available, use it for browser work the user asks to watch or take over. Use a browser tool of your own, if you have one, for headless work. If the user takes control, wait for another request before using the visual browser again.";
+const visualContext = "Keep research in the chat: search it, read the best results there, and use a headless web tool for a page that needs clicks or a form, so the answers land in the conversation instead of a panel. Use the ryoni_browser tool, which the user can watch, only for browser work they ask to watch or take over, for a page that needs them to sign in, or when they agree to open a site that blocked automated reading. If the user takes control, wait for another request before using the visual browser again.";
 const connectorContext = "Use ryoni_connected_apps to discover permitted connectors, Agent Vault services and Composio accounts for this conversation. Never ask for or inspect tokens. Vault actions require explicit owner approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
 const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines === true;
 const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
@@ -766,6 +767,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ computerTask: computerControl(request.action, { expected: request.expected }) ?? null });
     }
     case "computer-status": return result({ computerTask: computerStatus() ?? null });
+    case "agent-browser": return result({ agentBrowser: { obscura: await obscuraVersion() } });
     case "computer-settings": return result({ computerSettings: computerSettings() });
     case "computer-settings-set": saveComputerModel(request.model); return result({ computerSettings: computerSettings() });
     case "voice-reply":

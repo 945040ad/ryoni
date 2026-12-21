@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { OmpPage } from "../desktop/src/chat/transcript-api";
+import { applyTranscriptEvent } from "./src/chat/transcript";
+import { obscuraBinary, obscuraMarkdown, obscuraVersion } from "./src/harness/ryoni/obscura";
+import { KnownPages, blockedText, htmlToText, readTarget, webReadTool } from "./src/harness/ryoni/read";
+
+/** A stand-in Obscura on a temporary PATH. It records every argument it was given, one per line. */
+const fakeObscura = (log: string, pid: string) => `#!/bin/sh
+printf '%s\\n' "$@" >> ${JSON.stringify(log)}
+echo "---" >> ${JSON.stringify(log)}
+case "$2" in
+  *blocked*) printf '# Quick security check\\n\\nVerify you are human\\n' ;;
+  *big*) node -e 'process.stdout.write("# Big\\n\\n" + "word ".repeat(9000))' ;;
+  *slow*) echo $$ > ${JSON.stringify(pid)}; exec sleep 20 ;;
+  *plain*) printf '# Keychron V3\\n\\nA hot swappable board.\\n\\n- QMK\\n- VIA\\n' ;;
+  *) printf '# Other\\n\\nNothing here.\\n' ;;
+esac
+`;
+
+/** Runs the tool the way the harness does, and reads back what it returned. */
+type ToolRun = { content: { type: string; text?: string }[]; details?: Record<string, unknown> };
+const run = (tool: ReturnType<typeof webReadTool>, input: unknown, signal = new AbortController().signal) =>
+  tool.execute("call-1", input as never, signal, undefined, undefined as never) as Promise<ToolRun>;
+const body = (value: ToolRun) => value.content.flatMap(part => part.text ?? []).join("\n");
+const page = (value: ToolRun) => JSON.parse(JSON.stringify(value.details ?? {})).page as Record<string, unknown>;
+const imageId = (value: unknown) => String((value as { id?: unknown })?.id ?? "");
+
+async function fake(directory: string, script: (log: string, pid: string) => string = fakeObscura) {
+  const log = join(directory, "args.log"), pid = join(directory, "child.pid");
+  const path = join(directory, "obscura");
+  await writeFile(path, script(log, pid), { mode: 0o755 });
+  await chmod(path, 0o755);
+  const calls = () => readFile(log, "utf8").then(text => text.split("\n---\n").filter(Boolean).map(block => block.split("\n")));
+  return { path, log, pid, calls };
+}
+
+/** Puts the fake where the engine looks for it, so discovery is part of the test. */
+function onPath(t: TestContext, directory: string) {
+  const { PATH, RYONI_OBSCURA } = process.env;
+  process.env.PATH = directory;
+  delete process.env.RYONI_OBSCURA;
+  t.after(() => {
+    process.env.PATH = PATH;
+    if (RYONI_OBSCURA === undefined) delete process.env.RYONI_OBSCURA;
+    else process.env.RYONI_OBSCURA = RYONI_OBSCURA;
+  });
+}
+
+/** Nothing here reaches the network: the fallback request answers from a fixture. */
+const htmlPage = `<html><head><title>Keychron V3 · Keychron</title>
+<meta property="og:description" content="A hot-swappable custom mechanical keyboard.">
+<meta property="og:site_name" content="Keychron">
+<meta property="og:image" content="https://93.184.216.34/board.png">
+<link rel="icon" type="image/png" href="/icon-32.png">
+<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":"89.99","priceCurrency":"USD"}}</script>
+<script>var hidden = "not page text";</script><style>.a { color: red }</style>
+</head><body><h1>Keychron V3</h1><p>A hot swappable board &amp; a knob.</p><ul><li>QMK</li><li>VIA</li></ul></body></html>`;
+const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(64, 1)]);
+const request = async (url: URL) => url.pathname.endsWith(".png")
+  ? new Response(png, { headers: { "content-type": "image/png" } })
+  : new Response(htmlPage, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+
+test("obscura's markdown reaches the model with the page facts for the card", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  const fake_ = await fake(directory);
+  onPath(t, directory);
+  const known = new KnownPages();
+  known.noteText("Read https://93.184.216.34/plain please");
+  const asked: string[] = [];
+  const result = await run(webReadTool({ request, known, ask: async (_title, detail) => { asked.push(detail); return true; } }),
+    { url: "https://93.184.216.34/plain#section" });
+  assert.deepEqual(asked, [], "a page the owner named needs no approval");
+  assert.deepEqual(await fake_.calls(), [["fetch", "https://93.184.216.34/plain", "--dump", "markdown", "--timeout", "15", "--quiet"]],
+    "the hash is stripped and every argument stays its own argument");
+  assert.match(body(result), /^Read “Keychron V3 · Keychron”/u);
+  assert.match(body(result), /A hot swappable board\./u);
+  const read = page(result);
+  assert.equal(read.engine, "obscura");
+  assert.equal(read.url, "https://93.184.216.34/plain");
+  assert.equal(read.site, "Keychron");
+  assert.equal(read.price, 89.99);
+  assert.equal(read.currency, "USD");
+  assert.equal(read.description, "A hot-swappable custom mechanical keyboard.");
+  assert.match(imageId(read.image), /^[a-f0-9]{64}$/u);
+  assert.match(imageId(read.favicon), /^[a-f0-9]{64}$/u);
+  assert.ok(Number(read.chars) > 20, "the model is told how much it got");
+  assert.ok(Date.parse(String(read.readAt)) > 0);
+});
+
+test("a long page is cut to what the model needs", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  await fake(directory);
+  const result = await run(webReadTool({ request, binary: () => join(directory, "obscura") }), { url: "https://93.184.216.35/big" });
+  const text = body(result);
+  assert.ok(text.length < 14_000, `the answer stays small, got ${text.length}`);
+  assert.match(text, /Cut short/u, "the model is told the page was cut");
+  assert.ok(Number(page(result).chars) > 44_000, "the card reports what the page held");
+});
+
+test("a URL with shell metacharacters stays one argument", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  const fake_ = await fake(directory);
+  const hostile = "https://93.184.216.36/plain;rm -rf /tmp/obscura-victim";
+  await run(webReadTool({ request, binary: () => join(directory, "obscura") }), { url: hostile });
+  const [call] = await fake_.calls();
+  assert.equal(call.length, 7, "the URL did not become two arguments");
+  assert.equal(call[1], new URL(hostile).href, "no shell sees this URL, so nothing after the semicolon runs");
+  assert.ok(!call.some(part => part === "-rf" || part === "rm"), "no piece of it became a command");
+});
+
+test("a stalled read is killed instead of holding the turn", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  const fake_ = await fake(directory);
+  const started = Date.now();
+  await assert.rejects(obscuraMarkdown("https://93.184.216.37/slow", { signal: new AbortController().signal,
+    binary: join(directory, "obscura"), ms: 400 }), /timed out|aborted|interrupted/iu);
+  assert.ok(Date.now() - started < 5000, "the twenty second cap is not waited out");
+  const pid = Number(await readFile(fake_.pid, "utf8"));
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.throws(() => process.kill(pid, 0), "the child is gone");
+  const stop = new AbortController();
+  const pending = obscuraMarkdown("https://93.184.216.38/slow", { signal: stop.signal, binary: join(directory, "obscura"), ms: 20_000 });
+  stop.abort();
+  await assert.rejects(pending, /aborted|interrupted/iu);
+});
+
+test("a bot check is reported plainly, without its challenge text", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  await fake(directory);
+  const result = await run(webReadTool({ request, binary: () => join(directory, "obscura") }), { url: "https://93.184.216.39/blocked" });
+  assert.equal(body(result), "This site blocked automated reading: https://93.184.216.39/blocked\n"
+    + "Tell the owner and offer to open it in the browser instead. Do not quote the challenge.");
+  const read = page(result);
+  assert.equal(read.blocked, true);
+  assert.equal(read.title, "93.184.216.39");
+  assert.equal(read.description, undefined);
+  assert.ok(!JSON.stringify(read).match(/human|security check/iu), "the card holds no challenge text");
+  assert.equal(blockedText("# Just a moment...\n\nChecking your browser"), true);
+  assert.equal(blockedText("# Forbidden"), true, "a tiny response instead of a page is blocked");
+  assert.equal(blockedText("# Keyboards\n\n" + "A long review of ten boards. ".repeat(80) + " Access denied once."), false,
+    "a long article that mentions a block is not one");
+});
+
+test("without obscura the page is read over HTTP and turned into text", async () => {
+  const result = await run(webReadTool({ request, binary: () => undefined }), { url: "https://93.184.216.40/board" });
+  const read = page(result);
+  assert.equal(read.engine, "http");
+  assert.equal(read.title, "Keychron V3 · Keychron");
+  assert.equal(read.site, "Keychron");
+  assert.match(body(result), /^# Keychron V3$/mu);
+  assert.match(body(result), /^- QMK$/mu);
+  assert.ok(!body(result).includes("hidden") && !body(result).includes("color: red"), "script and style are dropped");
+  assert.match(body(result), /A hot swappable board & a knob\./u);
+  assert.equal(htmlToText("<p>One</p><p>Two</p>"), "One\nTwo");
+});
+
+test("a page this chat has not seen asks the owner first", async () => {
+  const known = new KnownPages();
+  known.noteResults({ response: { sources: [{ url: "https://93.184.216.41/from-search" }] } });
+  const asked: string[] = [];
+  const tool = webReadTool({ request, known, binary: () => undefined,
+    ask: async (title, detail) => { asked.push(`${title} ${detail}`); return false; } });
+  await assert.rejects(run(tool, { url: "https://93.184.216.42/unknown" }), /declined/iu);
+  assert.deepEqual(asked, ["Read a web page https://93.184.216.42/unknown"]);
+  await run(tool, { url: "https://93.184.216.41/from-search#section" });
+  assert.equal(asked.length, 1, "a search result is read without asking");
+  await assert.rejects(run(tool, { url: "https://93.184.216.41/from-search?variant=2" }), /declined/iu);
+  assert.equal(asked.at(-1), "Read a web page https://93.184.216.41/from-search?variant=2", "new query data needs approval");
+  known.noteText("look at http://127.0.0.1:8080/admin and https://example.org/keys");
+  assert.equal(known.known("https://example.org/keys"), true);
+  assert.equal(known.known("http://127.0.0.1:8080/admin"), false, "a loopback address is never a known page");
+});
+
+test("a URL that holds a credential, or is not public, is refused", async () => {
+  const tool = webReadTool({ request, binary: () => undefined });
+  for (const url of ["https://93.184.216.43/?token=sk-abcdefghijklmnop", "https://user:pass@93.184.216.43/",
+    "http://127.0.0.1:8080/", "http://printer.local/status", "file:///etc/passwd", "not a url"]) {
+    await assert.rejects(run(tool, { url }), /address|credential|secret|public/iu, url);
+  }
+  assert.equal(readTarget("https://93.184.216.43/a#top")?.href, "https://93.184.216.43/a");
+  assert.equal(readTarget("javascript:alert(1)"), undefined, "only http and https are read");
+});
+
+test("three reads at once is the cap for one chat", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  const log = join(directory, "depth.log");
+  await fake(directory, () => `#!/bin/sh
+echo start >> ${JSON.stringify(log)}
+sleep 0.25
+echo end >> ${JSON.stringify(log)}
+printf '# Page\\n\\nText.\\n'
+`);
+  const tool = webReadTool({ request, binary: () => join(directory, "obscura") });
+  await Promise.all([41, 42, 43, 44, 45].map(index => run(tool, { url: `https://93.184.216.${index}/plain` })));
+  let depth = 0, deepest = 0;
+  for (const line of (await readFile(log, "utf8")).split("\n")) {
+    if (line === "start") { depth++; deepest = Math.max(deepest, depth); }
+    if (line === "end") depth--;
+  }
+  assert.equal(deepest, 3, "the fourth read waits");
+});
+
+test("the binary comes from RYONI_OBSCURA, then PATH, then the packaged location", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  const { path } = await fake(directory);
+  const named = join(directory, "named-obscura"), script = await readFile(path, "utf8");
+  await writeFile(named, script, { mode: 0o755 });
+  onPath(t, directory);
+  assert.equal(obscuraBinary(), path, "a fake on PATH is found");
+  process.env.RYONI_OBSCURA = named;
+  assert.equal(obscuraBinary(), named, "RYONI_OBSCURA wins");
+  process.env.PATH = "/nonexistent";
+  delete process.env.RYONI_OBSCURA;
+  assert.ok([undefined, "/usr/bin/obscura"].includes(obscuraBinary()), "nothing else is trusted");
+});
+
+test("the version the Settings row shows comes from the binary", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "obscura-"));
+  t.after(() => void rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "obscura");
+  await writeFile(path, '#!/bin/sh\n[ "$1" = "--version" ] && echo "obscura 9.9.9"\n', { mode: 0o755 });
+  onPath(t, directory);
+  assert.equal(await obscuraVersion(), "9.9.9");
+});
+
+test("the transcript keeps what a page card needs", () => {
+  const detail: Parameters<typeof applyTranscriptEvent>[0] = {};
+  applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_read|fc_read", toolName: "web_read",
+    result: { content: [], details: { page: {
+      url: "https://93.184.216.34/board#top", title: "Keychron V3", site: "Keychron", engine: "obscura",
+      description: "A hot swappable board.", price: "89.990", currency: "usd", readAt: "2026-02-14T09:00:00.000Z",
+      chars: 59_000, blocked: false,
+      image: { id: "a".repeat(64), mimeType: "image/png", name: "Page image" },
+      favicon: { id: "not-a-ref", mimeType: "image/svg+xml", name: "bad" } } } } });
+  const read = detail.streamActivity![0].page as OmpPage;
+  assert.deepEqual(read, { url: "https://93.184.216.34/board", title: "Keychron V3", site: "Keychron",
+    description: "A hot swappable board.", price: 89.99, currency: "USD", readAt: "2026-02-14T09:00:00.000Z",
+    image: { id: "a".repeat(64), mimeType: "image/png", name: "Page image" } });
+  assert.equal(detail.streamActivity![0].summary, "Keychron V3");
+  applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_blocked", toolName: "web_read",
+    result: { content: [], details: { page: { url: "https://93.184.216.39/blocked", title: "93.184.216.39",
+      blocked: true, readAt: "not a date" } } } });
+  const blocked = detail.streamActivity![1].page as OmpPage;
+  assert.deepEqual(blocked, { url: "https://93.184.216.39/blocked", title: "93.184.216.39", blocked: true },
+    "a blocked read keeps the address and nothing else");
+});

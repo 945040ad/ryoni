@@ -10,6 +10,7 @@ const tools: Record<string, Phrase> = {
   ryoni_create_conversation: ["Creating a chat", "Created a chat"], ryoni_manage_conversation: ["Changing another chat", "Changed another chat"],
   ryoni_connected_apps: ["Checking connected apps", "Checked connected apps"], ryoni_remember: ["Saving a note", "Saved a note"],
   web_search: ["Searching the web", "Searched the web"], show_picks: ["Showing the picks", "Showed the picks"], web_fetch: ["Reading a web page", "Read a web page"],
+  web_read: ["Reading a page", "Read a page"], web_browse: ["Browsing a page", "Browsed a page"],
   ryoni_browser: ["Using the browser", "Used the browser"], browser: ["Using the browser", "Used the browser"],
   review_downloads_storage: ["Reviewing Downloads", "Reviewed Downloads"],
   bash: ["Running a command", "Ran a command"], read: ["Reading a file", "Read a file"],

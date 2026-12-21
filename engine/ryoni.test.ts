@@ -282,6 +282,20 @@ test("Ryoni shows plans and questions and delivers host tool results to the mode
   } finally { await client.close(); }
 });
 
+test("research does not offer the panel browser until the owner asks for it", { timeout: 20_000 }, async t => {
+  const { model, requests } = await localModel(t, ["answer", "answer", "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Be brief.",
+    chat: { id: "browser-choice", cwd: root, path: join(root, "browser-choice.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.request("set_host_tools", { tools: [{ name: "ryoni_browser", label: "Visual browser", description: "Show the browser.",
+      parameters: { type: "object", properties: {} } }] });
+    await client.prompt("Open https://example.org/board and tell me the price.");
+    await client.prompt("Open it in the browser so I can watch.");
+    await client.prompt("Now read the Wikipedia page.");
+    assert.deepEqual(requests.map(request => request.tools?.some(tool => tool.function.name === "ryoni_browser")), [false, true, false]);
+  } finally { await client.close(); }
+});
+
 test("a native bot's report opens in the live and saved conversation", { timeout: 20_000 }, async t => {
   const { installHostTools } = await import("./src/chat/host-tools");
   const { applyTranscriptEvent, nativeTranscript } = await import("./src/chat/transcript");
