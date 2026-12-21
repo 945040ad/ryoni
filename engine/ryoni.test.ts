@@ -1580,6 +1580,7 @@ test("a chat without a project works in its own folder", { timeout: 40_000 }, as
   assert.ok(workdir?.startsWith(chats + sep) && dirname(workdir) === chats, workdir);
   assert.match(basename(workdir!), new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${entry.id.slice(0, 8)}$`), workdir);
   assert.equal(entry.local, true, "the chat still counts as a local one");
+  assert.equal(entry.workdir, workdir, "the entry the caller gets back carries the folder");
   assert.equal(publicEntry(entry).workdir, workdir, "the desktop is told where it works");
 
   const client = await openHarnessChat(entry, "full", "Be brief.");

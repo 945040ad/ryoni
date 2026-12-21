@@ -55,5 +55,5 @@ export async function newHarnessEntry(cwd: string, title: string | undefined, ha
   // The chat stays "no project": only where it puts new work changes.
   const workdir = harness === "ryoni" && cwd === homedir() ? chatWorkdir(id) : undefined;
   await createRyoniChat(id, { harness, model: chosen, effort, workdir });
-  return { id, cwd, title: title || untitled, path: join(root, bucket, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`), local: cwd === homedir(), updated: Date.now(), harness, model: chosen };
+  return { id, cwd, title: title || untitled, path: join(root, bucket, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`), local: cwd === homedir(), updated: Date.now(), harness, model: chosen, workdir };
 }
