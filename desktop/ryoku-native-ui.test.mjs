@@ -75,6 +75,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             section: document.querySelector('h1')?.textContent,
             connected: status.textContent.includes('Connected to Ryoni.'),
             follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
+            control: document.querySelector('#ryoku-agent-desktop')?.getAttribute('aria-checked') === 'true',
+            ryoport: document.querySelector('#ryoport-integration')?.getAttribute('aria-checked') === 'true',
             hub: window.openedHub,
             look: document.documentElement.dataset.ryokuLook ?? null,
             corner: getComputedStyle(button).borderTopLeftRadius,
@@ -92,7 +94,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   // Material's button is a pill (capped at 20) and its corner moves on the style's press time
-  assert.deepEqual(results.dark, { section: "Ryoku", connected: true, follows: true, hub: "ryoku-style-settings",
+  assert.deepEqual(results.dark, { section: "Ryoku", connected: true, follows: true, control: true, ryoport: true, hub: "ryoku-style-settings",
     look: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
   assert.equal(results.light.look, "material");
   assert.equal(results["dark,off"].look, null);
