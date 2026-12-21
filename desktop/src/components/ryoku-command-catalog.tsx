@@ -72,6 +72,9 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
   }
 
   const pending = local ? loading : reading;
+  // The owner came to this page for the switches. The list of commands is a reference, so it waits
+  // behind its heading with a count, instead of opening on forty rows nobody asked for.
+  const count = local ? manifest?.operations.length : reference?.commands.length;
   // A dead end names the reason and the way out, so the owner knows what to do next.
   const empty = commands.length ? "No matching commands."
     : !local ? "Ryoku's command reference did not come back. Refresh to try again."
@@ -79,10 +82,12 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
     : !manifest.live ? "Open a Ryoku desktop session to use agent commands."
     : "Ryoku answered with an empty list. Its manifest may be from another version.";
 
-  return <section className="ryoku-command-catalog" data-slot="settings-group" aria-labelledby="ryoku-catalog-heading">
-    <div className="field settings-row ryoku-catalog-head">
-      <h2 id="ryoku-catalog-heading">Commands<small>What an agent can run on this desktop.</small></h2>
-      <span className="ryoku-catalog-tools">
+  return <details className="ryoku-command-catalog" data-slot="settings-group">
+    <summary className="field settings-row ryoku-catalog-head" aria-labelledby="ryoku-catalog-heading">
+      <h2 id="ryoku-catalog-heading">Commands Ryoni can run<small>What an agent can run on this desktop.</small></h2>
+      <span className="ryoku-catalog-count">{count === undefined ? "Checking…" : `${count} commands`}</span>
+    </summary>
+    <div className="ryoku-catalog-tools">
         <span className="ryoku-catalog-tabs" role="group" aria-label="Command library">
           <Button type="button" size="compact" variant={local ? "secondary" : "ghost-muted"} aria-pressed={local}
             onClick={() => chooseTab("agent")}>Agent commands</Button>
@@ -91,7 +96,6 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
         </span>
         <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Refresh commands" title="Refresh commands"
           disabled={pending} onClick={() => void (local ? refresh() : loadKit())}><ArrowClockwiseIcon /></Button>
-      </span>
     </div>
     {!!commands.length && <div className="ryoku-catalog-filters">
       <label className="credential-search"><MagnifyingGlassIcon size={15} />
@@ -154,5 +158,5 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
       <span>{matching.length === commands.length ? `${commands.length} commands` : `${matching.length} of ${commands.length} commands`}</span>
       {!local && <span>Super+K · Commands</span>}
     </footer>}
-  </section>;
+  </details>;
 }

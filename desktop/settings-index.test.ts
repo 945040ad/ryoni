@@ -26,6 +26,10 @@ test("search finds the words a newcomer uses", () => {
 });
 
 
+test("a row with no app behind it is not offered", () => {
+  assert.deepEqual(row("ryoport"), { id: "ryoku", row: "ryoport", label: "Ryoport integration" });
+  assert.equal(row("ryoport", { ryoport: undefined }), undefined, "no Ryoport on the machine, nothing to search for");
+});
 
 test("the Ryoku page says what Ember is off or on for", () => {
   assert.deepEqual(emberLine("off"), { about: "Off. Turn it on and Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Turn it on in Models" });

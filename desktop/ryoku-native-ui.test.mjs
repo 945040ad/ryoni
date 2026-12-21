@@ -108,7 +108,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             connected: status.textContent.includes('On. Ryoni answers with your Ryoku Account'),
             follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
             control: document.querySelector('#ryoku-agent-desktop')?.getAttribute('aria-checked') === 'true',
-            ryoport: document.querySelector('#ryoport-integration')?.getAttribute('aria-checked') === 'true',
+            ryoport: document.querySelector('#ryoport-integration')?.getAttribute('aria-checked') ?? null,
             controlDisabled: document.querySelector('#ryoku-agent-desktop')?.disabled,
             ryoportDisabled: document.querySelector('#ryoport-integration')?.disabled,
             controlReason: document.querySelector('[data-setting="ryoku-desktop-control"] small')?.textContent,
@@ -198,19 +198,18 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.deepEqual({ section, connected, follows, hub, chatButtons, design, corner, moves }, { section: "Ryoku", connected: true, follows: true,
     hub: ["displays", "style", "keyboard"], chatButtons: ["Open Keyboard"], design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
   assert.equal(results.dark.control, false, "unavailable desktop control looks off");
-  assert.equal(results.dark.ryoport, false, "unavailable Ryoport looks off");
+  // Ryoport is not on this machine, so the Ryoku page has no dead switch for it and no word about it.
+  assert.equal(results.dark.ryoport, null, "no Ryoport, no row");
+  assert.equal(results.dark.ryoportReason, undefined);
   assert.equal(results.dark.controlDisabled, true);
-  assert.equal(results.dark.ryoportDisabled, true);
-  assert.match(results.dark.controlReason, /unavailable/);
-  assert.match(results.dark.ryoportReason, /unavailable/);
   assert.equal(results.dark.saved.ryokuDefaults, 1);
   assert.deepEqual(results.dark.saved.preferences.ryoku, { native: false, machines: true, agentDesktop: true });
   assert.equal(results.light.look, "material");
   assert.equal(results.lithic.look, "lithic", "the reader's own default is the Lithic look");
   assert.equal(results.light.control, true);
-  assert.equal(results.light.ryoport, true);
+  assert.equal(results.light.ryoport, "true");
+  assert.match(results.light.ryoportReason, /Ryoport 1\.0/);
   assert.equal(results.light.controlDisabled, false);
-  assert.equal(results.light.ryoportDisabled, false);
   assert.equal(results["dark,off"].look, null);
   assert.equal(results["dark,off"].follows, false);
   for (const name of ["accept", "decline"]) {

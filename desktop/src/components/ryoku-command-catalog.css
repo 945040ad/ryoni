@@ -5,10 +5,15 @@
   border-radius: var(--native-panel-radius, var(--radius-lg));
   background: var(--surface);
 }
-/* The card opens like every other one: a title row, its control at the right. */
+/* The card opens like every other one: a title row, its control at the right.
+   The list itself is a reference, so it waits behind that row until someone asks for it. */
+.ryoku-command-catalog > summary { cursor: pointer; list-style: none; }
+.ryoku-command-catalog > summary::-webkit-details-marker { display: none; }
+.ryoku-command-catalog > summary:hover { background: var(--hover); }
 .ryoku-catalog-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .ryoku-catalog-head h2 small { display: block; font-weight: 400; }
-.ryoku-catalog-tools { display: flex; align-items: center; gap: 8px; }
+.ryoku-catalog-count { color: var(--muted); font-size: 12px; }
+.ryoku-catalog-tools { display: flex; align-items: center; justify-content: end; gap: 8px; padding: 0 12px 10px; }
 .ryoku-catalog-tabs { display: flex; gap: 2px; min-width: 0; }
 .ryoku-catalog-filters {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(92px, 165px); gap: 8px; padding: 0 15px 10px;

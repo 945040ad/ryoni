@@ -94,12 +94,15 @@ const relabel = (page: SettingsDestination, key: string, label: string, words: s
   ...page,
   rows: (page.rows ?? []).map(([row, title, keywords]) => row === key ? [row, label, `${keywords} ${words}`] as const : [row, title, keywords] as const),
 });
+const without = (page: SettingsDestination, key: string): SettingsDestination => ({ ...page, rows: (page.rows ?? []).filter(([row]) => row !== key) });
 
 /** The pages this machine has: no Ryoku page without a shell, and the Desktop group wears the shell's name. */
 export function settingsPages(machine: SettingsMachine): SettingsDestination[] {
   const page = (section: SettingsDestination): SettingsDestination => {
-    const next = section.id === "general" && hidesColorMode(machine)
-      ? relabel(section, "color-mode", "Color mode: follows your desktop", "follows desktop ryoku") : section;
+    let next = section;
+    if (section.id === "general" && hidesColorMode(machine)) next = relabel(next, "color-mode", "Color mode: follows your desktop", "follows desktop ryoku");
+    // A switch with no app behind it is not something to set here, and not something to search for.
+    if (section.id === "ryoku" && !machine.ryoport) next = without(next, "ryoport");
     return machine.shell && next.group === "Desktop" ? { ...next, group: "Ryoku" } : next;
   };
   return (machine.shell ? settingsSections : settingsSections.filter(section => section.id !== "ryoku")).map(page);

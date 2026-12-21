@@ -185,11 +185,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>
         <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })}
           models={() => setSection("models")} check={() => openSettings("system-check")} />
-        <SettingsGroup>
-          <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
-            ? `Ryoport ${host.status.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`
-            : "Ryoport is unavailable on this machine."}</small></label>
-            <Switch id="ryoport-integration" checked={ryoku?.machines === true && !!host.status.ryoport} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
+        {/* Nothing can be done here without Ryoport on the machine, so the whole card waits for it. */}
+        {host.status.ryoport && <SettingsGroup>
+          <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{`Ryoport ${host.status.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`}</small></label>
+            <Switch id="ryoport-integration" checked={ryoku?.machines === true} onCheckedChange={machines => setRyoku({ machines })} /></div>
           {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku?.isoSource}>{ryoku?.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
             <div className="row-actions">
               {ryoku?.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}
@@ -202,7 +201,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(false), () => setLaunchError(true));
             }}>Open Ryoport</Button></div>}
           {launchError && <p className="field settings-row" role="alert">The desktop action could not open.</p>}
-        </SettingsGroup>
+        </SettingsGroup>}
       </TabsContent>}
       <TabsContent value="secrets" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
         projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>
