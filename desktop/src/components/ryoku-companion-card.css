@@ -1,0 +1,10 @@
+/* One slim line above the chat, in the notice style: ink for the ask, muted for the rest. */
+.companion-offer {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; flex: none;
+  width: min(calc(100% - 24px), 720px); margin: 1px auto 3px; padding: 3px 14px;
+  color: var(--muted); font-size: 12px; line-height: 1.45;
+}
+.companion-offer-line { color: var(--ink); margin: 0; }
+.companion-offer-actions { display: inline-flex; align-items: center; gap: 6px; }
+.companion-offer-more summary { cursor: pointer; }
+.companion-offer-more[open] > p { margin: 2px 0 0; max-width: 62ch; }

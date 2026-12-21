@@ -4,7 +4,7 @@ import type { Workspace } from "../model";
 import { patchRyokuPreferences, ryokuChangeConsent, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Button } from "../ui/button";
-import { SettingsGroup } from "../ui/settings-group";
+import "./ryoku-companion-card.css";
 
 export function RyokuCompanionCard({ workspace, change, call }: {
   workspace: Workspace;
@@ -34,12 +34,13 @@ export function RyokuCompanionCard({ workspace, change, call }: {
   const offered = [agentDesktop && "desktop control", machines && "Ryoport"].filter(Boolean).join(" and ");
   const consent = [agentDesktop && ryokuDesktopConsent, machines && ryoportConsent, ryokuChangeConsent].filter(Boolean).join(" ");
 
-  return <SettingsGroup role="region" aria-label="Connect chats to Ryoku" divided={false} className="mx-auto my-3 w-[min(calc(100%-24px),720px)] shrink-0 px-4 py-3">
-    <h2 className="text-sm font-semibold">Connect chats to Ryoku</h2>
-    <p className="mt-1 text-sm text-muted-foreground">Turn on {offered}. {consent}</p>
-    <div className="mt-3 flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" onClick={() => answer(true)}>Turn on</Button>
-      <Button type="button" size="sm" variant="ghost-muted" onClick={() => answer(false)}>Not now</Button>
-    </div>
-  </SettingsGroup>;
+  // One line, so the transcript keeps its height. Everything a chat may look at waits in the disclosure.
+  return <section className="companion-offer" role="region" aria-label="Connect chats to Ryoku">
+    <p className="companion-offer-line">Turn on {offered}.</p>
+    <span className="companion-offer-actions">
+      <Button type="button" size="xs" variant="outline" onClick={() => answer(true)}>Turn on</Button>
+      <Button type="button" size="xs" variant="ghost-muted" onClick={() => answer(false)}>Not now</Button>
+    </span>
+    <details className="companion-offer-more"><summary>What does it see?</summary><p>{consent}</p></details>
+  </section>;
 }

@@ -55,6 +55,10 @@ const fixture = String.raw`
     messages[1].model = { provider: "ryoni", id: "pool:groq/openai/gpt-oss-120b" };
     window.revealed = [];
   }
+  if (view === "folder-project") {
+    // The same chat with a project: the strip keeps the whole path it was given.
+    Object.assign(chat, { cwd: "/home/tester/Work/garden", local: false, workdir: undefined, title: "Garden work" });
+  }
   if (view === "needs-provider") {
     Object.assign(bot, { provider: "auto", model: "", harness: undefined });
     Object.assign(thread, { messages: [], draft: "Help me plan my first week." });
@@ -287,7 +291,7 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
-    if (view === "folder" && request.op === "omp-workspace-status") {
+    if ((view === "folder" || view === "folder-project") && request.op === "omp-workspace-status") {
       window.statusCwds = [...(window.statusCwds ?? []), request.cwd];
       return { ...result, ompWorkspaceStatus: { cwd: request.cwd, hostname: "tester", ports: [] } };
     }
@@ -950,6 +954,11 @@ async function check(capture) {
     assert.ok(chip, "the Local chip is there while the workspace strip is showing");
     assert.match(chip, /^Local/, "and it reads as the chat's own folder");
     assert.equal(chip, `Local, chat folder ${folder}`);
+    const strip = await read(() => {
+      const el = document.querySelector(".omp-workspace-folder");
+      return { text: el.textContent.trim(), title: el.getAttribute("title") };
+    });
+    assert.deepEqual(strip, { text: "~/Ryoni/Keyboard navigation", title: folder }, "the strip folds home and keeps the full path as its title");
     await until(() => (window.statusCwds ?? []).length > 0);
     assert.deepEqual(await read(() => [...new Set(window.statusCwds)]), [folder], "the strip asks about the chat folder, never home");
     await read(() => document.querySelector(".chat-folder-trigger").focus());
@@ -995,6 +1004,14 @@ async function check(capture) {
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],
       "Save as project offers the chat folder");
     await picture("chat-folder-chip");
+    // A project chat is not the chat's own folder, so its path stays as it is.
+    await load("folder-project,lithic-dark");
+    await find(".omp-workspace-strip");
+    assert.deepEqual(await read(() => {
+      const el = document.querySelector(".omp-workspace-folder");
+      return { text: el.textContent.trim(), title: el.getAttribute("title") };
+    }), { text: "/home/tester/Work/garden", title: "/home/tester/Work/garden" }, "a project path is not folded");
+    await picture("folder-project-path");
   }
 
   async function projectChat() {

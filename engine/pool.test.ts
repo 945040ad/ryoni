@@ -9,7 +9,7 @@ import { modelLabel, poolCatalog, routeLabel, routeParts } from "../desktop/src/
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
-import { leftFromHeaders, opened, poolAvoid, poolChain, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
+import { leftFromHeaders, opened, poolAvoid, poolChain, poolForceClear, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
 
 type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
 async function fake(handler: Handler) {
@@ -384,6 +384,16 @@ await test("a requested tool choice is sent once and is dropped on a strict retr
   const retried = await send(toolTurn, "force-retry");
   assert.deepEqual({ choices, retryChoices: rejectsChoice.hits.map(body => body.tool_choice), statuses: retried.attempts.map(item => item.status) },
     { choices: [undefined, "required", undefined], retryChoices: ["required", undefined], statuses: [400, 200] });
+});
+
+// The build nudge marks the turn before it sends. When the send fails, nothing consumes the mark.
+await test("a forced tool turn is dropped when the nudge never reached the pool", async () => {
+  const groqRoute = `groq/${groq.models[0].id}`;
+  const before = good.hits.length;
+  poolAvoid("force-clear", groqRoute, true);
+  poolForceClear("force-clear");
+  await serve("free", toolTurn, new AbortController().signal, ["cerebras"], "force-clear");
+  assert.deepEqual(good.hits.slice(before).map(body => body.tool_choice), [undefined], "the next tool turn asks nothing special");
 });
 await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
 

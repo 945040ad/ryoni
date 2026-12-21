@@ -28,26 +28,30 @@ export function DiffNumbers({ added, removed }: { added: number; removed: number
   </span>;
 }
 
-export function OmpWorkspaceStatusStrip({ status, onReveal, onOpenPort, lineage, onLineage }: {
+export function OmpWorkspaceStatusStrip({ status, onReveal, onOpenPort, lineage, onLineage, home }: {
   status?: OmpWorkspaceStatus;
   onReveal?: (cwd: string) => void;
   onOpenPort?: (port: number) => void;
   lineage?: string;
   onLineage?: () => void;
+  /** Set for a chat of no project: its own folder sits under home and reads shorter there. */
+  home?: string;
 }) {
   if (!status) return null;
   const { cwd, hostname, git, ports } = status;
   const changes = git?.changes;
   const branch = git?.branch ?? "Git";
+  // A chat folder is the same long prefix on every line, so fold home and keep the whole path as the title.
+  const folder = home && cwd.startsWith(home + "/") ? "~/" + cwd.slice(home.length + 1) : cwd;
 
   return <div className="omp-workspace-strip" role="group" aria-label="Workspace status">
     <span className="omp-workspace-item omp-workspace-host">
       <Monitor aria-hidden="true" size={13} /><span>{hostname}</span>
     </span>
-    {onReveal ? <Tooltip label="Open project folder" target={<button type="button" className="omp-workspace-item omp-workspace-folder"
-      aria-label="Open workspace folder in the file manager" onClick={() => onReveal(cwd)}>
-      <FolderOpen size={13} /><span>{cwd}</span>
-    </button>} /> : <Tooltip label={cwd} target={<span className="omp-workspace-item omp-workspace-folder"><FolderOpen size={13} /><span>{cwd}</span></span>} />}
+    {onReveal ? <Tooltip label={folder === cwd ? "Open project folder" : cwd} target={<button type="button" className="omp-workspace-item omp-workspace-folder"
+      aria-label="Open workspace folder in the file manager" title={cwd} onClick={() => onReveal(cwd)}>
+      <FolderOpen size={13} /><span>{folder}</span>
+    </button>} /> : <Tooltip label={cwd} target={<span className="omp-workspace-item omp-workspace-folder" title={cwd}><FolderOpen size={13} /><span>{folder}</span></span>} />}
     {git && <StatusPopover label="Git workspace" className="omp-workspace-branch" trigger={<>
       <GitBranch size={13} /><span className="omp-workspace-branch-name">{branch}</span>
       {git.commit && <code className="omp-workspace-hash">{git.commit.hash}</code>}

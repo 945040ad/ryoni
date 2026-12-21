@@ -1522,6 +1522,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             {!busy && !activeDialog && (notice || detail?.status) && <p className="omp-status-note" role="status">{notice || detail?.status}</p>}
           </form>}
           <OmpWorkspaceStatusStrip status={workspaceStatus}
+            home={current?.local && workdir ? current.cwd : undefined}
             onReveal={path => { void window.ryoni?.revealWorkspace(path); }} onOpenPort={port => { if (current) void browse(workspaceStatus?.ports.find(item => item.port === port) ?? { port }); else void window.ryoni?.openWorkspacePort(port); }}
             lineage={origin ? origin.title : undefined} onLineage={sourceChat ? () => show(sourceChat) : undefined} />
         </div>

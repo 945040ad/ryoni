@@ -157,7 +157,7 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));
 });
 
-type ModelStep = "answer" | "wait" | { text: string } | { name: string; args: object };
+type ModelStep = "answer" | "wait" | "boom" | { text: string } | { name: string; args: object };
 async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: number) {
   const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; tool_choice?: unknown; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
@@ -165,11 +165,13 @@ async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: 
     let body = "";
     for await (const chunk of req) body += chunk;
     const n = requests.push(JSON.parse(body));
+    const reply = replies[n - 1];
+    // A refusal the SDK does not retry: the turn ends with its own error.
+    if (reply === "boom") { res.writeHead(400, { "content-type": "application/json" }); res.end(JSON.stringify({ error: { message: "InvalidRequestError: the request was rejected" } })); return; }
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (delta: object, finish_reason: string | null = null) => res.write(`data: ${JSON.stringify({
       choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
     })}\n\n`);
-    const reply = replies[n - 1];
     if (reply === "wait") { send({ content: "Waiting" }); return; } // Leave the response open until Stop.
     if (reply && typeof reply !== "string" && "text" in reply) { send({ content: reply.text }); send({}, "stop"); res.end("data: [DONE]\n\n"); return; }
     if (reply && reply !== "answer" && "name" in reply) {
@@ -677,6 +679,44 @@ test("a build ask answered with prose is asked once to write the files", { timeo
   }
 });
 
+test("only an ask that names what to produce reads as a build ask", async () => {
+  const { asksToBuild } = await import("./src/harness/ryoni/prompt");
+  for (const ask of ["Code a Discord Rich Presence script for Hollow Knight.", "Build me a todo app",
+    "Write a Python project that scrapes quotes", "create the files and run it", "write notes.md with the summary",
+    "write src/app.tsx with the header", "Make me a script that renames photos"])
+    assert.ok(asksToBuild(ask), `expected a build ask: ${ask}`);
+  // A false positive marks a good route tool-shy for hours, so an ask that names nothing to produce stays out.
+  for (const ask of ["Write a function that parses a date string", "How do I write a Python script?",
+    "What does this function do?", "Explain the pool routing", "write me a poem about a server farm",
+    "build vs run: what is the difference?", "Make it work.\n\n<ryoni-mentions>\n{}\n</ryoni-mentions>"])
+    assert.ok(!asksToBuild(ask), `not a build ask: ${ask}`);
+});
+
+test("a queued follow-up is closed by its own end, not by the nudged turn before it", { timeout: 40_000 }, async t => {
+  const prose = "Here is the script.\n```js\nconsole.log('queued');\n```";
+  const wrote = { name: "write", args: { path: "queued.js", content: "console.log('queued');" } };
+  // The nudge writes and answers, then the model refuses the queued follow-up.
+  const { model, requests } = await localModel(t, [{ text: prose }, wrote, { text: "queued.js is written." }, "boom"]);
+  const chat = { id: "nudge-queue", cwd: root, path: join(root, "nudge-queue.jsonl") };
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", access: "full",
+    models: () => [model], remember() {} });
+  const ready = async (check: () => boolean, label: string) => {
+    for (let tries = 0; !check() && tries < 300; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(check(), label);
+  };
+  try {
+    const first = client.prompt("Code a Discord Rich Presence script for Hollow Knight.");
+    await ready(() => requests.length >= 2, "the prose answer was nudged into a tool turn");
+    await client.request("follow_up", { message: "Say the file name." });
+    // A nudged send settles twice. Its second end must not reach the chat as the follow-up's end:
+    // that would close this turn as a plain stop and lose the refusal the model answered with.
+    await assert.rejects(first, /rejected/, "the follow-up turn ends with its own failure");
+    await ready(() => requests.length >= 4, "the follow-up reached the model");
+    assert.equal(requests.length, 4, "one nudged send and one follow-up, no extra turn");
+    assert.match(await readFile(chat.path, "utf8"), /queued\.js is written/, "the nudge's work stays in the chat");
+  } finally { await client.close(); }
+});
+
 test("Ryoni updates the available project tools when Prowl is toggled in an open chat", async t => {
   const { model, requests } = await localModel(t, ["answer", "answer", "answer"], 8192);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
@@ -762,20 +802,27 @@ test("an approved edit keeps adjacent credentials out of native patch metadata",
 });
 
 test("small local requests leave usable output room with the real provider adapter", async t => {
-  for (const window of [4096, 8192]) {
+  for (const window of [4096, 8192, 32768]) {
     const { model, requests } = await localModel(t, ["answer"], window);
     const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
       chat: { id: "tiny" + window, cwd: root, path: join(root, "tiny" + window + ".jsonl") }, models: () => [model], remember() {} });
     try {
-      await client.prompt(window === 4096 ? "Check this." : "Sample code. ".repeat(800));
+      await client.prompt("Check this.");
       const request = requests[0];
       const room = request.max_tokens ?? request.max_completion_tokens ?? 0;
-      // pi clamps the registered cap to what the window still has, so a long prompt takes some of it.
-      assert.ok(room <= window / 8 && room >= 256, `${room} output tokens on a ${window} window`);
-      if (window === 4096) assert.equal(room, window / 8);
+      assert.equal(room, Math.floor(window / 8), `${room} output tokens on a ${window} window`);
       assert.equal(model.context, window);
     } finally { await client.close(); }
   }
+  // A long prompt takes some of the window, so the room shrinks with it. It never falls under a reply.
+  const { model, requests } = await localModel(t, ["answer"], 8192);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
+    chat: { id: "crowded", cwd: root, path: join(root, "crowded.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.prompt("Sample code. ".repeat(800));
+    const room = requests[0].max_tokens ?? requests[0].max_completion_tokens ?? 0;
+    assert.ok(room < 1024 && room >= 512, `${room} output tokens left of 8192 after a long prompt`);
+  } finally { await client.close(); }
 });
 
 test("changed reads preserve the old evidence even at the same path and range", async t => {
