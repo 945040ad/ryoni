@@ -22,8 +22,7 @@ const oniHarnesses = ["ryoni", "pi", "omp"] as const;
 const systemNames: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
 // What the helper keeps, said once, on its own line. The same pair lives in the
 // helper's payload.js and in the Hub's schema, word for word.
-const KEEPS = "Answers stay in memory for two hours after their last use and are dropped the next time you ask. "
-  + "Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it.";
+const KEEPS = "Answers stay in memory: the newest 32, each until two hours after its last use, dropped the next time you ask, so an answer can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it.";
 
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());

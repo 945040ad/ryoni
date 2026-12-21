@@ -124,6 +124,10 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
           throw Error("Settings still promises a Send-only gate");
         if (!words.includes("the newest 500") || !words.includes("dropped the next time you ask"))
           throw Error("Retention copy is narrower than what the helper keeps");
+        // expireLocked only runs on the next ask and the store holds 32 threads, so
+        // an answer can wait in memory until the helper restarts. Say that.
+        if (!words.includes("until Oni Helper restarts") || !words.includes("the newest 32"))
+          throw Error("Retention copy still promises an idle sweep");
         // A notice between the groups lines up with the other pages' notes.
         const note = await getElement(".settings-fields > .oni-setup-note");
         if (getComputedStyle(note).paddingInlineStart !== "14px") throw Error("Setup note ignores the settings notice spacing");
@@ -152,7 +156,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const heading = document.getElementById("oni-default");
         if (!heading?.parentElement.textContent.includes("Sends: your question · your selected text · site name"))
           throw Error("Settings does not use the composer's words");
-        if (![...document.querySelectorAll(".settings-subsection")].some(el => el.textContent.includes("Answers stay in memory for two hours")))
+        if (![...document.querySelectorAll(".settings-subsection")].some(el => el.querySelector(".oni-keeps")))
           throw Error("Settings never says how long answers stay");
         if (!document.querySelector('[aria-label="Remove exclusion for online-bank.example"]')) throw Error("Excluded site has no remove button");
       });
