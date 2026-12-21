@@ -839,3 +839,34 @@ esac
   assert.equal(pendingConversationApprovals().length, 0, "a refused change must not raise an approval card");
   assert.equal(String(await tool.run({ action: "preview", operation: "dock.size", args: ["smaller"] }, signal)), JSON.stringify(change));
 });
+
+test("desktop and machine tools ask in a chat without full access", { timeout: 30_000 }, async t => {
+  const { model } = await localModel(t, [
+    { name: "ryoni_ryoku", args: { action: "state" } },
+    { name: "ryoni_ryoport", args: { action: "list" } },
+    "answer",
+  ]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "gate-0001", cwd: root, path: join(root, "gate.jsonl") },
+    model, instructions: "Answer only.", builtins: "none", access: "ask", models: () => [model], remember() {} });
+  const asked: string[] = [];
+  const called: string[] = [];
+  client.subscribe(frame => {
+    if (frame.approval) {
+      asked.push(String(frame.title));
+      client.send({ type: "extension_ui_response", id: frame.id, value: "Approve Once" });
+    }
+    if (frame.type === "host_tool_call") {
+      called.push(String(frame.toolName));
+      client.send({ type: "host_tool_result", id: frame.id, result: { content: [{ type: "text", text: "Desktop state." }] } });
+    }
+  });
+  t.after(() => client.close());
+  await client.request("set_host_tools", { tools: [
+    { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: { type: "object" } },
+    { name: "ryoni_ryoport", label: "Ryoport", description: "Fixture machine tool.", parameters: { type: "object" } },
+  ] });
+  assert.equal(await client.prompt("Look at my desktop."), "Turn complete.");
+  // OMP runs such a bot with --approval-mode always-ask, so the Ryoni harness must ask too.
+  assert.deepEqual(asked, ["Allow tool: ryoni_ryoku", "Allow tool: ryoni_ryoport"]);
+  assert.deepEqual(called, ["ryoni_ryoku", "ryoni_ryoport"]);
+});
