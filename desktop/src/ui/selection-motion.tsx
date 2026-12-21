@@ -5,6 +5,7 @@ export function SelectionMotion({ selector }: { selector: string }) {
   const mark = useRef<HTMLSpanElement>(null);
   const previous = useRef<HTMLElement | null>(null);
   const motion = useRef<Animation | null>(null);
+  const stop = useRef<() => void>(undefined);
 
   useLayoutEffect(() => {
     const marker = mark.current;
@@ -18,8 +19,7 @@ export function SelectionMotion({ selector }: { selector: string }) {
     if (next === prior) return;
     // When a second click interrupts the travel, pick up where it was painted.
     const inFlight = motion.current ? marker.getBoundingClientRect() : undefined;
-    motion.current?.cancel();
-    motion.current = null;
+    stop.current?.();
     parent.removeAttribute("data-travel");
     marker.hidden = true;
     const root = document.documentElement.dataset;
@@ -50,23 +50,49 @@ export function SelectionMotion({ selector }: { selector: string }) {
     });
     parent.dataset.travel = edge ? "bar" : "fill";
     marker.hidden = false;
+    // A marker taller than its row reads as two selected rows and clips the label under it, and one
+    // that slides clear of its row hides a word it was never marking. So the travel only squeezes,
+    // and a jump over other rows settles in place instead of crossing them.
+    const neighbour = Math.abs(delta) <= height + 6;
     const pull = Math.min(Math.abs(delta) * .22, edge ? 10 : 23);
-    const start = bar(from);
-    const frame = (offset: number, y: number, h: number) => ({ offset, transform: `translateY(${y}px) scaleY(${h / height})` });
-    const local = style === "material";
+    const start = Math.min(bar(from), height);
+    const frame = (offset: number, y: number, h: number) => {
+      const box = Math.min(h, height);
+      return { offset, transform: `translateY(${y + (height - box) / 2}px) scaleY(${box / height})` };
+    };
+    const local = style === "material" || !neighbour;
     const keyframes = local ? [{ opacity: .4, transform: "scale(.9, .84)" }, { opacity: 1, transform: "none" }]
-      : [frame(0, delta, start), frame(.52, delta * .48 - pull / 2, (start + height) / 2 + pull),
-        frame(.86, delta < 0 ? -2 : 0, height + 2), frame(1, 0, height)];
+      : [frame(0, delta, start), frame(.52, delta * .48 - pull / 2, height * .84),
+        frame(.86, delta < 0 ? -2 : 0, height), frame(1, 0, height)];
     marker.style.transformOrigin = local ? "center" : "top left";
     const animation = marker.animate(keyframes, { duration: local ? 190 : edge ? 185 : 225, easing: "cubic-bezier(.2,0,0,1)" });
     motion.current = animation;
-    animation.onfinish = () => {
-      if (motion.current !== animation) return;
+    const end = () => {
+      observer?.disconnect();
+      removeEventListener("resize", moved);
+      motion.current?.cancel();
       motion.current = null;
       marker.hidden = true;
       parent.removeAttribute("data-travel");
     };
+    // A row that changes size or place while the marker is on screen (a resize, the rail's labels
+    // arriving) leaves the painted box over the wrong row. End the travel; the row paints itself.
+    let box = to;
+    const moved = () => {
+      const now = next.getBoundingClientRect();
+      if (Math.abs(now.top - box.top) > 1 || Math.abs(now.height - box.height) > 1 || Math.abs(now.left - box.left) > 1) end();
+      else box = now;
+    };
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(moved);
+    observer?.observe(next);
+    addEventListener("resize", moved);
+    stop.current = end;
+    animation.onfinish = () => {
+      if (motion.current !== animation) return;
+      stop.current = undefined;
+      end();
+    };
   });
-  useLayoutEffect(() => () => { motion.current?.cancel(); }, []);
+  useLayoutEffect(() => () => stop.current?.(), []);
   return <span className="selection-marker" hidden aria-hidden="true" ref={mark} />;
 }
