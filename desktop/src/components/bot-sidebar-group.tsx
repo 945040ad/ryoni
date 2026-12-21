@@ -86,11 +86,12 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
               <Button className="bot-sidebar-new" size="icon-xs" variant="ghost-muted" title="New bot conversation"
                 aria-label={`New chat with ${bot.name}`} onClick={() => newChat(bot)}><SquarePen /></Button>
               {chats.length > 1 && <Button className="bot-sidebar-fold" size="icon-xs" variant="ghost-muted" aria-expanded={all}
-                aria-label={`${chats.length} chats with ${bot.name}`} title={`${chats.length} chats with ${bot.name}`}
+                aria-controls={`bot-chats-${bot.id}`} aria-label={`${all ? "Hide" : "Show"} chats with ${bot.name}`}
+                title={`${all ? "Hide" : "Show"} the ${chats.length} chats with ${bot.name}`}
                 onClick={() => setExpanded(items => all ? items.filter(id => id !== bot.id) : [...items, bot.id])}><ChevronRight /></Button>}
             </span>
           </div>
-          {all && <div className="bot-sidebar-threads">
+          {all && <div className="bot-sidebar-threads" id={`bot-chats-${bot.id}`}>
             {chats.map(item => {
               const chat: ComposerMentionOption = { kind: "chat", id: item.id, botId: bot.id,
                 label: item.title === "Home Chat" ? `${bot.name} Home Chat` : item.title, detail: bot.name };

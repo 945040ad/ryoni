@@ -1,7 +1,7 @@
 import { draftForPreview } from "../chat-recovery";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { controllerBotId, type Bot, type Task, type Thread, type Workspace } from "../model";
-import { plain, taskGroup, taskLine } from "./task-view";
+import { plain, taskAt, taskGroup, taskLine } from "./task-view";
 
 export type RunKind = "chat" | "routine";
 
@@ -63,7 +63,9 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
   const lead = run === "routine" ? "Routine: " : "";
   const needsYou = !!approval || !!asking;
   const held = bot.paused ? "Paused, it takes no work until you resume it" : "";
-  const at = recent?.at ?? lastAt(open);
+  // The time has to belong to what the line says: an approval thread's last message, the task's own
+  // moment when the line is a task, and the chat only when the line is the chat.
+  const at = job && !approval ? taskAt(job) || (job.running?.at ?? 0) : recent?.at ?? lastAt(open);
   // The row itself carries the "needs you" words, so this line stays the thing it is waiting on.
   const said = needsYou
     ? approval?.action === "remember" ? "a note to review"

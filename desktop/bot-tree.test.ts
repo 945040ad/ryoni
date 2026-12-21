@@ -192,6 +192,16 @@ test("A paused bot says paused in the header, never a next run", () => {
   assert.ok(!paused.title.includes("next"), paused.title);
 });
 
+test("A row's time belongs to the thing its line describes", () => {
+  const ws = initialWorkspace();
+  const now = Date.now();
+  ws.threads[0] = { ...ws.threads[0], messages: [{ id: "old", role: "bot", text: "Two folders are large.", at: now - 4 * 86_400_000 }] };
+  ws.tasks[0] = { ...ws.tasks[0], status: "working", running: { at: now - 2 * 3_600_000, threadId: "storage-review" } };
+  const row = botSections(ws, { now }).bots.find(item => item.bot.id === "demo:disk")!;
+  assert.match(row.line, /is working/);
+  assert.equal(row.ago, "2h");
+});
+
 test("A bot answering in a plain chat reads as working, and a paused bot stays visible", () => {
   const ws = initialWorkspace();
   const now = Date.now();

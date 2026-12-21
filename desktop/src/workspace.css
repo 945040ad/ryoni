@@ -186,14 +186,8 @@
 /* Actions keep their column, so they land beside the name and never over the line below it. */
 .bot-sidebar-actions { display: flex; align-items: center; gap: 1px; padding: 3px 2px 0 0; }
 .bot-sidebar-actions > button { opacity: 0; margin-inline-end: 2px; }
-.bot-sidebar-card:is(:hover,:focus-within) .bot-sidebar-actions > button { opacity: 1; }
+.bot-sidebar-card:is(:hover,:focus-within) .bot-sidebar-actions > button, .bot-sidebar-card[data-active] .bot-sidebar-new { opacity: 1; }
 .bot-sidebar-actions > .bot-sidebar-ask { opacity: 1; }
-.bot-sidebar-review {
-  display: flex; align-items: center; gap: 6px; margin: 2px 4px 2px 43px; max-width: calc(100% - 47px); padding: 3px 6px;
-  font-size: 12px; color: var(--warning); border-radius: var(--control-radius); white-space: nowrap;
-}
-.bot-sidebar-review span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-.bot-sidebar-review:is(:hover, :focus-visible) { background: var(--nav-hover); }
 .bot-sidebar-threads { display: grid; padding-inline-start: 43px; }
 .bot-sidebar-thread { min-height: 28px; display: flex; align-items: center; gap: 5px; text-align: start; min-width: 0; color: var(--muted);
   padding-inline: 8px; border-radius: 6px; font-size: 12px; }
