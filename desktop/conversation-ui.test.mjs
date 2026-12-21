@@ -55,6 +55,10 @@ const fixture = String.raw`
     messages[1].model = { provider: "ryoni", id: "pool:groq/openai/gpt-oss-120b" };
     window.revealed = [];
   }
+  if (view === "folder-project") {
+    // The same chat with a project: the strip has no folder of its own to fold.
+    Object.assign(chat, { cwd: "/home/tester/Work/garden", local: false, workdir: undefined, title: "Garden work" });
+  }
   if (view === "needs-provider") {
     Object.assign(bot, { provider: "auto", model: "", harness: undefined });
     Object.assign(thread, { messages: [], draft: "Help me plan my first week." });
@@ -293,7 +297,7 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
-    if (view === "folder" && request.op === "omp-workspace-status") {
+    if ((view === "folder" || view === "folder-project") && request.op === "omp-workspace-status") {
       window.statusCwds = [...(window.statusCwds ?? []), request.cwd];
       return { ...result, ompWorkspaceStatus: { cwd: request.cwd, hostname: "tester", ports: [] } };
     }
@@ -1006,6 +1010,15 @@ async function check(capture) {
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],
       "Save as project offers the chat folder");
     await picture("chat-folder-chip");
+    // A project chat keeps the path it was given, unfolded.
+    await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
+    await load("folder-project,lithic-dark");
+    await find(".omp-workspace-strip");
+    assert.deepEqual(await read(() => {
+      const el = document.querySelector(".omp-workspace-folder");
+      return { text: el.innerText.trim(), title: el.getAttribute("title") };
+    }), { text: "/home/tester/Work/garden", title: "/home/tester/Work/garden" }, "a project path is not folded");
+    await picture("folder-project-path");
   }
 
   // The Ryoku offer is one slim line above the chat, and the transcript keeps its height.
