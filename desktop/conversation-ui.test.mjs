@@ -606,10 +606,10 @@ async function check(capture) {
 
   async function welcome() {
     await load("welcome-blocked");
-    await click(".welcome-paths button:nth-child(2)");
+    await click(".welcome-other button:first-of-type");
     await find(".bot-starters");
     await load("welcome");
-    await click(".welcome-paths button:first-child");
+    await click(".welcome-paths button:nth-child(3)");
     await find(".new-chat-intro");
     await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
     if (capture) await wait(280);
@@ -617,14 +617,14 @@ async function check(capture) {
     assert.equal(await read(() => window.actions.some(a => a.op === "omp-send")), false);
     await load("welcome");
     await picture("welcome");
-    await click(".welcome-paths button:nth-child(2)");
+    await click(".welcome-other button:first-of-type");
     await find(".bot-starters");
     assert.equal(await read(() => localStorage.getItem("ryoni.welcome.v1")), "done");
     assert.equal(await read(() => window.actions.some(action => action.op === "send")), false);
     win.setContentSize(510, 650);
     await load("welcome");
     await picture("welcome-compact");
-    await click(".welcome-paths button:nth-child(2)");
+    await click(".welcome-other button:first-of-type");
     await find(".bot-starters");
     await picture("roles-compact");
     await click('.bot-starters [aria-label="Research partner"]');
@@ -813,7 +813,7 @@ async function check(capture) {
     const active = ".omp-live-response";
     await find(active + " .live-steps");
     assert.equal(await read(s => document.querySelector(s + " .live-steps > summary").innerText, active), "Read 1 file");
-    assert.match(await read(s => document.querySelector(s).innerText, active), /Edit file/);
+    assert.match(await read(s => document.querySelector(s).innerText, active), /Edit(?:ing|ed) a file/);
     assert.doesNotMatch(await read(s => document.querySelector(s).innerText, active), /First step|Second step/);
     await click(active + " .live-steps > summary");
     assert.match(await read(s => document.querySelector(s).innerText, active), /First step[\s\S]+Second step/);
@@ -1074,7 +1074,7 @@ async function check(capture) {
     await read(() => { window.disconnected = false; });
     await click('[aria-label="Close settings"]');
     await until(() => !document.querySelector(".settings-modal-popup"));
-    await click('[aria-label="Choose harness and model"]');
+    await click('[aria-label^="Model:"]');
     await find('.harness-rail [aria-label="Ryoni"][aria-pressed="true"]');
     await until(() => document.querySelector(".omp-model-options")?.textContent.includes("Ryoni Auto"));
     await until(() => document.activeElement?.getAttribute("aria-label") === "Search models");
