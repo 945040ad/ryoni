@@ -25,9 +25,10 @@ import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
-import { findOmpChat, ompSessionRoots, forgetOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
-import { chatDataRoots, deletedChats, deleteBlocker, deleteStoredChat, purgeStoredChat, restoreStoredChat, withChatRecords, withoutChatRecords } from "./chat/chat-trash";
-import { forgetStagedOmpChat, stagedOmpChats, updateStagedOmpChat } from "./chat/staged-chats";
+import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
+import { deletedChats, purgeStoredChat, refuseDeletingChat } from "./chat/chat-trash";
+import { deleteChatBatch, restoreChatBatch, trashError } from "./chat/trash-requests";
+import { updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
@@ -48,7 +49,7 @@ import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, per
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders, githubWatchFor } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
-import type { OmpChatReply, OmpChatRequest, HarnessChatRequest, LocalChatRequest, DeletedChat } from "../../desktop/src/chat/chat-api";
+import type { OmpChatReply, OmpChatRequest, HarnessChatRequest, LocalChatRequest } from "../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../desktop/src/chat/transcript-api";
 import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/chat/thread-state";
 import { answerConversationApproval, pendingConversationApprovals } from "./conversation-approvals";
@@ -208,38 +209,18 @@ function pickedChatIds(value: unknown) {
 async function trashChats(request: LocalChatRequest) {
   if (request.op === "omp-chat-trash") return result({ ompTrash: await deletedChats() });
   if (request.op === "omp-chat-purge") {
-    await purgeStoredChat(request.chatId);
-    return result();
+    try { await purgeStoredChat(request.chatId); return result(); }
+    catch (error) { return result({ ompTrashError: trashError(error, "Could not permanently remove this chat.") }); }
   }
   const ids = pickedChatIds("chatIds" in request ? request.chatIds : []);
-  if (request.op === "omp-chat-restore") {
-    const ompRestored: DeletedChat[] = [];
-    for (const id of ids) {
-      const back = await restoreStoredChat(id, async data => {
-        if (data.staged) await updateStagedOmpChat(data.staged, data.staged.draftOnly ? "draft" : "create");
-        await store.write(({ workspace }) => ({ result: undefined, workspace: withChatRecords(workspace, id, data) }));
-      });
-      if (back) ompRestored.push(back.chat);
-    }
-    return result({ ompRestored });
-  }
-  const activity = withBotActivity(await ompChatActivity(), store.read().workspace, pendingConversationApprovals());
-  const roots = chatDataRoots(await ompSessionRoots().catch(() => []));
-  const ompDeleted: DeletedChat[] = [];
-  for (const id of ids) {
-    const blocked = deleteBlocker(activity[id]);
-    if (blocked) throw new OmpError(blocked);
-    const entry = await findOmpChat(id);
-    await dropChatSession(id);
-    const staged = (await stagedOmpChats()).get(id);
-    const { next, data } = withoutChatRecords(store.read().workspace, id);
-    const chat = await deleteStoredChat(entry, roots, staged ? { ...data, staged } : data);
-    await store.write(() => ({ result: undefined, workspace: next }));
-    if (staged) await forgetStagedOmpChat(id);
-    forgetOmpChat(entry);
-    ompDeleted.push(chat);
-  }
-  return result({ ompDeleted });
+  if (request.op === "omp-chat-restore") return result(await restoreChatBatch(ids, store));
+  const ompDeleteResults = await deleteChatBatch(ids, store, async id => {
+    const live = await ompChatActivity(), approvals = pendingConversationApprovals();
+    const activity = withBotActivity(live, store.read().workspace, approvals)[id];
+    return approvals.some(item => item.origin.kind === "project" && item.origin.id === id) ? { ...activity, attention: true } : activity;
+  }, dropChatSession);
+  const ompDeleted = ompDeleteResults.flatMap(row => "chat" in row ? [row.chat] : []);
+  return result({ ompDeleteResults, ompDeleted });
 }
 
 /** Chats the owner deletes are Ryoni's own business; the rest goes to the running harness. */
@@ -253,8 +234,11 @@ function chatRequest(request: OmpChatRequest): Promise<OmpChatReply> {
 
 async function nativeChat(request: HarnessChatRequest) {
   if (request.op === "omp-chat-goal" && harnessOf(request.chatId) !== "omp") return monitoredGoal(request);
-  if (request.op === "omp-send" && (typeof request.text !== "string" || request.text.length > chatMessageLimit)) {
-    throw new OmpError("Enter a message of up to 24,000 characters.");
+  if (request.op === "omp-send") {
+    refuseDeletingChat(request.chatId);
+    if (typeof request.text !== "string" || request.text.length > chatMessageLimit) {
+      throw new OmpError("Enter a message of up to 24,000 characters.");
+    }
   }
   const modelContext = request.op === "omp-send" && request.mentions?.length
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;

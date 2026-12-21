@@ -43,6 +43,9 @@ const gone = async (path: string) => !(await exists(path));
 
 const { ompChats, ompSessionRoots, findOmpChat } = await import("./src/chat/saved-chats");
 const { chatHarness, createRyoniChat, updateChatHarness } = await import("./src/harness/chat-state");
+const { deleteChatBatch } = await import("./src/chat/trash-requests");
+const { openStore } = await import("./src/store");
+const { ompChatRequest } = await import("./src/chat/session");
 const { chatDataRoots, deleteBlocker, deleteStoredChat, deletedChats, purgeStoredChat, restoreStoredChat, trashedChatIds,
   withoutChatRecords, withChatRecords } = await import("./src/chat/chat-trash");
 
@@ -291,6 +294,49 @@ test("restore keeps its journal if workspace records cannot be reapplied", async
   const restored = await restoreStoredChat(mine);
   assert.equal(restored?.data.draft, draft);
   assert.equal(await readFile(sessionFile(mine), "utf8"), before);
+});
+
+test("bulk delete reports earlier success and rechecks activity after closing", async () => {
+  const ready = "ready-chat", running = "running-chat", waiting = "waiting-chat";
+  for (const id of [ready, running, waiting]) await seed(id);
+  await ompChats(true);
+  const store = await openStore();
+  let becameBusy = false;
+  const results = await deleteChatBatch([ready, running, waiting], store, async id =>
+    id === running ? { working: true } : id === waiting && becameBusy ? { attention: true } : undefined,
+  async id => { if (id === waiting) becameBusy = true; });
+  assert.deepEqual(results.map(row => [row.id, row.status]), [[ready, "hidden"], [running, "blocked"], [waiting, "blocked"]]);
+  assert.equal(await listed(ready), false);
+  assert.ok(await listed(running));
+  assert.ok(await listed(waiting));
+  await restoreStoredChat(ready);
+});
+
+test("a workspace write during delete survives and a send cannot reopen the chat", async () => {
+  const id = "deleting-chat";
+  await seed(id);
+  await createRyoniChat(id, { harness: "ryoni" });
+  await ompChats(true);
+  const store = await openStore();
+  await store.write(({ workspace }) => ({ result: undefined, workspace: { ...workspace, ompDrafts: { [id]: "keep in trash" } } }));
+  let sentDuringClose = false;
+  const result = await deleteChatBatch([id], {
+    read: store.read,
+    async write(change) {
+      assert.equal(await readFile(join(trash, id, "chat.jsonl"), "utf8"), transcript(id), "files moved before the workspace write");
+      await store.write(({ workspace }) => ({ result: undefined, workspace: {
+        ...workspace, ompDrafts: { ...workspace.ompDrafts, [mine]: "landed during delete", [id]: "latest draft in the deleted chat" },
+      } }));
+      return store.write(change);
+    },
+  }, async () => undefined, async () => {
+    await assert.rejects(ompChatRequest({ op: "omp-send", chatId: id, text: "Do not start" }), /being deleted/i);
+    sentDuringClose = true;
+  });
+  assert.ok(sentDuringClose);
+  assert.equal(result[0].status, "deleted");
+  assert.deepEqual(store.read().workspace.ompDrafts, { [mine]: "landed during delete" });
+  assert.equal((await restoreStoredChat(id))?.data.draft, "latest draft in the deleted chat");
 });
 
 test("a deletion clears only that chat's workspace records, and restore returns them", () => {

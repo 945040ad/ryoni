@@ -26,6 +26,11 @@ const most = 2000;
 let hidden: Promise<string[]> | undefined;
 let ids: Promise<Set<string>> | undefined;
 const jobs = new Map<string, Promise<unknown>>();
+export const deletingChats = new Set<string>();
+
+export function refuseDeletingChat(id: string) {
+  if (deletingChats.has(id)) throw new OmpError("This conversation is being deleted. Wait for it to finish.");
+}
 
 export function chatTrashJob<T>(id: string, run: () => Promise<T>) {
   const job = (jobs.get(id) ?? Promise.resolve()).catch(() => undefined).then(run);
@@ -237,7 +242,8 @@ export async function deletedChats(): Promise<DeletedChat[]> {
   return rows(roots);
 }
 
-export async function deleteStoredChat(entry: Entry, roots: string[], data: ChatRecords, removeRecords?: () => Promise<void>): Promise<DeletedChat> {
+export async function deleteStoredChat(entry: Entry, roots: string[], data: ChatRecords,
+  removeRecords?: (keep: (data: ChatRecords) => Promise<void>) => Promise<void>): Promise<DeletedChat> {
   if (!entry || typeof entry.id !== "string" || !chatId.test(entry.id) || typeof entry.title !== "string") {
     throw new OmpError("This chat is unavailable.");
   }
@@ -278,7 +284,10 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
     throw error;
   }
   if (record) await takeChatRecord(id);
-  await removeRecords?.();
+  await removeRecords?.(async latest => {
+    value.data = { ...data, ...latest };
+    await writeKept(value);
+  });
   await writeKept({ ...value, phase: "deleted" });
   return view(value);
 }

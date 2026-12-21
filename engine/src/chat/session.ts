@@ -7,6 +7,7 @@ import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../..
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
 import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, readOmpMessages, rememberOmpChat, type Entry } from "./saved-chats";
+import { refuseDeletingChat } from "./chat-trash";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import { ChatWriter } from "../harness/chat-file";
 import { chatHarness, defaultHarness, harnessOf, nativeFiles, updateChatHarness } from "../harness/chat-state";
@@ -76,10 +77,12 @@ export function trackOmpAttention(callback: (id: string) => void) { onAttention 
 
 /** Delete closes the harness client first: a live run still holds its own chat file. */
 export async function dropChatSession(chatId: string) {
+  await closing.get(chatId);
   const handle = sessions.get(chatId);
   if (!handle) return;
   const session = await handle.catch(() => undefined);
   if (!session) { sessions.delete(chatId); return; }
+  if (session.pending && session.detail.status === "Opening conversation…") throw new OmpError("Wait for this conversation to open, then try again.");
   if (!canClose(session)) throw new OmpError("Stop this conversation before deleting it.");
   await closeSession(session);
   storedEvents.delete(chatId);
@@ -531,6 +534,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
 }
 
 async function connect(chatId: string, refresh = false, recovery?: InterruptedChat) {
+  refuseDeletingChat(chatId);
   const pendingClose = closing.get(chatId);
   if (pendingClose) await pendingClose;
   let handle = sessions.get(chatId);
@@ -541,9 +545,13 @@ async function connect(chatId: string, refresh = false, recovery?: InterruptedCh
       handle = sessions.get(chatId);
     }
   }
+  refuseDeletingChat(chatId);
   if (!handle) {
     redirects.delete(chatId);
-    const opening = findOmpChat(chatId).then(entry => makeSession(entry, undefined, recovery)).catch(error => {
+    const opening = findOmpChat(chatId).then(entry => {
+      refuseDeletingChat(chatId);
+      return makeSession(entry, undefined, recovery);
+    }).catch(error => {
       if (sessions.get(chatId) === opening) sessions.delete(chatId);
       errors.set(chatId, errorText(error));
       throw error;
@@ -553,6 +561,7 @@ async function connect(chatId: string, refresh = false, recovery?: InterruptedCh
     handle = opening;
   }
   const session = await handle;
+  refuseDeletingChat(chatId);
   session.detached = false;
   session.touched = Date.now();
   return session;
@@ -644,6 +653,7 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
 
 async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, modelContext = "") {
   const { chatId, images, text } = request;
+  refuseDeletingChat(chatId);
   const attachments = await saveChatImages(images);
   const blocks = attachments.map(({ block }) => block);
   if (typeof text !== "string" || text.length > chatMessageLimit || (!text.trim() && !blocks.length)) throw new OmpError("Enter a message of up to 24,000 characters.");
@@ -652,6 +662,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   if (session.pending && !session.detail.dialogs?.length) {
     await Promise.race([session.opening, new Promise(resolve => setTimeout(resolve, 8000))]);
   }
+  refuseDeletingChat(chatId);
   if (!session.bound) throw new OmpError(session.detail.error || "Finish opening the conversation before sending.");
   if (session.pending || session.detail.busy) throw new OmpError(`${harnessNames[session.harness]} is already working in this conversation.`);
   if (session.access !== chatAccess(chatId)) throw new OmpError("The access setting changed. Send again to use it.");

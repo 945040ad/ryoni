@@ -175,11 +175,17 @@ export interface OmpHistoryEntry { id: string; label: string; depth: number; cur
 
 /** A chat the owner deleted. `own` says whether Ryoni moved the data or only dropped the row. */
 export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean; attention?: true }
+export interface ChatTrashFailure { id: string; reason: string }
+export type ChatDeleteResult = { id: string; status: "deleted" | "hidden"; chat: DeletedChat } |
+  (ChatTrashFailure & { status: "blocked" | "failed"; waiting?: boolean });
 
 export interface OmpChatReply {
   ompChats?: OmpChat[];
   ompDeleted?: DeletedChat[];
   ompRestored?: DeletedChat[];
+  ompDeleteResults?: ChatDeleteResult[];
+  ompRestoreFailures?: ChatTrashFailure[];
+  ompTrashError?: string;
   ompTrash?: DeletedChat[];
   ompLocalHost?: string;
   ompChatActivity?: Record<string, OmpThreadActivity>;

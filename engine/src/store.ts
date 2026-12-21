@@ -5,7 +5,8 @@ import type { Workspace } from "../../desktop/src/model";
 import { engineHome } from "./paths";
 
 interface State { revision: number; workspace: Workspace; imported: boolean; sessions?: Record<string, unknown> }
-type Change<T> = (state: State) => { workspace?: Workspace; imported?: boolean; result: T };
+type Update<T> = { workspace?: Workspace; imported?: boolean; result: T };
+type Change<T> = (state: State) => Update<T> | Promise<Update<T>>;
 
 export async function openStore() {
   await mkdir(engineHome, { recursive: true, mode: 0o700 });
@@ -27,7 +28,7 @@ export async function openStore() {
     onChange(listener: () => void) { listeners.add(listener); },
     write<T>(change: Change<T>) {
       const job = queue.then(async () => {
-        const { workspace, imported, result } = change(state);
+        const { workspace, imported, result } = await change(state);
         if (workspace || imported !== undefined) {
           const next = { ...state, revision: state.revision + 1, workspace: workspace ?? state.workspace, imported: imported ?? state.imported };
           const temporary = path + ".new";
