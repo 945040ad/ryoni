@@ -122,17 +122,36 @@ export async function ompSessionRoots() {
   return [...new Set([join(config, "sessions"), join(xdgRoot, ...(profile ? ["profiles", profile, "sessions"] : ["sessions"]))])];
 }
 
-async function discover() {
-  const roots = await ompSessionRoots();
-  const files = (await Promise.all([...roots].map(async root => {
-    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+async function sessionPaths(roots: string[], strict = false) {
+  const read = (path: string) => readdir(path, { withFileTypes: true }).catch(error => {
+    if (strict && error.code !== "ENOENT") throw error;
+    return [];
+  });
+  return (await Promise.all(roots.map(async root => {
+    const entries = await read(root);
     const buckets = entries.filter(entry => entry.isDirectory());
     const paths = await Promise.all(buckets.map(async bucket => {
-      const direct = await readdir(join(root, bucket.name), { withFileTypes: true }).catch(() => []);
+      const direct = await read(join(root, bucket.name));
       return direct.filter(entry => entry.isFile() && entry.name.endsWith(".jsonl")).map(entry => join(root, bucket.name, entry.name));
     }));
     return [...paths.flat(), ...entries.filter(entry => entry.isFile() && entry.name.endsWith(".jsonl")).map(entry => join(root, entry.name))];
   }))).flat();
+}
+
+/** Pruning requires checking actual session headers, not guessing their ids from filenames. */
+export async function savedOmpChatIds(roots: string[]) {
+  const paths = await sessionPaths(roots, true), ids = new Set<string>();
+  for (let offset = 0; offset < paths.length; offset += 30) {
+    for (const records of await Promise.all(paths.slice(offset, offset + 30).map(sessionMetadata))) {
+      const id = records.find(row => row.type === "session")?.id;
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+async function discover() {
+  const files = await sessionPaths(await ompSessionRoots());
   const candidates = (await Promise.all(files.map(async path => {
     const stat = await lstat(path).catch(() => undefined);
     return { path, updated: stat?.isFile() ? stat.mtimeMs : 0 };

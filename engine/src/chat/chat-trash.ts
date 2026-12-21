@@ -8,7 +8,7 @@ import { chatTrashDays, type OmpThreadState } from "../../../desktop/src/chat/th
 import { chatHarness, putChatRecord, takeChatRecord, type ChatHarness } from "../harness/chat-state";
 import { OmpError } from "../harness/omp/client";
 import { engineHome } from "../paths";
-import { ompSessionRoots, type Entry } from "./saved-chats";
+import { ompSessionRoots, savedOmpChatIds, type Entry } from "./saved-chats";
 
 /** What Ryoni keeps beside the transcript, so undo returns the chat as the owner left it. */
 export interface ChatRecords { draft?: string; state?: OmpThreadState; access?: ProjectChatAccess; staged?: Entry }
@@ -22,8 +22,12 @@ const day = 86_400_000;
 const root = join(engineHome, "chat-trash");
 const hiddenFile = join(engineHome, "hidden-chats.json");
 const chatId = /^[a-z0-9][a-z0-9-]{5,89}$/i;
-const most = 2000;
-let hidden: Promise<string[]> | undefined;
+const pruneAt = 10_000;
+type HiddenChat = string | { id: string; path: string };
+const hiddenId = (row: HiddenChat) => typeof row === "string" ? row : row.id;
+const hiddenError = () => new OmpError("Ryoni could not read the hidden chats list. It was not changed.");
+let lastHidden: HiddenChat[] = [];
+let hiddenWrites = Promise.resolve();
 let ids: Promise<Set<string>> | undefined;
 const jobs = new Map<string, Promise<unknown>>();
 export const deletingChats = new Set<string>();
@@ -169,18 +173,46 @@ async function recoveryJournal(id: string, sessionRoot: string): Promise<Kept> {
   return { id, title: `Recovered chat ${id}`, cwd: "", own: true, deletedAt: Date.now(), planned: moved, moved, phase: "restoring" };
 }
 
-function readHidden() {
-  return hidden ??= readFile(hiddenFile, "utf8")
-    .then(text => (JSON.parse(text) as unknown[]).filter((id): id is string => typeof id === "string" && chatId.test(id)).slice(-most))
-    .catch(() => [] as string[]);
+async function readHidden(): Promise<HiddenChat[]> {
+  try {
+    const text = await readFile(hiddenFile, "utf8").catch(error => {
+      if (!missing(error) || lastHidden.length) throw error;
+      return "[]";
+    });
+    const rows: HiddenChat[] = JSON.parse(text);
+    if (!Array.isArray(rows) || !rows.every(row => typeof row === "string" ? chatId.test(row) :
+      !!row && typeof row.id === "string" && chatId.test(row.id) && typeof row.path === "string" && safe(row.path))) throw hiddenError();
+    return lastHidden = rows;
+  } catch { throw hiddenError(); }
 }
 
-async function changeHidden(change: (ids: string[]) => string[]) {
-  const next = change(await readHidden());
-  const temporary = `${hiddenFile}.${randomUUID()}.new`;
-  await writeFile(temporary, JSON.stringify(next.slice(-most)), { mode: 0o600, flag: "wx" });
-  await rename(temporary, hiddenFile);
-  hidden = Promise.resolve(next.slice(-most));
+async function pruneHidden(rows: HiddenChat[], roots: string[]) {
+  if (rows.length <= pruneAt) return rows;
+  try {
+    const presentRoots = (await Promise.all(roots.map(async root => (await stat(root))?.isDirectory() ? root : undefined)))
+      .filter((root): root is string => !!root);
+    const possible = new Set<string>();
+    for (const row of rows) if (typeof row !== "string" && inside(row.path, presentRoots) && !await stat(row.path)) possible.add(row.id);
+    if (!possible.size) return rows;
+    const [listed, recovering] = await Promise.all([savedOmpChatIds(roots), trashFolders()]);
+    for (const id of [...listed, ...recovering]) possible.delete(id);
+    return rows.filter(row => !possible.has(hiddenId(row)));
+  } catch { return rows; }
+}
+
+function changeHidden(change: (rows: HiddenChat[]) => HiddenChat[], roots: string[]) {
+  const job = hiddenWrites.then(async () => {
+    const next = await pruneHidden(change(await readHidden()), roots);
+    const temporary = `${hiddenFile}.${randomUUID()}.new`;
+    try {
+      await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flag: "wx", flush: true });
+      await rename(temporary, hiddenFile);
+      lastHidden = next;
+      changed();
+    } finally { await rm(temporary, { force: true }); }
+  });
+  hiddenWrites = job.catch(() => undefined);
+  return job;
 }
 
 function changed() { ids = undefined; }
@@ -233,7 +265,8 @@ export async function deletedChats(): Promise<DeletedChat[]> {
     await chatTrashJob(row.id, async () => {
       const current = await readKept(row.id);
       // A legacy journal may have moved an adopted chat. Only a newer journal proves ownership.
-      if (current?.phase === "deleted" && current.deletedAt < Date.now() - chatTrashDays * day && await completed(current, roots)) {
+      if (current?.phase === "deleted" && current.deletedAt < Date.now() - chatTrashDays * day && await completed(current, roots) &&
+        (current.own || (await readHidden()).some(item => hiddenId(item) === row.id))) {
         await rm(kept(row.id), { recursive: true });
         changed();
       }
@@ -273,7 +306,8 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
       value.moved.push(item);
       await writeKept(value);
     }
-    if (!own) await changeHidden(current => [...new Set([...current, id])]);
+    if (!own) await changeHidden(current => [...current.filter(row => hiddenId(row) !== id), safe(entry.path) ? { id, path: entry.path } : id],
+      roots.filter(path => path !== nativeRoot));
   } catch (error) {
     let returned = true;
     for (const item of [...value.moved].reverse()) {
@@ -303,7 +337,7 @@ export function restoreStoredChat(id: string, reapply?: (data: ChatRecords) => P
     for (const item of planned) await returnMove(id, item);
     if (row.record) await putChatRecord(id, row.record);
     await reapply?.(row.data ?? {});
-    if (!row.own) await changeHidden(current => current.filter(item => item !== id));
+    if (!row.own) await changeHidden(current => current.filter(item => hiddenId(item) !== id), sessionRoots);
     await removeRestored(id);
     return { chat: view(row), data: row.data ?? {} };
   });
@@ -321,6 +355,7 @@ export function purgeStoredChat(id: string) {
       throw new OmpError("Ryoni cannot verify who wrote this chat. Restore it first.");
     }
     if (!row.own) {
+      if (!(await readHidden()).some(item => hiddenId(item) === id)) throw hiddenError();
       for (const item of await nativeMoves(chatHarness(id))) await unlink(item.from);
       await takeChatRecord(id);
     }
@@ -331,7 +366,7 @@ export function purgeStoredChat(id: string) {
 
 /** Chats the list must not show, whether their files are kept or only their record was hidden. */
 export function trashedChatIds() {
-  return ids ??= (async () => new Set([...(await trashFolders()), ...(await readHidden())]))();
+  return ids ??= (async () => new Set([...(await trashFolders()), ...(await readHidden().catch(() => lastHidden)).map(hiddenId)]))();
 }
 
 export function withoutChatRecords(workspace: Workspace, id: string): { next: Workspace; data: ChatRecords } {

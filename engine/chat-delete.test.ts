@@ -339,6 +339,52 @@ test("a workspace write during delete survives and a send cannot reopen the chat
   assert.equal((await restoreStoredChat(id))?.data.draft, "latest draft in the deleted chat");
 });
 
+test("concurrent hidden updates both persist", async () => {
+  const a = "hidden-first", b = "hidden-second";
+  await seed(a);
+  await seed(b);
+  await ompChats(true);
+  const first = await findOmpChat(a), second = await findOmpChat(b), paths = await roots();
+  await Promise.all([deleteStoredChat(first, paths, {}), deleteStoredChat(second, paths, {})]);
+  await purgeStoredChat(a);
+  await purgeStoredChat(b);
+  assert.equal(await listed(a), false, "the first hidden chat stays hidden after purge");
+  assert.equal(await listed(b), false);
+});
+
+test("a corrupt hidden index is never overwritten", async () => {
+  const id = "cannot-hide", index = join(root, "hidden-chats.json");
+  await seed(id);
+  await ompChats(true);
+  const entry = await findOmpChat(id), paths = await roots();
+  const valid = await readFile(index, "utf8");
+  await writeFile(index, "not readable JSON");
+  try {
+    await assert.rejects(deleteStoredChat(entry, paths, {}), /hidden/i, "do not write after a parse failure");
+    assert.equal(await readFile(index, "utf8"), "not readable JSON");
+  } finally { await writeFile(index, valid); }
+});
+
+test("the hidden index prunes only a verified missing file, not the oldest chat", async () => {
+  const index = join(root, "hidden-chats.json"), oldest = "oldest-hidden", added = "add-to-hidden-index";
+  const missingId = "known-missing";
+  await seed(oldest);
+  await seed(added);
+  await ompChats(true);
+  const entry = await findOmpChat(added);
+  const previous = await readFile(index, "utf8");
+  await writeFile(index, JSON.stringify([oldest, ...Array.from({ length: 10_000 }, (_, i) => `legacy-${i}`),
+    { id: missingId, path: sessionFile(missingId) }]));
+  try {
+    await deleteStoredChat(entry, await roots(), {});
+    const hidden = await trashedChatIds();
+    assert.ok(hidden.has(oldest), "a chat that still exists stays hidden at the cap");
+    assert.ok(hidden.has(added));
+    assert.equal(hidden.has(missingId), false, "the known missing file is pruned");
+    await restoreStoredChat(added);
+  } finally { await writeFile(index, previous); }
+});
+
 test("a deletion clears only that chat's workspace records, and restore returns them", () => {
   const workspace = {
     ompDrafts: { [mine]: "write it", [theirs]: "keep" },
