@@ -12,7 +12,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { ModelPicker } from "./chat/model-picker";
-import { oniChoice, type OniCatalog } from "./oni-helper-catalog";
+import { oniChoice, oniEmberRow, type OniCatalog } from "./oni-helper-catalog";
 import "./oni-helper-settings.css";
 
 const oniHarnesses = ["ryoni", "pi", "omp"] as const;
@@ -45,7 +45,11 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   useEffect(() => {
     if (remote || !prefs) return;
     void check();
-    const refresh = () => { if (document.hasFocus()) void check(); };
+    const refresh = () => {
+      if (!document.hasFocus()) return;
+      void check();
+      if (prefs.ember) setRefresh(value => value + 1);
+    };
     window.addEventListener("focus", refresh);
     return () => { revision.current++; window.removeEventListener("focus", refresh); };
   }, [remote, prefs, check]);
@@ -137,6 +141,14 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const busy = !!pending || installing || checking;
   const choices = oniHarnesses.filter(id => oniChoice(catalog, id).accepts);
   const current = prefs.configured ? { harness: prefs.harness, provider: prefs.provider, id: prefs.model } : undefined;
+  const ember = oniEmberRow(prefs);
+  const auto = oniChoice(catalog, "ryoni").accepts?.("pool", "auto");
+  async function openEmber() {
+    const result = prefs?.ember?.action === "ember-plan"
+      ? await window.ryoni?.openDocumentLink("https://ai.ryoku.dev/pricing").catch(() => false)
+      : await window.ryoni?.oniHelper("ember-account").then(reply => !reply.error, () => false);
+    if (!result) setError("Open Account in Ryoku Settings to check Ember.");
+  }
   return <>
     <SettingsGroup><section className="field settings-row oni-shortcut" aria-label="Try Oni Helper">
       <div>
@@ -188,9 +200,11 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         <Button size="sm" variant="outline" onClick={() => navigate("environments")}>Remote machines</Button>
       </div></SettingsGroup> :
       <SettingsGroup className="harness-list">
-        {!current && oniChoice(catalog, "ryoni").accepts?.("pool", "auto") && <div className="field settings-row">
-          <span>Start with Ryoni Auto<small>Use your connected providers in order. Only Oni Helper’s model changes.</small></span>
-          <Button size="sm" variant="outline" disabled={!!pending} onClick={() => void update({ harness: "ryoni", provider: "pool", model: "auto" })}>Use Ryoni Auto</Button>
+        {((!current && auto) || ember?.offerAuto) && <div className="field settings-row">
+          <span>Ryoni Auto<small>{auto ? "Use your connected providers in order. Only Oni Helper’s model changes."
+            : "Set up a provider before choosing Ryoni Auto."}</small></span>
+          <Button size="sm" variant="outline" disabled={!!pending} onClick={() => auto
+            ? void update({ harness: "ryoni", provider: "pool", model: "auto" }) : navigate("models")}>{auto ? "Use Ryoni Auto" : "Set up providers"}</Button>
         </div>}
         {oniHarnesses.map(id => {
           const { problem, destination, accepts } = oniChoice(catalog, id);
@@ -203,10 +217,11 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
               <strong>{harnessNames[id]}</strong>
               {id === "ryoni" && <span className="harness-facts">Recommended</span>}
               {selected && <span className="oni-current"><CheckIcon size={13} weight="bold" />Default</span>}
-              {model && <p>{model.provider === "ember" ? "Ryoku Ember, included with your plan" : model.provider === "pool" ? modelLabel(model.provider, model.id) : `${providerName(model.provider)} · ${model.id}`}</p>}
+              {model && <p>{id === "ryoni" && ember ? `Ryoku Ember · ${ember.text}` : model.provider === "pool" ? modelLabel(model.provider, model.id) : `${providerName(model.provider)} · ${model.id}`}</p>}
               {(problem || missing) && <p role="status">{problem || "This model is unavailable. Choose another."}</p>}
             </div>
             <div className="harness-actions">
+              {selected && id === "ryoni" && ember?.button && <Button size="sm" variant="outline" onClick={() => void openEmber()}>{ember.button}</Button>}
               {problem ? destination && <Button size="sm" variant="outline" onClick={() => navigate(destination)}>
                 {destination === "credentials" ? "OMP › Accounts" : "Other agents"}</Button> :
                 <ModelPicker call={call} settingsMenu={{ initial: id, choices }} model={current} modelLocked={!!pending}

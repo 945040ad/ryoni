@@ -27,7 +27,8 @@ export default function OniQuestion({ text, close, settings, insert }: {
   const [problem, setProblem] = useState("");
   const [pending, setPending] = useState(false);
   const request = useRef<(() => void) | undefined>(undefined);
-  const ready = prefs?.configured && prefs.enabled;
+  const ember = prefs?.harness === "ryoni" && prefs.provider === "ember";
+  const ready = prefs?.configured && prefs.enabled && (!ember || prefs.ember?.ready === true);
   useEffect(() => {
     let mounted = true;
     void window.ryoni?.oniHelper("preferences").then(reply => {
@@ -73,7 +74,7 @@ export default function OniQuestion({ text, close, settings, insert }: {
     <div className="oni-question">
       <div className="oni-question-owner">
         <BotPortrait character="crown" /><strong>Oni Helper</strong>
-        <span>{ready ? modelLabel(prefs.provider, prefs.model) : prefs ? prefs.enabled ? "Choose a model" : "Off" : problem ? "Unavailable" : "Checking…"}</span>
+        <span>{ready ? modelLabel(prefs.provider, prefs.model) : prefs ? prefs.enabled ? (ember ? prefs.ember?.why || "Ember is unavailable" : "Choose a model") : "Off" : problem ? "Unavailable" : "Checking…"}</span>
       </div>
       {review ? <>
         <label className="field">Selected text

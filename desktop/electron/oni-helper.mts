@@ -5,7 +5,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type OniSelection = { harness: "ryoni" | "pi" | "omp"; provider: string; model: string };
-export type OniPreferences = OniSelection & { enabled: boolean; browser: boolean; configured: boolean };
+export type OniPreferences = OniSelection & {
+  enabled: boolean; browser: boolean; configured: boolean;
+  ember?: { ready: boolean; why: string; action?: "ember-sign-in" | "ember-plan" | "ember-account" };
+};
 export type OniChange = { enabled: boolean } | { browser: boolean } | OniSelection;
 // missing: not installed; stopped: its service is off; outdated: too old for Ryoni
 // notice: the install finished but left something out, e.g. a shortcut already in use
@@ -15,7 +18,7 @@ export type OniBrowser = {
   connected: boolean; pending: boolean; signed: boolean; unpacked?: string;
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
-export type OniAction = "install" | "start" | "preferences" | "configure" | "summon" | "integrations" | "repair" |
+export type OniAction = "install" | "start" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
   "browser-install" | "browser-remove" | "browser-open";
 export type OniReply = { shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; missing?: boolean; stopped?: boolean; outdated?: boolean };
 
@@ -53,7 +56,8 @@ export type OniFrame = { delta?: string; error?: string; done?: boolean };
 
 /** Recheck the reviewed model before writing a selection to the local helper’s stdin. */
 export function oniQuestionBody(value: unknown, preferences?: OniPreferences) {
-  if (!value || typeof value !== "object" || !preferences?.enabled || !preferences.configured) return;
+  if (!value || typeof value !== "object" || !preferences?.enabled || !preferences.configured ||
+      preferences.provider === "ember" && preferences.harness === "ryoni" && !preferences.ember?.ready) return;
   const { harness, provider, model, selection, question } = value as Partial<OniQuestion>;
   if (harness !== preferences.harness || provider !== preferences.provider || model !== preferences.model ||
       typeof selection !== "string" || !selection.trim() || selection.length > 8000 ||
@@ -113,6 +117,11 @@ async function integrations(repair: boolean, command: string[] = ["list"]): Prom
 }
 
 export async function oniHelper(action: unknown, patch?: unknown): Promise<OniReply> {
+  if (action === "ember-account") {
+    if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
+    return new Promise(resolve => execFile("ryoku-shell", ["hub", "open", "ryoku-account"], { timeout: 5000 }, error =>
+      resolve(error ? { error: "Open Account in Ryoku Settings to check Ember." } : {})));
+  }
   if (action === "integrations" || action === "repair") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
     return integrations(action === "repair");
@@ -137,7 +146,18 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
   const { enabled, browser, configured, harness, provider, model } = data ?? {};
   if (typeof enabled === "boolean" && typeof browser === "boolean" && typeof configured === "boolean" &&
       oniHarness(harness) && typeof provider === "string" && typeof model === "string" &&
-      (!configured || validChange({ harness, provider, model })))
-    return { preferences: { enabled, browser, configured, harness, provider, model } };
+      (!configured || validChange({ harness, provider, model }))) {
+    const preferences: OniPreferences = { enabled, browser, configured, harness, provider, model };
+    if (enabled && harness === "ryoni" && provider === "ember" && model === "ember") {
+      const { data } = await invoke(["status"]);
+      const action = data?.fixAction;
+      preferences.ember = {
+        ready: data?.ready === true,
+        why: typeof data?.why === "string" ? data.why.slice(0, 300) : "Could not check Ryoku Ember. Try again.",
+        action: action === "ember-sign-in" || action === "ember-plan" || action === "ember-account" ? action : undefined,
+      };
+    }
+    return { preferences };
+  }
   return { error: "This Oni Helper is older than Ryoni.", outdated: true };
 }

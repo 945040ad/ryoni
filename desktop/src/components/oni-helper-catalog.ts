@@ -1,7 +1,18 @@
+import type { OniPreferences } from "../../electron/oni-helper.mjs";
 import type { AgentProvider } from "../engine-api";
 import type { HarnessStatus } from "../harness/harness-api";
 
 export type OniCatalog = { harnesses?: HarnessStatus[]; providers?: AgentProvider[] | null };
+
+export function oniEmberRow(prefs: OniPreferences) {
+  if (prefs.harness !== "ryoni" || prefs.provider !== "ember" || prefs.model !== "ember") return;
+  const state = prefs.ember;
+  return {
+    text: state?.ready ? "Ready to use" : state?.why || (prefs.enabled ? "Could not check Ryoku Ember. Try again." : "Oni Helper is off."),
+    button: state?.action === "ember-plan" ? "See plans" : state?.action ? "Open Ryoku Account" : undefined,
+    offerAuto: !state?.ready,
+  };
+}
 
 export function oniChoice(catalog: OniCatalog | undefined, id: "ryoni" | "pi" | "omp") {
   const row = catalog?.harnesses?.find(item => item.id === id);
@@ -20,7 +31,7 @@ export function oniChoice(catalog: OniCatalog | undefined, id: "ryoni" | "pi" | 
     return { accepts: (provider: string) => connected.some(item => item.id === provider) };
   }
   if (id === "ryoni") {
-    // Ember needs no setup: Ryoni connects it from the Ryoku Account on the first ask
+    // An explicit choice remains saved even while its account is unavailable.
     const ember = (provider: string, model: string) => provider === "ember" && model === "ember";
     return { accepts: (provider: string, model: string) => ember(provider, model) || row.models.some(item => item.provider === provider && item.id === model) };
   }

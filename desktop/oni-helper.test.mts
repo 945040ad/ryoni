@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
 import { oniHelper, oniQuestionBody } from "./electron/oni-helper.mts";
-import { oniChoice } from "./src/components/oni-helper-catalog.ts";
+import { oniChoice, oniEmberRow } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
 const previous = { HOME: process.env.HOME, PATH: process.env.PATH };
@@ -72,6 +72,27 @@ test("Ryoni offers Ember before any provider is connected, and keeps the user's 
   assert.equal(choice.accepts?.("anthropic", "claude-sonnet-4-6"), true);
   assert.equal(choice.accepts?.("anthropic", "missing"), false);
   assert.equal(oniChoice({ harnesses: [{ ...ryoni, enabled: false }] }, "ryoni").accepts, undefined);
+});
+
+test("Ember names the actual blocker and offers Auto without changing the model", async () => {
+  await writeFile(helper, `#!${process.execPath}
+console.log(process.argv[2] === "status" ? process.env.EMBER_STATUS : '{"enabled":true,"browser":true,"configured":true,"harness":"ryoni","provider":"ember","model":"ember"}');
+`, { mode: 0o700 });
+  try {
+    for (const [ready, why, fixAction, button] of [
+      [false, "Sign in to use Ember", "ember-sign-in", "Open Ryoku Account"],
+      [false, "Ember needs a Ryoku Ember plan", "ember-plan", "See plans"],
+      [true, "", "", undefined],
+    ] as const) {
+      process.env.EMBER_STATUS = JSON.stringify({ ready, why, fixAction });
+      const prefs = (await oniHelper("preferences")).preferences;
+      assert.ok(prefs);
+      assert.equal(prefs.model, "ember");
+      assert.deepEqual(oniEmberRow(prefs), {
+        text: why || "Ready to use", button, offerAuto: !ready,
+      });
+    }
+  } finally { delete process.env.EMBER_STATUS; await rm(helper); }
 });
 
 test("a missing helper installs from the copy Ryoni carries, then answers", async () => {
