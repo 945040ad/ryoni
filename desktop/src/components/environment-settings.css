@@ -1,10 +1,8 @@
 .environment-settings { display: grid; gap: 18px; }
 .environment-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .environment-settings h2 { margin: 0; font-size: 14px; font-weight: 650; }
-.environment-device { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 9px 12px; }
-.environment-device strong, .environment-key strong { display: block; font-size: 13px; font-weight: 600; }
-.environment-device small, .environment-key small { display: block; color: var(--muted-foreground); margin-top: 2px; overflow-wrap: anywhere; }
-.environment-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius-md); color: var(--foreground); background: var(--muted); }
+.environment-key strong { display: block; font-size: 13px; font-weight: 600; }
+.environment-key small { display: block; color: var(--muted-foreground); margin-top: 2px; overflow-wrap: anywhere; }
 .environment-device-actions, .environment-current { display: flex; align-items: center; gap: 5px; }
 .environment-current { color: var(--muted-foreground); font-size: 11px; white-space: nowrap; }
 .environment-current svg { color: var(--primary); }

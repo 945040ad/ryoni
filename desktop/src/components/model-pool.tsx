@@ -1,9 +1,10 @@
-import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckIcon, CopyIcon, DotsSixVerticalIcon, FireIcon, LightningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckIcon, CopyIcon, DotsSixVerticalIcon, LightningIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
 import { learnedNames, poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { SettingsGroup } from "../ui/settings-group";
 import { emberPlanPage } from "../harness/harness-api";
 import { ProviderCatalog } from "./provider-catalog";
 import { useHarnesses } from "../harness/use-harnesses";
@@ -115,57 +116,54 @@ export function ModelPool({ call }: { call: EngineCall }) {
         <p>Pick <strong>Ryoni Free</strong> in any chat. Ryoni sends each request to the first provider that can take it.
           When one is busy, out of quota or down, the next one answers and the chat never sees the switch.</p>
       </div>
-      {pool.totals.requests > 0 && <dl className="pool-stats">
-        <div><dt>Requests</dt><dd>{whole.format(pool.totals.requests)}</dd></div>
-        <div><dt>Rescued</dt><dd data-good={pool.totals.rescued > 0 || undefined}>{whole.format(pool.totals.rescued)}</dd></div>
-        <div><dt>Tokens</dt><dd>{number.format(pool.totals.input + pool.totals.output)}</dd></div>
-        <div><dt>First reply</dt><dd>{typical === undefined ? "–" : `${whole.format(typical)} ms`}</dd></div>
-      </dl>}
-      <PoolFlow members={live} pulse={pulse} />
-      <div className="pool-model-chips">
+      <SettingsGroup>
         {(Object.entries(poolModels) as [PoolModelId, typeof poolModels[PoolModelId]][]).map(([id, item]) => {
           const ready = item.tiers.every(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
-          return <button type="button" key={id} className="pool-model-chip" data-setting={id === "auto" ? "ryoni-auto" : undefined} data-ready={ready || undefined} disabled={!ready || result === "running"}
-            onClick={() => void test(undefined, id)} title={ready ? `Send a short test through ${item.name}` : undefined}>
-            <span className="pool-dot" aria-hidden="true" />
-            <strong>{item.name}</strong>
-            <small>{ready ? result === "running" ? "Testing…" : item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on one of your providers below" : "Needs a free and a paid provider"}</small>
-          </button>;
+          return <div key={id} className="field settings-row" data-setting={id === "auto" ? "ryoni-auto" : undefined}>
+            <span>{item.name}<small>{ready ? item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on one of your providers below" : "Needs a free and a paid provider"}</small></span>
+            <Button size="sm" variant="outline" aria-label={`Test ${item.name}`} disabled={!ready || result === "running"}
+              onClick={() => void test(undefined, id)}>{result === "running" ? "Testing…" : "Test"}</Button>
+          </div>;
         })}
-      </div>
+      </SettingsGroup>
       {Object.entries(tests).filter(([id]) => id.startsWith("pool:")).slice(-1).map(([id, result]) => result !== "running" &&
         <TestResult key={id} result={result} />)}
     </section>
 
     {problem && <p className="pool-problem" role="alert">{problem}</p>}
 
-    {ryoni && !ember && <section className="ember-card" aria-label="Ryoku Ember">
-      <span className="ember-mark" aria-hidden="true"><FireIcon weight="fill" /></span>
-      <div><h2>Start with Ryoku Ember</h2>
-        <p>Ryoku's own models through your Ryoku Account. No keys to paste and nothing to run on this computer. Chat, voice commands and the computer agent all work with it.</p>
-        {emberNote && <p role="status" className="ember-note">{emberNote}</p>}</div>
-      <div className="ember-actions">
-        <Button size="sm" disabled={connecting} onClick={() => void change({ op: "harness-connect", id: "ryoni", provider: "ember" })
+    {ryoni && !ember && <SettingsGroup><section className="field settings-row" aria-label="Ryoku Ember">
+      <div><h2>Ryoku Ember</h2>
+        <small>Use your Ryoku Account for chat, voice and computer use. No API key to paste.</small>
+        {emberNote && <p role="status" className="settings-attention">{emberNote}</p>}</div>
+      <div className="row-actions">
+        <Button size="sm" variant="outline" disabled={connecting} onClick={() => void change({ op: "harness-connect", id: "ryoni", provider: "ember" })
           .then(ok => setEmberNote(ok ? "" : "Sign in to your Ryoku Account in Ryoku Settings first."))}>Use my Ryoku Account</Button>
         <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ember gives you <ArrowSquareOutIcon /></Button>
       </div>
-    </section>}
-
+    </section></SettingsGroup>}
     {lane("paid").length > 0 && lanes("paid")}
     {adding(<>
       {!freeLive.length && <div className="pool-start">
-        {keyless && <Button size="sm" onClick={() => void ask({ op: "pool-set", provider: keyless.id, on: true }).then(() => test(undefined, "free"))}>
+        {keyless && <Button size="sm" variant="outline" onClick={() => void ask({ op: "pool-set", provider: keyless.id, on: true }).then(() => test(undefined, "free"))}>
           <LightningIcon weight="fill" /> Start free now, no key</Button>}
         <p>{keyless ? `Uses ${catalog.get(keyless.id)?.name}, which needs no sign-up. ` : ""}For more room, add free keys from Cerebras and Groq: each takes a minute and both answer fast.</p>
       </div>}
       {lanes("free")}
     </>)}
 
-    {pool.log.length > 0 && <section className="pool-lane" aria-label="Recent requests">
-      <div className="settings-section-heading"><h2>Recent requests</h2><p>What each request tried, newest first. A crossed-out provider was skipped without the chat seeing it.</p></div>
-      <ol className="pool-log">{pool.log.slice(0, 14).map(entry => <PoolLogRow key={entry.id} entry={entry} />)}</ol>
-    </section>}
+    <SettingsGroup><details className="pool-activity">
+      <summary>Provider activity</summary>
+      {pool.totals.requests > 0 && <dl className="pool-stats">
+        <div><dt>Requests</dt><dd>{whole.format(pool.totals.requests)}</dd></div>
+        <div><dt>Rescued</dt><dd>{whole.format(pool.totals.rescued)}</dd></div>
+        <div><dt>Tokens</dt><dd>{number.format(pool.totals.input + pool.totals.output)}</dd></div>
+        <div><dt>First reply</dt><dd>{typical === undefined ? "–" : `${whole.format(typical)} ms`}</dd></div>
+      </dl>}
+      <PoolFlow members={live} pulse={pulse} />
+      {pool.log.length > 0 && <ol className="pool-log" aria-label="Recent requests">{pool.log.slice(0, 14).map(entry => <PoolLogRow key={entry.id} entry={entry} />)}</ol>}
+    </details></SettingsGroup>
 
     <Elsewhere pool={pool} />
   </div>;
@@ -241,24 +239,25 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
     draggable onDragStart={event => { event.dataTransfer.setData("application/x-ryoni-pool", member.id); event.dataTransfer.effectAllowed = "move"; }}
     onDragOver={event => { if (dragging(event)) { event.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
     onDrop={event => { setOver(false); const from = event.dataTransfer.getData("application/x-ryoni-pool"); if (from) { event.preventDefault(); drop(from); } }}>
-    <div className="pool-card-row">
-      <DotsSixVerticalIcon className="pool-grip" size={16} aria-hidden="true" />
-      <Initial id={member.id} />
+    <div className="pool-card-row field settings-row">
+      <div className="pool-card-copy"><DotsSixVerticalIcon className="pool-grip" size={16} aria-hidden="true" />
       <button type="button" className="pool-card-name" aria-expanded={open} onClick={toggle}>
         <strong>{provider.name}</strong>
         <small>{member.state === "cooling" && member.until ? `Resting ${until(member.until)}: ${member.reason ?? "busy"}`
           : member.state === "rejected" ? member.reason ?? "The provider refused this key."
           : usable && member.models.length ? member.models.map(id => modelName(member.id, id)).join(" → ") : provider.allowance ?? ""}</small>
-      </button>
+      </button></div>
+      <div className="pool-card-controls"><div className="pool-card-status">
       {paid && <span className="pool-badges">
         <span className="provider-badge">{member.subscription ? "Plan" : member.id === "ember" ? "Account" : provider.keyless ? "No key" : "Key"}</span>
         <span className="provider-badge" data-direct={member.direct || undefined} title={member.direct ? "Ryoni calls it with its own client" : "Goes through Ryoni's local gateway"}>{member.direct ? "Direct" : "Gateway"}</span>
       </span>}
       <Meter member={member} provider={provider} />
       {member.latency !== undefined && member.state === "ready" && <span className="pool-latency">{whole.format(member.latency)} ms</span>}
-      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Not in the pool" : (paid && paidWords[member.state]) || stateWords[member.state]}</span>
+      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Not in the pool" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
       {usable && <Switch size="compact" checked={member.on} aria-label={paid ? `Back the pool with ${provider.name}` : `Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
-      <Button size="icon-xs" variant="ghost-muted" aria-label={open ? "Close" : "Open"} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
+      <Button size="icon-xs" variant="ghost-muted" aria-label={open ? `Close ${provider.name}` : `Open ${provider.name}`} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
+      </div>
     </div>
     {open && <div className="pool-card-body">
       {provider.keyless && !paid && <p className="pool-note">{provider.name} needs no key. Your requests go to {new URL(provider.signup ?? provider.baseUrl).hostname} and share a limit with others on your network.

@@ -73,15 +73,13 @@ export function EnvironmentSettings() {
       <div className="environment-heading"><h2 id="environment-devices">Devices</h2>
         <Button size="sm" variant="outline" onClick={() => edit(empty)} disabled={!!busy}><PlusIcon /> Add SSH</Button></div>
       <SettingsGroup>
-        <div className="environment-device">
-          <span className="environment-icon"><DesktopTowerIcon size={18} /></span>
-          <div><strong>This computer</strong><small>Local projects and providers</small></div>
+        <div className="settings-row field">
+          <div><DesktopTowerIcon className="settings-inline-icon" /><strong>This computer</strong><small>Local projects and providers</small></div>
           {!catalog?.active ? <span className="environment-current"><CheckIcon size={13} /> Current</span> :
             <Button size="compact" variant="outline" disabled={!!busy} onClick={() => void perform("Switching…", async () => setCatalog(await desktop.environment("local")))}>Open</Button>}
         </div>
-        {catalog?.hosts.map(host => <div className="environment-device" key={host.id}>
-          <span className="environment-icon"><HardDrivesIcon size={18} /></span>
-          <div><strong>{host.name}</strong><small>{host.target}{host.port ? ` · Port ${host.port}` : ""}</small></div>
+        {catalog?.hosts.map(host => <div className="settings-row field" key={host.id}>
+          <div><HardDrivesIcon className="settings-inline-icon" /><strong>{host.name}</strong><small>{host.target}{host.port ? ` · Port ${host.port}` : ""}</small></div>
           <div className="environment-device-actions">
             {catalog.active === host.id && catalog.connected ? <span className="environment-current"><CheckIcon size={13} /> Current</span> :
               <Button size="compact" variant="outline" disabled={!!busy} onClick={() => void perform(`Connecting to ${host.name}…`, async () => {

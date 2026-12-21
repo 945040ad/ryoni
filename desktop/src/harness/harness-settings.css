@@ -2,14 +2,14 @@
 .harness-list-head h2 { font-size: 16px; font-weight: 620; }
 .harness-error { padding-inline: 14px; color: var(--danger); font-size: 12px; }
 .harness-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 15px; }
-.harness-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 7px; background: var(--raised); color: var(--ink); }
+.harness-mark { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; color: var(--ink); margin-inline-end: 5px; vertical-align: middle; }
 .harness-row strong { font-size: 13px; font-weight: 600; }
-.harness-facts { margin-inline-start: 8px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.harness-facts { margin-inline-start: 8px; color: var(--muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .harness-row p { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .harness-row[data-off] :is(strong, .harness-mark) { color: var(--muted); }
 .harness-row code { font-size: 11px; color: var(--ink); overflow-wrap: anywhere; }
 .harness-command { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; vertical-align: bottom; }
-.harness-actions { display: flex; align-items: center; gap: 4px; }
+.harness-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 /* a harness's own sign-in, opened under its row */
 .harness-setup { display: grid; gap: 10px; padding: 4px 15px 14px 61px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .harness-setup :where(svg) { inline-size: 1em; block-size: 1em; flex: none; }
@@ -42,7 +42,6 @@
 .shared-notes-foot > span:last-child { display: flex; gap: 4px; }
 @media (max-width: 560px) {
   .harness-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .harness-row > .harness-actions { grid-column: 2; }
   .harness-facts { display: block; margin-inline-start: 0; }
   .harness-setup { padding-inline-start: 15px; }
 }

@@ -202,10 +202,10 @@ export function OmpSettingsPanel({ call, project }: { call: EngineCall; project?
       return settings && (
         <SettingGroup key={`${categoryFilter}:${words.length > 0}:${onlyChanged}:${group}`} group={settingLabel(group)} settings={settings}
           initiallyOpen={categoryFilter !== allCategories || words.length > 0 || onlyChanged}>
-          {setting => <div className="omp-setting-row" key={setting.key}>
+          {setting => <div className="omp-setting-row field settings-row" key={setting.key}>
             <div className="omp-setting-copy">
               <strong>{settingLabel(setting.key)}</strong>
-              {setting.description && <p>{setting.description}</p>}
+              {setting.description && <small title={setting.description}>{setting.description}</small>}
               <div className="omp-setting-source"><code>{setting.key}</code>{setting.projectOverride ? <span>Project override</span>
                 : setting.overridden ? <span>Global override</span> : null}</div>
             </div>

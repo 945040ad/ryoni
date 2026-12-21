@@ -69,7 +69,10 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
         if (!el) return null;
         const box = el.getBoundingClientRect();
         const page = el.closest('.settings-page-scroll').getBoundingClientRect();
-        return { visible: box.top >= page.top && box.bottom <= page.bottom, title: document.querySelector('h1')?.textContent };
+        const [description, control] = [el.firstElementChild, el.querySelector('[role=combobox]')].map(item => item.getBoundingClientRect());
+        return { visible: box.top >= page.top && box.bottom <= page.bottom, title: document.querySelector('h1')?.textContent,
+          grid: getComputedStyle(el).display, rightAligned: control.left >= description.right && Math.abs(control.right - box.right) < 20,
+          contentWidth: control.width >= 160 && control.width < 220 };
       });
       console.log(JSON.stringify({ samples, result, row }));
       app.exit();
@@ -83,5 +86,5 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
   const { samples, result, row } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
-  assert.deepEqual(row, { visible: true, title: "Chat appearance" });
+  assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
 });

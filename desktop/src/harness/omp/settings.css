@@ -30,16 +30,14 @@
 .omp-config-group summary > svg { color: var(--muted); }
 .omp-config-group:not([open]) summary > svg { rotate: -90deg; }
 .omp-config-group summary small { color: var(--muted); font-size: 11px; font-weight: 450; font-variant-numeric: tabular-nums; }
-.omp-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(85px, 34%); align-items: center; gap: 11px; padding: 9px 11px; }
 .omp-setting-copy { min-width: 0; overflow-wrap: anywhere; }
 .omp-setting-copy strong { font-size: 13px; font-weight: 615; }
-.omp-setting-copy p { margin-top: 1px; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.omp-setting-source { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin-top: 3px; font-size: 11px; color: var(--subtle); }
+.omp-setting-source { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin-top: 3px; font-size: 11px; font-weight: 400; color: var(--subtle); }
 .omp-setting-source code { font-size: 10px; }
 .omp-setting-action { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; min-width: 0; }
-.omp-setting-row:has(.omp-value-form[data-expanded]) .omp-setting-action { grid-column: 1 / -1; align-items: start; }
+.settings-page .omp-setting-row:has(.omp-value-form[data-expanded]) .omp-setting-action { grid-column: 1 / -1; justify-self: stretch; align-items: start; }
 .omp-value-preview { min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.omp-setting-select { min-width: 0; max-width: 100%; }
+.omp-setting-select { min-width: min(10rem, 100%); max-width: 100%; }
 .omp-value-form { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .omp-value-form input { min-width: 0; max-width: 100%; width: 100%; min-height: 29px; padding-inline: 7px; }
 .omp-value-form[data-expanded] { width: 100%; }
@@ -48,7 +46,6 @@
 
 @media (max-width: 640px) {
   .omp-settings-toolbar { position: static; }
-  .omp-setting-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .omp-setting-action { justify-content: flex-start; }
   .omp-value-form { justify-content: flex-start; }
 }

@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, ArrowsClockwiseIcon, ChatTeardropTextIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OniConnections } from "./oni-connections";
 import type { OniAction, OniChange, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
@@ -114,20 +114,19 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply?.notice ?? ""); }
   }
 
-  if (!prefs) return setup ? <section className="oni-setup" aria-labelledby="oni-setup-title">
-    <span className="oni-setup-mark" aria-hidden="true"><ChatTeardropTextIcon size={26} weight="duotone" /></span>
+  if (!prefs) return setup ? <SettingsGroup><section className="field settings-row oni-setup" aria-labelledby="oni-setup-title">
     <div>
       <h2 id="oni-setup-title">{setup === "stopped" ? "Oni Helper is installed" : setup === "outdated" ? "Update Oni Helper" : "Add Oni Helper to this computer"}</h2>
-      <p>{setup === "stopped" ? "Start it to ask about any text you select, in any app."
-        : setup === "outdated" ? "This copy is older than Ryoni. Ryoni carries a newer one."
-        : "Select text in any app or browser and ask about it, translate it or rewrite it in place. Press Super + Alt + Space to open it."}</p>
+      <small>{setup === "stopped" ? "Start it to ask about any text you select."
+        : setup === "outdated" ? "Ryoni carries a newer version."
+        : "Select text in any app and press Super + Alt + Space to ask about it."}</small>
       {error && !installing && setup && <p className="oni-setup-note" role="status">{error}</p>}
       {notice && !installing && <p className="oni-setup-note" role="status">{notice}</p>}
     </div>
-    <Button disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
+    <Button size="sm" variant="outline" disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
-  </section> : <SettingsGroup><div className="field settings-row">
+  </section></SettingsGroup> : <SettingsGroup><div className="field settings-row">
     <span role="status" className="inline-flex items-center gap-2">
       {!error && <ArrowsClockwiseIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
       {error || "Checking Oni Helper…"}
@@ -141,19 +140,18 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const choices = oniHarnesses.filter(id => oniChoice(catalog, id).accepts);
   const current = prefs.configured ? { harness: prefs.harness, provider: prefs.provider, id: prefs.model } : undefined;
   return <>
-    <section className="oni-setup oni-shortcut" aria-label="Try Oni Helper">
-      <span className="oni-setup-mark" aria-hidden="true"><ChatTeardropTextIcon size={26} weight="duotone" /></span>
+    <SettingsGroup><section className="field settings-row oni-shortcut" aria-label="Try Oni Helper">
       <div>
         <h2>{!prefs.enabled ? "Oni Helper is off" : integration?.outdated ? "Update Oni Helper" : shortcut && !shortcut.ready ? "Shortcut unavailable" : "Select text and press"}
           {prefs.enabled && !integration?.outdated && <span aria-label={chord.join(" plus ")}>{chord.map((key, index) =>
             <span key={index}>{index > 0 && " + "}<kbd>{key}</kbd></span>)}</span>}</h2>
-        <p>{prefs.enabled ? "Translate, explain or rewrite text. Inside a Ryoni chat, highlight a passage in a reply and choose Oni to ask about just that excerpt."
-          : "Turn it on to work with a selection without switching apps."}</p>
+        <small>{prefs.enabled ? "Translate, explain or rewrite selected text. In a chat, highlight a reply and choose Oni."
+          : "Turn it on to ask about selected text without switching apps."}</small>
       </div>
       <Button size="sm" variant="outline" disabled={!prefs.enabled || !!pending} onClick={() => void update()}>
         {pending === "summon" ? "Opening…" : "Open Helper"} <ArrowUpRightIcon />
       </Button>
-    </section>
+    </section></SettingsGroup>
     <SettingsGroup>
       <div className="field settings-row">
         <label htmlFor="oni-enabled">Enable Oni Helper<small>{prefs.enabled
@@ -201,12 +199,12 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
           const model = current?.harness === id ? current : undefined;
           const selected = !!model;
           const missing = model && accepts && !accepts(model.provider, model.id);
-          return <div key={id} className="harness-row oni-choice" data-off={!!problem || undefined} data-selected={selected || undefined}>
-            <span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
+          return <div key={id} className="harness-row field settings-row oni-choice" data-off={!!problem || undefined} data-selected={selected || undefined}>
             <div>
+              <span className="harness-mark"><HarnessMark harness={id} size={18} /></span>
               <strong>{harnessNames[id]}</strong>
-              {id === "ryoni" && <small className="harness-facts">Recommended</small>}
-              {selected && <small className="oni-current"><CheckIcon size={13} weight="bold" />Default</small>}
+              {id === "ryoni" && <span className="harness-facts">Recommended</span>}
+              {selected && <span className="oni-current"><CheckIcon size={13} weight="bold" />Default</span>}
               {model && <p>{model.provider === "ember" ? "Ryoku Ember, included with your plan" : model.provider === "pool" ? modelLabel(model.provider, model.id) : `${providerName(model.provider)} · ${model.id}`}</p>}
               {(problem || missing) && <p role="status">{problem || "This model is unavailable. Choose another."}</p>}
             </div>

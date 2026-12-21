@@ -80,11 +80,11 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
       {!harnesses.length && harnessIds.map(id => <div className="harness-row" key={id} data-off><span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
         <div><strong>{harnessNames[id]}</strong><small>Checking…</small></div></div>)}
       {harnesses.map(row => { const setup = setupHarnesses.includes(row.id) && row.installed && row.enabled; return <Fragment key={row.id}>
-      <div className="harness-row" data-off={!row.installed || !row.enabled || undefined}>
-        <span className="harness-mark"><HarnessMark harness={row.id} size={20} /></span>
+      <div className="harness-row field settings-row" data-off={!row.installed || !row.enabled || undefined}>
         <div>
-          <strong>{harnessNames[row.id]}</strong><small className="harness-facts">{facts(row)}</small>
-          <p>{about[row.id]}</p>
+          <span className="harness-mark"><HarnessMark harness={row.id} size={18} /></span>
+          <strong>{harnessNames[row.id]}</strong><span className="harness-facts">{facts(row)}</span>
+          <small>{about[row.id]}</small>
           {row.problem && row.enabled && <p role="status">{row.problem}</p>}
           {!setup && row.installed && row.enabled && !row.problem && row.signIn && row.signedIn === false && <p className="harness-next">To sign in, run <Command>{row.signIn}</Command></p>}
           {row.id === "little-coder" && row.installed && row.enabled && <p className="harness-next">Add your models in <code>~/.config/little-coder/models.json</code></p>}

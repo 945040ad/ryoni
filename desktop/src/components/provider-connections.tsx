@@ -295,7 +295,7 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
           <Button size="sm" variant="outline" onClick={() => { setNotice(""); setSetup({ kind: "endpoint" }); }}>Custom endpoint</Button>
         </div>
         <SettingsGroup className="credential-list credential-catalog">
-          {matches.map(method => <div className="credential-row" key={method.id}>
+          {matches.map(method => <div className="credential-row settings-row field" key={method.id}>
             <span><strong>{method.name}</strong><small>{method.kind === "browser" ? "Browser sign-in" : method.kind === "key" ? "API key" : "Additional setup"}{method.authenticated ? " · Configured" : ""}</small></span>
             {method.kind === "native" ? <small className="credential-unavailable">Requires provider-specific setup</small> : <Button size="sm" variant="outline" disabled={!method.available} onClick={() => {
               setNotice("");
@@ -307,14 +307,14 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
       </>}
       {(connected.size > 0 || (!setup && !browse && loading !== "failed")) && <SettingsGroup className="credential-list credential-connected">
         {[...connected.values()].map(item => <div key={item.id}>
-          <div className="credential-row">
+          <div className="credential-row settings-row field">
             <span><strong>{item.name}</strong><small>{item.modelCount ? `${item.modelCount} available ${item.modelCount === 1 ? "model" : "models"}` : "Connected"}</small></span>
             <Button size="sm" variant="ghost-muted" aria-expanded={accountsFor === item.id} onClick={() => setAccountsFor(accountsFor === item.id ? "" : item.id)}>Credentials</Button>
           </div>
           {accountsFor === item.id && <AccountList call={call} providerId={item.id} refresh={onChanged} />}
         </div>)}
         {!connected.size && <p className="credential-empty" role="status">{busy ? "Checking connections…" : "No providers connected. Choose Browse providers to sign in or add an API key."}</p>}
-        {!connected.size && !busy && cloud && <div className="credential-row">
+        {!connected.size && !busy && cloud && <div className="credential-row settings-row field">
           <span><strong>{cloud.name}</strong><small>Use an Ollama Cloud API key.</small></span>
           <Button size="sm" variant="outline" onClick={() => { setNotice(""); setSetup({ kind: "key", id: cloud.credentialProvider, name: cloud.name }); }}>Connect Ollama Cloud</Button>
         </div>}

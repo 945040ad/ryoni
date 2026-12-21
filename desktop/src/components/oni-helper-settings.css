@@ -6,22 +6,8 @@
 .oni-choice .harness-facts { display: inline; margin-inline-start: 8px; }
 .oni-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; padding-inline-end: 0; }
 .oni-choice p { overflow-wrap: anywhere; }
-.oni-choice[data-selected] .harness-mark { background: var(--selection); color: var(--ink); }
 
-/* The same header leads into setup, recovery and the first selection. */
-.oni-setup {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 18px;
-  border: 1px solid var(--line); border-radius: calc(var(--control-radius) * 1.5);
-  background: radial-gradient(120% 160% at 0% 0%, var(--signal-wash), transparent 62%), var(--surface);
-}
-.oni-setup-mark {
-  display: grid; place-items: center; inline-size: 46px; block-size: 46px; border-radius: calc(var(--control-radius) * 1.25);
-  background: var(--raised); color: var(--signal); border: 1px solid var(--line);
-}
-.oni-setup h2 { font-size: 15px; font-weight: 640; }
-.oni-setup p { margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.5; max-width: 58ch; }
-.oni-setup-note { color: var(--warning); }
-@media (max-width: 640px) { .oni-setup { grid-template-columns: auto minmax(0, 1fr); } .oni-setup > button { grid-column: 1 / -1; } }
+.oni-setup-note { color: var(--warning); font-size: 12px; }
 .oni-browser { flex-wrap: wrap; }
 .oni-browser > svg { flex: none; color: var(--muted); }
 .oni-browser[data-live] > svg { color: var(--signal); }
