@@ -105,8 +105,8 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
       // are permissions: they keep their stored value and the first chat screen offers them.
       ryoku: {
         native: state.ryokuDefaults === undefined || followsDesktop(state.preferences?.ryoku),
-        machines: state.preferences?.ryoku?.machines !== false,
-        agentDesktop: state.preferences?.ryoku?.agentDesktop !== false,
+        machines: state.preferences?.ryoku?.machines === true,
+        agentDesktop: state.preferences?.ryoku?.agentDesktop === true,
         isoSource: typeof state.preferences?.ryoku?.isoSource === "string" && state.preferences.ryoku.isoSource.startsWith("/") &&
           state.preferences.ryoku.isoSource.length <= 4096 ? state.preferences.ryoku.isoSource : undefined },
       visualBrowser: {

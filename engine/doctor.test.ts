@@ -66,8 +66,8 @@ test("the look follows Ryoku, the legacy off is repaired once, and the other swi
   assert.deepEqual(fresh.preferences.sharedModel, ryoniAuto);
   const existing = normalizeWorkspace({ ...fresh, preferences: {} })!;
   assert.equal(existing.preferences.ryoku?.native, true);
-  assert.equal(existing.preferences.ryoku?.machines, true);
-  assert.equal(existing.preferences.ryoku?.agentDesktop, true);
+  assert.equal(existing.preferences.ryoku?.machines, false, "a saved workspace with no Ryoport choice stays off");
+  assert.equal(existing.preferences.ryoku?.agentDesktop, false, "a saved workspace with no desktop control choice stays off");
   assert.equal(existing.ryokuDefaults, 1, "the one-time look repair is marked");
   assert.deepEqual(existing.preferences.sharedModel, ryoniAuto);
   // Builds before this one wrote `native: false` into every workspace they loaded, so a stored

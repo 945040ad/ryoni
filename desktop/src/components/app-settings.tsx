@@ -25,7 +25,7 @@ import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
-import { defaultRyokuPreferences, type RyokuPreferences } from "../ryoku-native-api";
+import { followsDesktop, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Switch } from "../ui/switch";
 import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
@@ -128,11 +128,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   }, [request, ryokuOpen]);
   const ryoni = harnesses.find(row => row.id === "ryoni");
   const ember = ryoni?.connections?.includes("ember");
-  const ryoku = { ...defaultRyokuPreferences, ...workspace.preferences.ryoku };
+  const ryoku = workspace.preferences.ryoku;
+  const follow = followsDesktop(ryoku);
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => ({
     // Any explicit choice marks the one-time look repair done, so a workspace written by an
     // older engine that is still running is not moved back on the next start.
-    ...value, ryokuDefaults: 1, preferences: { ...value.preferences, ryoku: { ...defaultRyokuPreferences, ...value.preferences.ryoku, ...patch } },
+    ...value, ryokuDefaults: 1, preferences: { ...value.preferences, ryoku: {
+      native: followsDesktop(value.preferences.ryoku), machines: false, agentDesktop: false, ...value.preferences.ryoku, ...patch,
+    } },
   }));
   const destinations = host.status?.shell
     ? sections.map(row => row.group === "Desktop" ? { ...row, group: "Ryoku" } : row)
@@ -145,7 +148,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         setRtk={preferRtk => change(value => ({ ...value, preferences: { ...value.preferences, preferRtk } }))} /></TabsContent>
       <TabsContent value="general" className="settings-fields">
         <h2 className="settings-subtitle">Appearance</h2>
-        {ryoku.native && host.status?.shell && host.status.look ? <SettingsGroup>
+        {follow && host.status?.shell && host.status.look ? <SettingsGroup>
           <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku<small>Style, colors and motion come from the desktop.</small></span>
             <Button size="sm" variant="outline" onClick={() => setSection("ryoku")}>Open Ryoku page</Button></div>
         </SettingsGroup> : <SettingsGroup>
@@ -196,9 +199,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="voice" className="settings-fields"><VoiceSettings project={project} projects={workspace.ompProjects} /></TabsContent>
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">
         <SettingsGroup aria-label="Ryoku status">
-          <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!ryoku.native
+          <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!follow
             ? "Ryoni uses its own look." : host.status.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
-            <Switch id="ryoku-look" checked={ryoku.native} onCheckedChange={native => setRyoku({ native })} /></div>
+            <Switch id="ryoku-look" checked={follow} onCheckedChange={native => setRyoku({ native })} /></div>
           <div className="field settings-row"><span>Ryoku Ember<small>{!ryoni ? "Connection status unavailable." : ember ? "Connected to Ryoni." : "Not connected to Ryoni."}</small></span>
             <Button size="sm" variant="outline" onClick={() => setSection("models")}>Models and providers</Button></div>
           {window.ryoni && <div className="field settings-row"><span>Ryoku Settings<small>Opens the desktop’s Style page.</small></span>
@@ -206,15 +209,15 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               void window.ryoni?.engine({ op: "ryoku-style-settings" }).then(() => setLaunchError(false), () => setLaunchError(true));
             }}>Open Ryoku Settings</Button></div>}
         </SettingsGroup>
-        <RyokuAgentSettings call={call} enabled={ryoku.agentDesktop} change={agentDesktop => setRyoku({ agentDesktop })} />
+        <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })} />
         <SettingsGroup>
           <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
             ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel and enable agent access.`
             : "Ryoport is unavailable on this machine."}</small></label>
-            <Switch id="ryoport-integration" checked={ryoku.machines && !!host.status.ryoport} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
-          {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku.isoSource}>{ryoku.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
+            <Switch id="ryoport-integration" checked={ryoku?.machines === true && !!host.status.ryoport} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
+          {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku?.isoSource}>{ryoku?.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
             <div className="row-actions">
-              {ryoku.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}
+              {ryoku?.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}
               <Button type="button" size="sm" variant="outline" onClick={() => {
                 void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) setRyoku({ isoSource: path }); }, () => setLaunchError(true));
               }}>Choose folder</Button>

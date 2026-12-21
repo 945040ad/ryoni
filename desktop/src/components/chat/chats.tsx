@@ -14,7 +14,7 @@ import {
   SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square,
   CrosshairIcon as Target, XIcon as X,
 } from "@phosphor-icons/react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EngineCall } from "../../engine-api";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { chatGoal } from "../../task-flow-api";
@@ -103,10 +103,11 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, secretsAsked, approvedGuestView }: {
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, secretsAsked, approvedGuestView, companionCard }: {
   call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
   schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; secretsAsked: ConversationApproval[];
   approvedGuestView?: ConversationApproval;
+  companionCard?: ReactNode;
 }) {
   const [chats, setChats] = useState<OmpChat[]>();
   const [forgeView, setForgeView] = useState<ForgeKind | "projects">();
@@ -1183,6 +1184,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><PanelRight className="-scale-x-100" /></Button>
             </div>}
           </header>
+          {companionCard}
           <div className="omp-transcript-viewport">
           <div className="conversation-scroll" ref={scroll} aria-label="Conversation" onScroll={event => {
             const node = event.currentTarget;

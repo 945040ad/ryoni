@@ -16,16 +16,20 @@ const look = (home, mode) => JSON.parse(execFileSync("go", ["run", "./cmd/lithic
 }));
 
 const fixture = looks => `
+  import { useState } from "react";
   import { createRoot } from "react-dom/client";
+  import { initialWorkspace, normalizeWorkspace } from "./src/fixtures";
+  import { RyokuCompanionCard } from "./src/components/ryoku-companion-card";
   import { AppSettings } from "./src/components/app-settings";
   import { TooltipProvider } from "./src/ui/tooltip";
   import { RyokuHost, useRyokuNative } from "./src/use-ryoku-native";
   import "./src/styles.css";
   window.addEventListener("error", e => { window.__error = String(e.error?.stack ?? e.message); });
-  const [mode, stored] = location.search.slice(1).split(",");
+  const [mode, stored, savedVersion] = location.search.slice(1).split(",");
+  const card = Boolean(savedVersion);
   const engine = async request => {
     if (request.op === "ryoku-style-settings") window.openedHub = request.op;
-    return { ryokuNative: { shell: true, ryoport: mode === "light" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
+    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode === "light" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
   };
   const call = async request => {
     if (request.op === "harnesses") return { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] };
@@ -35,11 +39,21 @@ const fixture = looks => `
   window.ryoni = new Proxy({ engine }, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
   const preferences = { native: stored !== "off", machines: true, agentDesktop: true };
   function Harness() {
-    const host = useRyokuNative(preferences, "dark");
+    const [workspace, setWorkspace] = useState(() => {
+      const base = initialWorkspace();
+      if (!card) return { ...base, preferences: { ryoku: preferences } };
+      const legacy = { ...base, version: Number(savedVersion), preferences: { ryoku: { native: false, machines: false, agentDesktop: false } } };
+      return normalizeWorkspace(JSON.parse(sessionStorage.getItem("workspace") ?? JSON.stringify(legacy)));
+    });
+    const host = useRyokuNative(workspace.preferences.ryoku, "dark");
     return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
-      <AppSettings workspace={{ preferences: { ryoku: preferences }, bots: [], theme: "dark" }}
+      {card ? <RyokuCompanionCard workspace={workspace} change={edit => {
+        const next = normalizeWorkspace(edit(workspace));
+        sessionStorage.setItem("workspace", JSON.stringify(next));
+        setWorkspace(next);
+      }} /> : <AppSettings workspace={workspace}
         close={() => {}} change={edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
-        call={call} welcome={() => {}} credentialsChanged={() => {}} />
+        call={call} welcome={() => {}} credentialsChanged={() => {}} />}
     </TooltipProvider></RyokuHost.Provider>;
   }
   createRoot(document.getElementById("root")).render(<Harness />);
@@ -98,6 +112,20 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
+      for (const [name, query, answer] of [["accept", "dark,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"]]) {
+        await win.loadFile(__dirname + "/index.html", { search: query });
+        await wait(400);
+        const card = '[aria-label="Connect chats to Ryoku"]';
+        const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"]')?.textContent;
+        const before = await read(inspect);
+        if (answer) await web.executeJavaScript("[...document.querySelectorAll(" + JSON.stringify(card + " button") + ")].find(button => button.textContent === " + JSON.stringify(answer) + ")?.click()");
+        await wait(100);
+        const saved = await read(() => JSON.parse(sessionStorage.getItem("workspace")));
+        await win.loadFile(__dirname + "/index.html", { search: query });
+        await wait(400);
+        results[name] = { before, after: await read(inspect), saved: saved && [saved.ryokuDefaults, saved.ryokuInvite, saved.preferences.ryoku] };
+        await read(() => sessionStorage.clear());
+      }
       console.log(JSON.stringify(results));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
@@ -125,4 +153,11 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.light.ryoportDisabled, false);
   assert.equal(results["dark,off"].look, null);
   assert.equal(results["dark,off"].follows, false);
+  for (const name of ["accept", "decline"]) {
+    assert.match(results[name].before ?? "", /look.*displays.*active workspace.*focused app.*asks first/i, "the card explains what the chat will get");
+    assert.equal(results[name].after, undefined, `the ${name} choice survives reload`);
+    const enabled = name === "accept";
+    assert.deepEqual(results[name].saved, [1, 1, { native: true, machines: enabled, agentDesktop: enabled }]);
+  }
+  assert.equal(results.elsewhere.before, undefined, "the card is not shown without the Ryoku shell");
 });

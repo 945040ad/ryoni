@@ -6,7 +6,7 @@ import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
 import { localCommand, ryokuNative } from "./ryoku-native";
 
-export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting an operation marked confirm and wait for their decision. If the desktop tool refuses or cannot preview a change, explain what stopped it without retrying through the shell. Only use the desktop for the user's requested work.";
+export const ryokuAgentContext = "Use ryoni_ryoku first for local Ryoku tasks when it is available. For a request to play music in Ryotunes, immediately call run with operation music.play and args containing the song or artist as one string. It opens Ryotunes, searches, plays a matching track, and verifies playback in one call. For an unfamiliar task, call search with the user's intent to find a runnable operation, installed app, or relevant Kit command. Reference searches the full Super+K Ryoku catalog. State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting a desktop change and wait for their decision. If the desktop tool refuses or cannot preview a change, explain what stopped it without retrying through the shell. Only use the desktop for the user's requested work.";
 
 const id = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const sections = ["all", "windows", "workspaces", "outputs", "keyboard", "apps"];
@@ -235,7 +235,7 @@ async function preview(operation: string, args: string[], signal: AbortSignal) {
 export function ryokuAgentTool(origin: () => ConversationApproval["origin"], enabled: () => boolean, readOnly = () => false): HostTool {
   return {
     name: "ryoni_ryoku", label: "Ryoku desktop", loadMode: "essential",
-    description: "Use the local Ryoku desktop through its CLI. Search matches the intent against runnable operations, apps, and Super+K commands. For music in Ryotunes, run music.play with the artist or song in args. It opens the app and verifies playback. Run applies a manifest operation and asks the owner when confirmation is required.",
+    description: "Use the local Ryoku desktop through its CLI. Search matches the intent against runnable operations, apps, and Super+K commands. For music in Ryotunes, run music.play with the artist or song in args. It opens the app and verifies playback. Run applies a manifest operation and asks the owner before every change.",
     parameters: { type: "object", required: ["action"], additionalProperties: false, properties: {
       action: { type: "string", enum: ["search", "manifest", "guide", "reference", "state", "preview", "run"] },
       query: { type: "string", description: "The intent or terms to look up for search or reference." },
@@ -276,8 +276,7 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         if (request.access !== "read" && readOnly()) throw new OmpError("This chat has read-only desktop access, so nothing can be changed here.");
       }
       checkAccess();
-      const confirm = request.access === "confirm";
-      if (confirm) {
+      if (request.access !== "read") {
         await approveConversationAction({ action: "ryoku-desktop", origin: origin(), target: request.target,
           detail: [request.label, request.detail].filter(Boolean).join("\n") }, signal);
         checkAccess();
@@ -285,9 +284,8 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         if (JSON.stringify(current) !== JSON.stringify(request)) throw new OmpError("The desktop target changed during approval. Inspect the current state and request again.");
       }
       checkAccess();
-      const output = await command(["run", ...(confirm ? ["--confirm"] : []), operation, ...args], signal);
-      // Ryoni just changed the desktop, so the next chat must not be told the old "right now".
-      forgetRyokuDesktop();
+      const output = await command(["run", ...(request.access === "confirm" ? ["--confirm"] : []), operation, ...args], signal);
+      if (request.access !== "read") forgetRyokuDesktop();
       return output;
     },
   };

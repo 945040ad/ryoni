@@ -925,8 +925,9 @@ test("a slow desktop read costs one turn, then reaches the next one", { timeout:
   assert.equal((await readFile(calls, "utf8").catch(() => "")).trim().split("\n").length, 1, "the desktop was read once");
 });
 
-test("a desktop change Ryoni ran is not reported as the old desktop", async t => {
+test("a desktop change asks first and clears the old facts", async t => {
   const { ryokuAgentTool, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { pendingConversationApprovals, answerConversationApproval } = await import("./src/conversation-approvals");
   const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
     workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
   const calls = join(root, "changed-state-calls");
@@ -938,8 +939,13 @@ test("a desktop change Ryoni ran is not reported as the old desktop", async t =>
   const before = await ryokuDesktopFacts();
   assert.match(before ?? "", /^Ryoku desktop right now:/);
   const signal = AbortSignal.timeout(3000);
-  assert.equal(String(await ryokuAgentTool(() => ({ id: "changed", title: "Changed", kind: "project" }), () => true)
-    .run({ action: "run", operation: "appearance.mode", args: ["light"] }, signal)), '{"ok":true}');
+  const run = ryokuAgentTool(() => ({ id: "changed", title: "Changed", kind: "project", fullAccess: true }), () => true)
+    .run({ action: "run", operation: "appearance.mode", args: ["light"] }, signal);
+  for (let i = 0; !pendingConversationApprovals().length && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  const [approval] = pendingConversationApprovals();
+  assert.equal(approval?.target, "Appearance", "every desktop change asks, even in a full-access chat");
+  answerConversationApproval(approval.id, true);
+  assert.equal(String(await run), '{"ok":true}');
   // The desktop the model was told about is now wrong, so the next chat reads it again.
   assert.match(String(await ryokuDesktopFacts()), /^Ryoku desktop right now:/);
   assert.equal((await readFile(calls, "utf8")).trim().split("\n").length, 2, "the change did not clear the cached desktop");
