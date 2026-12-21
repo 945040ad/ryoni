@@ -21,7 +21,7 @@ const plainPage = '<html><head><meta property="og:price:amount" content="1200">'
 const iconPage = '<html><head><link rel="icon" type="image/png" href="/i.png">'
   + '<meta property="og:site_name" content="Keychron"></head><body></body></html>';
 /** A round-up: it prices several boards, so none of its prices is any one pick's price. */
-const articlePage = `<html><head><script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+const articlePage = `<html><head><meta property="og:image" content="/roundup.png"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[
  {"@type":"Product","name":"Keychron C2 Pro","offers":{"@type":"Offer","price":"74.50","priceCurrency":"USD"}},
  {"@type":"Product","name":"Royal Kludge RK84","offers":{"@type":"Offer","price":"89.00","priceCurrency":"USD"}}]
  }</script></head><body></body></html>`;
@@ -235,7 +235,52 @@ test("picks that share one article keep the prices the model gave", async () => 
     "a round-up about another board does not price this one, and a product page still does");
 });
 
-test("a pick is read at the address the search returned, not the one the model typed", async () => {
+test("unpriced picks sharing a round-up inherit neither its price nor its picture", async () => {
+  const url = "https://93.184.216.60/article";
+  const seen: ReadFacts = new Map();
+  for (const cache of [new Map(), seen]) {
+    if (cache === seen) {
+      await run({ title: "Boards", items: [pick({ url }), pick({ url: "https://93.184.216.61/board" })] },
+        showPicksTool(shop, seen, listed(url)));
+    }
+    const result = await run({ title: "Boards", items: [pick({ url }), pick({ url, name: "Royal Kludge RK84" })] },
+      showPicksTool(shop, cache, listed(url)));
+    assert.deepEqual(shown(result).picks.map(row => [row.price, row.priceSource, row.image]),
+      [[undefined, undefined, undefined], [undefined, undefined, undefined]], "a shared article provides no product facts");
+  }
+});
+
+test("different listed queries keep their own picture and price", async () => {
+  const base = "https://93.184.216.34/item", alpha = `${base}?id=1`, beta = `${base}?id=2`;
+  const reads: string[] = [];
+  const request = async (url: URL) => {
+    reads.push(url.href);
+    return url.pathname === "/item"
+      ? html(shopPage.replace("74.50", url.searchParams.get("id") === "1" ? "10" : "20")
+        .replace("board.png", `board${url.searchParams.get("id")}.png`))
+      : new Response(new Uint8Array([...png, url.pathname === "/board1.png" ? 1 : 2]), { headers: { "content-type": "image/png" } });
+  };
+  const pages = listed(alpha, beta);
+  const result = await run({ title: "Boards", items: [pick({ name: "Alpha", url: alpha }), pick({ name: "Beta", url: beta })] },
+    showPicksTool(request, new Map(), pages));
+  assert.deepEqual(reads.filter(url => url.startsWith(base)), [alpha, beta], "both listed variants are fetched at their own addresses");
+  assert.ok(pages.exact(alpha) && pages.exact(beta));
+  const [a, b] = shown(result).picks;
+  assert.deepEqual([a.price, b.price], [10, 20]);
+  assert.ok(a.image && b.image && a.image.id !== b.image.id);
+});
+
+test("an unlisted query never borrows a listed sibling", async () => {
+  const base = "https://93.184.216.34/item", reads: string[] = [];
+  const request = async (url: URL) => { reads.push(url.href); return shop(url); };
+  const result = await run({ title: "Boards", items: [pick({ url: `${base}?id=3`, price: 30 }), pick({ url: "https://93.184.216.35/board" })] },
+    showPicksTool(request, new Map(), listed(`${base}?id=1`, `${base}?id=2`)));
+  const gamma = shown(result).picks[0];
+  assert.deepEqual([gamma.price, gamma.priceSource, gamma.image], [30, "model", undefined], "an unlisted variant keeps just the model's price");
+  assert.deepEqual(reads, []);
+});
+
+test("a pick is read only at the address the search returned", async () => {
   const reads: string[] = [];
   const request = async (url: URL) => { reads.push(url.href); return shop(url); };
   const exact = "https://93.184.216.34/board?variant=4045", other = "https://93.184.216.35/board";
@@ -243,7 +288,7 @@ test("a pick is read at the address the search returned, not the one the model t
     pick({ name: "RK84", url: `${other}?ref=partner&utm=x#reviews` })] }, showPicksTool(request, new Map(), listed(exact, other)));
   assert.equal(shown(result).picks.length, 2);
   assert.ok(reads.includes(exact), `the search's own address is fetched, got ${reads.join(" ")}`);
-  assert.ok(reads.includes(other), "and a page the model rewrote is fetched at the address the search gave");
+  assert.ok(!reads.includes(other), "a rewritten link is not the search result");
   assert.deepEqual(reads.filter(at => at.includes("ref=partner") || at.includes("#") || at.includes("variant=1")), [],
     "what the model added to a link never reaches the request");
 });
@@ -281,8 +326,8 @@ test("a pick reuses the picture an earlier search in this session already fetche
   await run({ query: "mechanical keyboards" }, webSearchTool(request, seen, pages));
   assert.deepEqual([...seen.keys()], [listingKey("https://93.184.216.34/board")], "the search remembered the page");
   assert.equal(pages.readable("https://93.184.216.34/board"), "https://93.184.216.34/board", "and the address it handed out");
-  assert.equal(listingKey("https://93.184.216.34/board#reviews"), listingKey("https://93.184.216.34/board/"),
-    "a fragment or a trailing slash is the same page");
+  assert.equal(listingKey("https://93.184.216.34/board#reviews"), listingKey("https://93.184.216.34/board"),
+    "a fragment is not a different resource");
   reads.length = 0;
   const result = await run({ title: "Boards", items: [pick({ url: "https://93.184.216.34/board#reviews", price: 950, currency: "usd" }),
     pick({ url: "https://93.184.216.99/board" })] }, showPicksTool(request, seen, pages));

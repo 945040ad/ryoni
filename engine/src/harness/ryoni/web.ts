@@ -406,7 +406,7 @@ export interface PageFact {
 export type ReadFacts = Map<string, PageFact>;
 
 export function listingKey(value: string) {
-  try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/u, ""); } catch { return value; }
+  try { const url = new URL(value); url.hash = ""; return url.href; } catch { return value; }
 }
 
 const iconKey = (value: string) => { try { return `icon:${new URL(value).origin}`; } catch { return undefined; } };
@@ -433,14 +433,11 @@ export function factsFor(facts: ReadFacts, url: string): PageFact {
 
 /**
  * The pages this chat may open without being asked again: what web_search handed the model, what the
- * owner typed, and what a read or a browse already opened. show_picks matches a link with its query
- * stripped and then fetches the exact address the provider returned, because that query came from the
- * provider and not from the model. web_read and web_browse match the whole address: a new query is new
- * data, so it needs its own approval.
+ * owner typed, and what a read or a browse already opened. All lookups keep the query: a different
+ * query can change the resource or carry new data, so it needs its own approval.
  */
 export class PageRegistry {
-  /** pageKey of a searched page to the address the provider gave for it. */
-  private readonly found = new Map<string, string>();
+  private readonly found = new Set<string>();
   /** Whole addresses the owner named or this chat already opened. */
   private readonly opened = new Set<string>();
 
@@ -465,9 +462,8 @@ export class PageRegistry {
     for (const url of urls) {
       const href = this.address(url);
       if (!href) continue;
-      const key = pageKey(href);
-      this.found.delete(key);
-      this.found.set(key, href);
+      this.found.delete(href);
+      this.found.add(href);
     }
     while (this.found.size > mostPages) this.found.delete(this.found.keys().next().value!);
   }
@@ -478,34 +474,12 @@ export class PageRegistry {
     for (const { 0: found } of text.matchAll(/https?:\/\/[^\s<>"'`)\]},;]+/giu)) this.note(found);
   }
 
-  /**
-   * The address show_picks may read for a pick: what the search handed out, or a page this chat already
-   * opened. Matched with the query stripped, and the stored address is the one to fetch.
-   */
-  readable(url: string) {
-    const key = pageKey(url), searched = this.found.get(key);
-    if (searched) return searched;
-    for (const href of this.opened) if (pageKey(href) === key) return href;
-    return undefined;
-  }
-
-  /** web_read and web_browse: this very address is one this chat already has. */
-  exact(url: unknown) {
+  readable(url: unknown) {
     const href = this.address(url);
-    return !!href && (this.opened.has(href) || [...this.found.values()].includes(href));
+    return href && (this.opened.has(href) || this.found.has(href)) ? href : undefined;
   }
-}
 
-/**
- * The address a listing can be read at: the page itself, with nothing a query or a fragment can hide.
- */
-export function pageKey(value: string) {
-  try {
-    const url = new URL(value);
-    url.search = "";
-    url.hash = "";
-    return listingKey(url.href);
-  } catch { return value; }
+  exact(url: unknown) { return !!this.readable(url); }
 }
 
 async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal, seen: ReadFacts) {

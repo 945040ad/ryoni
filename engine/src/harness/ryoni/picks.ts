@@ -41,16 +41,17 @@ function words(value: unknown, limit: number) {
 }
 
 /**
- * A page price belongs on a pick card when the page is plausibly that product's page: one pick cites
- * it, and it prices a single product or names this one. Search answers are mostly articles, and the
- * first offer in an article is not every pick's price.
+ * Search answers are mostly articles. A first offer from a page with several products belongs on
+ * the card only if it names this pick.
  */
-function pagePriceWins(pick: ListedPick, facts: { products?: number; product?: string }, citedAlone: boolean) {
-  if (!citedAlone) return false;
+function matchesProduct(pick: ListedPick, facts: PageFact) {
   const named = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/gu, " ").trim();
   const mine = named(pick.name), theirs = facts.product ? named(facts.product) : "";
   return facts.products === 1 || (!!theirs && (!!mine && (theirs.includes(mine) || mine.includes(theirs))));
 }
+
+const usePage = (pick: ListedPick, facts: PageFact) => (facts.products ?? 0) <= 1 || matchesProduct(pick, facts);
+const usePrice = (pick: ListedPick, facts: PageFact) => pick.price === undefined || matchesProduct(pick, facts);
 
 /** Move a price the page itself listed onto the card, and say which host listed it. */
 function takePrice(pick: ListedPick, facts: PageFact) {
@@ -100,17 +101,17 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           ...(rating !== undefined && { rating }) }];
       });
       if (found.length < fewestPicks) throw new Error("Give 2 to 8 picks, each with a name, a public http or https link and one reason.");
-      // One address per pick: the search's own when it named the page, the model's otherwise. Two picks
-      // that cite one article share a page, and that page has no single product price.
-      const rows = found.map(pick => ({ pick, at: listingKey(pages.readable(pick.url) ?? pick.url) }));
+      const rows = found.map(pick => ({ pick, at: listingKey(pick.url) }));
       const cited = new Map<string, number>();
       for (const { at } of rows) cited.set(at, (cited.get(at) ?? 0) + 1);
       await Promise.all(rows.map(async ({ pick, at }) => {
-        const shared = (cited.get(at) ?? 0) > 1;
         const known = factsFor(seen, at);
-        if (known.image) pick.image = known.image;
         if (known.favicon) pick.favicon = known.favicon;
-        if (known.price !== undefined && (pick.price === undefined || pagePriceWins(pick, known, !shared))) takePrice(pick, known);
+        if ((cited.get(at) ?? 0) > 1) return;
+        if (usePage(pick, known)) {
+          if (known.image) pick.image = known.image;
+          if (usePrice(pick, known)) takePrice(pick, known);
+        }
         // A picture and a price are all a card reads a page for.
         const read = pages.readable(pick.url);
         if (!read || (pick.image && pick.price !== undefined)) return;
@@ -124,9 +125,11 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(),
             ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) };
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
-          const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
-          if (image) { pick.image = image; known.image = image; }
-          if (cost !== undefined && (pick.price === undefined || pagePriceWins(pick, known, !shared))) takePrice(pick, known);
+          if (usePage(pick, known)) {
+            const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
+            if (image) { pick.image = image; known.image = image; }
+            if (usePrice(pick, known)) takePrice(pick, known);
+          }
           rememberRead(seen, at, known);
         } catch { /* A page that will not answer leaves this card without a picture. */ }
       }));
