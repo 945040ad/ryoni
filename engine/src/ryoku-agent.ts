@@ -95,33 +95,33 @@ export function describeRyokuDesktop(look: RyokuLook | undefined, state?: RyokuS
     if (rooms.length) bits.push(`${screens.length} display${screens.length > 1 ? "s" : ""} (${rooms.join(", ")})`);
   }
   const workspaces = Array.isArray(state?.workspaces) ? state!.workspaces as Record<string, unknown>[] : [];
-  const focused = text(state?.focusedOutput) || screens.find(row => row?.focused)?.name as string | undefined;
-  const onScreen = (row: Record<string, unknown>) => !text(row?.output) || !focused || text(row?.output) === focused;
-  const shown = workspaces.filter(row => !special(row));
-  // The screen the owner is looking at has its own active workspace, and Hyprland marks one per
-  // display, so "active" alone can name a workspace they are not on.
-  const wanted = screens.find(row => text(row?.name) === focused) ?? screens.find(row => row?.focused);
-  const named = text(wanted?.activeWorkspace);
-  const front = workspaces.find(row => text(row?.id) === named && onScreen(row))
-    ?? shown.find(row => row?.active === true && onScreen(row)) ?? shown.find(row => row?.active === true);
-  // The scratchpad holds what the owner hid: it is not a numbered workspace and names no window.
-  const hidden = special(front);
+  const screen = state?.focusedOutput ? screens.find(row => row?.name === state.focusedOutput) : screens.find(row => row?.focused === true);
+  const focused = state?.focusedOutput ?? screen?.name;
+  const shown = workspaces.filter(row => !specialWorkspace(row?.id) && row?.special !== true);
+  // An active workspace can belong to another display. If the focused display did not report
+  // its workspace, only fall back to an active workspace on that display or an unambiguous one.
+  const named = screen?.activeWorkspace;
+  const active = shown.filter(row => row?.active === true && (!focused || row.output === focused));
+  const fallback = active.length === 1 ? active[0] : undefined;
+  const front = typeof named === "string" && named
+    ? workspaces.find(row => row?.id === named && (!row.output || row.output === focused)) : fallback;
+  const hidden = specialWorkspace(front?.id) || front?.special === true;
   const room = hidden ? undefined : workspaceNumber(front);
   if (shown.length && front) bits.push(`workspace ${room ?? "?"} of ${shown.length}`);
-  // Hyprland and Umbriel list windows in creation order, so the front app has to be found by focus.
-  const id = hidden ? "" : text(front?.id);
-  const apps = id ? (Array.isArray(state?.windows) ? state!.windows as Record<string, unknown>[] : [])
-    .filter(row => text(row?.workspace) === id && !special(row))
-    .slice().sort((a, b) => (typeof a?.focusOrder === "number" ? a.focusOrder : Number.POSITIVE_INFINITY)
-      - (typeof b?.focusOrder === "number" ? b.focusOrder : Number.POSITIVE_INFINITY))
-    .map(row => text(row?.appId)).filter(Boolean).slice(0, 4) : [];
+  // Compositor order is not necessarily focus order, and an app can have no focus history.
+  const id = front?.id;
+  const windows = Array.isArray(state?.windows) ? state.windows as Record<string, unknown>[] : [];
+  const apps = typeof id === "string" && id && !hidden ? windows
+    .filter(row => row?.workspace === id)
+    .sort((a, b) => focusRank(a.focusOrder) - focusRank(b.focusOrder))
+    .map(row => text(row.appId)).filter(Boolean).slice(0, 4) : [];
   if (apps.length) bits.push(`in front: ${apps.join(", ")}`);
   if (!bits.length) return undefined;
   return `Ryoku desktop right now: ${bits.join(". ")}.`.slice(0, 400);
 }
 
-// The scratchpad holds what the owner hid, and its workspace is not a number.
-const special = (row: Record<string, unknown> | undefined) => text(row?.id ?? row?.workspace).startsWith("special:") || row?.special === true;
+const specialWorkspace = (id: unknown) => typeof id === "string" && id.startsWith("special:");
+const focusRank = (order: unknown) => typeof order === "number" && Number.isFinite(order) && order >= 0 ? order : Infinity;
 
 // A workspace is told by number: the id is the owner's label on Hyprland, and a label is not a fact.
 const workspaceNumber = (row: Record<string, unknown> | undefined) => {

@@ -728,26 +728,27 @@ test("the desktop line names the focused display, its workspace and the apps in 
   const look = { design: "lithic", dark: true, reduceMotion: false, variables: {} } as const;
   // Hyprland-shaped state: windows in creation order, one active workspace per output, the
   // focused display listed second, and a workspace the owner named by hand.
+  const workspaceId = "Acme job interview prep";
   const state = {
     focusedOutput: "DP-3",
     outputs: [
       { name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "1" },
-      { name: "DP-3", width: 2560, height: 1440, scale: 1.5, focused: true, activeWorkspace: "5" },
+      { name: "DP-3", width: 2560, height: 1440, scale: 1.5, focused: true, activeWorkspace: workspaceId },
     ],
     workspaces: [
       { id: "1", index: 1, name: "1", output: "eDP-1", active: true },
-      { id: "5", index: 5, name: "Acme job interview prep", output: "DP-3", active: true },
+      { id: workspaceId, index: 5, name: workspaceId, output: "DP-3", active: true },
       { id: "6", index: 6, name: "6", output: "DP-3" },
       { id: "special:private", index: -1, name: "special:private", output: "DP-3", special: true },
     ],
     windows: [
       { id: "11", appId: "org.keepassxc.KeePassXC", workspace: "special:private", title: "Bank vault", focusOrder: 5 },
-      { id: "8", appId: "com.valvesoftware.Steam", workspace: "5", title: "Steam", focusOrder: 3 },
-      { id: "4", appId: "org.mozilla.firefox", workspace: "5", title: "Invoice from Acme, bank details inside", focusOrder: 1 },
-      { id: "9", appId: "com.t3tools.T3Code", workspace: "5", title: "T3 Code (Beta)", focusOrder: 0 },
-      { id: "7", appId: "org.signal.Signal", workspace: "5", title: "Signal", focusOrder: 2 },
+      { id: "8", appId: "com.valvesoftware.Steam", workspace: workspaceId, title: "Steam", focusOrder: 3 },
+      { id: "4", appId: "org.mozilla.firefox", workspace: workspaceId, title: "Invoice from Acme, bank details inside", focusOrder: 1 },
+      { id: "9", appId: "com.t3tools.T3Code", workspace: workspaceId, title: "T3 Code (Beta)", focusOrder: 0 },
+      { id: "7", appId: "org.signal.Signal", workspace: workspaceId, title: "Signal", focusOrder: 2 },
       { id: "3", appId: "org.gnome.Nautilus", workspace: "1", title: "Files", focusOrder: 4 },
-      { id: "12", appId: "com.hiddify.Hiddify", workspace: "5", title: "VPN" },
+      { id: "12", appId: "com.hiddify.Hiddify", workspace: workspaceId, title: "VPN", focusOrder: -1 },
     ],
     keyboardLayout: "English (US)",
   };
@@ -768,6 +769,8 @@ test("the desktop line names the focused display, its workspace and the apps in 
   assert.equal(describeRyokuDesktop(look, {
     ...state, outputs: [{ name: "DP-3", width: 2560, height: 1440, scale: 1, activeWorkspace: "special:private" }],
   }), "Ryoku desktop right now: Lithic look, dark. 1 display (DP-3 2560x1440). workspace ? of 3.");
+  assert.doesNotMatch(describeRyokuDesktop(look, { ...state, workspaces: state.workspaces.slice(0, 1) }) ?? "", /Nautilus|workspace 1/,
+    "missing focused workspace data must not select a workspace on another display");
   // Light mode, a missing look and a desktop that answers nothing still read as a sentence.
   assert.match(describeRyokuDesktop({ ...look, design: "fluent", dark: false }, state) ?? "", /Fluent look, light/);
   assert.doesNotMatch(describeRyokuDesktop(undefined, state) ?? "", /look,/);
@@ -781,14 +784,17 @@ test("the desktop line caps its apps and its length", async () => {
   const look = { design: "material", dark: true, reduceMotion: false, variables: {} } as const;
   // Real app ids are short. The 48-character filter drops anything longer, so a fixture that
   // means to test the caps has to pass it.
-  const crowded = describeRyokuDesktop(look, {
-    focusedOutput: "OUT-0",
-    outputs: Array.from({ length: 12 }, (_, i) => ({ name: `OUTPUT-${i}-${"x".repeat(28)}`, width: 3840, height: 2160, scale: 1, activeWorkspace: "7" })),
-    workspaces: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, index: i, output: `OUTPUT-${i % 12}-${"x".repeat(28)}`, active: i === 7 })),
-    windows: Array.from({ length: 90 }, (_, i) => ({ appId: `app-${i}`, workspace: "7", focusOrder: i })),
-  })!;
+  const name = (i: number) => `OUT-${i}-${"x".repeat(40)}`;
+  const state = {
+    focusedOutput: name(0),
+    outputs: Array.from({ length: 3 }, (_, i) => ({ name: name(i), width: 3840, height: 2160, scale: 1.5, activeWorkspace: "7" })),
+    workspaces: [{ id: "7", index: 7, output: name(0), active: true }],
+    windows: Array.from({ length: 12 }, (_, i) => ({ appId: `app-${i}`, workspace: "7", focusOrder: i })),
+  };
+  const crowded = describeRyokuDesktop(look, state)!;
   assert.deepEqual(crowded.match(/in front: ([^.]*)\./)![1].split(", "), ["app-0", "app-1", "app-2", "app-3"]);
-  assert.ok(crowded.length <= 400, `the facts line grew to ${crowded.length} characters`);
+  const long = describeRyokuDesktop(look, { ...state, windows: state.windows.map(app => ({ ...app, appId: `${app.appId}-${"x".repeat(39)}` })) })!;
+  assert.equal(long.length, 400, "even with four valid app IDs the long line reaches the character cap");
   // A workspace with no number is not repeated back as a name.
   assert.match(describeRyokuDesktop(look, { workspaces: [{ id: "home office desk", active: true }] }) ?? "", /workspace \? of 1\./);
 });
