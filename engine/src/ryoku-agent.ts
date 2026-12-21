@@ -227,7 +227,7 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
       if (input.action === "preview") return JSON.stringify(request);
       function checkAccess() {
         checkEnabled();
-        if (request.access !== "read" && readOnly()) throw new OmpError("This bot chat has read-only access.");
+        if (request.access !== "read" && readOnly()) throw new OmpError("This chat has read-only desktop access, so nothing can be changed here.");
       }
       checkAccess();
       const confirm = request.access === "confirm";

@@ -816,3 +816,26 @@ esac
   assert.equal(typeof await ryokuDesktopFacts(), "undefined");
   assert.ok(Date.now() - next < 200, "the same pending read is reused, not started again");
 });
+
+test("an unattended run may read the desktop but not change it", async t => {
+  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const cli = join(root, "ryoku");
+  const change = { operation: "dock.size", label: "Set dock icon size", target: "Dock", access: "change" as const, session: "0123456789abcdef01234567" };
+  await writeFile(cli, `#!/bin/sh
+case "$2" in
+  preview) printf '%s\\n' '${JSON.stringify(change)}' ;;
+  state) printf '{"windows":[]}\\n' ;;
+  *) echo 'unexpected call' >&2; exit 1 ;;
+esac
+`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
+  forgetRyokuDesktop();
+  // A full-access bot in a routine run: the engine passes the unattended flag here.
+  const tool = ryokuAgentTool(() => ({ id: "unattended", title: "Nightly check", kind: "bot" }), () => true, () => true);
+  const signal = AbortSignal.timeout(3000);
+  assert.equal(String(await tool.run({ action: "state" }, signal)), '{"windows":[]}');
+  await assert.rejects(tool.run({ action: "run", operation: "dock.size", args: ["smaller"] }, signal), /read-only desktop access/);
+  assert.equal(pendingConversationApprovals().length, 0, "a refused change must not raise an approval card");
+  assert.equal(String(await tool.run({ action: "preview", operation: "dock.size", args: ["smaller"] }, signal)), JSON.stringify(change));
+});

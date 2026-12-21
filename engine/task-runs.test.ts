@@ -4,7 +4,7 @@ import { initialWorkspace } from "../desktop/test-workspace";
 import { newRoutine, newTask, type Task, type Workspace } from "../desktop/src/model";
 import { inboxItems } from "../desktop/src/lib/inbox";
 import { claimTurn } from "./src/team-dispatch";
-import { runnableTask } from "./src/schedule";
+import { runnableTask, unattended } from "./src/schedule";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./src/task-runs";
 
 const base = initialWorkspace();
@@ -60,6 +60,19 @@ test("a paused worker gets no team turn", () => {
     teams: [{ id: "team", name: "Team", members: [], posts: [], replies: [] }] }) as unknown as Workspace;
   assert.equal(claimTurn(state(false), "team").result?.botId, worker.id);
   assert.equal(claimTurn(state(true), "team").result, undefined);
+});
+
+test("work nobody watches is unattended, a hand-off is not", () => {
+  const flow = { id: "f", stage: "run", project: "/tmp" };
+  // A chat the owner is typing in, and a step they handed over, keep their full tools.
+  assert.equal(unattended(undefined), false);
+  assert.equal(unattended({ task: { ...task, flow } }), false);
+  // A task run, a routine, a timer and connector input have nobody to answer an approval card.
+  assert.equal(unattended({ task }), true);
+  assert.equal(unattended({ task, routine: { id: "r", botId: worker.id, taskId: task.id, cadence: "daily" } }), true);
+  assert.equal(unattended({ task, timed: true }), true);
+  assert.equal(unattended({ task: { ...task, flow }, timed: true }), true);
+  assert.equal(unattended({ task, inbound: true }), true);
 });
 
 test("Kit can add, finish and pause, and cannot touch Controller or team work", () => {

@@ -3,6 +3,13 @@ import { controllerBotId, type Task, type Workspace } from "../../desktop/src/mo
 
 export const nextOccurrence = nextRoutineOccurrence;
 
+/**
+ * Work nobody watches: a task run, a routine or a timer. A step the owner handed over keeps the
+ * tools of its own chat. Unattended work has nobody to answer a card, so it may look and not touch.
+ */
+export const unattended = (work?: { task: { flow?: unknown }; routine?: unknown; inbound?: boolean; timed?: boolean }) =>
+  !!work && (!work.task.flow || !!work.inbound || !!work.timed);
+
 export function runnableTask(workspace: Workspace, task: Task) {
   if (task.assignment || task.botId === controllerBotId) return false;
   const bot = workspace.bots.find(item => item.id === task.botId);

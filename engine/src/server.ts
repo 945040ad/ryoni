@@ -40,7 +40,7 @@ import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
 import { installed } from "./ryoku-native";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
-import { nextOccurrence, runnableTask, syncSchedule } from "./schedule";
+import { nextOccurrence, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
@@ -303,13 +303,14 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         const { workspace } = store.read();
         const currentBot = workspace.bots.find(row => row.id === bot.id);
         const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
-        return !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
+        // An unattended run gains nothing by changing the desktop: nobody is there to undo it.
+        return unattended(work) || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
       })] : [];
       // A scheduled check has nobody to approve a repair, so it only looks and reports.
       const doctorTools = doctor ? [doctorTool(() => turnOrigin, () => {
         const { workspace } = store.read();
         const permission = workspace.threads.find(row => row.id === origin.id)?.permission ?? workspace.bots.find(row => row.id === bot.id)?.permission;
-        return !!work && !handed || !permission || permission === "read-only";
+        return unattended(work) || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
       const desktopContext = [desktop && ryokuAgentContext, doctor && doctorContext].filter(Boolean).join("\n");
