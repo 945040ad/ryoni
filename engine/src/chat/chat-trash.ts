@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { link, readFile, lstat, mkdir, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
-import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { harnessIds } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess, Workspace } from "../../../desktop/src/model";
 import type { DeletedChat } from "../../../desktop/src/chat/chat-api";
@@ -74,10 +74,34 @@ export function ryoniWroteChat(entry: Entry, roots: string[]) {
   return chatHarness(entry.id)?.origin === "ryoni" && safe(entry.path) && inside(entry.path, roots);
 }
 
-async function unlinked(path: string): Promise<boolean> {
-  try { return await realpath(path) === path; }
-  catch (error) { if (!missing(error)) throw error; }
-  return !(await stat(path)) && await unlinked(dirname(path));
+async function resolvedPath(path: string): Promise<string> {
+  try { return await realpath(path); }
+  catch (error) { if (!missing(error) || await stat(path)) throw error; }
+  return join(await resolvedPath(dirname(path)), basename(path));
+}
+
+const resolvedRoots = new Map<string, Promise<string>>();
+function resolvedRoot(path: string) {
+  const existing = resolvedRoots.get(path);
+  if (existing) return existing;
+  const pending = resolvedPath(path).catch(error => { resolvedRoots.delete(path); throw error; });
+  resolvedRoots.set(path, pending);
+  return pending;
+}
+
+async function within(path: string, allowed: string[]) {
+  if ((await stat(path))?.isSymbolicLink()) return false;
+  const target = await resolvedPath(path);
+  const canonical = await Promise.all(allowed.map(resolvedRoot));
+  return canonical.some(dir => target !== dir && inside(target, [dir]));
+}
+
+async function trashPath(id: string, path: string) {
+  if ((await stat(root))?.isSymbolicLink() || (await stat(kept(id)))?.isSymbolicLink() ||
+    (await stat(path))?.isSymbolicLink()) return false;
+  const expected = join(await resolvedRoot(engineHome), "chat-trash", id);
+  const target = await resolvedPath(path);
+  return target !== expected && inside(target, [expected]);
 }
 
 async function writeKept(value: Kept) {
@@ -93,7 +117,7 @@ async function nativeMoves(id: string, record?: ChatHarness): Promise<Move[]> {
   for (const harness of harnessIds) {
     const file = record?.native?.[harness]?.file;
     if (!file || !safe(file) || !inside(file, [nativeRoot]) || file === nativeRoot || nativeUsedElsewhere(file, id) ||
-      !await unlinked(file) || !(await stat(file))?.isFile()) continue;
+      !await within(file, [nativeRoot]) || !(await stat(file))?.isFile()) continue;
     const ext = /^[.][a-z0-9]{1,8}$/i.test(extname(file)) ? extname(file) : ".file";
     if (!moves.some(item => item.from === file)) moves.push({ name: `native/${harness}${ext}`, from: file });
   }
@@ -109,7 +133,7 @@ function knownName(name: unknown): name is string {
 
 async function readKept(id: string): Promise<Kept | undefined> {
   if (!chatId.test(id)) return;
-  if (!await unlinked(manifest(id))) throw badManifest();
+  if (!await trashPath(id, manifest(id))) throw badManifest();
   const text = await readFile(manifest(id), "utf8").catch(error => { if (!missing(error)) throw error; });
   if (text === undefined) return;
   let value: Kept;
@@ -128,11 +152,11 @@ async function checkPaths(value: Kept, roots: string[]) {
   for (const item of value.planned ?? value.moved) {
     const allowed = item.name.startsWith("native/") ? [nativeRoot] : roots;
     if (!inside(item.from, allowed) || allowed.includes(item.from) ||
-      !await unlinked(item.from) || !await unlinked(join(kept(value.id), item.name))) throw badManifest();
+      !await within(item.from, allowed) || !await trashPath(value.id, join(kept(value.id), item.name))) throw badManifest();
   }
   const staged = value.data?.staged;
   if (staged && (staged.id !== value.id || typeof staged.path !== "string" || !safe(staged.path) ||
-    !inside(staged.path, roots) || roots.includes(staged.path) || !await unlinked(staged.path))) throw badManifest();
+    !inside(staged.path, roots) || roots.includes(staged.path) || !await within(staged.path, roots))) throw badManifest();
 }
 
 type FileInfo = Awaited<ReturnType<typeof stat>>;
@@ -195,7 +219,7 @@ async function readHidden(): Promise<HiddenChat[]> {
 async function pruneHidden(rows: HiddenChat[], roots: string[]) {
   if (rows.length <= pruneAt) return rows;
   try {
-    const presentRoots = (await Promise.all(roots.map(async root => (await stat(root))?.isDirectory() ? root : undefined)))
+    const presentRoots = (await Promise.all(roots.map(async root => (await stat(await resolvedRoot(root)))?.isDirectory() ? root : undefined)))
       .filter((root): root is string => !!root);
     const possible = new Set<string>();
     for (const row of rows) if (typeof row !== "string" && inside(row.path, presentRoots) && !await stat(row.path)) possible.add(row.id);
@@ -304,6 +328,7 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
   }
   planned.push(...(await nativeMoves(id, record)).filter(item => !planned.some(plan => plan.from === item.from)));
   const value: Kept = { id, title, cwd, own, deletedAt: Date.now(), phase: "moving", record, data, planned, moved: [] };
+  if (!await trashPath(id, manifest(id))) throw badManifest();
   await checkPaths(value, roots);
   await mkdir(root, { recursive: true, mode: 0o700 });
   try { await mkdir(dir, { mode: 0o700 }); }
@@ -386,7 +411,19 @@ export function purgeStoredChat(id: string) {
 
 /** Chats the list must not show, whether their files are kept or only their record was hidden. */
 export function trashedChatIds() {
-  return ids ??= (async () => new Set([...(await trashFolders()), ...(await readHidden().catch(() => lastHidden)).map(hiddenId)]))();
+  if (ids) return ids;
+  const pending = (async () => {
+    const folders = await trashFolders();
+    const hidden = await readHidden().catch(() => {
+      if (ids === pending) changed();
+      return lastHidden;
+    });
+    return new Set([...folders, ...hidden.map(hiddenId)]);
+  })().catch(error => {
+    if (ids === pending) changed();
+    throw error;
+  });
+  return ids = pending;
 }
 
 export function withoutChatRecords(workspace: Workspace, id: string): { next: Workspace; data: ChatRecords } {

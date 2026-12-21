@@ -1,19 +1,23 @@
 // Deleting a chat must keep Ryoni's own data recoverable and never touch another agent's files.
 import assert from "node:assert/strict";
-import { chmod, mkdir, lstat, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import fs, { chmod, mkdir, lstat, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { Workspace } from "../desktop/src/model";
 import type { Entry } from "./src/chat/saved-chats";
 
-const root = await mkdtemp(join(tmpdir(), "ryoni-chat-delete-"));
+const scratch = await mkdtemp(join(tmpdir(), "ryoni-chat-delete-"));
+const actual = join(scratch, "actual"), root = join(scratch, "linked");
+await mkdir(actual);
+await symlink(actual, root, "dir");
 process.env.RYONI_ENGINE_HOME = root;
 process.env.HOME = root;
 process.env.PATH = root;
 for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"]) delete process.env[key];
 for (const key of ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"]) process.env[key] = join(root, key);
-after(() => rm(root, { recursive: true, force: true }));
+after(() => rm(scratch, { recursive: true, force: true }));
 
 const mine = "11111111-2222-4333-8444-555555555555";
 const theirs = "66666666-7777-4888-9888-999999999999";
@@ -53,6 +57,63 @@ const { chatDataRoots, deleteBlocker, deleteStoredChat, deletedChats, purgeStore
 
 const roots = async () => chatDataRoots(await ompSessionRoots());
 const listed = async (id: string) => !!(await ompChats(true)).find(chat => chat.id === id);
+
+test("a symlinked engine home works but a planted trash symlink is refused", async t => {
+  const id = "linked-engine", before = await seed(id);
+  const outside = join(scratch, "outside.jsonl");
+  const saved = join(trash, id, "chat.jsonl");
+  t.after(() => rm(join(trash, id), { recursive: true, force: true }));
+  await createRyoniChat(id, { harness: "ryoni" });
+  await ompChats(true);
+  const paths = await roots();
+  await deleteStoredChat(await findOmpChat(id), paths, {});
+  await restoreStoredChat(id);
+  assert.equal(await readFile(sessionFile(id), "utf8"), before);
+  await deleteStoredChat(await findOmpChat(id), paths, {});
+  await rename(saved, outside);
+  await symlink(outside, saved);
+  await assert.rejects(restoreStoredChat(id), /verify this trash manifest/i);
+  await assert.rejects(purgeStoredChat(id), /verify this trash manifest|needs attention/i);
+  assert.equal(await readFile(outside, "utf8"), before);
+  await rm(saved);
+  await rename(outside, saved);
+  await purgeStoredChat(id);
+  assert.ok(await gone(saved));
+});
+
+test("trash ids retry after one EIO and after a hidden index fallback", async t => {
+  const id = "hidden-after-error", index = join(root, "hidden-chats.json");
+  const hidden = JSON.parse(await readFile(index, "utf8").catch(() => "[]"));
+  const readdir = fs.readdir;
+  const read = fs.readFile;
+  await seed("force-trash-cache-reset");
+  await createRyoniChat("force-trash-cache-reset", { harness: "ryoni" });
+  await ompChats(true);
+  const entry = await findOmpChat("force-trash-cache-reset");
+  t.after(async () => {
+    fs.readdir = readdir;
+    fs.readFile = read;
+    syncBuiltinESMExports();
+    await writeFile(index, JSON.stringify(hidden));
+    await restoreStoredChat(entry.id);
+  });
+  await deleteStoredChat(entry, await roots(), {});
+  let fail = true;
+  fs.readdir = ((path, options) => {
+    if (path === trash && fail) { fail = false; return Promise.reject(Object.assign(new Error("injected readdir EIO"), { code: "EIO" })); }
+    return readdir(path, options);
+  }) as typeof fs.readdir;
+  fs.readFile = ((path, options) => path === index && fail ? Promise.reject(new Error("injected read error")) : read(path, options)) as typeof fs.readFile;
+  syncBuiltinESMExports();
+  await assert.rejects(trashedChatIds(), /injected readdir EIO/);
+  fs.readdir = readdir;
+  syncBuiltinESMExports();
+  await writeFile(index, JSON.stringify([...hidden, id]));
+  fail = true;
+  assert.equal((await trashedChatIds()).has(id), false, "a read failure uses the last known hidden set");
+  fail = false;
+  assert.ok((await trashedChatIds()).has(id), "the next call re-reads the hidden index");
+});
 
 test("a chat that is still running says why it cannot be deleted", () => {
   assert.equal(deleteBlocker(undefined), undefined);
