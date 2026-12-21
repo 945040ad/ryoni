@@ -679,6 +679,15 @@ test("a build ask answered with prose is asked once to write the files", { timeo
   }
 });
 
+test("the Ryoni chat prompt asks for the answer first and a short list", async () => {
+  const { instructions } = await import("./src/harness/ryoni/prompt");
+  const prompt = instructions(true, true, false, false, true, true);
+  assert.match(prompt, /Lead with the answer/, "a reply opens with the answer, not with headings");
+  assert.match(prompt, /at most five items unless asked for more/, "and a list stops at five");
+  assert.match(prompt, /never repeat an answer this chat already gave/, "so a second question is not a rerun of the first");
+  assert.match(prompt, /in five lines or fewer/, "the abilities answer is the short one");
+});
+
 test("only an ask that names what to produce reads as a build ask", async () => {
   const { asksToBuild } = await import("./src/harness/ryoni/prompt");
   for (const ask of ["Code a Discord Rich Presence script for Hollow Knight.", "Build me a todo app",
