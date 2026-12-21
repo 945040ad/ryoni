@@ -10,6 +10,14 @@ export const nextOccurrence = nextRoutineOccurrence;
 export const unattended = (work?: { task: { flow?: unknown }; routine?: unknown; inbound?: boolean; timed?: boolean }) =>
   !!work && (!work.task.flow || !!work.inbound || !!work.timed);
 
+/**
+ * A timed routine that reached its bot while another turn was still running had nowhere to run.
+ * That is a skip the owner can read in the chat, not a run that failed. The warm-thread message is
+ * the one in bot-session.ts; a turn the owner started themselves still reports the wait as a failure.
+ */
+export const busySkip = (timed: boolean | undefined, error: string | undefined) =>
+  !!timed && !!error && /current turn to finish/i.test(error) ? "Skipped: the bot was still working on another turn." : undefined;
+
 export function runnableTask(workspace: Workspace, task: Task) {
   if (task.assignment || task.botId === controllerBotId) return false;
   const bot = workspace.bots.find(item => item.id === task.botId);

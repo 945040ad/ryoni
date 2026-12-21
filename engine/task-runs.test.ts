@@ -4,7 +4,7 @@ import { initialWorkspace } from "../desktop/test-workspace";
 import { newRoutine, newTask, type Task, type Workspace } from "../desktop/src/model";
 import { inboxItems } from "../desktop/src/lib/inbox";
 import { claimTurn } from "./src/team-dispatch";
-import { runnableTask, unattended } from "./src/schedule";
+import { busySkip, runnableTask, unattended } from "./src/schedule";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./src/task-runs";
 
 const base = initialWorkspace();
@@ -84,4 +84,12 @@ test("Kit can add, finish and pause, and cannot touch Controller or team work", 
   assert.throws(() => changeBotWork(ws, { op: "bot-work", action: "pause", botId: "controller", paused: true }));
   assert.throws(() => changeBotWork(ws, { op: "bot-work", action: "add", botId: worker.id, title: " " }));
   assert.throws(() => changeBotWork({ ...ws, tasks: [beginRun(task, "t")] }, { op: "bot-work", action: "status", taskId: task.id, status: "done" }));
+});
+
+test("a routine that found the bot mid-turn skips with a note", () => {
+  const busy = "Wait for the bot's current turn to finish.";
+  assert.equal(busySkip(true, busy), "Skipped: the bot was still working on another turn.");
+  assert.equal(busySkip(false, busy), undefined, "an owner turn still reports the wait as it fails");
+  assert.equal(busySkip(true, "The model refused the request."), undefined, "any other failure stays a failure");
+  assert.equal(busySkip(true, undefined), undefined);
 });
