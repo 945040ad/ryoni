@@ -233,7 +233,12 @@ const fixture = String.raw`
       return { ...result, computerTask: { ...task } };
     }
     if (request.op === "ryoku-native" && !style) return { ...result, ryokuNative: { shell: true } };
-    if (request.op === "ryoku-native" && style) return { ...result, ryokuNative: { shell: true, look: window.looks[style] } };
+    if (request.op === "ryoku-native" && style) {
+      const look = window.looks[style];
+      // Keep the fallback distinct so the dialog test fails if it stops using the style's paint.
+      const variables = view === "delete" ? { ...look.variables, "--scrim": "#0c22388c" } : look.variables;
+      return { ...result, ryokuNative: { shell: true, look: { ...look, variables } } };
+    }
     if (request.op === "omp-settings") return { ...result, ompSettings: {
       settings: ["browser.enabled", "browser.headless", "computer.enabled"].map(key => ({ key, value: true, editable: true })) } };
     if (request.op === "bot-file-read" && request.path === "report.md") return { ...result, botFile: {
@@ -1643,16 +1648,29 @@ async function check(capture) {
     const asked = await read(() => document.querySelector(".overlay-content").innerText);
     assert.match(asked, /Delete “Keyboard navigation”\?/, "the dialog names the chat");
     assert.match(asked, /Ryoni keeps it in Recently deleted for 30 days\./);
-    assert.ok(await read(() => {
-      const root = document.documentElement;
+    const backdrop = await read(style => {
       const scrim = document.querySelector('.overlay-scrim[data-state="open"]');
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = style ? window.looks[style].variables['--lithic-paint-scrim'] : '#000000a3';
+      scrim.append(probe);
+      const result = { actual: getComputedStyle(scrim).backgroundColor, expected: getComputedStyle(probe).backgroundColor,
+        fallback: getComputedStyle(scrim).getPropertyValue('--scrim').trim() };
+      probe.remove();
+      return result;
+    }, look ?? null);
+    if (look) assert.equal(backdrop.fallback, '#0c22388c');
+    assert.equal(backdrop.actual, backdrop.expected, (look ?? 'default') + ' painted dialog scrim uses its style role');
+    await until(() => document.activeElement?.matches('[data-initial-focus]'));
+    for (const modifiers of [["shift"], []]) {
+      web.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers });
+      web.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers });
+      await wait(100);
+    }
+    const ring = await read(() => {
       const button = getComputedStyle(document.activeElement);
-      const token = '--lithic-paint-scrim', original = root.style.getPropertyValue(token);
-      root.style.setProperty(token, 'rgba(12, 34, 56, 0.55)');
-      const actual = getComputedStyle(scrim).backgroundColor;
-      if (original) root.style.setProperty(token, original); else root.style.removeProperty(token);
-      return actual === 'rgba(12, 34, 56, 0.55)' && button.boxShadow === 'none' && button.outlineStyle === 'solid';
-    }), "a painted scrim and a single focus ring");
+      return { label: document.activeElement.textContent, boxShadow: button.boxShadow, outline: button.outlineStyle };
+    });
+    assert.deepEqual(ring, { label: 'Cancel', boxShadow: 'none', outline: 'solid' }, (look ?? 'default') + ' Cancel draws one focus ring');
     await shot("delete-confirm");
     await read(() => { window.slowCatalog = window.slowDelete = true; });
     await click('.overlay-footer [data-variant="destructive"]');
@@ -1667,6 +1685,7 @@ async function check(capture) {
     assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Deleted “Keyboard navigation”/);
     assert.ok(await read(() => document.querySelector('.omp-project-chat[aria-current="page"]')?.ariaLabel === 'Draft, Plan the beds' &&
       !document.querySelector('.omp-saved-response')), "the open chat changes before the forced rescan returns");
+    if (capture) await until(() => getComputedStyle(document.querySelector('.omp-chat-toast')).opacity === '1');
     await shot("deleted-toast");
     for (const width of [1280, 680, 1440]) {
       win.setContentSize(width, 900);

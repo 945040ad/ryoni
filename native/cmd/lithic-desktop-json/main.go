@@ -71,7 +71,9 @@ func main() {
 		}
 	})
 	snackbar := style.Shadow.Snackbar
-	variables["--lithic-shadow-snackbar"] = fmt.Sprintf("0 %gpx %gpx rgb(0 0 0 / %g)", snackbar.Drop, snackbar.Blur, snackbar.Alpha)
+	px("--lithic-shadow-snackbar-drop", snackbar.Drop)
+	px("--lithic-shadow-snackbar-blur", snackbar.Blur)
+	variables["--lithic-shadow-snackbar-alpha"] = fmt.Sprintf("%.3g%%", snackbar.Alpha*100)
 	variables["--control-radius"] = fmt.Sprintf("%gpx", desktop.Design.Corner(tokens.CutSegment, 90, 28))
 	variables["--native-panel-radius"] = fmt.Sprintf("%gpx", desktop.Design.Corner(tokens.CutLarge, 600, 440))
 

@@ -150,6 +150,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [deleting, setDeleting] = useState<OmpChat[]>();
   const [removing, setRemoving] = useState(false);
   const [toast, setToast] = useState<ChatNotice>();
+  const [focusAfterUndo, setFocusAfterUndo] = useState<string>();
   const closeToast = useCallback(() => setToast(undefined), []);
   const removalFocus = useRef<{ next?: () => HTMLElement | undefined; removed: boolean }>(undefined);
   const pendingRemoval = useRef(new Set<string>());
@@ -645,16 +646,22 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     return true;
   }
 
-  function chatFocus(id = selectedId.current) {
+  const chatFocus = useCallback((id = selectedId.current) => {
     const row = id ? document.querySelector<HTMLElement>(`.omp-project-chat[data-chat-id="${CSS.escape(id)}"]`) : undefined;
     if (row?.getClientRects().length && getComputedStyle(row).visibility === "visible") return row;
     return composerForm.current?.querySelector<HTMLElement>('[contenteditable="true"]') ?? search.current ?? undefined;
-  }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!focusAfterUndo || !chats?.some(chat => chat.id === focusAfterUndo)) return;
+    chatFocus(focusAfterUndo)?.focus();
+    setFocusAfterUndo(undefined);
+  }, [chatFocus, chats, focusAfterUndo]);
 
   async function undoSettle(chat: OmpChat) {
     if (!await call({ op: "omp-chat-organize", chatId: chat.id, action: "reopen" })) { setError("Could not reopen this conversation."); return; }
     setToast({ text: "Chat reopened" });
-    requestAnimationFrame(() => chatFocus(chat.id)?.focus());
+    setFocusAfterUndo(chat.id);
   }
 
   function askRemove(chats: OmpChat[], focus?: () => HTMLElement | undefined) {
@@ -735,7 +742,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     if (returnTo && restored.some(chat => chat.id === returnTo && !hidden.includes(chat))) select(returnTo);
     const text = restored.length === 1 ? `Restored “${displayOmpTitle(restored[0].title, restored[0].draftPreview)}”.` : `Restored ${restored.length} chats.`;
     setToast({ text: text + (hidden.length ? hidden.length === 1 ? " One chat is in a hidden project." : ` ${hidden.length} chats are in hidden projects.` : "") });
-    requestAnimationFrame(() => chatFocus(restored.find(chat => !hidden.includes(chat))?.id)?.focus());
+    setFocusAfterUndo(restored.find(chat => !hidden.includes(chat))?.id);
   }
 
   async function action(name: "fork" | "rename" | "navigate" | "clear", value?: string) {

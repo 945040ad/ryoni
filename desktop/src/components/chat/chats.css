@@ -176,7 +176,8 @@
   padding: 8px 8px 8px 16px; font-size: 14px; line-height: 20px;
   color: var(--lithic-paint-snackbar-ink, var(--ink)); background: var(--lithic-paint-snackbar, var(--surface));
   border: 1px solid var(--lithic-paint-snackbar-stroke, var(--edge)); border-radius: var(--lithic-corner-snackbar, var(--control-radius));
-  box-shadow: var(--lithic-shadow-snackbar, none); transform-origin: bottom center;
+  box-shadow: 0 var(--lithic-shadow-snackbar-drop, 0px) var(--lithic-shadow-snackbar-blur, 0px)
+    rgb(0 0 0 / var(--lithic-shadow-snackbar-alpha, 0%)); transform-origin: bottom center;
   animation: chat-toast-enter var(--chat-toast-in) var(--chat-toast-curve) both;
 }
 .omp-chat-toast[data-leaving] { pointer-events: none; animation: chat-toast-leave var(--chat-toast-out) ease-in both; }
