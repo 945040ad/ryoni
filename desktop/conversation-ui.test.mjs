@@ -11,7 +11,8 @@ const fixture = String.raw`
   import { initialWorkspace } from "./src/fixtures";
   import { newBot, newThread } from "./src/model";
 
-  const [view, style] = location.search.slice(1).split(","), now = Date.now();
+  const [mode, style] = location.search.slice(1).split(","), now = Date.now();
+  const view = mode === "delete-solo" ? "delete" : mode;
   localStorage.removeItem("ryoni.right-panel.v1");
   const model = { harness: "ryoni", provider: "pool", id: "auto", name: "Ryoni Auto" };
   const chat = { id: "sample-chat", cwd: "/workspace/garden", title: "Keyboard navigation", updated: now, harness: "ryoni", own: true, model };
@@ -155,7 +156,7 @@ const fixture = String.raw`
   }] : [];
   const nextChat = { ...chat, id: "next-chat", title: "New conversation", updated: now - 500 };
   const shown = () => view === "empty-goal" && !window.created ? []
-    : (view === "delete" ? [chat, nextChat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
+    : (view === "delete" && mode !== "delete-solo" ? [chat, nextChat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
   const engine = async request => {
     if (request.op === "conversation-approval" && request.approvalId === requests[0]?.id) {
       if (window.conflict) {
@@ -186,12 +187,17 @@ const fixture = String.raw`
     }
     if (request.op === "omp-chat-delete") {
       const ompDeleteResults = request.chatIds.map(id => {
-        if (window.blockDelete === id) return { id, status: "blocked", waiting: false, reason: "Stop this conversation before deleting it." };
+        if (window.blockDelete === id) return { id, status: "blocked", reason: "Wait for this conversation to open, then try again." };
         const row = [chat, nextChat, settled].find(row => row.id === id);
         return { id, status: row.own ? "deleted" : "hidden", chat: { ...row, deletedAt: now } };
       });
       window.gone = [...new Set([...(window.gone ?? []), ...ompDeleteResults.filter(row => row.chat).map(row => row.id)])];
+      if (window.slowDelete) await new Promise(resolve => { window.finishDelete = resolve; });
       return { ...result, ompChats: shown(), ompDeleteResults, ompDeleted: ompDeleteResults.flatMap(row => row.chat ?? []) };
+    }
+    if (view === "delete" && request.op === "omp-chat" && window.gone?.includes(request.chatId)) {
+      window.polledDeleted = true;
+      throw new Error("This chat is unavailable.");
     }
     if (view === "delete" && ["omp-connect", "omp-chat"].includes(request.op) && request.chatId !== chat.id) {
       return { ...result, ompChat: { ...nextChat, connected: true, messages: [] } };
@@ -1629,23 +1635,36 @@ async function check(capture) {
     assert.match(menu.join("|"), /Settle chat\s*E/, "the menu names the settle key");
     assert.match(menu.join("|"), /Delete chat…/);
     await shot("chat-menu");
-    await pick("Delete chat");
+    await read(selector => [...document.querySelectorAll(selector)].find(item => item.textContent.includes("Delete chat")).focus(), items);
+    web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    web.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+    await wait(180);
     await find(".overlay-content");
     const asked = await read(() => document.querySelector(".overlay-content").innerText);
-    assert.match(asked, /Delete "Keyboard navigation"\?/, "the dialog names the chat");
+    assert.match(asked, /Delete “Keyboard navigation”\?/, "the dialog names the chat");
     assert.match(asked, /Ryoni keeps it in Recently deleted for 30 days\./);
     assert.ok(await read(() => {
-      const scrim = getComputedStyle(document.querySelector('.overlay-scrim'));
+      const root = document.documentElement;
+      const scrim = document.querySelector('.overlay-scrim[data-state="open"]');
       const button = getComputedStyle(document.activeElement);
-      return scrim.backgroundColor !== 'rgba(0, 0, 0, 0)' && button.boxShadow === 'none' && button.outlineStyle === 'solid';
+      const token = '--lithic-paint-scrim', original = root.style.getPropertyValue(token);
+      root.style.setProperty(token, 'rgba(12, 34, 56, 0.55)');
+      const actual = getComputedStyle(scrim).backgroundColor;
+      if (original) root.style.setProperty(token, original); else root.style.removeProperty(token);
+      return actual === 'rgba(12, 34, 56, 0.55)' && button.boxShadow === 'none' && button.outlineStyle === 'solid';
     }), "a painted scrim and a single focus ring");
     await shot("delete-confirm");
-    await read(() => { window.slowCatalog = true; });
+    await read(() => { window.slowCatalog = window.slowDelete = true; });
     await click('.overlay-footer [data-variant="destructive"]');
-    await until(() => window.actions.some(action => action.op === "omp-chat-delete" && action.chatIds.join() === "sample-chat"));
+    await until(() => typeof window.finishDelete === 'function');
+    await wait(650);
+    assert.ok(await read(() => !window.polledDeleted && !document.querySelector('.status-announcement')?.textContent.includes('This chat is unavailable.')),
+      "the open chat does not poll an already moved transcript");
+    await read(() => { window.slowDelete = false; window.finishDelete(); });
     await until(selector => !document.querySelector(selector), row);
+    await until(selector => document.activeElement === document.querySelector(selector), next);
     await find(".omp-chat-toast");
-    assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Deleted "Keyboard navigation"/);
+    assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Deleted “Keyboard navigation”/);
     assert.ok(await read(() => document.querySelector('.omp-project-chat[aria-current="page"]')?.ariaLabel === 'Draft, Plan the beds' &&
       !document.querySelector('.omp-saved-response')), "the open chat changes before the forced rescan returns");
     await shot("deleted-toast");
@@ -1658,7 +1677,7 @@ async function check(capture) {
     await read(() => { window.slowCatalog = false; });
     await click(".omp-chat-toast button");
     await until(() => window.actions.some(action => action.op === "omp-chat-restore" && action.chatIds.join() === "sample-chat"));
-    await until(selector => !!document.querySelector(selector), row);
+    await until(selector => document.activeElement === document.querySelector(selector), row);
 
     await read(() => { window.chatActivity = { "sample-chat": { attention: true } }; });
     await until(selector => document.querySelector(selector)?.querySelector('[aria-label="Needs input"]'), row);
@@ -1678,10 +1697,10 @@ async function check(capture) {
     await read(selector => document.querySelector(selector).focus(), next);
     await key("Backspace");
     await find(".overlay-content");
-    assert.match(await read(() => document.querySelector(".overlay-content").innerText), /Delete "Plan the beds"/);
+    assert.match(await read(() => document.querySelector(".overlay-content").innerText), /Delete “Plan the beds”/);
     await click('.overlay-footer [data-variant="destructive"]');
     await until(selector => document.activeElement === document.querySelector(selector), row);
-    assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Deleted "Plan the beds"/);
+    assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Deleted “Plan the beds”/);
     await click(".omp-chat-toast button");
     await find(next);
     assert.ok(await read(selector => {
@@ -1690,8 +1709,9 @@ async function check(capture) {
       return trigger === document.activeElement && getComputedStyle(trigger).opacity === "1";
     }, row), "the row menu button is reachable by keyboard");
 
-    await read(selector => document.querySelector(selector).focus(), row);
-    await key("e");
+    await read(selector => document.querySelector(selector).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), row);
+    await find(items);
+    await pick("Settle chat");
     await until(selector => document.activeElement === document.querySelector(selector), next);
     assert.match(await read(() => document.querySelector(".omp-chat-toast").innerText), /Chat settled/);
     await click('section[aria-label="Settled"] .omp-thread-shelf-toggle');
@@ -1700,8 +1720,9 @@ async function check(capture) {
     await key("Delete");
     await find(".overlay-content");
     const one = await read(() => document.querySelector(".overlay-content").innerText);
-    assert.match(one, /Remove "Old notes" from Ryoni\?/);
+    assert.match(one, /Remove “Old notes” from Ryoni\?/);
     assert.match(one, /Its file stays where OMP keeps it\./);
+    assert.match(one, /Recently deleted for 30 days\./);
     await click('.overlay-heading [aria-label="Close"]');
     await until(() => !document.querySelector('.overlay-content'));
     const clear = 'section[aria-label="Settled"] .omp-thread-more';
@@ -1712,14 +1733,36 @@ async function check(capture) {
     assert.match(await read(() => document.querySelector(".overlay-content").innerText), /Delete 1 chat and remove 1 from Ryoni\?/);
     await shot("delete-settled");
     await click('.overlay-footer [data-variant="destructive"]');
-    await until(() => document.querySelector('.omp-chat-toast')?.innerText.includes('1 chat is still running.'));
+    await until(() => document.querySelector('.omp-chat-toast')?.innerText.includes('Wait for this conversation to open'));
     await click('.omp-chat-toast button');
     assert.deepEqual(await read(() => window.actions.filter(row => row.op === "omp-chat-restore").at(-1).chatIds), ['sample-chat']);
     if (!look) {
       await find('.omp-chat-toast');
-      await wait(8300);
+      await wait(5300);
       assert.ok(await read(() => !document.querySelector('.omp-chat-toast')), "the timer survives activity polling");
     }
+  }
+
+  async function toastAboveWelcome() {
+    await load("delete-solo,lithic-dark");
+    await read(() => document.querySelector('.chat-title').focus());
+    web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    web.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+    await find('.omp-thread-menu [data-destructive]');
+    await click('.omp-thread-menu [data-destructive]');
+    await click('.overlay-footer [data-variant="destructive"]');
+    await find('.new-chat-intro');
+    await find('.omp-chat-toast');
+    assert.ok(await read(() => document.activeElement !== document.body), "header delete leaves focus on a usable control");
+    const top = await read(() => document.querySelector('.omp-composer').getBoundingClientRect().top);
+    await read(() => document.querySelector('.omp-chat-toast button').focus());
+    await wait(5300);
+    assert.ok(await read(() => document.activeElement?.textContent === 'Undo' && !!document.querySelector('.omp-chat-toast-drain')),
+      "keyboard focus pauses the Lithic notice and its drain");
+    await read(() => document.querySelector('.omp-search input').focus());
+    await wait(2800);
+    await until(() => !document.querySelector('.omp-chat-toast'));
+    assert.equal(await read(() => document.querySelector('.omp-composer').getBoundingClientRect().top), top, "the welcome composer does not move with the notice");
   }
 
   // Opening a task from the service must not import a blank profile over its model.
@@ -1737,6 +1780,8 @@ async function check(capture) {
   await firstDraft();
   await deleteChats();
   await deleteChats("material-light");
+  await deleteChats("lithic-dark");
+  await toastAboveWelcome();
   await customBot();
   await firstGoal();
   await interruptedGoal();

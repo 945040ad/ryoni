@@ -70,6 +70,8 @@ func main() {
 			variables[name] = fmt.Sprintf("cubic-bezier(%g, %g, %g, %g)", v[0], v[1], v[2], v[3])
 		}
 	})
+	snackbar := style.Shadow.Snackbar
+	variables["--lithic-shadow-snackbar"] = fmt.Sprintf("0 %gpx %gpx rgb(0 0 0 / %g)", snackbar.Drop, snackbar.Blur, snackbar.Alpha)
 	variables["--control-radius"] = fmt.Sprintf("%gpx", desktop.Design.Corner(tokens.CutSegment, 90, 28))
 	variables["--native-panel-radius"] = fmt.Sprintf("%gpx", desktop.Design.Corner(tokens.CutLarge, 600, 440))
 
