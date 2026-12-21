@@ -11,6 +11,8 @@ const root = await mkdtemp(join(tmpdir(), "ryoni-chat-delete-"));
 process.env.RYONI_ENGINE_HOME = root;
 process.env.HOME = root;
 process.env.PATH = root;
+for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"]) delete process.env[key];
+for (const key of ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"]) process.env[key] = join(root, key);
 after(() => rm(root, { recursive: true, force: true }));
 
 const mine = "11111111-2222-4333-8444-555555555555";
@@ -136,6 +138,9 @@ test("a file in a folder Ryoni does not own is never moved, and bad ids are refu
   assert.equal(removed.own, false, "a chat is only Ryoni's when Ryoni can prove it wrote the file");
   await restoreStoredChat(elsewhere);
 
+  await seed(mine);
+  await createRyoniChat(mine, { harness: "ryoni" });
+  await ompChats(true);
   const known = await findOmpChat(mine);
   const all = await roots();
   for (const id of ["../evil", "..", "a/b", "", "no", `${"x".repeat(200)}`, ".hidden", "11111111-2222-4333-8444-555555555555/.."]) {
@@ -189,6 +194,7 @@ test("deleting now removes Ryoni's leftovers without touching another agent's da
   const native = join(root, "harness", "ryoni", "sessions", "hidden.jsonl");
   const other = join(root, "external-session.jsonl");
   const shared = join(root, "harness", "ryoni", "sessions", "shared.jsonl");
+  await mkdir(join(native, ".."), { recursive: true });
   await writeFile(native, "Ryoni's native copy");
   await writeFile(other, "another agent's native copy");
   await writeFile(shared, "another chat references this copy");
@@ -227,7 +233,8 @@ test("repeated and overlapping deletes cannot replace the first transcript", asy
   }
 });
 
-test("a failed second move rolls the transcript back", { skip: process.getuid?.() === 0 }, async () => {
+test("a failed second move rolls the transcript back", { skip: process.getuid?.() === 0 }, async t => {
+  t.after(() => rm(trash, { recursive: true, force: true }));
   const before = await seed(mine);
   const folder = join(root, "harness", "ryoni", "read-only");
   const native = join(folder, "session.jsonl");
@@ -240,7 +247,6 @@ test("a failed second move rolls the transcript back", { skip: process.getuid?.(
   finally { await chmod(folder, 0o700); }
   assert.equal(await readFile(sessionFile(mine), "utf8"), before, "first move is rolled back");
   assert.equal(await readFile(native, "utf8"), "native transcript");
-  await rm(trash, { recursive: true, force: true });
 });
 
 test("restore keeps both transcripts when the original path was recreated", async () => {
@@ -391,7 +397,7 @@ test("a corrupt hidden index is never overwritten", async () => {
   await seed(id);
   await ompChats(true);
   const entry = await findOmpChat(id), paths = await roots();
-  const valid = await readFile(index, "utf8");
+  const valid = await readFile(index, "utf8").catch(error => { if (error.code !== "ENOENT") throw error; return "[]"; });
   await writeFile(index, "not readable JSON");
   try {
     await assert.rejects(deleteStoredChat(entry, paths, {}), /hidden/i, "do not write after a parse failure");
@@ -406,7 +412,7 @@ test("the hidden index prunes only a verified missing file, not the oldest chat"
   await seed(added);
   await ompChats(true);
   const entry = await findOmpChat(added);
-  const previous = await readFile(index, "utf8");
+  const previous = await readFile(index, "utf8").catch(error => { if (error.code !== "ENOENT") throw error; return "[]"; });
   await writeFile(index, JSON.stringify([oldest, ...Array.from({ length: 10_000 }, (_, i) => `legacy-${i}`),
     { id: missingId, path: sessionFile(missingId) }]));
   try {
