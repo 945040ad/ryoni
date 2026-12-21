@@ -13,7 +13,7 @@ import { sessionEvents } from "../pi/events";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
-import { imageResearch, instructions, loadTool, skillTool } from "./prompt";
+import { codingRules, imageResearch, instructions, loadTool, skillTool } from "./prompt";
 import { createSubagents } from "./subagents";
 import { showPicksTool } from "./picks";
 import { webImagesTool } from "./images";
@@ -85,6 +85,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings." : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport"), !!obscura),
+    // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
+    full && !options.persona && codingRules,
     options.builtins !== "none" && imageResearch, desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;

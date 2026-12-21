@@ -157,8 +157,9 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));
 });
 
-async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: string; args: object })[], contextWindow?: number) {
-  const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
+type ModelStep = "answer" | "wait" | { text: string } | { name: string; args: object };
+async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: number) {
+  const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; tool_choice?: unknown; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
     if (req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
     let body = "";
@@ -170,7 +171,8 @@ async function localModel(t: TestContext, replies: ("answer" | "wait" | { name: 
     })}\n\n`);
     const reply = replies[n - 1];
     if (reply === "wait") { send({ content: "Waiting" }); return; } // Leave the response open until Stop.
-    if (reply && reply !== "answer") {
+    if (reply && typeof reply !== "string" && "text" in reply) { send({ content: reply.text }); send({}, "stop"); res.end("data: [DONE]\n\n"); return; }
+    if (reply && reply !== "answer" && "name" in reply) {
       send({ tool_calls: [{ index: 0, id: `call_${n}`, type: "function", function: { name: reply.name, arguments: JSON.stringify(reply.args) } }] });
       send({}, "tool_calls");
     } else {
@@ -620,6 +622,23 @@ test("8K Ryoni sessions load skills and large host tools on demand, bound output
   } finally { await client.close(); }
 });
 
+test("a coding chat is told to write the files and is not forced to call a tool", { timeout: 20_000 }, async t => {
+  const { model, requests } = await localModel(t, ["answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
+    chat: { id: "build-prompt", cwd: root, path: join(root, "build-prompt.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.prompt("Code a Discord Rich Presence script for Hollow Knight.");
+    const [request] = requests;
+    assert.equal(request.messages[0].role, "system");
+    const system = String(request.messages[0].content);
+    assert.match(system, /create the files and run them/);
+    assert.match(system, /Never answer such a request with only a folder layout/);
+    const names = request.tools!.map(tool => tool.function.name);
+    for (const name of ["write", "edit", "bash", "read", "ls"]) assert.ok(names.includes(name), name);
+    assert.equal(request.tool_choice, undefined);
+  } finally { await client.close(); }
+});
+
 test("Ryoni updates the available project tools when Prowl is toggled in an open chat", async t => {
   const { model, requests } = await localModel(t, ["answer", "answer", "answer"], 8192);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
@@ -712,7 +731,10 @@ test("small local requests leave usable output room with the real provider adapt
     try {
       await client.prompt(window === 4096 ? "Check this." : "Sample code. ".repeat(800));
       const request = requests[0];
-      assert.equal(request.max_tokens ?? request.max_completion_tokens, window / 8);
+      const room = request.max_tokens ?? request.max_completion_tokens;
+      // pi clamps the registered cap to what the window still has, so a long prompt takes some of it.
+      assert.ok(room <= window / 8 && room >= 256, `${room} output tokens on a ${window} window`);
+      if (window === 4096) assert.equal(room, window / 8);
       assert.equal(model.context, window);
     } finally { await client.close(); }
   }
