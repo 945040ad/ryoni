@@ -23,6 +23,11 @@ const modelName = (provider: string, id?: string) => (offered.get(provider) ?? c
 const ago = (at: number) => { const s = Math.round((Date.now() - at) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
 const until = (at: number) => { const s = Math.max(1, Math.round((at - Date.now()) / 1000)); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`; };
 const stateWords: Record<PoolMemberStatus["state"], string> = { ready: "Ready", cooling: "Resting", off: "Off", "no-key": "Add a key", rejected: "Key refused" };
+// The diamond only carries the state's colour, so the row says in words what that colour means.
+const stateReason: Record<PoolMemberStatus["state"], string> = {
+  ready: "Answering now", cooling: "Rested after a slow answer, and it comes back",
+  off: "Off: Ryoni Auto and Paid skip it", "no-key": "No key saved here yet, so Ryoni cannot use it", rejected: "The provider refused the saved key",
+};
 // "tokens this minute" fits a row as "tok/min", a plan's "% of the 5-hour window" as "% of 5h"
 const short = (label: string) => label.replace("% of the 5-hour window", "% of 5h").replace("% of the weekly limit", "% of week").replace("requests", "req").replace("tokens", "tok").replace(" this minute", "/min").replace(" this hour", "/hr")
   .replace(" today", "/day").replace(" this month", "/mo").replace("free req/day", "free/day");
@@ -97,10 +102,11 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const firstReply = pool.log.filter(entry => entry.ok).map(entry => entry.attempts.at(-1)!.ms);
   const typical = firstReply.length ? firstReply.sort((a, b) => a - b)[Math.floor(firstReply.length / 2)] : undefined;
 
-  const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free providers" : "Your providers"}>
-    {tier === "paid" ? <div className="settings-section-heading"><h2>Your providers</h2>
-      <p>Pick a model from one of these providers, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
-      : <p className="pool-note">Tried from the top. Drag to change the order. One that fails rests for a while, then comes back.</p>}
+  const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free, no card" : "Your keys"}>
+    {tier === "paid" ? <div className="settings-section-heading"><h2>Your keys</h2>
+      <p>Providers you pay for with a key or a plan you already have. Pick a model from one of these, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
+      : <><h3 className="pool-group">Free, no card</h3>
+        <p className="pool-note">Tried from the top. Drag to change the order. One that fails rests for a while, then comes back. A row that says Add a key needs one from that provider.</p></>}
     <ol className="pool-cards">
       {lane(tier).map((member, index, all) => <PoolCard key={member.id} member={member} provider={providerOf(member)}
         remove={member.tier === "paid" ? () => void change({ op: "harness-disconnect", id: "ryoni", provider: member.id }) : undefined}
@@ -252,18 +258,25 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
           : usable && member.models.length ? member.models.map(id => modelName(member.id, id)).join(" → ") : provider.allowance ?? ""}</small>
       </button></div>
       <div className="pool-card-controls"><div className="pool-card-status">
-      {paid && <span className="pool-badges">
-        <span className="provider-badge">{member.subscription ? "Plan" : member.id === "ember" ? "Account" : provider.keyless ? "No key" : "Key"}</span>
-        <span className="provider-badge" data-direct={member.direct || undefined} title={member.direct ? "Ryoni calls it with its own client" : "Goes through Ryoni's local gateway"}>{member.direct ? "Direct" : "Gateway"}</span>
-      </span>}
       <Meter member={member} provider={provider} />
       {member.latency !== undefined && member.state === "ready" && <span className="pool-latency">{whole.format(member.latency)} ms</span>}
-      <span className="pool-state" data-state={member.state}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Off for Auto and Paid" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
+      <span className="pool-state" data-state={member.state} title={stateReason[member.state]}><span className="pool-dot" aria-hidden="true" />{paid && member.state === "off" ? "Off for Auto and Paid" : (paid && paidWords[member.state]) || stateWords[member.state]}</span></div>
       {usable && <Switch size="compact" checked={member.on} aria-label={paid ? `Use ${provider.name} for Ryoni Auto and Paid` : `Use ${provider.name}`} onCheckedChange={on => void change({ on })} />}
       <Button size="icon-xs" variant="ghost-muted" aria-label={open ? `Close ${provider.name}` : `Open ${provider.name}`} onClick={toggle}><CaretDownIcon className="pool-caret" /></Button>
       </div>
     </div>
     {open && <div className="pool-card-body">
+      {/* The two chips say how you pay and how Ryoni reaches it. They belong to the details, not the row. */}
+      {paid && <span className="pool-badges">
+        <span className="provider-badge" title={member.subscription ? "You pay a monthly plan for this provider"
+          : member.id === "ember" ? "Included with your Ryoku Account, no key"
+          : provider.keyless ? "This provider needs no key" : "You pay this provider for what you use, with your own key"}>
+          {member.subscription ? "Plan" : member.id === "ember" ? "Account" : provider.keyless ? "No key" : "Key"}</span>
+        <span className="provider-badge" data-direct={member.direct || undefined} title={member.direct
+          ? "Ryoni calls it with its own client"
+          : "Goes through Ryoni on this computer, so your other apps can use it too"}>
+          {member.direct ? "Direct" : "Gateway"}</span>
+      </span>}
       {provider.keyless && !paid && <p className="pool-note">{provider.name} needs no key. Your requests go to {new URL(provider.signup ?? provider.baseUrl).hostname} and share a limit with others on your network.
         {provider.signup && <> <button type="button" className="pool-link" onClick={() => void window.ryoni?.openDocumentLink(provider.signup!)}>Sign in there</button> for a higher limit.</>}</p>}
       {provider.keyless && paid && <p className="pool-note">{provider.name} needs no API key. Ryoni calls it through the gateway.</p>}
@@ -281,17 +294,19 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
             : `${provider.name} has no OpenAI-compatible endpoint, so Ryoni calls it with its own client.`}</p>}
       </div>}
       <div className="pool-models" role="group" aria-label="Models to try, in order">
-        <span>Models, tried in this order</span>
+        <span>Models, tried in this order. A model with no number is not used.</span>
         <div>{offeredHere.slice(0, 16).map(model => {
           const at = member.models.indexOf(model.id);
-          return <button type="button" key={model.id} aria-pressed={at >= 0} onClick={() => chooseModel(model.id)} title={`${whole.format(model.context)} tokens of context`}>
+          return <button type="button" key={model.id} aria-pressed={at >= 0} onClick={() => chooseModel(model.id)}
+            aria-label={at >= 0 ? `${model.name}, tried ${at + 1}` : `${model.name}, not used`}
+            title={`${whole.format(model.context)} tokens of context${at >= 0 ? ` · tried ${at + 1}` : " · press to use it"}`}>
             {at >= 0 ? <b>{at + 1}</b> : null}{model.name}
           </button>;
         })}</div>
       </div>
       {member.left && member.left.length > 1 && <ul className="pool-left">{member.left.map(item => <li key={item.label}>
         {item.label.startsWith("%") ? `${item.remaining}${item.label} left` : `${whole.format(item.remaining)}${item.limit ? ` of ${whole.format(item.limit)}` : ""} ${item.label}`}{item.resetAt ? `, refills in ${until(item.resetAt)}` : ""}</li>)}</ul>}
-      <p className="pool-today">Today: {whole.format(member.today.served)} answered, {whole.format(member.today.failures)} passed on, {number.format(member.today.input + member.today.output)} tokens.</p>
+      <p className="pool-today">Today: {whole.format(member.today.served)} answered, {whole.format(member.today.failures)} handed to the next provider, {number.format(member.today.input + member.today.output)} tokens.</p>
       <div className="pool-card-actions">
         <Button size="sm" variant="outline" disabled={!usable || result === "running"} onClick={test}><LightningIcon />{result === "running" ? "Testing…" : "Test"}</Button>
         <Button size="sm" variant="ghost-muted" disabled={first} onClick={up} aria-label="Move up"><ArrowUpIcon /></Button>

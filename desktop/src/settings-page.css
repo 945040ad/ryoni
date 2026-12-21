@@ -63,6 +63,14 @@
 .settings-search-group p { color: var(--muted); }
 .settings-search-group button:hover { background: var(--nav-hover); }
 .settings-search-group .settings-search-row { padding-inline-start: 22px; }
+/* One plain line on the row; the paths, modes and variables wait in the same row. */
+.settings-fold { margin-top: 5px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.settings-fold summary { display: flex; align-items: center; gap: 5px; width: fit-content; cursor: pointer; list-style: none; }
+.settings-fold summary::-webkit-details-marker { display: none; }
+.settings-fold summary::before { content: ""; border: 4px solid transparent; border-inline-start-color: currentColor; transition: rotate 120ms ease; }
+.settings-fold[open] summary::before { rotate: 90deg; }
+.settings-fold summary:hover, .settings-fold[open] summary { color: var(--ink); }
+.settings-fold p { margin: 5px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
 .settings-search-target-pulse { animation: settings-search-target-pulse 650ms ease-out; }
 @keyframes settings-search-target-pulse { from { background-color: var(--selection); } }
 :root[data-ryoku-reduced-motion] .settings-search-target-pulse { animation: none; }

@@ -166,10 +166,13 @@ test("Settings keeps navigation light and opens search results and legacy links"
       const privacy = await read(() => {
         const el = document.querySelector('[data-setting="privacy-access"]');
         if (!el) return null;
+        // The exact paths, modes and variables sit behind Details on their own row.
+        document.querySelectorAll('.settings-fold summary').forEach(row => { row.parentElement.open = true; });
         const box = el.getBoundingClientRect(), page = el.closest('.settings-page-scroll').getBoundingClientRect();
         return { section: document.querySelector('.settings-navigation [aria-selected=true]')?.ariaLabel,
           inView: box.top >= page.top && box.bottom <= page.bottom, pulsed: el.classList.contains('settings-search-target-pulse'),
-          rows: [...document.querySelectorAll('[data-setting^="privacy-"]')].length,
+          rows: [...document.querySelectorAll('[data-setting^="privacy-"]')].length, folds: document.querySelectorAll('.settings-fold').length,
+          plain: [...document.querySelectorAll('[data-setting="privacy-network"] small, [data-setting="privacy-keys"] small')].map(row => row.textContent),
           text: el.closest('.settings-page-content').innerText };
       });
       // Activating a focused search result leaves focus inside the page.
@@ -292,6 +295,13 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.equal(privacy.inView, true, "and lands on the row that answers it");
   assert.equal(privacy.pulsed, true, "marked, so the owner sees where they landed");
   assert.equal(privacy.rows, 3, "three rows a search can point at");
+  assert.equal(privacy.folds, 2, "the storage row and the egress row each keep their detail behind Details");
+  assert.deepEqual(privacy.plain, [
+    "Plain files on this computer, never a cloud vault. Ryoni does not use an OS keyring for them.",
+    "Ryoni sends your chat, and what the agent read, to the model providers it answers with. The rest goes only once you turn it on.",
+  ], "one plain sentence on each row");
+  assert.match(privacy.text, /Keys folder/);
+  assert.match(privacy.text, /Ryoni keeps them as plain files in one folder on this computer/);
   assert.match(privacy.text, /~\/\.local\/state\/ryoku\/ryoni-engine\/harness\/ryoni/);
   assert.match(privacy.text, /Files 600; a folder Ryoni makes is 700/);
   assert.match(privacy.text, /Update checks to GitHub/, "the egress row names the update check, not only the model and search");

@@ -82,6 +82,13 @@ export const settingsSections: SettingsDestination[] = [
 /** General shows the desktop's own colours instead of a picker of its own. */
 export const hidesColorMode = (machine: SettingsMachine) => machine.follow && machine.shell && machine.desktop;
 
+/** The Ryoku page's Ember row: what is off, what turning it on gives, and the action that exists. */
+export function emberLine(state: "unknown" | "on" | "off") {
+  if (state === "unknown") return { about: "Ryoni could not read the connection just now. Open Models and providers to try again.", action: "Models and providers" };
+  if (state === "on") return { about: "On. Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Models and providers" };
+  return { about: "Off. Turn it on and Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Turn it on in Models" };
+}
+
 /** A row the page cannot show is a row the search must not name, so it says what is there instead. */
 const relabel = (page: SettingsDestination, key: string, label: string, words: string): SettingsDestination => ({
   ...page,
@@ -91,9 +98,9 @@ const relabel = (page: SettingsDestination, key: string, label: string, words: s
 /** The pages this machine has: no Ryoku page without a shell, and the Desktop group wears the shell's name. */
 export function settingsPages(machine: SettingsMachine): SettingsDestination[] {
   const page = (section: SettingsDestination): SettingsDestination => {
-    const followed = section.id === "general" && hidesColorMode(machine)
+    const next = section.id === "general" && hidesColorMode(machine)
       ? relabel(section, "color-mode", "Color mode: follows your desktop", "follows desktop ryoku") : section;
-    return machine.shell && followed.group === "Desktop" ? { ...followed, group: "Ryoku" } : followed;
+    return machine.shell && next.group === "Desktop" ? { ...next, group: "Ryoku" } : next;
   };
   return (machine.shell ? settingsSections : settingsSections.filter(section => section.id !== "ryoku")).map(page);
 }

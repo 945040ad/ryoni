@@ -105,7 +105,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
           return {
             chatButtons,
             section: document.querySelector('h1')?.textContent,
-            connected: status.textContent.includes('Connected to Ryoni.'),
+            connected: status.textContent.includes('On. Ryoni answers with your Ryoku Account'),
             follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
             control: document.querySelector('#ryoku-agent-desktop')?.getAttribute('aria-checked') === 'true',
             ryoport: document.querySelector('#ryoport-integration')?.getAttribute('aria-checked') === 'true',

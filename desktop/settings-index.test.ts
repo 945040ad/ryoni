@@ -1,7 +1,7 @@
 // Run with npm run test:settings. Node only: this pins the index the search box promises from.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hidesColorMode, searchPages, settingsPages, type SettingsMachine } from "./src/lib/settings-pages";
+import { emberLine, hidesColorMode, searchPages, settingsPages, type SettingsMachine } from "./src/lib/settings-pages";
 
 const machine = (over: Partial<SettingsMachine> = {}): SettingsMachine => ({ follow: true, shell: true, desktop: true, ryoport: "1.0", ...over });
 const pages = (over: Partial<SettingsMachine> = {}) => settingsPages(machine(over));
@@ -23,4 +23,15 @@ test("search finds the words a newcomer uses", () => {
   assert.deepEqual(row("notify"), { id: "general", row: "chat-alerts", label: "Chat alerts" }, "notify is the Notifications section");
   assert.deepEqual(row("archive"), { id: "chat", row: "settle-chats", label: "Settle inactive chats" }, "archive is Settle");
   assert.ok(hit("voice").some(item => item.id === "voice" && !item.row), "a page still answers its own name");
+});
+
+
+
+test("the Ryoku page says what Ember is off or on for", () => {
+  assert.deepEqual(emberLine("off"), { about: "Off. Turn it on and Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Turn it on in Models" });
+  assert.equal(emberLine("on").action, "Models and providers");
+  assert.match(emberLine("unknown").about, /could not read/);
+  for (const state of ["on", "off", "unknown"] as const) {
+    assert.doesNotMatch(emberLine(state).about, /Not connected to Ryoni/, "never says Ryoni is not connected from inside Ryoni");
+  }
 });

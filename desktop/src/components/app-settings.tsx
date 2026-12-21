@@ -17,7 +17,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { SettingsPage } from "./settings-page";
-import { hidesColorMode, settingsPages } from "../lib/settings-pages";
+import { emberLine, hidesColorMode, settingsPages } from "../lib/settings-pages";
 import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
@@ -89,6 +89,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));
   const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.look, ryoport: host.status?.ryoport };
   const destinations = settingsPages(machine);
+  const emberRow = emberLine(!ryoni ? "unknown" : ember ? "on" : "off");
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
   const openSettings = (page: RyokuPage) => {
     void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(false), () => setLaunchError(true));
@@ -133,10 +134,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         <h2 className="settings-subtitle">Privacy and access</h2>
         <SettingsGroup>
           <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Plain files on this computer, never a cloud vault. Ryoni does not use an OS keyring for them.</small></span></div>
-          <div className="field settings-row"><span>Keys folder<small>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700.</small></span></div>
+          <div className="field settings-row"><span>Keys folder<small>Ryoni keeps them as plain files in one folder on this computer.</small>
+            <details className="settings-fold"><summary>Details</summary>
+              <p>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700.</p></details></span></div>
           <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask for approval cards every change. Full access works without asking.</small></span></div>
           <div className="field settings-row"><span>Always asks first<small>Desktop and screen changes, a password you type, and anything a connector or the vault touches.</small></span></div>
-          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>The chat and what the agent read, to the model providers it uses (Ryoni Free and Auto may try several). Searches to DuckDuckGo, then Exa. Update checks to GitHub and the OMP build server. Voice and connectors, once you turn them on, to their own services.</small></span></div>
+          <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>Ryoni sends your chat, and what the agent read, to the model providers it answers with. The rest goes only once you turn it on.</small>
+            <details className="settings-fold"><summary>Details</summary>
+              <p>The chat and what the agent read, to the model providers it uses (Ryoni Free and Auto may try several). Searches to DuckDuckGo, then Exa. Update checks to GitHub and the OMP build server. Voice and connectors, once you turn them on, to their own services.</p></details></span></div>
           <div className="field settings-row"><span>What stays here<small>Pages are fetched from this computer by Ryoni itself. Ryoni sends no usage or crash reports.</small></span></div>
         </SettingsGroup>
         <h2 className="settings-subtitle">Background service</h2>
@@ -170,8 +175,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!follow
             ? "Ryoni uses its own look." : host.status.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
             <Switch id="ryoku-look" checked={follow} onCheckedChange={native => setRyoku({ native })} /></div>
-          <div className="field settings-row"><span>Ryoku Ember<small>{!ryoni ? "Connection status unavailable." : ember ? "Connected to Ryoni." : "Not connected to Ryoni."}</small></span>
-            <Button size="sm" variant="outline" onClick={() => setSection("models")}>Models and providers</Button></div>
+          <div className="field settings-row"><span>Ryoku Ember<small>{emberRow.about}</small></span>
+            <Button size="sm" variant="outline" onClick={() => setSection("models")}>{emberRow.action}</Button></div>
           {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>
             <div className="row-actions">
               <Button type="button" size="sm" variant="outline" onClick={() => openSettings("style")}>Style</Button>
