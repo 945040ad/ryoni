@@ -5,6 +5,7 @@ export interface TimelineMessage { id: string; text: string; files?: readonly { 
 
 const label = (message: TimelineMessage) => message.text.replace(/\s+/g, " ").trim().slice(0, 170)
   || [...(message.images ?? []), ...(message.files ?? [])].map(file => file.name).join(", ") || "Attachment";
+const optionId = (id?: string) => id && `turn-${id}`;
 
 export function MessageTimeline({ messages, viewport, content, jump }: {
   messages: readonly TimelineMessage[]; viewport: RefObject<HTMLDivElement | null>; content: RefObject<HTMLDivElement | null>; jump: () => void;
@@ -94,9 +95,8 @@ export function MessageTimeline({ messages, viewport, content, jump }: {
   }
 
   return <div className="message-timeline-dock" style={{ blockSize: `min(72%, ${Math.min(370, Math.max(24, count * 10))}px)` }}>
-    <div className="message-timeline" data-keyboard={focused || undefined} role="slider" tabIndex={0} aria-label="Your messages" aria-orientation="vertical"
-      aria-valuemin={1} aria-valuemax={count} aria-valuenow={position + 1}
-      aria-valuetext={`Message ${position + 1} of ${count}: ${label(messages[position])}`}
+    <div className="message-timeline" data-keyboard={focused || undefined} role="listbox" tabIndex={0} aria-label="Your messages" aria-orientation="vertical"
+      aria-activedescendant={optionId(messages[position]?.id)}
       onKeyDown={event => { setFocused(true); keyboard(event); }} onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}
       onPointerMove={event => {
         const index = pointerIndex(event);
@@ -111,8 +111,9 @@ export function MessageTimeline({ messages, viewport, content, jump }: {
         pick(pointerIndex(event));
       }}
       onPointerUp={event => { if (event.pointerType !== "mouse") setHovered(undefined); }}>
-      <div className="message-timeline-ticks" aria-hidden="true">
-        {messages.map((item, index) => <i key={item.id} data-current={index === position || undefined} data-preview={index === preview || undefined} />)}
+      <div className="message-timeline-ticks">
+        {messages.map((item, index) => <i key={item.id} id={optionId(item.id)} role="option" tabIndex={-1} aria-selected={index === position}
+          aria-label={`Message ${index + 1} of ${count}: ${label(item)}`} data-current={index === position || undefined} data-preview={index === preview || undefined} />)}
       </div>
     </div>
     {message && <div role="tooltip" className="message-timeline-preview" style={{ insetBlockStart: `${count === 1 ? 50 : (preview! / (count - 1)) * 100}%` }}>
