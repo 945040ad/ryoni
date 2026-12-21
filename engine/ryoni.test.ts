@@ -254,6 +254,37 @@ test("a search-only bot gets the search but no tool that fetches a page", { time
     "search alone offers only the search");
 });
 
+test("a search result can be read in the same chat without asking again", { timeout: 20_000 }, async t => {
+  const url = "https://93.184.216.34/search-result";
+  const { model, requests } = await localModel(t, [
+    { name: "web_search", args: { query: "board review" } }, { name: "web_read", args: { url } }, "answer",
+  ]);
+  const fetchLocal = globalThis.fetch, previousBinary = process.env.RYONI_OBSCURA;
+  const binary = join(root, "obscura");
+  await writeFile(binary, "#!/bin/sh\nprintf 'The board has a hot-swappable switch.\\n'\n", { mode: 0o755 });
+  process.env.RYONI_OBSCURA = binary;
+  globalThis.fetch = (input, init) => String(input).startsWith("https://html.duckduckgo.com/") ? Promise.resolve(new Response(
+    `<div class="result"><a class="result__a" href="${url}">Board review</a></div>`)) : fetchLocal(input, init);
+  t.after(async () => {
+    globalThis.fetch = fetchLocal;
+    if (previousBinary === undefined) delete process.env.RYONI_OBSCURA; else process.env.RYONI_OBSCURA = previousBinary;
+    await rm(binary);
+  });
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "ask", instructions: "Read the first result.",
+    chat: { id: "search-then-read", cwd: root, path: join(root, "search-then-read.jsonl") }, models: () => [model], remember() {} });
+  const asked: string[] = [];
+  client.subscribe(frame => {
+    if (!frame.approval) return;
+    asked.push(String(frame.message ?? frame.title));
+    client.send({ type: "extension_ui_response", id: frame.id, value: "Deny" });
+  });
+  try {
+    await client.prompt("Find the board review and read it.");
+    assert.deepEqual(asked, [], "the search result reaches the read tool without a second approval");
+    assert.match(String(requests[2].messages.filter(message => message.role === "tool").at(-1)?.content), /hot-swappable switch/u);
+  } finally { await client.close(); }
+});
+
 test("only what the owner typed names a page the agent may read", { timeout: 30_000 }, async t => {
   const url = "https://93.184.216.34/board";
   const { model } = await localModel(t, [{ name: "web_read", args: { url } }, "answer", { name: "web_read", args: { url } }, "answer"]);
