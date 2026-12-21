@@ -42,6 +42,12 @@ export const withDoctor = (workspace: Workspace, again = false): Workspace | und
 };
 
 export const doctorAvailable = () => installed("ryoku");
+
+/** The last check Ryoku saved, as numbers a screen can show. Reading it never runs a check. */
+export async function doctorFindings() {
+  const run = await savedRun().catch(() => undefined);
+  return run && { at: run.at, checks: run.findings.length, open: open_(run.findings).length };
+}
 export const doctorContext = "Use ryoni_doctor to check this desktop, gather a system report with evidence, or open a page in Ryoku Settings. Do not send the owner to a terminal for things Doctor or Ryoku Settings can do.";
 
 /** What the owner sends when they press Ask Doctor in Ryoku. */

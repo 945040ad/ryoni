@@ -43,11 +43,12 @@ import {
   ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, BookmarkSimpleIcon, BrainIcon, BrowserIcon, ChatTeardropTextIcon, CalendarDotsIcon as CalendarClock,
   CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
   CircleNotchIcon, SidebarSimpleIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
-  HeadphonesIcon, PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
+  StethoscopeIcon, HeadphonesIcon, PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelLabel } from "../harness/pool-api";
-import { botAccess, chatMessageLimit, controllerBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
+import { botAccess, chatMessageLimit, controllerBotId, doctorBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
+import { doctorSaved, doctorStart } from "../doctor-bot";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { RouteLabel } from "../ui/route-label";
@@ -144,6 +145,16 @@ export function Conversation(props: Props) {
   const remember = (text: string) => setMemory({ thread: thread?.id, text });
   const [changingAccess, setChangingAccess] = useState(false);
   const { bot, thread, tasks, target } = props;
+  const doctor = bot.id === doctorBotId;
+  // Doctor leads with the check it already has. Reading it is a file read; nothing runs here.
+  const [lastCheck, setLastCheck] = useState("");
+  useEffect(() => {
+    if (!doctor) return;
+    let active = true;
+    void props.call({ op: "doctor-findings" })
+      .then(reply => { if (active) setLastCheck(doctorSaved(reply?.doctorFindings)); }, () => undefined);
+    return () => { active = false; };
+  }, [doctor, props.call]);
   const showDefault = bot.provider === "auto" || (bot.id === controllerBotId && props.roster.some(worker => worker.provider === "auto"));
   const inheritedModel = useResolvedBotModel(props.call, props.inherited, undefined, bot.provider === "auto" ? bot.id : undefined, showDefault && !props.settingsOpen);
   const needsModel = bot.provider === "auto" && !inheritedModel.model;
@@ -472,9 +483,12 @@ export function Conversation(props: Props) {
               <BotPortrait character={character} animate />
               <h2>{bot.id === controllerBotId && bot.name === "Controller" ? "What would you like to get done?" : bot.name}</h2>
               {bot.id === controllerBotId ? <p>Describe an outcome and Ryoni will find the right bot, follow its work and bring the result back here.</p>
-                : bot.purpose && <p>{bot.purpose}</p>}
+                : doctor ? <p>{doctorStart.line}</p> : bot.purpose && <p>{bot.purpose}</p>}
+              {doctor && lastCheck && <p className="doctor-last">{lastCheck}</p>}
               {!thread ? <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button> :
                 <div className="bot-starter-actions">
+                  {doctor && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
+                    <StethoscopeIcon /> {doctorStart.check}</Button>}
                   {bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
                     : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>}
                   {!hasDraft && <Button size="sm" variant="outline" onClick={props.newGoal}><ChatTeardropTextIcon /> Start a goal</Button>}
@@ -540,7 +554,7 @@ export function Conversation(props: Props) {
               {thread.files.map(file => <FileChip key={file.id} file={file} remove={props.sending ? undefined : () => props.onFiles(thread.files.filter(item => item.id !== file.id))} />)}
             </InputGroupAddon>}
             <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
-              placeholder={`Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={draft.edit} onImages={imageDraft.update}
+              placeholder={doctor ? `${doctorStart.ask}…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={draft.edit} onImages={imageDraft.update}
               onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
                 return props.sending || imageDraft.paste(event) || mentions.paste(event, selection) || comfort.paste(event);
               }}

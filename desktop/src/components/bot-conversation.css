@@ -28,6 +28,8 @@
 .bot-chat-intro h2, .bot-chat-intro p { overflow-wrap: anywhere; }
 .bot-conversation .bot-chat-intro > h2 { margin-block: 7px 5px; font-size: 25px; }
 .bot-conversation .bot-chat-intro > p { max-width: 48ch; margin: 0 auto 9px; font-size: 15px; line-height: 1.5; text-wrap: balance; }
+/* the last system check is a fact under the line, not another sentence to read */
+.bot-conversation .doctor-last { color: var(--muted); font-size: 13px; margin-block-end: 4px; }
 .bot-reply-pending-copy { display: flex; align-items: center; gap: 3px; min-height: 19px; color: var(--muted); font-size: 12px; }
 .bot-reply-pending-copy > span { margin-inline-end: 3px; }
 .bot-reply-pending-copy > i { width: 3px; height: 3px; border-radius: 50%; background: var(--signal-quiet); }

@@ -54,6 +54,8 @@ export type EngineRequest =
   | { op: "send"; botId: string; threadId?: string; text: string; files?: Attachment[]; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
   // Ryoku starts this when the owner presses Ask Doctor.
   | { op: "doctor-start"; about?: "checks" | "update" }
+  // The last system check Ryoku saved, so Doctor's first screen can state it without running one.
+  | { op: "doctor-findings" }
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
   // wait: ms to wait for the job to end before answering with its state
@@ -106,6 +108,7 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Share
   computerTask?: ComputerResult | null;
   agentBrowser?: { obscura?: string };
   computerSettings?: { enabled?: boolean; route?: string[]; model: string; automatic: { provider: string; id: string } | null };
+  doctorFindings?: { at: number; checks: number; open: number };
   botTurnBusy?: "conversation" | "automation";
   botHome?: string;
   providers?: AgentProvider[];

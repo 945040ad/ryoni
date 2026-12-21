@@ -76,7 +76,7 @@ import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportToo
 import { cardStudioTools, studioStamp } from "./card-studio-tools";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool, ryokuDesktopOff, ryokuDesktopState, ryokuSettingsContext } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
-import { doctorAvailable, doctorContext, doctorRequest, doctorTool, withDoctor } from "./doctor";
+import { doctorAvailable, doctorContext, doctorFindings, doctorRequest, doctorTool, withDoctor } from "./doctor";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
 import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
@@ -795,6 +795,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ conflict: !applied });
     }
     case "draft": case "send": return createTurn(request);
+    case "doctor-findings": return result({ doctorFindings: await doctorFindings() });
     case "doctor-start": {
       if (!await doctorAvailable()) throw new OmpError("Doctor works on a Ryoku desktop, and Ryoku was not found here.");
       const { title, text } = await doctorRequest(request.about);

@@ -9,11 +9,12 @@ process.env.RYONI_ENGINE_HOME = join(root, "engine");
 process.env.XDG_STATE_HOME = join(root, "state");
 process.env.XDG_RUNTIME_DIR = join(root, "run");
 process.env.PATH = join(root, "bin") + delimiter + process.env.PATH;
-const { doctorAvailable, doctorRequest, doctorTool, runRepair, withDoctor } = await import("./src/doctor");
+const { doctorAvailable, doctorFindings, doctorRequest, doctorTool, runRepair, withDoctor } = await import("./src/doctor");
 const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
 const { doctorBotId, ryoniAuto } = await import("../desktop/src/model");
+const { doctorSaved, doctorStart, newDoctor } = await import("../desktop/src/doctor-bot");
 const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent, ryokuChangeConsent } = await import("../desktop/src/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
 
@@ -156,6 +157,10 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
   assert.equal(first.bots.filter(bot => bot.id === doctorBotId).length, 1);
   const doctor = first.bots.find(bot => bot.id === doctorBotId)!;
   assert.equal(doctor.provider, "auto");
+  // Every change Doctor makes has to reach the owner as an approval card, so it never starts at Full.
+  assert.equal(doctor.permission, "ask", "Doctor ships on Ask access");
+  assert.equal(normalizeWorkspace({ ...first, bots: first.bots.map(bot => bot.id === doctorBotId ? { ...bot, permission: "full" } : bot) })!
+    .bots.find(bot => bot.id === doctorBotId)?.permission, "full", "an owner's Full choice for Doctor stays Full");
   assert.match(doctor.systemPrompt, /report evidence action/);
   assert.doesNotMatch(doctor.systemPrompt, /ryoku doctor --report/);
   assert.equal(withDoctor(first), undefined);
@@ -313,4 +318,19 @@ test("Ask Doctor carries the open findings, or why the update failed", async () 
   assert.match(text, /- boot images: one image is stale/);
   await writeFile(join(root, "run/ryoku-update.json"), JSON.stringify({ phase: "error", label: "Installing packages", error: "conflicting files" }));
   assert.match((await doctorRequest("update")).text, /Installing packages: conflicting files/);
+});
+
+test("Doctor opens on its own line, its start, and the check Ryoku already saved", async () => {
+  assert.deepEqual([doctorStart.line, doctorStart.check], ["Doctor checks this desktop and repairs it with you.", "Check my desktop"]);
+  assert.match(newDoctor().purpose ?? "", /Ryoku desktop/);
+  // Reading the saved check is a file read. It never runs one, so opening Doctor costs nothing.
+  await rm(join(root, "state/ryoku/doctor.json"), { force: true });
+  assert.equal(await doctorFindings(), undefined, "nothing saved yet, so nothing to show");
+  assert.equal(doctorSaved(undefined), "");
+  const at = Date.now() - 2 * 3600_000;
+  await writeFile(join(root, "state/ryoku/doctor.json"), JSON.stringify({ at, findings: [finding, { ...finding, id: "x", status: "ok" }] }));
+  assert.deepEqual(await doctorFindings(), { at, checks: 2, open: 1 });
+  assert.equal(doctorSaved(await doctorFindings()), "Last check: 1 of 2 need you, 2h ago.");
+  await writeFile(join(root, "state/ryoku/doctor.json"), JSON.stringify({ at: Date.now(), findings: [{ ...finding, status: "ok" }] }));
+  assert.equal(doctorSaved(await doctorFindings()), "Last check: all 1 pass.");
 });

@@ -1,8 +1,28 @@
 import { doctorBotId, newBot, type Bot } from "./model";
+import { ago } from "./lib/relative-time";
+
+/** Doctor's first screen. The check button sends a short message; nothing here runs a check itself. */
+export const doctorStart = {
+  line: "Doctor checks this desktop and repairs it with you.",
+  check: "Check my desktop",
+  ask: "Describe what is wrong with this desktop",
+  text: "Check this desktop and tell me what needs fixing.",
+};
+
+/** One line on the system check Ryoku already saved, or nothing when there is none to read. */
+export function doctorSaved(findings?: { at: number; checks: number; open: number }) {
+  if (!findings) return "";
+  const when = ago(findings.at);
+  const at = when === "Now" ? "" : `, ${when} ago`;
+  return findings.open ? `Last check: ${findings.open} of ${findings.checks} need you${at}.`
+    : `Last check: all ${findings.checks} pass${at}.`;
+}
 
 /** Ships with Ryoni on a Ryoku desktop. It uses whichever model the owner signed in to. */
 export function newDoctor(): Bot {
   return { ...newBot(), id: doctorBotId, name: "Doctor", jobTitle: "Ryoku repair", icon: "wrench", character: "shield",
+    // Ask, not Full: every change Doctor makes has to come to the owner as an approval card.
+    permission: "ask",
     purpose: "Find out why something on this Ryoku desktop is broken, and repair it with the owner.",
     instructions: `# Doctor
 
