@@ -23,6 +23,7 @@ import { PromptActions, PromptText } from "../prompt-actions";
 import { ProviderMark } from "../../ui/provider-mark";
 import { SentChatImages } from "../chat-images";
 import { SentReferences } from "../composer-mentions";
+import { SourceSeen } from "./source-facts";
 import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
 import { PickCards } from "./picks";
 import "./transcript.css";
@@ -220,6 +221,7 @@ function SourceCard({ source }: { source: OmpSource }) {
       <span className="omp-source-text">
         <span className="omp-source-title">{source.title}</span>
         <SourceFacts source={source} />
+        <SourceSeen source={source} />
         <small>{hostOf(url)}</small>
       </span>
     </SourceLink>

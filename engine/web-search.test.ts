@@ -176,6 +176,24 @@ test("Exa's rate limit is reported instead of answered as an empty search", asyn
   await assert.rejects(run({ query: "keyboards" }, new AbortController().signal), /Exa's free search is busy/u);
 });
 
+test("a price names the page it was read off and the moment it was read", async t => {
+  serve(t, url => url.startsWith("https://html.duckduckgo.com")
+    ? page(searchPage("https://93.184.216.34/keys", "https://93.184.216.35/other")) : missing());
+  const before = Date.now();
+  // The listed address forwards to the page that actually carries the offer.
+  const priced = webSearchTool(async url => /\/keys$/.test(url.pathname)
+    ? new Response(null, { status: 302, headers: { location: "https://93.184.216.35/c2-pro" } })
+    : /\/c2-pro$/.test(url.pathname) ? page(productPage) : missing());
+  const { response } = answer(await run({ query: "mechanical keyboards" }, new AbortController().signal, priced));
+  const [first, second] = response.sources;
+  assert.equal(first.price, 89.99);
+  assert.equal(first.priceUrl, "https://93.184.216.35/c2-pro", "the page that gave the price, not the one the search returned");
+  assert.ok(first.readAt && /^\d{4}-\d{2}-\d{2}T/.test(first.readAt), `an ISO time, got ${first.readAt}`);
+  assert.ok(Date.parse(first.readAt) >= before && Date.parse(first.readAt) <= Date.now(), "read during this search");
+  assert.equal(second.readAt, undefined, "a page that could not be read claims nothing");
+  assert.equal(second.priceUrl, undefined);
+});
+
 test("the results carry a locally cached thumbnail and icon, and survive enrichment that fails", async t => {
   serve(t, url => url.startsWith("https://html.duckduckgo.com")
     ? page(searchPage("https://93.184.216.34/keys", "https://93.184.216.35/other")) : missing());
@@ -224,6 +242,8 @@ test("the transcript keeps what a listing needs, up to twelve sources", () => {
   const many = Array.from({ length: 20 }, (_, index): Record<string, unknown> => ({
     url: `https://93.184.216.34/r${index}`, title: `Result ${index}`, snippet: `Snippet ${index}`, site: "Keychron",
     price: 10 + index, currency: "usd", rating: 4.65,
+    ...(index === 0 ? { readAt: "2026-12-20T09:00:00.000Z", priceUrl: "https://93.184.216.35/deal" } : {}),
+    ...(index === 1 ? { readAt: "yesterday", priceUrl: "http://127.0.0.1/deal" } : {}),
     image: index === 0 ? { id: "a".repeat(64), mimeType: "image/png", name: "thumb" } : { id: "not-a-ref", mimeType: "image/svg+xml", name: "bad" },
   }));
   applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_web|fc_web", toolName: "web_search",
@@ -233,7 +253,10 @@ test("the transcript keeps what a listing needs, up to twelve sources", () => {
   assert.equal(activity.sources!.length, 12, "the cap holds");
   const first: OmpSource = activity.sources![0];
   assert.deepEqual(first, { url: "https://93.184.216.34/r0", title: "Result 0", snippet: "Snippet 0", site: "Keychron",
-    price: 10, currency: "USD", rating: 4.7, image: { id: "a".repeat(64), mimeType: "image/png", name: "thumb" } });
+    price: 10, currency: "USD", rating: 4.7, readAt: "2026-12-20T09:00:00.000Z", priceUrl: "https://93.184.216.35/deal",
+    image: { id: "a".repeat(64), mimeType: "image/png", name: "thumb" } });
+  assert.equal(activity.sources![1].readAt, undefined, "a time that is not a time is dropped");
+  assert.equal(activity.sources![1].priceUrl, undefined, "so is a page the chat must not link to");
   assert.equal(activity.sources![1].image, undefined, "a reference that is not a cached chat image is dropped");
   const long = "word ".repeat(90);
   applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_long|fc_long", toolName: "web_search",

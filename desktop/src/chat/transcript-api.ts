@@ -16,6 +16,10 @@ export interface OmpSource {
   price?: number;
   currency?: string;
   rating?: number;
+  /** When the engine last read this page, ISO 8601. */
+  readAt?: string;
+  /** The page a price was read off, when it is not the address the search returned. */
+  priceUrl?: string;
 }
 
 /** One card of the answer itself, not a source behind it. */

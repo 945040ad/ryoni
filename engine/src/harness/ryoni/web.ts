@@ -31,6 +31,10 @@ export interface WebSource {
   price?: number;
   currency?: string;
   rating?: number;
+  /** When this page was last read, ISO 8601. Prices go stale, so the card says when it was checked. */
+  readAt?: string;
+  /** The page a price was read off, which is not always the address the search returned. */
+  priceUrl?: string;
   /** Cached in the engine. The renderer shows these, never the remote URL. */
   image?: ChatImageRef;
   favicon?: ChatImageRef;
@@ -334,8 +338,9 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       const page = await readPage(request, source.url, signal);
       if (!page) return;
       const host = page.url.hostname, facts = pageFacts(page.html);
+      source.readAt = new Date().toISOString();
       if (facts.site) source.site = facts.site;
-      if (facts.price !== undefined) source.price = facts.price;
+      if (facts.price !== undefined) { source.price = facts.price; source.priceUrl = page.url.href; }
       if (facts.currency) source.currency = facts.currency;
       if (facts.rating !== undefined) source.rating = facts.rating;
       await Promise.all([

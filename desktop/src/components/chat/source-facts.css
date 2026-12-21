@@ -1,0 +1,2 @@
+/* A listing card is narrow, so the check line takes a second row instead of cutting the host short. */
+.omp-source-card .omp-source-seen, .omp-source-row .omp-source-seen { white-space: normal; }

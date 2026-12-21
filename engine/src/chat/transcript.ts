@@ -53,11 +53,16 @@ function sources(response: Record<string, unknown>) {
     const image = imageRef(row.image ?? row.thumbnail), favicon = imageRef(row.favicon ?? row.icon);
     const cost = price(row.price), score = rating(row.rating);
     const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+    // Both come from a tool result: keep a time the engine can read and a page it would link to.
+    const seen = typeof row.readAt === "string" && Date.parse(row.readAt) ? new Date(row.readAt).toISOString() : undefined;
+    const costFrom = ompSourceUrl(row.priceUrl);
     if (snippet) source.snippet = snippet;
     if (site) source.site = site;
     if (image) source.image = image;
     if (favicon) source.favicon = favicon;
     if (cost !== undefined) { source.price = cost; if (currency) source.currency = currency; }
+    if (cost !== undefined && costFrom) source.priceUrl = costFrom;
+    if (seen) source.readAt = seen;
     if (score !== undefined) source.rating = score;
     unique.set(url, source);
   }
