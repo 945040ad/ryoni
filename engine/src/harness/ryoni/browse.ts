@@ -5,7 +5,7 @@ import { chatImageBlock, maxToolImageBytes } from "../../chat-images";
 import { list, record, text } from "../adapter";
 import { obscuraBinary, obscuraEnvironment } from "./obscura";
 import { PageRegistry } from "./web";
-import { readTarget, type AskOwner } from "./read";
+import { readTarget, untrusted, type AskOwner } from "./read";
 
 // A page that needs clicks or a form gets its own headless browser: one Obscura MCP process per
 // chat, started by the first step, closed after five idle minutes and when the chat closes. It is
@@ -224,8 +224,12 @@ export function webBrowseTool(options: {
     return reply ? snapshotUrl(reply.text) : "the current page";
   }
 
+  // Everything the browser answers with is the page talking: Ryoni's own line goes first, the reply is
+  // marked as data, and a closing tag inside it cannot end the block early.
   const step = (action: string, reply: Reply, target?: string) => ({
-    content: [...text(cut(reply.text || `Done: ${action}`)), ...(reply.image ? [reply.image] : [])],
+    content: [...text(reply.text
+      ? `Result of ${action} in the agent browser, on ${target || snapshotUrl(snapshot)}.\n${untrusted(target || snapshotUrl(snapshot), cut(reply.text))}`
+      : `Done: ${action}`), ...(reply.image ? [reply.image] : [])],
     details: { step: { action, ...(target && { target }) } },
   });
 
