@@ -37,7 +37,7 @@ setupPool(dir, async () => undefined);
 const groq = poolCatalog.find(item => item.id === "groq")!, cerebras = poolCatalog.find(item => item.id === "cerebras")!, gemini = poolCatalog.find(item => item.id === "gemini")!;
 
 // 1. a rate-limited provider is passed over, rests, and the next request starts elsewhere
-const limited = await fake((_, response) => response.writeHead(429, { "retry-after": "120", "content-type": "application/json" }).end('{"error":{"message":"Rate limit reached"}}'));
+const limited = await fake((_, response) => response.writeHead(429, { "retry-after": "120", "content-type": "application/json" }).end('{"error":{"message":"Rate limit reached: tokens per day"}}'));
 const good = await fake((body, response) => sse(response, `hello from ${body.model}`));
 groq.baseUrl = limited.url; cerebras.baseUrl = good.url;
 await poolRequest({ op: "pool-order", order: ["groq", "cerebras", "gemini"] });
@@ -492,6 +492,20 @@ for (const item of [groq, cerebras, gemini]) item.baseUrl = limited.url;
 served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
 assert.equal(served.ok, false);
 assert.equal(served.ok === false && served.status, 429);
+
+const monthly = await fake((_, response) => response.writeHead(429, { "content-type": "application/json" })
+  .end('{"error":{"message":"You are using a Trial key, which is limited to 1000 API calls / month"}}'));
+cohere.baseUrl = monthly.url; cerebras.baseUrl = good.url;
+await poolRequest({ op: "pool-set", provider: "cohere", key: "co_test_key", models: [cohereModel, "command-a-plus-05-2026"] });
+await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
+await poolRequest({ op: "pool-order", order: ["cohere", "cerebras"] });
+const monthlyBody = { model: "free", stream: true, messages: [] };
+served = await serve("free", monthlyBody, new AbortController().signal, ["cohere", "cerebras"]);
+assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["cohere", 429], ["cerebras", 200]]);
+served = await serve("free", monthlyBody, new AbortController().signal, ["cohere", "cerebras"]);
+assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["cerebras", 200]]);
+assert.equal(monthly.hits.length, 1);
+monthly.close();
 
 stopPool();
 for (const item of [limited, good, broken, picky, empty, small, roomy, last, tooler]) item.close();

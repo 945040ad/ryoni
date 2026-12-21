@@ -401,7 +401,8 @@ function errorText(text: string) {
 
 function strike(route: Route, status: PoolAttempt["status"], headers: Headers | undefined, error: string) {
   // the key or the whole provider is at fault: rest every model of it
-  const whole = status === 401 || status === 402 || status === 403 || status === "network" || (typeof status === "number" && status >= 500);
+  const whole = status === 401 || status === 402 || status === 403 || status === "network" || (typeof status === "number" && status >= 500)
+    || (status === 429 && /per month|\/\s*month|monthly|trial key/i.test(error));
   const key = restKey(route, whole), before = rests.get(key);
   const strikes = before && before.until > Date.now() - 10 * 60_000 ? before.strikes + 1 : 0;
   rests.set(key, { until: Date.now() + restFor(status, headers, strikes), strikes, reason: error, rejected: status === 401 || status === 403 });
