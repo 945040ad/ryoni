@@ -46,6 +46,21 @@ function markdownTurns(branch: { message?: Record<string, unknown> }[]) {
   });
 }
 
+/** OMP exports the branch that ends at a file's last entry, so the copy keeps only the path to the leaf in view.
+ *  Ancestors are always written before the leaf, so it stays last. */
+function onBranch(source: string, leaf: string) {
+  const parent = new Map<string, string | null>();
+  for (const line of source.split("\n")) {
+    try { const value = JSON.parse(line); if (typeof value?.id === "string") parent.set(value.id, value.parentId ?? null); } catch {}
+  }
+  if (!parent.has(leaf)) return source;
+  const path = new Set<string>();
+  for (let id: string | null | undefined = leaf; id && !path.has(id); id = parent.get(id)) path.add(id);
+  return source.split("\n").filter(line => {
+    try { const value = JSON.parse(line); return typeof value?.id !== "string" || path.has(value.id); } catch { return true; }
+  }).join("\n");
+}
+
 export async function exportChat(path: string, cwd: string, output: string, nativeHtml?: () => Promise<unknown>, leaf?: string) {
   if (output.toLowerCase().endsWith(".md")) {
     const { entries, branch } = await readChat(path);
@@ -60,7 +75,7 @@ export async function exportChat(path: string, cwd: string, output: string, nati
   const dir = await mkdtemp(join(tmpdir(), "ryoni-export-"));
   try {
     const copy = join(dir, basename(path));
-    await writeFile(copy, scrub(source), { mode: 0o600 });
+    await writeFile(copy, scrub(leaf ? onBranch(source, leaf) : source), { mode: 0o600 });
     await copyNeighbours(`${dirname(path)}/${basename(path).replace(/\.jsonl$/, "")}`, `${dir}/${basename(path).replace(/\.jsonl$/, "")}`);
     await render(copy);
   } finally { await rm(dir, { recursive: true, force: true }); }

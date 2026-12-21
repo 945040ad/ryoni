@@ -1147,6 +1147,8 @@ fs.writeFileSync(out, "<html>" + read(file) + kids.join("\\n") + "</html>");
   const exported = await readFile(html, "utf8");
   assert.match(exported, /SUBAGENT_WORK/, "a scrubbed copy takes the folder of subagent transcripts with it");
   assert.doesNotMatch(exported, /ryoku-desktop|in front: zen/, "both files are scrubbed");
+  await exportChat(path, dir, html, undefined, "a1");
+  assert.doesNotMatch(await readFile(html, "utf8"), /Second answer/, "the HTML export follows the leaf the person is on too");
   const markdown = join(dir, "out.md");
   await exportChat(path, dir, markdown, undefined, "a1");
   assert.doesNotMatch(await readFile(markdown, "utf8"), /Second answer/, "the export follows the leaf the person is on");
