@@ -26,10 +26,12 @@ const fixture = `
   const preferences = { enabled: true, browser: true, configured: true, harness: "omp", provider: "openai", model: "gpt-5.4" };
   window.ryoni = { currentEnvironment: () => null, oniHelper: async (action, patch) => {
     if (action === "configure") Object.assign(preferences, patch, { configured: true });
+    if (action === "exclusions") return { exclusions: { sites: ["online-bank.example"], apps: ["Passwords"] } };
     if (action === "integrations" || action === "repair") return {
       shortcut: { keys: "SUPER + ALT + Space", ready: action === "repair", available: true },
       browsers: [{ id: "zen", default: true, name: "Zen", registered: true, installed: true, gecko: true, state: "palette-only" },
-        { id: "brave", name: "Brave", registered: false }, { id: "chromium", name: "Chromium", state: "ready", connected: true, registered: true, installed: true }],
+        { id: "brave", name: "Brave", registered: false }, { id: "chromium", name: "Chromium", state: "ready", connected: true, registered: true, installed: true },
+        { id: "firefox", name: "Firefox", gecko: true, registered: true, signed: true }],
     };
     return { preferences: { ...preferences } };
   }};
@@ -92,6 +94,16 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         await wait(60);
         if (document.querySelector(".oni-shortcut h2").textContent.includes("unavailable")) throw Error("Repair failed");
         if (!document.querySelector('[aria-label="Connect Brave"]')) throw Error("Manual connection missing");
+        // The approval step and the settings page repeat the composer's own words.
+        const approval = [...document.querySelectorAll(".oni-browser")]
+          .find(el => el.textContent.includes("approve installation"));
+        if (!approval?.textContent.includes("Sends: your selected text · site name")) throw Error("Approval step is silent about the payload");
+        const heading = document.getElementById("oni-default");
+        if (!heading?.parentElement.textContent.includes("Sends: your question · your selected text · site name"))
+          throw Error("Settings does not use the composer's words");
+        if (![...document.querySelectorAll(".settings-subsection")].some(el => el.textContent.includes("Answers stay in memory for two hours")))
+          throw Error("Settings never says how long answers stay");
+        if (!document.querySelector('[aria-label="Remove exclusion for online-bank.example"]')) throw Error("Excluded site has no remove button");
       });
 
       const sizes = [];

@@ -245,7 +245,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">
         <div><h2 id="oni-default">Default model</h2>
-          <p>Only Oni uses this default. A question sends: your question · your selected text · site name, plus the
+          <p>Only Oni uses this default. Sends: your question · your selected text · site name, plus the
             chips you turn on. Nothing leaves this computer until you press Send.</p>
         </div>
         {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}

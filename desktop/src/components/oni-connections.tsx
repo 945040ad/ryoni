@@ -14,7 +14,8 @@ function instruction(row: OniBrowser) {
     return `Palette only. Open the Ryoku menu in ${row.name} and turn on Help with selections.`;
   if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
   if (row.installed) return `Open or restart ${row.name} to reconnect.`;
-  if (row.signed && row.gecko) return "Open the signed extension to approve installation.";
+  if (row.signed && row.gecko)
+    return "Open the signed extension to approve installation. Sends: your selected text · site name.";
   return row.gecko ? "Choose Load Temporary Add-on, then select this manifest." : "Enable Developer mode, then choose Load unpacked.";
 }
 
