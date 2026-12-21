@@ -6,7 +6,7 @@ import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
 import { chatWords, routineWords, runResult, runNote, runWords } from "./src/lib/bot-runs";
-import { goalAccepted, goalProgress } from "./src/team-api";
+import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
 import { controllerBotId, newRoutine, newTask, type Bot, type Permission, type Task } from "./src/model";
@@ -257,6 +257,11 @@ test("A goal says its status in plain words, with no bare fraction", () => {
   assert.equal(goalProgress({ ...goal, status: "done" }, steps), "Completed, 2 of 4 steps done");
   assert.equal(goalProgress({ ...goal, status: "active" }, []), "Planning, no steps yet");
   assert.ok(!goalProgress(goal, steps).includes("/"));
-  assert.equal(goalAccepted(steps), "2 of 4 steps accepted");
-  assert.equal(goalAccepted([]), "no steps yet");
+  // A step Controller took back leaves the count, and one word names it in the list and the header.
+  const dead = [...steps, { ...steps[0], id: "s4", status: "canceled" as const }];
+  assert.equal(goalProgress(goal, dead), "Paused, 2 of 4 steps done");
+  assert.ok(!/accepted/i.test(goalProgress(goal, dead)));
+  const nearly = [{ ...steps[2], status: "done" as const }, steps[0], steps[1], { ...steps[3], status: "canceled" as const }];
+  assert.equal(goalProgress(goal, nearly), "Paused, 3 of 3 steps done");
+  assert.equal(goalProgress(goal, [{ ...steps[0], status: "canceled" as const }]), "Paused, no steps yet");
 });

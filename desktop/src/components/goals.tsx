@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRightIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckCircleIcon, FlagIcon, KanbanIcon,
   PauseIcon, PlayIcon, PlusIcon, SlidersHorizontalIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import type { EngineCall } from "../engine-api";
-import { activeGoal, goalAccepted, goalProgress, goalTasks, teamBot, type TeamGoal, type WorkerTeam } from "../team-api";
+import { activeGoal, goalProgress, goalSteps, goalTasks, teamBot, type TeamGoal, type WorkerTeam } from "../team-api";
 import { controllerBotId, taskStatusLabels, type Bot, type Task, type Workspace } from "../model";
 import { TeamCountdown, TeamLifetime, TeamManagement } from "./team-management";
 import { Button } from "../ui/button";
@@ -27,6 +27,14 @@ function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, chat
   const [pending, setPending] = useState(false);
   const current = team.current?.goalId === goal.id ? team.current : undefined;
   const { usage } = goal;
+  // A goal that ended without steps is finished or canceled, and nothing left promises a plan.
+  const ended = goal.status === "done" || goal.status === "canceled";
+  const empty = goal.status === "paused"
+    ? { title: "This goal is paused", note: "Nothing runs until you resume it. Controller will then write the steps from the research.", action: "resume" as const }
+    : ended
+      ? { title: goal.status === "done" ? "This goal is finished" : "This goal was canceled",
+        note: "Controller never handed out a step for it.", action: "" as const }
+      : { title: "No steps yet", note: "Controller has not handed out any steps. Say what matters and it will plan the work.", action: "chat" as const };
   const control = async (action: "pause" | "resume" | "cancel") => {
     setPending(true);
     const result = await call({ op: "team-control", action, id: goal.id });
@@ -63,19 +71,17 @@ function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, chat
     <section className="goal-plan">
       <header><TeamFace bot={teamBot(workspace.bots, controllerBotId)} working={current?.botId === controllerBotId} />
         <div><strong>Controller</strong><small>{current?.botId === controllerBotId ? progressLabels[current.kind] : "Plans, assigns and checks each step"}</small></div>
-        <span>{goalAccepted(tasks)}</span></header>
-      {goal.plan ? <OmpAnswerBody text={goal.plan} /> : !tasks.length && <p>The plan appears here once Controller has read the research.</p>}
+        <span>{goalSteps(tasks)}</span></header>
+      {goal.plan ? <OmpAnswerBody text={goal.plan} /> : !tasks.length && !ended && <p>The plan appears here once Controller has read the research.</p>}
     </section>
     <section aria-label="Goal steps" className="goal-phases">
       {tasks.length ? tasks.map((task, i) => <div key={task.id}>
         {task.assignment?.phase !== tasks[i - 1]?.assignment?.phase && <h3>{task.assignment?.phase}</h3>}
         <AssignmentRow task={task} ws={workspace} working={current?.taskId === task.id && current.botId === task.botId} />
       </div>) : <div className="goal-empty">
-        <strong>{goal.status === "paused" ? "This goal is paused" : "No steps yet"}</strong>
-        <p>{goal.status === "paused" ? "Nothing runs until you resume it. Controller will then write the steps from the research."
-          : "Controller has not handed out any steps. Say what matters and it will plan the work."}</p>
-        {goal.status === "paused" ? <Button size="compact" disabled={pending} onClick={() => void control("resume")}><PlayIcon /> Resume goal</Button>
-          : chat && <Button size="compact" variant="outline" onClick={chat}>Message the team</Button>}
+        <strong>{empty.title}</strong><p>{empty.note}</p>
+        {empty.action === "resume" ? <Button size="compact" disabled={pending} onClick={() => void control("resume")}><PlayIcon /> Resume goal</Button>
+          : empty.action === "chat" && chat && <Button size="compact" variant="outline" onClick={chat}>Message the team</Button>}
       </div>}
     </section>
     {confirm && <Overlay open title="Cancel this goal?" description="Stops active work and cancels pending assignments. Reports and completed work stay in the team chat."

@@ -86,23 +86,23 @@ export const teamRole = (member: TeamMember) => member.research ? "Research" : "
 export const goalTasks = (workspace: Workspace, id: string) => workspace.tasks.filter(task => task.assignment?.goalId === id);
 export const teamBot = (bots: Bot[], id?: string) => bots.find(bot => bot.id === id);
 export const activeGoal = (goal: TeamGoal) => goal.status === "active" || goal.status === "paused";
-/** "Paused, 1 of 4 steps done". A bare fraction on its own reads as a bug, not a status. */
-export function goalAccepted(tasks: Task[]) {
-  const done = tasks.filter(task => task.status === "done").length;
-  return tasks.length ? `${done} of ${tasks.length} ${tasks.length === 1 ? "step" : "steps"} accepted` : "no steps yet";
+/** The one count for a goal's steps. A step Controller took back is off the plan, so it leaves the
+ * denominator, and the list and the goal header have to say the same thing in the same word. */
+export function goalSteps(tasks: Task[]) {
+  const kept = tasks.filter(task => task.status !== "canceled");
+  const done = kept.filter(task => task.status === "done").length;
+  return kept.length ? `${done} of ${kept.length} ${kept.length === 1 ? "step" : "steps"} done` : "no steps yet";
 }
 
 export function goalProgress(goal: TeamGoal, tasks: Task[]) {
-  const done = tasks.filter(task => task.status === "done").length;
-  const steps = tasks.length ? `${done} of ${tasks.length} ${tasks.length === 1 ? "step" : "steps"} done` : "no steps yet";
-  return `${goalStage(goal, tasks)}, ${steps}`;
+  return `${goalStage(goal, tasks)}, ${goalSteps(tasks)}`;
 }
 
 export function goalStage(goal: TeamGoal, tasks: Task[]) {
   if (goal.status === "done") return "Completed";
   if (goal.status === "canceled") return "Canceled";
   if (goal.status === "paused") return "Paused";
-  const task = tasks.find(task => task.status !== "done");
+  const task = tasks.find(task => task.status !== "done" && task.status !== "canceled");
   if (task?.status === "review") return "In review";
   if (task?.assignment?.research) return "Research";
   if (!goal.plan) return "Planning";
