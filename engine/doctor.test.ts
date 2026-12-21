@@ -14,7 +14,7 @@ const { answerConversationApproval, pendingConversationApprovals } = await impor
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
 const { doctorBotId, ryoniAuto } = await import("../desktop/src/model");
-const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer } = await import("../desktop/src/ryoku-native-api");
+const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent } = await import("../desktop/src/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
 
 // Stands in for `ryoku doctor`: one finding, whose repair wants the password "open sesame".
@@ -143,6 +143,20 @@ test("the card only offers off switches available on this host", () => {
   assert.deepEqual(ryokuCompanionOffer(unanswered, { shell: true, desktop: true }), { agentDesktop: true, machines: false });
   assert.deepEqual(ryokuCompanionOffer(unanswered, { shell: true, desktop: false, ryoport: "1.0" }), { agentDesktop: false, machines: true });
   assert.deepEqual(ryokuCompanionOffer(unanswered, { shell: true }), { agentDesktop: false, machines: false });
+});
+
+test("the desktop consent names what the turn shares and what chats can read", async () => {
+  const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, {
+    outputs: [{ name: "fixture", width: 1920, height: 1200, activeWorkspace: "2", focused: true }],
+    workspaces: [{ id: "2", output: "fixture", active: true }],
+    windows: [1, 2, 3, 4, 5].map(i => ({ workspace: "2", appId: `app-${i}`, focusOrder: i, title: `Private title ${i}` })),
+  })!;
+  const apps = line.match(/in front: ([^.]+)\./)![1].split(", ").length;
+  assert.match(ryokuDesktopConsent, /look, displays, workspace number/);
+  assert.match(ryokuDesktopConsent, new RegExp(`up to ${["", "one", "two", "three", "four"][apps]} apps`));
+  assert.doesNotMatch(line, /Private title/);
+  assert.match(ryokuDesktopConsent, /no window titles.*can read window titles/);
 });
 
 test("a first engine start has the same integration switches as Settings", async () => {

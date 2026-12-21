@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import type { Workspace } from "../model";
-import { patchRyokuPreferences, ryokuCompanionOffer } from "../ryoku-native-api";
+import { patchRyokuPreferences, ryokuChangeConsent, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
@@ -32,10 +32,11 @@ export function RyokuCompanionCard({ workspace, change, call }: {
     } : {}));
   }
   const offered = [agentDesktop && "desktop control", machines && "Ryoport"].filter(Boolean).join(" and ");
+  const consent = [agentDesktop && ryokuDesktopConsent, machines && ryoportConsent, ryokuChangeConsent].filter(Boolean).join(" ");
 
   return <SettingsGroup role="region" aria-label="Connect chats to Ryoku" divided={false} className="mx-auto my-3 w-[min(calc(100%-24px),720px)] shrink-0 px-4 py-3">
     <h2 className="text-sm font-semibold">Connect chats to Ryoku</h2>
-    <p className="mt-1 text-sm text-muted-foreground">Turn on {offered}. {agentDesktop && "Chats can see your look, displays, active workspace number and focused app. "}{machines && "Chats can read your Ryoport machines. "}Every change asks first.</p>
+    <p className="mt-1 text-sm text-muted-foreground">Turn on {offered}. {consent}</p>
     <div className="mt-3 flex flex-wrap gap-2">
       <Button type="button" size="sm" variant="outline" onClick={() => answer(true)}>Turn on</Button>
       <Button type="button" size="sm" variant="ghost-muted" onClick={() => answer(false)}>Not now</Button>

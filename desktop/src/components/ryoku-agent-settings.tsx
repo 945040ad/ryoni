@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { EngineCall, EngineResponse } from "../engine-api";
 import { modelLabel } from "../harness/pool-api";
 import type { RyokuAgentInfo } from "../ryoku-agent-api";
+import { ryokuChangeConsent, ryokuDesktopConsent } from "../ryoku-native-api";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
@@ -62,7 +63,7 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
     <SettingsGroup>
       <div className="field settings-row" data-setting="ryoku-desktop-control">
         <label htmlFor="ryoku-agent-desktop">Agent desktop control
-          <small>{available ? "Chats know your look, displays and the app you are using, and can use local commands." : unavailable}</small>
+          <small>{available ? `${ryokuDesktopConsent} ${ryokuChangeConsent}` : unavailable}</small>
         </label>
         <Switch id="ryoku-agent-desktop" checked={enabled && available} disabled={!available} onCheckedChange={change} />
       </div>

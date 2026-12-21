@@ -25,7 +25,7 @@ import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
-import { followsDesktop, patchRyokuPreferences, type RyokuPreferences } from "../ryoku-native-api";
+import { followsDesktop, patchRyokuPreferences, ryokuChangeConsent, ryoportConsent, type RyokuPreferences } from "../ryoku-native-api";
 import { useRyokuHost } from "../use-ryoku-native";
 import { Switch } from "../ui/switch";
 import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
@@ -206,7 +206,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })} />
         <SettingsGroup>
           <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
-            ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel and enable agent access.`
+            ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel. ${ryoportConsent} ${ryokuChangeConsent}`
             : "Ryoport is unavailable on this machine."}</small></label>
             <Switch id="ryoport-integration" checked={ryoku?.machines === true && !!host.status.ryoport} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
           {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku?.isoSource}>{ryoku?.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>

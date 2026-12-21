@@ -125,7 +125,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         await win.loadFile(__dirname + "/index.html", { search: query });
         await wait(400);
         const card = '[aria-label="Connect chats to Ryoku"]';
-        const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"]')?.textContent;
+        const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"] p')?.textContent;
         const before = await read(inspect);
         if (name === "settings") await read(() => document.querySelector("#ryoport-integration")?.click());
         if (answer) await web.executeJavaScript("[...document.querySelectorAll(" + JSON.stringify(card + " button") + ")].find(button => button.textContent === " + JSON.stringify(answer) + ")?.click()");
@@ -164,7 +164,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results["dark,off"].look, null);
   assert.equal(results["dark,off"].follows, false);
   for (const name of ["accept", "decline"]) {
-    assert.match(results[name].before ?? "", /look.*displays.*active workspace.*focused app.*asks first/i, "the card explains what the chat will get");
+    assert.match(results[name].before ?? "", /look.*displays.*workspace number.*up to four apps.*no window titles.*can read window titles.*Ryoport machines.*asks first/i,
+      "the card explains what the chat will get");
     assert.equal(results[name].after, undefined, `the ${name} choice survives reload`);
     const enabled = name === "accept";
     assert.deepEqual(results[name].saved, [1, 1, { native: true, machines: enabled, agentDesktop: enabled }]);
@@ -176,6 +177,9 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.deepEqual(results.machinesOnly.saved, [1, 1, { native: true, machines: true, agentDesktop: false }]);
   assert.match(results.desktopOnly.before, /Turn on desktop control\./);
   assert.doesNotMatch(results.desktopOnly.before, /Ryoport/);
+  assert.ok(results.desktopOnly.before.includes(results.light.controlReason), "Settings and the desktop-only card explain the same disclosure");
+  assert.ok(results.light.ryoportReason.endsWith(results.machinesOnly.before.replace("Turn on Ryoport. ", "")),
+    "Settings and the Ryoport-only card explain the same disclosure");
   assert.deepEqual(results.desktopOnly.saved, [1, 1, { native: true, machines: false, agentDesktop: true }]);
   assert.ok(results.settings.before, "the card was offered before the Settings toggle");
   assert.equal(results.settings.after, undefined, "a Settings choice hides the companion card");

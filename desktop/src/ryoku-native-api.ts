@@ -5,6 +5,9 @@ export interface RyokuPreferences {
   isoSource?: string;
 }
 
+export const ryokuDesktopConsent = "Chats see your look, displays, workspace number and up to four apps open on that workspace, with no window titles. They can read window titles when they need them.";
+export const ryoportConsent = "Chats can read your Ryoport machines when they need them.";
+export const ryokuChangeConsent = "Every change asks first.";
 export const defaultRyokuPreferences: RyokuPreferences = { native: true, machines: true, agentDesktop: true };
 // Ryoku's style and colours are the base look of every Ryoku app, so only a stored "off" stops it.
 export const followsDesktop = (preferences?: Partial<RyokuPreferences>) => preferences?.native !== false;
