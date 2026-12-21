@@ -147,6 +147,19 @@ test("a failed install shows the installer's own words", async () => {
   } finally { delete process.env.RYONI_ONI_HELPER; }
 });
 
+test("remove runs the bundled uninstaller for a legacy account install", async () => {
+  const bundle = join(home, "bundle-remove");
+  await mkdir(bundle);
+  await writeFile(join(bundle, "install.sh"), "");
+  await writeFile(join(bundle, "uninstall.sh"), `printf '%s' removed > '${join(bundle, "out")}'\n`);
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    assert.equal((await oniHelper("remove")).missing, true);
+    assert.equal(await readFile(join(bundle, "out"), "utf8"), "removed");
+    await assert.rejects(oniHelper("remove", "anything"));
+  } finally { delete process.env.RYONI_ONI_HELPER; }
+});
+
 test("a stopped service and a helper older than Ryoni say so", async () => {
   await writeFile(helper, "#!/bin/sh\necho 'oni-helper: start oni-helper.service first' >&2; exit 1\n", { mode: 0o700 });
   assert.equal((await oniHelper("preferences")).stopped, true);

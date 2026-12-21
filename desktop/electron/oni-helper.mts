@@ -22,7 +22,7 @@ export type OniBrowser = {
   state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
-export type OniAction = "install" | "start" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
+export type OniAction = "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
   "browser-install" | "browser-remove" | "browser-open";
 export type OniReply = { shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; missing?: boolean; stopped?: boolean; outdated?: boolean };
 
@@ -33,13 +33,17 @@ const bundled = () => [process.env.RYONI_ONI_HELPER ?? "", join(appRoot, "oni-he
   .map(folder => folder && join(folder, "install.sh")).find(path => path && existsSync(path));
 export const oniBundled = () => !!bundled();
 
-function setup(action: "install" | "start"): Promise<OniReply> {
+function setup(action: "install" | "start" | "remove"): Promise<OniReply> {
   const installer = bundled();
   if (action === "install" && !installer) return Promise.resolve({ error: "This copy of Ryoni has no Oni Helper to install. Update Ryoni." });
-  // --shortcuts binds Super+Alt+Space and Super+Shift+O; a taken key is reported, not fatal.
-  const [file, args] = action === "install" ? ["/bin/sh", [installer!, "--shortcuts"]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
+  const localUninstall = join(homedir(), ".local/share/oni-helper/uninstall.sh");
+  const uninstaller = [localUninstall, installer && join(dirname(installer), "uninstall.sh")].find(path => path && existsSync(path));
+  if (action === "remove" && !uninstaller) return Promise.resolve({ error: "The Oni Helper uninstaller is missing. Reinstall Oni Helper first." });
+  // A taken shortcut is reported without stopping the install.
+  const [file, args] = action === "remove" ? ["/bin/sh", [uninstaller!]] : action === "install"
+    ? ["/bin/sh", [installer!, "--shortcuts"]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
   return new Promise(resolve => execFile(file, args, { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
-    resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || "Oni Helper did not install." }
+    resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || (action === "remove" ? "Oni Helper did not uninstall." : "Oni Helper did not start.") }
       : stderr.trim() ? { notice: stderr.trim().slice(0, 300) } : {})));
 }
 
@@ -160,10 +164,11 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
     if (typeof patch !== "string" || !browsers.includes(patch)) throw new Error("Invalid browser.");
     return integrations(false, [action.slice("browser-".length), patch]);
   }
-  if (action === "install" || action === "start") {
+  if (action === "install" || action === "start" || action === "remove") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
     const done = await setup(action);
     if (done.error) return done;
+    if (action === "remove") return { missing: true, notice: "Oni Helper removed. Settings and saved excerpts stayed here." };
     const reply = await oniHelper("preferences");
     return done.notice ? { ...reply, notice: done.notice } : reply;
   }

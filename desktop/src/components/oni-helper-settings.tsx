@@ -8,6 +8,7 @@ import { modelLabel } from "../harness/pool-api";
 import { providerName } from "../model";
 import { Button } from "../ui/button";
 import { HarnessMark } from "../ui/harness-mark";
+import { Overlay } from "../ui/overlay";
 import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
@@ -28,6 +29,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   // what is wrong when there are no preferences: not installed, stopped or too old
   const [setup, setSetup] = useState<"missing" | "stopped" | "outdated">();
   const [installing, setInstalling] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState("");
   const [integration, setIntegration] = useState<OniReply>();
   const [checking, setChecking] = useState(false);
@@ -120,6 +123,37 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply?.notice ?? ""); }
   }
 
+  async function remove() {
+    if (removing) return;
+    setRemoving(true);
+    setError("");
+    setNotice("");
+    const result = await window.ryoni?.oniHelper("remove").catch(() => undefined);
+    setRemoving(false);
+    setConfirmRemove(false);
+    if (result?.missing) {
+      setPrefs(undefined);
+      setIntegration(undefined);
+      setSetup("missing");
+      setNotice(result.notice || "");
+    } else setError(result?.error || "Oni Helper was not removed. Try again.");
+  }
+
+  const removeControls = <>
+    <div className="field settings-row">
+      <span>Remove Oni Helper<small>Remove the service, shortcuts and browser connections. Settings and saved excerpts stay here.</small></span>
+      <Button size="sm" variant="outline" disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
+    </div>
+    <Overlay aboveSettings open={confirmRemove} close={() => { if (!removing) setConfirmRemove(false); }}
+      title="Remove Oni Helper?" description="This stops Oni Helper and removes its shortcuts and browser connections."
+      footer={<>
+        <Button data-initial-focus size="sm" variant="outline" disabled={removing} onClick={() => setConfirmRemove(false)}>Cancel</Button>
+        <Button size="sm" variant="destructive" disabled={removing} onClick={() => void remove()}>{removing ? "Removing…" : "Remove Oni Helper"}</Button>
+      </>}>
+      <p>Settings and saved excerpts stay on this computer.</p>
+    </Overlay>
+  </>;
+
   if (!prefs) return setup ? <SettingsGroup><section className="field settings-row oni-setup" aria-labelledby="oni-setup-title">
     <div>
       <h2 id="oni-setup-title">{setup === "stopped" ? "Oni Helper is installed" : setup === "outdated" ? "Update Oni Helper" : "Add Oni Helper to this computer"}</h2>
@@ -132,14 +166,14 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     <Button size="sm" variant="outline" disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
-  </section></SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
+  </section>{setup !== "missing" && removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
     <span role="alert">{error}</span>
     <Button variant="outline" size="sm" onClick={retry}>Try again</Button>
   </div> : <SettingsSkeleton />}</SettingsGroup>;
 
   const shortcut = integration?.shortcut;
   const chord = (shortcut?.keys || "Super + Alt + Space").split(/\s*\+\s*/).map(key => key.length > 1 ? key[0] + key.slice(1).toLowerCase() : key);
-  const busy = !!pending || installing || checking;
+  const busy = !!pending || installing || removing || checking;
   const choices = oniHarnesses.filter(id => oniChoice(catalog, id).accepts);
   const current = prefs.configured ? { harness: prefs.harness, provider: prefs.provider, id: prefs.model } : undefined;
   const ember = oniEmberRow(prefs);
@@ -237,5 +271,6 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         })}
       </SettingsGroup>}
     </section>
+    <SettingsGroup>{removeControls}</SettingsGroup>
   </>;
 }
