@@ -24,6 +24,7 @@ import { ProviderMark } from "../../ui/provider-mark";
 import { SentChatImages } from "../chat-images";
 import { SentReferences } from "../composer-mentions";
 import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
+import { PickCards } from "./picks";
 import "./transcript.css";
 
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
@@ -31,7 +32,7 @@ const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "p
 const toolNames = new Map([
   ["ryoni_prowl", "Prowl"], ["ryoni_ask_owner", "Ask for your input"], ["ryoni_tasks", "Bot assignments"],
   ["ryoni_bots", "Manage bots"], ["ryoni_automations", "Manage bot automations"], ["review_downloads_storage", "Review Downloads"], ["ryoni_connected_apps", "Connected apps"],
-  ["web_search", "Searched the web"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
+  ["web_search", "Searched the web"], ["show_picks", "Showed the picks"], ["bash", "Shell"], ["read", "Read file"], ["write", "Write file"], ["edit", "Edit file"],
   ["grep", "Search files"], ["find", "Find files"], ["task", "Subagents"], ["spawn_agent", "Subagents"], ["web_fetch", "Read web page"],
   ["ryoni_workspace", "Ryoni workspace"], ["ryoni_inspect_conversation", "Read another chat"], ["ryoni_create_conversation", "Create a chat"], ["ryoni_manage_conversation", "Change another chat"],
   ["todo", "Update tasks"], ["ask", "Ask for input"],
@@ -47,6 +48,7 @@ function name(row: OmpActivity) {
   if (row.name === "ryoni_ryoport") return "Ryoport";
   if (row.name === "ryoni_ryoku") return "Ryoku";
   if (row.name === "web_search" && row.state === "running") return "Searching the web";
+  if (row.name === "show_picks" && row.state === "running") return "Showing the picks";
   if (row.name === "bash" && row.state === "running") return "Running command";
   if (row.name === "bash" && row.children?.length) return "Tool commands";
   return toolNames.get(row.name) ?? row.name.replaceAll("_", " ");
@@ -148,7 +150,7 @@ function localImage(image: ChatImageRef) {
   return load;
 }
 
-function useLocalImage(image?: ChatImageRef) {
+export function useLocalImage(image?: ChatImageRef) {
   const [loaded, setLoaded] = useState<{ id: string; source: string }>();
   const id = image?.id;
   useEffect(() => {
@@ -160,7 +162,7 @@ function useLocalImage(image?: ChatImageRef) {
   return loaded?.id === id ? loaded?.source : undefined;
 }
 
-const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
+export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
 const sourceLetter = (url: string) => hostOf(url).replace(/^www\./u, "").charAt(0).toUpperCase() || "•";
 
 function SourceMark({ image, letter }: { image?: ChatImageRef; letter: string }) {
@@ -170,7 +172,7 @@ function SourceMark({ image, letter }: { image?: ChatImageRef; letter: string })
   </span>;
 }
 
-const money = (source: OmpSource) => {
+export const money = (source: Pick<OmpSource, "price" | "currency">) => {
   if (source.price === undefined) return undefined;
   if (source.currency) {
     // A three letter code is not always a currency, and Intl throws on one it does not know.
@@ -294,6 +296,7 @@ export function OmpTranscriptActivity({ items, chatId, live = false, nested = fa
     {items.map(row => {
       if (row.kind === "subagent") return <SubagentActivity row={row} chatId={chatId} key={row.id} />;
       if (row.name === "ryoni_prowl") return <ProwlActivityRow row={row} key={row.id} />;
+      if (row.name === "show_picks" && row.picks?.length) return <PickCards row={row} key={row.id} />;
       return <ActivityRow row={row} chatId={chatId} key={row.id} />;
     })}
   </ul>;

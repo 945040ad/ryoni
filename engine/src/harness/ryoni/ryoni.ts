@@ -14,7 +14,8 @@ import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./pro
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
 import { instructions, loadTool, skillTool } from "./prompt";
 import { createSubagents } from "./subagents";
-import { webSearchTool } from "./web";
+import { showPicksTool } from "./picks";
+import { requestPage, type ListingImages, webSearchTool } from "./web";
 
 function interactiveTools(events: HarnessEvents): ToolDefinition[] {
   return [{
@@ -93,7 +94,10 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     },
   }));
   // Read-only and keyless, so any chat or bot that may use tools can search without asking first.
-  if (options.builtins !== "none") customTools.push(webSearchTool());
+  if (options.builtins !== "none") {
+    const listings: ListingImages = new Map();
+    customTools.push(webSearchTool(requestPage, listings), showPicksTool(requestPage, listings));
+  }
   const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
     prowl: customTools.find(tool => tool.name === "ryoni_prowl") }) : undefined;
   if (full) {
@@ -131,7 +135,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       part => part.type === "toolCall" && part.name === "ryoni_ask_owner",
     )) return { block: true, reason: "Wait for the owner’s answer before doing more work." };
     if (name === "bash") rewriteShell(args);
-    if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "web_search", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
+    if (full && options.access !== "full" && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "web_search", "show_picks", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });

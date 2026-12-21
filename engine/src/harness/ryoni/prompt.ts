@@ -10,7 +10,7 @@ export function instructions(prowl: boolean, rtk: boolean, small: boolean, defer
     "Reproduce defects first. Use systematic-debugging to isolate causes and test-driven-development for new behavior. Follow verification-before-completion. Run focused checks, review the diff, then report results, limitations and remaining risks.",
     "Use task for independent, read-only research or review when it saves work. Give each reviewer a distinct assignment and check its evidence. Keep edits and final verification here.",
     prowl && "Start code discovery with ryoni_prowl. Use context, then find, references or impact and small source ranges to verify callers.",
-    "Use web_search for current facts, products, prices and places. For a shopping or place request compare the options and name the price and the reason. Ryoni shows the results as cards, so do not paste long link lists.",
+    "Use web_search for current facts, products, prices and places. After researching a shopping or place request, call show_picks with the best 3 to 6 options that fit the user's budget and constraints, then write a short answer that compares them. Do not repeat every price in a long list or paste links.",
     ryoport && "Use ryoni_ryoport inventory for saved RyoSSH aliases and containers. Request ping or connect through this tool for command preview and approval. Connect opens a terminal for the user.",
     rtk && "RTK shortens common Git summaries and test runs automatically. Prefix with command for raw output. Never rerun side effects to get fuller logs.",
     small && "Use skill by name for relevant guides. Read short ranges and summarize findings. Avoid dumping logs.",

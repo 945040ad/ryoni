@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
+import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { OmpFrame } from "../harness/omp/client";
 import { prowlOperations } from "../prowl-catalog";
 import { prowlReferences } from "../prowl-references";
@@ -36,9 +36,9 @@ function rating(value: unknown) {
   return score !== undefined && score <= 100 ? Math.round(score * 10) / 10 : undefined;
 }
 
-function imageRef(value: unknown) {
+function imageRef(value: unknown, fallback = "Search result image") {
   if (!isChatImageReference(value)) return;
-  return { id: value.id, mimeType: value.mimeType, name: summary(value.name, 120) ?? "Search result image" };
+  return { id: value.id, mimeType: value.mimeType, name: summary(value.name, 120) ?? fallback };
 }
 
 /** What a result listing needs to read as one: the words, the price and a locally cached image. */
@@ -62,6 +62,27 @@ function sources(response: Record<string, unknown>) {
     unique.set(url, source);
   }
   return unique.size ? [...unique.values()].slice(0, 12) : undefined;
+}
+
+/** What a pick card needs to read as a recommendation: the name, the reason, the price, a picture. */
+function picks(value: unknown) {
+  const found: OmpPick[] = [];
+  for (const item of items(value).slice(0, 8)) {
+    const row = record(item), name = summary(row.name, 120), why = summary(row.why, 220);
+    if (!name || !why) continue;
+    const url = ompSourceUrl(row.url), image = imageRef(row.image, "Pick image");
+    const cost = price(row.price), score = rating(row.rating), badge = summary(row.badge, 28);
+    const currency = typeof row.currency === "string" && /^[A-Z]{3}$/u.test(row.currency.trim().toUpperCase()) ? row.currency.trim().toUpperCase() : undefined;
+    const pick: OmpPick = { name, why };
+    if (url) pick.url = url;
+    if (image) pick.image = image;
+    if (badge) pick.badge = badge;
+    if (cost !== undefined) { pick.price = cost; if (currency) pick.currency = currency; }
+    // The card reads “4.6 of 5”, so a score above that scale is not one.
+    if (score !== undefined && score <= 5) pick.rating = score;
+    found.push(pick);
+  }
+  return found.length ? found : undefined;
 }
 
 function state(value: unknown): OmpActivityState {
@@ -153,6 +174,10 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.provider = response.provider === "none" ? undefined : summary(response.provider, 45);
     activity.sources = sources(response);
   }
+  if (name === "show_picks") {
+    activity.summary = summary(meta.title ?? input.title, 120);
+    activity.picks = picks(meta.picks);
+  }
   if (name === "task" || name === "spawn_agent") {
     const agents = items(meta.results).length ? items(meta.results) : items(meta.progress).length ? items(meta.progress)
       : items(input.tasks).length ? items(input.tasks) : input.name ? [input] : [];
@@ -185,6 +210,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources,
+    picks: value.picks ?? current.picks,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
     prowl: value.prowl && { ...current.prowl, ...value.prowl },

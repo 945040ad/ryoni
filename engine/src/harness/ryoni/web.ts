@@ -16,7 +16,9 @@ import { list, record, text } from "../adapter";
 const agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const duckDuckGo = "https://html.duckduckgo.com/html/";
 const exaEndpoint = "https://mcp.exa.ai/mcp?tools=web_search_exa";
-const searchTimeout = 10_000, enrichTimeout = 3_000;
+const searchTimeout = 10_000;
+/** One page read and the pictures it points at. Search results and show_picks share this budget. */
+export const enrichTimeout = 3_000;
 const searchBytes = 1024 * 1024, pageBytes = 200 * 1024, thumbBytes = 400 * 1024, iconBytes = 50 * 1024;
 const mostResults = 10, enrichedResults = 6;
 
@@ -129,8 +131,8 @@ const publicLookup: LookupFunction = (host, options, done) => {
   }, error => done(error, "", 0));
 };
 
-type PageRequest = (url: URL, signal: AbortSignal, accept: string) => Promise<Response>;
-const requestPage: PageRequest = (url, signal, accept) => new Promise((resolve, reject) => {
+export type PageRequest = (url: URL, signal: AbortSignal, accept: string) => Promise<Response>;
+export const requestPage: PageRequest = (url, signal, accept) => new Promise((resolve, reject) => {
   const get = url.protocol === "https:" ? getHttps : getHttp;
   get(url, { agent: false, signal, lookup: publicLookup,
     headers: { accept, "accept-language": "en", "accept-encoding": "identity", "user-agent": agent } }, message => {
@@ -237,12 +239,12 @@ function* nodes(value: unknown, depth = 0): Generator<Record<string, unknown>> {
 const typed = (node: Record<string, unknown>, pattern: RegExp) =>
   [node["@type"]].flat(3).some(value => typeof value === "string" && pattern.test(value));
 
-const amount = (value: unknown) => {
+export const amount = (value: unknown) => {
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number.parseFloat(value.replace(/[^\d.+-]/gu, "")) : NaN;
   return Number.isFinite(parsed) && parsed > 0 && parsed < 1e9 ? Math.round(parsed * 100) / 100 : undefined;
 };
 
-const currencyCode = (value: unknown) => {
+export const currencyCode = (value: unknown) => {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
   return /^[A-Z]{3}$/u.test(code) ? code : undefined;
 };
@@ -294,27 +296,52 @@ function assetUrl(value: string | undefined, base: URL) {
   catch { return undefined; }
 }
 
-async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal) {
+/** One HTML read and the address it ended on. Search results and show_picks both need this. */
+export async function readPage(request: PageRequest, href: string, signal: AbortSignal) {
+  const page = await safeFetch(request, href, signal);
+  if (!page) return;
+  if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(page.response.headers.get("content-type") ?? "")) {
+    await page.response.body?.cancel().catch(() => undefined);
+    return;
+  }
+  const { data } = await readBody(page.response, pageBytes);
+  return { html: data.toString("utf8"), url: page.url };
+}
+
+/** A listing picture, cached in the engine. The renderer never hotlinks the host. */
+export const listingImage = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
+  downloadImage(request, assetUrl(href, base), thumbBytes, label, signal);
+
+const siteIcon = (request: PageRequest, href: string | undefined, base: URL, label: string, signal: AbortSignal) =>
+  downloadImage(request, assetUrl(href, base) ?? `https://${base.hostname}/favicon.ico`, iconBytes, label, signal);
+
+/** Pictures this session already fetched for a page, so show_picks does not read the same page again. */
+export type ListingImages = Map<string, ChatImageRef>;
+
+export function listingKey(value: string) {
+  try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/u, ""); } catch { return value; }
+}
+
+export function rememberListing(seen: ListingImages, url: string, image: ChatImageRef) {
+  seen.set(listingKey(url), image);
+  if (seen.size > 60) seen.delete(seen.keys().next().value!);
+}
+
+async function enrichSources(request: PageRequest, found: WebSource[], stop: AbortSignal, seen: ListingImages) {
   await Promise.all(found.slice(0, enrichedResults).map(async source => {
     const signal = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
     try {
-      const page = await safeFetch(request, source.url, signal);
+      const page = await readPage(request, source.url, signal);
       if (!page) return;
-      if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(page.response.headers.get("content-type") ?? "")) {
-        await page.response.body?.cancel().catch(() => undefined);
-        return;
-      }
-      const { data } = await readBody(page.response, pageBytes);
-      const html = data.toString("utf8"), host = page.url.hostname;
-      const facts = pageFacts(html);
+      const host = page.url.hostname, facts = pageFacts(page.html);
       if (facts.site) source.site = facts.site;
       if (facts.price !== undefined) source.price = facts.price;
       if (facts.currency) source.currency = facts.currency;
       if (facts.rating !== undefined) source.rating = facts.rating;
       await Promise.all([
-        downloadImage(request, assetUrl(facts.image, page.url), thumbBytes, `Search result image for ${host}`, signal)
-          .then(image => { if (image) source.image = image; }).catch(() => undefined),
-        downloadImage(request, assetUrl(facts.icon, page.url) ?? `https://${host}/favicon.ico`, iconBytes, `Site icon for ${host}`, signal)
+        listingImage(request, facts.image, page.url, `Search result image for ${host}`, signal)
+          .then(image => { if (image) { source.image = image; rememberListing(seen, source.url, image); } }).catch(() => undefined),
+        siteIcon(request, facts.icon, page.url, `Site icon for ${host}`, signal)
           .then(favicon => { if (favicon) source.favicon = favicon; }).catch(() => undefined),
       ]);
     } catch { /* A missing thumbnail or price never fails the search. */ }
@@ -382,7 +409,7 @@ async function search(query: string, limit: number, signal: AbortSignal) {
 const price = (source: WebSource) => source.price === undefined ? undefined
   : `${source.price.toFixed(2)} ${source.currency ?? "(currency not listed)"}`;
 
-export function webSearchTool(request = requestPage): ToolDefinition {
+export function webSearchTool(request = requestPage, seen: ListingImages = new Map()): ToolDefinition {
   return {
     name: "web_search", label: "Search the web",
     description: "Search the web for current facts, products, prices and places. Returns a numbered list of titles, URLs, snippets and any price found. Read-only. Ryoni shows the results to the user as cards, so summarize and compare instead of pasting links.",
@@ -401,7 +428,7 @@ export function webSearchTool(request = requestPage): ToolDefinition {
       const { provider, results } = await search(words, limit, stop);
       const response = { provider, searchQueries: [words], sources: results };
       if (!results.length) return { content: text(`No web results for “${words}”. Try different words.`), details: { response } };
-      await enrichSources(request, results, stop);
+      await enrichSources(request, results, stop, seen);
       stop.throwIfAborted();
       const listing = results.map((source, index) => [
         `${index + 1}. ${source.title}`, `   ${source.url}`,

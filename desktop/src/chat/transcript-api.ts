@@ -18,6 +18,21 @@ export interface OmpSource {
   rating?: number;
 }
 
+/** One card of the answer itself, not a source behind it. */
+export interface OmpPick {
+  name: string;
+  /** Why this one made the list. A card without a reason is not a recommendation. */
+  why: string;
+  /** Missing when the page is not one the chat may open. The card still shows. */
+  url?: string;
+  price?: number;
+  currency?: string;
+  rating?: number;
+  badge?: string;
+  /** Cached in the engine, so a shop page is never hotlinked from the chat. */
+  image?: ChatImageRef;
+}
+
 export interface ProwlReference {
   path: string;
   start?: number;
@@ -43,6 +58,7 @@ export interface OmpActivity {
   endedAt?: number;
   mode?: "help" | "execute";
   sources?: OmpSource[];
+  picks?: OmpPick[];
   prowl?: ProwlActivity;
   visual?: "browser" | "computer" | "machine";
   images?: ChatImageRef[];

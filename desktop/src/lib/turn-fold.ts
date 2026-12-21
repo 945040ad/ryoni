@@ -5,7 +5,7 @@ export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number };
 
 /** Results the user came for, and anything that went wrong, stay on screen. */
 export const stays = (row: OmpActivity): boolean => row.state !== "complete" || row.name === "ryoni_show" || row.name === "ryoni_secret"
-  || !!(row.shown || row.images?.length || row.sources?.length || row.children?.some(stays));
+  || !!(row.shown || row.images?.length || row.sources?.length || row.picks?.length || row.children?.some(stays));
 
 type ResponsePart = Exclude<OmpOutputPart, { kind: "prompt" }>;
 type LiveSteps = { kind: "steps"; id: string; parts: ResponsePart[]; items: OmpActivity[] };

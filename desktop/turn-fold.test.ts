@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { foldLiveSteps, foldTurns, labelsForActivity, type TimelineRow } from "./src/lib/turn-fold";
-import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
+import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
 const row = (id: string, role: "user" | "bot", at: number, rest: Partial<OmpTranscriptMessage> = {}): TimelineRow => ({ key: id, message: { id, role, text: id, at, ...rest } });
@@ -89,4 +89,17 @@ test("a finished web search keeps its listing on screen with the snippet and pri
   assert.deepEqual(shape(foldTurns(rows)), ["ask", [900, "read"], "search", "done"]);
   const kept = foldTurns(rows).find(item => "activity" in item);
   assert.deepEqual(kept && "activity" in kept ? kept.activity[0].sources : undefined, [listing]);
+});
+
+test("a finished turn keeps its recommended picks on screen, above the answer", () => {
+  const cards: OmpPick[] = [{ name: "Fuunji", why: "Tsukemen worth the queue.", url: "https://example.org/fuunji",
+    price: 1200, currency: "JPY", rating: 4.5, badge: "Best value", image: { id: "b".repeat(64), mimeType: "image/jpeg", name: "Pick image" } }];
+  const picks: OmpActivity = { ...tool("picks", "complete", "show_picks"), summary: "Ramen in Shinjuku", picks: cards };
+  const rows: TimelineRow[] = [row("ask", "user", 100), { key: "a", activity: [tool("read"), picks] },
+    row("done", "bot", 900, { endedAt: 1000 })];
+  assert.deepEqual(shape(foldTurns(rows)), ["ask", [900, "read"], "picks", "done"], "the cards are not a step to fold away");
+  const kept = foldTurns(rows).find(item => "activity" in item);
+  assert.deepEqual(kept && "activity" in kept ? kept.activity[0].picks : undefined, cards);
+  assert.deepEqual(foldLiveSteps([{ id: "p", kind: "activity", activity: picks }, { id: "t", kind: "text", text: "Go early." }], false)
+    .map(part => part.kind === "steps" ? part.parts.map(step => step.id) : part.id), ["p", "t"], "live too");
 });
