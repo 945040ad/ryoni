@@ -64,6 +64,7 @@ import { attachmentContext, localAttachmentPath, savePastedText } from "./attach
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
+import { cardStudioTools } from "./card-studio-tools";
 import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool } from "./ryoku-agent";
 import { watchMachine } from "./ryoport-console";
 import { doctorAvailable, doctorRequest, doctorTool, withDoctor } from "./doctor";
@@ -485,7 +486,7 @@ const conversationEnvironment = {
 };
 exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt. Put an owner decision needed before work in question.`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt) => [
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportContext}\n${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
@@ -501,6 +502,8 @@ exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title, cwd: getChat().cwd })) : []),
   ...(ryoport ? [ryoportTool(() => ({ ...getChat(), kind: "project" }), ryoportEnabled, ryoportSource)] : []),
   ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled)] : []),
+  ...(ryokuDesktop && getChat().harness === "ryoni"
+    ? await cardStudioTools(undefined, signal, ryokuDesktopEnabled).then(studio => studio.tools, () => []) : []),
 ], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
   connectors: true, ryoport: ryoportEnabled() && await ryoportAvailable(),
   ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable() }),

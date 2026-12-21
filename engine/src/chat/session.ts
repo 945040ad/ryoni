@@ -41,7 +41,7 @@ const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean };
-type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined) => HostTool[];
+type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, signal: AbortSignal) => Promise<HostTool[]>;
 let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
@@ -81,10 +81,17 @@ async function syncHostTools(session: Session) {
   const features = await conversationHost.features();
   const revision = JSON.stringify(features);
   if (session.hostRevision === revision) return;
-  const previous = session.disposeHost;
-  session.disposeHost = await installHostTools(session.client, conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt));
-  previous?.();
-  session.hostRevision = revision;
+  const lifetime = new AbortController();
+  try {
+    const tools = await conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt, lifetime.signal);
+    const dispose = await installHostTools(session.client, tools);
+    session.disposeHost?.();
+    session.disposeHost = () => { lifetime.abort(); dispose(); };
+    session.hostRevision = revision;
+  } catch (error) {
+    lifetime.abort();
+    throw error;
+  }
 }
 
 function openNativeChat(cwd: string, access?: ProjectChatAccess, resume?: string, recovery?: InterruptedChat) {
@@ -457,6 +464,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
     if ((frame.type === "session_settled" || frame.type === "btw_record" || frame.type === "subagent_lifecycle") && session.detached && canClose(session)) void closeSession(session);
   });
   void client.closed.then(() => {
+    session.disposeHost?.();
     forgetSecrets();
     const key = session.entry.id;
     void sessions.get(key)?.then(other => { if (other === session) { sessions.delete(key); notifyLive(key); } }).catch(() => undefined);
