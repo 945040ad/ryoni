@@ -48,6 +48,11 @@ test("pick buttons describe the price, provenance and unchecked warning", () => 
   assert.match(facts(unchecked), /about 20\.00.*not checked/u);
 });
 
+test("a pick without a price says it was not listed", () => {
+  const [card] = cards([{ name: "A board from a round-up", why: "The article covers several boards." }]);
+  assert.match(card, /price not listed/iu, "an absent price is visible rather than borrowed");
+});
+
 test("pick names and reasons wrap without moving the site mark", () => {
   const pickStyles = readFileSync("src/components/chat/picks.css", "utf8");
   assert.match(pickStyles, /\.omp-pick-top small\s*\{[^}]*margin-inline-start:\s*0/u);

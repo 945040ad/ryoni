@@ -23,8 +23,7 @@ function PickCard({ pick }: { pick: OmpPick }) {
   const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
   const since = readWhen(pick.readAt);
   const listed = [checked, since].filter(Boolean).join(" · ");
-  const hasFacts = !!cost || pick.rating !== undefined;
-  const describedBy = [hasFacts && `${id}-facts`, listed && `${id}-listed`, `${id}-why`].filter(Boolean).join(" ");
+  const describedBy = [`${id}-facts`, listed && `${id}-listed`, `${id}-why`].filter(Boolean).join(" ");
   const body = <>
     {well
       ? <span className="omp-pick-shot">{shot.source ? <img src={shot.source} alt="" decoding="async" />
@@ -36,11 +35,12 @@ function PickCard({ pick }: { pick: OmpPick }) {
       </span>}
     <span className="omp-pick-text">
       <span className="omp-pick-name">{pick.name}</span>
-      {hasFacts && <span className="omp-pick-facts" id={`${id}-facts`}>
-        {cost && <strong className={remembered ? "omp-pick-guess" : undefined}>{remembered ? `about ${cost}` : cost}</strong>}
+      <span className="omp-pick-facts" id={`${id}-facts`}>
+        {cost ? <strong className={remembered ? "omp-pick-guess" : undefined}>{remembered ? `about ${cost}` : cost}</strong>
+          : <span className="omp-pick-note">Price not listed</span>}
         {remembered && <span className="omp-pick-note">not checked</span>}
         {pick.rating !== undefined && <span className="omp-pick-rating"><Star size={11} aria-hidden="true" />{pick.rating.toFixed(1)}</span>}
-      </span>}
+      </span>
       {listed && <small className="omp-pick-listed" id={`${id}-listed`}>{listed}</small>}
       <span className="omp-pick-why" id={`${id}-why`}>{pick.why}</span>
       {!!host && well && <small>{host}</small>}
