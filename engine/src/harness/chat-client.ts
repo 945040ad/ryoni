@@ -20,6 +20,8 @@ export interface ChatClientOptions {
   model?: Choice & { name?: string };
   effort?: string;
   access?: ProjectChatAccess;
+  /** Where a chat with no project works, when it has one. The chat itself still has no project. */
+  workdir?: string;
   instructions: string;
   builtins?: HarnessStart["builtins"];
   persona?: boolean;
@@ -265,7 +267,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     },
   };
 
-  const launch = (resume?: string, spent?: number) => adapter.start({ cwd: chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
+  const launch = (resume?: string, spent?: number) => adapter.start({ cwd: options.workdir ?? chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
     builtins: options.builtins ?? "all", persona: options.persona, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */

@@ -224,7 +224,7 @@ export function publicEntry({ path: _path, draftOnly: _draftOnly, ...chat }: Ent
   const own = chatHarness(chat.id);
   if (!own) return chat;
   // `own` is who wrote the file; the harness and model say where it goes on from here.
-  const publicChat: OmpChat = { ...chat, own: own.origin === "ryoni" };
+  const publicChat: OmpChat = { ...chat, own: own.origin === "ryoni", workdir: own.workdir };
   return own.harness !== "omp" ? { ...publicChat, harness: own.harness, model: own.model } : publicChat;
 }
 

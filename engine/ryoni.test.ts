@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { rmSync, writeFileSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { NativeSession } from "./src/harness/chat-state";
 import type { OmpFrame } from "./src/harness/omp/client";
@@ -1566,4 +1566,73 @@ test("a pool build reply that stayed in prose is nudged with a call required", {
     assert.equal(requests[2].tool_choice, undefined, "only that one turn asks for it");
     assert.match(await readFile(join(root, "lane-presence.js"), "utf8"), /console\.log/);
   } finally { await client.close(); }
+});
+
+test("a chat without a project works in its own folder", { timeout: 40_000 }, async t => {
+  const { newHarnessEntry, openHarnessChat } = await import("./src/harness/open-chat");
+  const { chatHarness, rememberNative, sweepChatWorkdirs, takeChatRecord, updateChatHarness } = await import("./src/harness/chat-state");
+  const { publicEntry } = await import("./src/chat/saved-chats");
+  const chats = join(homedir(), "Ryoni", "Chats");
+  const wrote = { name: "write", args: { path: "own-presence.js", content: "// own folder" } };
+  const { model, requests } = await localModel(t, [wrote, "answer", "answer"]);
+  const entry = await newHarnessEntry(homedir(), undefined, "ryoni", model);
+  const workdir = chatHarness(entry.id)?.workdir;
+  assert.ok(workdir?.startsWith(chats + sep) && dirname(workdir) === chats, workdir);
+  assert.match(basename(workdir!), new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${entry.id.slice(0, 8)}$`), workdir);
+  assert.equal(entry.local, true, "the chat still counts as a local one");
+  assert.equal(publicEntry(entry).workdir, workdir, "the desktop is told where it works");
+
+  const client = await openHarnessChat(entry, "full", "Be brief.");
+  try { assert.equal(await client.prompt("Code a Discord presence script for Hollow Knight."), "Turn complete."); } finally { await client.close(); }
+  assert.match(await readFile(join(workdir!, "own-presence.js"), "utf8"), /own folder/);
+  await assert.rejects(readFile(join(homedir(), "own-presence.js")), { code: "ENOENT" }, "nothing lands in the home root");
+  assert.ok(String(requests[0].messages[0].content).includes(`Its folder, ${workdir}, was made for it`), "the prompt names the chat folder");
+
+  // Reopening resumes the same native session, in the same folder.
+  const native = chatHarness(entry.id)?.native?.ryoni;
+  assert.ok(native?.file && native.file.startsWith(join(root, "harness/ryoni/sessions/")), JSON.stringify(native));
+  const again = await openHarnessChat(entry, "full", "Be brief.");
+  try {
+    assert.equal(await again.prompt("Name the file you wrote."), "Turn complete.");
+    assert.match(JSON.stringify(requests.at(-1)!.messages), /Code a Discord presence script/);
+  } finally { await again.close(); }
+
+  // An older chat with no folder still runs in home, and is told to keep out of it.
+  const elder = await newHarnessEntry(homedir(), undefined, "ryoni", model);
+  await updateChatHarness(elder.id, { workdir: undefined });
+  const older = await openHarnessChat(elder, "full", "Be brief.");
+  try {
+    await older.prompt("What is the weather?");
+    assert.match(String(requests.at(-1)!.messages[0].content), /runs in the home folder/);
+  } finally { await older.close(); }
+
+  // A project chat keeps its own folder, a fork keeps its chat's, and an empty folder goes with the chat.
+  const project = await newHarnessEntry(join(root, "project"), undefined, "ryoni", model);
+  assert.equal(chatHarness(project.id)?.workdir, undefined, "a project chat works in the project");
+  const fork = "0f0f0f0f-0000-4000-8000-00000000000f";
+  await rememberNative(entry.id, fork, "ryoni", { id: "fork-session", upTo: null });
+  assert.equal(chatHarness(fork)?.workdir, workdir);
+  const kept = await newHarnessEntry(homedir(), undefined, "ryoni", model);
+  const keptDir = chatHarness(kept.id)!.workdir!;
+  await mkdir(keptDir, { recursive: true, mode: 0o700 });
+  await writeFile(join(keptDir, "report.md"), "the owner's work");
+  await takeChatRecord(kept.id);
+  assert.match(await readFile(join(keptDir, "report.md"), "utf8"), /owner/, "deleting a chat keeps the files it made");
+
+  // A startup sweep takes the folders no chat has and nothing in them, and leaves everything else.
+  const stray = join(chats, "2026-01-01-deadbeef");
+  const filled = join(chats, "2026-01-01-cafebab0");
+  const outside = join(homedir(), "Ryoni", "Notes");
+  await mkdir(stray, { recursive: true, mode: 0o700 });
+  await mkdir(filled, { recursive: true, mode: 0o700 });
+  await mkdir(outside, { recursive: true, mode: 0o700 });
+  await writeFile(join(filled, "keep.md"), "work");
+  await writeFile(join(chats, "a-file.txt"), "not a folder");
+  await sweepChatWorkdirs();
+  await assert.rejects(stat(stray), { code: "ENOENT" }, "an empty folder with no chat is swept");
+  assert.match(await readFile(join(filled, "keep.md"), "utf8"), /work/);
+  assert.match(await readFile(join(chats, "a-file.txt"), "utf8"), /not a folder/);
+  assert.ok((await stat(outside)).isDirectory(), "only the chats folder is swept");
+  await rm(filled, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true });
+  await rm(join(chats, "a-file.txt"), { force: true });
 });

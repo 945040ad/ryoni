@@ -16,7 +16,7 @@ import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatNotifications } from "./chat-notifications";
 import { ryokuResultFile } from "./ryoku-result-file";
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
-import { harnessOf } from "./harness/chat-state";
+import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { botKit, botRun } from "./bot-kit";
@@ -1101,7 +1101,7 @@ const server = createServer(async (request, response) => {
 await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
 if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: withDoctor(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
-server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
+server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); });
 watchBotClients(id => store.read().workspace.threads.some(thread => thread.id === id));
 
 let stopping = false;

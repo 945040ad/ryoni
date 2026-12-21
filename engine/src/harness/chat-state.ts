@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, open, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { harnessIds, isHarness, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
@@ -13,6 +14,8 @@ export interface ChatHarness {
   model?: OmpChatModel;
   effort?: string;
   native?: Partial<Record<HarnessId, NativeSession>>;
+  /** Where a chat with no project works. Ryoni makes the folder when the chat opens for a turn. */
+  workdir?: string;
   /** Set once, when Ryoni writes the chat file. A delete only moves a chat it is present on. */
   origin?: "ryoni";
   used: number;
@@ -95,6 +98,30 @@ export function createRyoniChat(chatId: string, change: ChatChange) {
   return save();
 }
 
+/** Ryoni's own folders for chats that have no project. */
+export const chatWorkdirs = () => join(homedir(), "Ryoni", "Chats");
+/** Named by the day and the start of the chat id, so the owner can tell which chat made what. */
+export const chatWorkdir = (id: string) => join(chatWorkdirs(), `${new Date().toISOString().slice(0, 10)}-${id.slice(0, 8)}`);
+
+/** Take a folder back when the chat that made it holds nothing. Written files always stay. */
+async function dropEmpty(path: string) {
+  if (dirname(path) !== chatWorkdirs()) return;
+  const inside = await readdir(path).catch(() => undefined);
+  if (inside?.length) return;
+  await rm(path, { recursive: true, force: true }).catch(() => undefined);
+}
+
+/** A chat delete and an engine start both leave empty folders behind; nothing here touches a file. */
+export async function sweepChatWorkdirs() {
+  const root = chatWorkdirs();
+  const held = new Set(Object.values(saved.chats).flatMap(row => row.workdir ? [row.workdir] : []));
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory() && !held.has(path)) await dropEmpty(path);
+  }
+}
+
 /** Delete keeps the harness record in the chat trash so undo can put it back exactly. */
 export async function takeChatRecord(chatId: string) {
   const previous = saved.chats[chatId];
@@ -102,6 +129,7 @@ export async function takeChatRecord(chatId: string) {
   delete saved.chats[chatId];
   try { await save(undefined, true); }
   catch (error) { saved.chats[chatId] ??= previous; throw error; }
+  if (previous.workdir) await dropEmpty(previous.workdir);
 }
 
 /** Restore puts the record back, or takes it away again when the chat never had one. */
@@ -114,7 +142,8 @@ export async function putChatRecord(chatId: string, record: ChatHarness | undefi
 /** Keeps a harness's session for a chat. A fork starts with the model its chat uses now, not the one it was opened with. */
 export function rememberNative(from: string, chatId: string, harness: HarnessId, native: NativeSession | undefined) {
   const now = saved.chats[from];
-  const change: ChatChange = { harness, model: now?.model, effort: now?.effort, native: { [harness]: native } };
+  // A fork keeps the folder so the work a chat started stays in one place.
+  const change: ChatChange = { harness, model: now?.model, effort: now?.effort, workdir: now?.workdir, native: { [harness]: native } };
   // A fork is a file Ryoni just wrote; keeping the chat as it was says nothing about who wrote it.
   return chatId === from ? updateChatHarness(chatId, change) : createRyoniChat(chatId, change);
 }

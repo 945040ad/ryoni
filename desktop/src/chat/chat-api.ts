@@ -16,6 +16,8 @@ export interface OmpChat {
   harness?: HarnessId;
   /** Ryoni wrote this chat file, so deleting it may move the file. Without it a chat is only hidden. */
   own?: boolean;
+  /** Where a chat with no project puts its files, when it has one. */
+  workdir?: string;
   forkedFrom?: { id: string; title: string; createdAt?: number };
 }
 
