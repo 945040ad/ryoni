@@ -32,6 +32,37 @@
 .visual-idle { display: grid; justify-items: center; align-content: center; text-align: center; gap: 6px; min-height: 161px; padding: 12px 8px; color: var(--ink); font-size: 13px; }
 .visual-idle > svg { color: var(--muted); margin-bottom: 1px; }
 .visual-idle > span { max-width: 34ch; margin-bottom: 8px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.visual-agent-state { min-width: 0; overflow-wrap: anywhere; }
+.visual-agent-state[data-placement] {
+  position: absolute; z-index: 1; inset-block-start: 8px; border: 1px solid var(--line);
+  border-radius: var(--control-radius); background: var(--paper); color: var(--ink);
+}
+.visual-agent-state[data-placement=chip] { max-width: calc(100% - 16px); padding: 6px 9px; font-size: 12px; }
+.visual-agent-state[data-placement=banner] {
+  inset-inline: 8px; display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center;
+  min-height: 0; padding: 8px 10px; text-align: start;
+}
+.visual-agent-state[data-placement=banner] > strong { flex: 1 1 20ch; }
+.visual-agent-state[data-problem=blocked] > svg { color: var(--warning); }
+.visual-agent-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; }
+.visual-frame[data-agent-working] { opacity: .45; }
+.visual-agent-progress {
+  display: flex; align-items: stretch; gap: 8px; block-size: 2px; overflow: hidden; background: var(--line);
+}
+.visual-agent-progress > i { flex: 0 0 4px; background: var(--ink); }
+:root:is([data-ryoku-look=material], [data-ryoku-look=adwaita], [data-ryoku-look=fluent]) .visual-agent-progress {
+  border-radius: var(--radius-sm);
+}
+:root[data-ryoku-look=material] .visual-agent-progress { block-size: 4px; }
+:root[data-ryoku-look=adwaita] .visual-agent-progress { block-size: 6px; }
+:root:is([data-ryoku-look=material], [data-ryoku-look=adwaita], [data-ryoku-look=fluent]) .visual-agent-progress > i { display: none; }
+:root:is([data-ryoku-look=material], [data-ryoku-look=adwaita], [data-ryoku-look=fluent]) .visual-agent-progress::before {
+  content: ""; flex: 0 0 28%; border-radius: inherit; background: var(--ink);
+  animation: visual-agent-slide 1.5s var(--ease-move, ease-in-out) infinite;
+}
+@keyframes visual-agent-slide { from { translate: -100%; } to { translate: 360%; } }
+:root[data-ryoku-reduced-motion] .visual-agent-progress { display: none; }
+@media (prefers-reduced-motion: reduce) { .visual-agent-progress { display: none; } }
 /* Stands in for the page surface while a dialog covers it, the window is hidden or the panel is closed. */
 .visual-idle[data-hidden] { color: var(--subtle); }
 .visual-idle[data-hidden] > strong { color: var(--muted); font-weight: 500; }

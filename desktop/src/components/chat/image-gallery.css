@@ -1,0 +1,34 @@
+.omp-gallery { min-width: 0; margin-block: 4px 9px; }
+.omp-gallery-grid {
+  display: grid; gap: 8px; align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+}
+.omp-gallery-tile { display: grid; gap: 3px; min-inline-size: 0; }
+.omp-gallery-thumb {
+  display: grid; place-items: center; inline-size: 100%; min-block-size: 84px; max-block-size: 240px; overflow: clip; padding: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--muted); cursor: zoom-in;
+}
+.omp-gallery-thumb:hover { border-color: var(--edge); background: var(--hover); }
+.omp-gallery-thumb:focus-visible, .omp-gallery-page button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.omp-gallery-thumb img { inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: cover; }
+.omp-gallery-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  color: var(--ink); font-size: 12px; font-weight: 550; line-height: 1.35;
+}
+.omp-gallery-meta {
+  display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.omp-gallery-meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overlay-content:has(.omp-gallery-viewer) { width: min(900px, calc(100vw - 32px)); }
+.omp-gallery-viewer { display: grid; }
+.omp-gallery-viewer-image {
+  display: grid; place-items: center; min-block-size: 96px; overflow: clip;
+  border-radius: var(--radius-sm); background: var(--surface); color: var(--muted);
+}
+.omp-gallery-viewer-image img { max-inline-size: 100%; max-block-size: 68dvh; object-fit: contain; }
+.omp-gallery-viewer-details { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.omp-gallery-viewer-details > span { overflow-wrap: anywhere; }
+.omp-gallery-viewer-details, .omp-gallery-viewer p { color: var(--muted); font-size: 12px; }
+.omp-gallery-viewer-details, .omp-gallery-viewer p:not(:empty) { margin-block-start: 8px; }
+.omp-gallery-page { display: flex; align-items: center; }
+.omp-gallery-page .omp-source-button { border-radius: var(--control-radius); white-space: nowrap; }

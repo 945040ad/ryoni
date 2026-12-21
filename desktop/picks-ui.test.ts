@@ -10,14 +10,15 @@ import type { OmpActivity, OmpPick } from "./src/chat/transcript-api";
 
 const picture = { id: "a".repeat(64), mimeType: "image/png" as const, name: "Pick image" };
 const icon = { id: "b".repeat(64), mimeType: "image/png" as const, name: "Site icon" };
-const cards = (picks: OmpPick[]) => {
+const markup = (picks: OmpPick[]) => {
   const row: OmpActivity = { id: "picks", name: "show_picks", kind: "tool", state: "complete", summary: "Boards", picks };
   return renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } },
-    createElement(PickCards, { row }))).split(/(?=<li class="omp-pick[" ])/u).slice(1);
+    createElement(PickCards, { row })));
 };
+const cards = (picks: OmpPick[]) => markup(picks).split(/(?=<li class="omp-pick[" ])/u).slice(1);
 
-test("a pick with a picture is a well from the first paint", () => {
-  const [well, short] = cards([
+test("if one pick has a picture, every pick gets a well from the first paint", () => {
+  const [well, placeholder] = cards([
     { name: "Keychron C2 Pro", why: "Hot swappable.", url: "https://93.184.216.34/board", image: picture, price: 74.5, priceSource: "93.184.216.34" },
     { name: "Royal Kludge RK84", why: "Cheap and hot swappable.", url: "https://93.184.216.35/board", favicon: icon, price: 39, priceSource: "model" },
   ]);
@@ -27,11 +28,36 @@ test("a pick with a picture is a well from the first paint", () => {
   assert.match(well, /aria-hidden="true"/u, "and holds a placeholder until it arrives");
   assert.doesNotMatch(well, /omp-source-mark/u, "so a card with a picture never loads the site icon");
   assert.match(well, />Listed on 93\.184\.216\.34/u, "a page price names its host without a mouse hover");
-  assert.match(short, /omp-pick-compact/u, "a pick with no picture is the short row");
-  assert.match(short, /class="omp-pick-top"/u);
-  assert.match(short, /class="omp-source-mark"/u, "and only that row shows the site mark");
-  assert.match(short, /about 39\.00/u, "and it says so");
-  assert.match(short, /not checked/u);
+  assert.doesNotMatch(placeholder, /omp-pick-compact/u, "a missing picture does not leave a hole");
+  assert.match(placeholder, /class="omp-pick-shot"/u, "the placeholder shares the picture's well");
+  assert.match(placeholder, /class="omp-source-mark"/u);
+  assert.match(placeholder, />93\.184\.216\.35</u);
+  assert.match(placeholder, /about 39\.00/u);
+  assert.match(placeholder, /not checked/u);
+});
+
+test("a set with no pictures uses compact rows", () => {
+  const [first, second] = cards([
+    { name: "Keychron C2 Pro", why: "Hot swappable.", url: "https://example.org/c2" },
+    { name: "Royal Kludge RK84", why: "A compact layout.", url: "https://example.org/rk84" },
+  ]);
+  for (const card of [first, second]) {
+    assert.match(card, /omp-pick-compact/u);
+    assert.doesNotMatch(card, /omp-pick-shot/u);
+    assert.match(card, /class="omp-pick-top"/u);
+  }
+});
+
+test("a set with only model prices has one price note after the cards", () => {
+  const html = markup([
+    { name: "First", why: "Wired.", price: 50, priceSource: "model" },
+    { name: "Second", why: "Wireless.", price: 70, priceSource: "model" },
+    { name: "Third", why: "No price." },
+  ]);
+  assert.match(html, /about 50\.00/u);
+  assert.match(html, /about 70\.00/u);
+  assert.match(html, /<\/ul><[^>]+>Prices from the model, not checked on the store</u);
+  assert.equal(html.match(/not checked/gu)?.length, 1);
 });
 
 test("pick buttons describe the price, provenance and unchecked warning", () => {
@@ -45,7 +71,9 @@ test("pick buttons describe the price, provenance and unchecked warning", () => 
     return ids.map(id => html.split(`id="${id}"`)[1]?.split(/<\/(?:span|small)>/u)[0]).join(" ");
   }
   assert.match(facts(checked), /10\.00.*Listed on example.org/u);
+  assert.doesNotMatch(facts(checked), /not checked/u);
   assert.match(facts(unchecked), /about 20\.00.*not checked/u);
+  assert.doesNotMatch(unchecked, /Prices from the model/u);
 });
 
 test("a pick without a price says it was not listed", () => {

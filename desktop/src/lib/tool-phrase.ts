@@ -10,6 +10,7 @@ const tools: Record<string, Phrase> = {
   ryoni_create_conversation: ["Creating a chat", "Created a chat"], ryoni_manage_conversation: ["Changing another chat", "Changed another chat"],
   ryoni_connected_apps: ["Checking connected apps", "Checked connected apps"], ryoni_remember: ["Saving a note", "Saved a note"],
   web_search: ["Searching the web", "Searched the web"], show_picks: ["Showing the picks", "Showed the picks"], web_fetch: ["Reading a web page", "Read a web page"],
+  web_images: ["Finding pictures", "Found pictures"],
   web_read: ["Reading a page", "Read a page"], web_browse: ["Browsing a page", "Browsed a page"],
   ryoni_browser: ["Using the browser", "Used the browser"], browser: ["Using the browser", "Used the browser"],
   review_downloads_storage: ["Reviewing Downloads", "Reviewed Downloads"],
@@ -45,10 +46,17 @@ export function reportsAnAction(name: string, visual?: string) {
     || name === "ryoni_automations" || name === "ryoni_doctor";
 }
 
+export function actionHost(summary?: string) {
+  const [, host, extra] = summary?.split(" · ") ?? [];
+  return !extra && host && /^(?:[a-z\d][a-z\d.-]*|\[[a-f\d:.]+\])$/i.test(host) ? host : undefined;
+}
+
 /** A single browser or desktop action in words, or "" when it is not one we can phrase. */
-export function actionPhrase(word: string | undefined, live: boolean) {
-  const known = word && actionWord.test(word) ? actions[word.toLowerCase()] : undefined;
-  return known ? known[live ? 0 : 1] : "";
+export function actionPhrase(summary: string | undefined, live: boolean) {
+  const word = summary?.split(" · ", 1)[0];
+  const known = word && actionWord.test(word) && Object.hasOwn(actions, word.toLowerCase()) ? actions[word.toLowerCase()] : undefined;
+  const host = actionHost(summary);
+  return known ? `${known[live ? 0 : 1]}${host ? ` ${host}` : ""}` : "";
 }
 
 /** What a tool is doing, in words. `live` keeps the present tense a running step reads in. */

@@ -1,10 +1,10 @@
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BrowserIcon, CameraIcon, CursorIcon, EyeSlashIcon, GlobeIcon, HandPalmIcon,
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, CameraIcon, CursorIcon, EyeSlashIcon, GlobeIcon, HandPalmIcon,
   MonitorIcon, PlusIcon, ScreencastIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ChatImageRef } from "../chat-images-api";
 import type { OmpActivity, OmpTranscriptMessage } from "../chat/transcript-api";
 import type { ConversationApproval } from "../conversation-tools-api";
-import { browserViewports, type VisualBrowserAction, type VisualBrowserState } from "../visual-browser-api";
+import { browserViewports, type VisualBrowserAction, type VisualBrowserReply, type VisualBrowserState } from "../visual-browser-api";
 import { useAppModal } from "../lib/app-modal";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Tooltip } from "../ui/tooltip";
@@ -14,23 +14,24 @@ import { ComputerTask } from "./computer-task";
 import { MachineWorkspace } from "./machine-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
-import { opensPanel } from "../lib/visual-open";
+import { nextPanelOpen, opensPanel, visualRows } from "../lib/visual-open";
+import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./visual-agent-state";
 import type { RightPanelControls } from "./right-panel";
 import "./visual-workspace.css";
 
 type Surface = "browser" | "computer" | "machine";
 
-function visualRows(rows: readonly OmpActivity[]): OmpActivity[] {
-  return rows.flatMap(row => [...(row.visual ? [row] : []), ...visualRows(row.children ?? [])]);
-}
+export const agentBrowserTab = "agent";
 
 /** Opens the panel when an agent starts using a browser, the desktop or a machine in this chat. */
 export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live: readonly OmpActivity[] | undefined, autoOpen: boolean, approved?: ConversationApproval) {
   const { machines } = useRyokuHost();
-  const { show, state: { open } } = panel;
+  const { show, state } = panel;
+  const { open } = state;
+  const browser = state.tabs.some(tab => tab.kind === "browser");
   const dismissed = useRef("");
   const seen = useRef<{ scope: string; calls: Set<string> }>({ scope, calls: new Set() });
-  const previous = useRef({ scope, open });
+  const previous = useRef({ scope, open, browser });
   const handledApproval = useRef("");
   useEffect(() => {
     if (!approved || handledApproval.current === approved.id || !machines || !autoOpen) return;
@@ -42,16 +43,27 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
   useEffect(() => {
     if (seen.current.scope !== scope) seen.current = { scope, calls: new Set() };
     // Closing the panel mid-turn keeps it closed until the turn ends.
-    if (previous.current.scope === scope && previous.current.open && !open && live?.length) dismissed.current = scope;
-    previous.current = { scope, open };
+    if (previous.current.scope === scope && live?.length && (previous.current.open && !open || previous.current.browser && !browser)) dismissed.current = scope;
+    previous.current = { scope, open, browser };
     if (!live?.length && dismissed.current === scope) dismissed.current = "";
     if (!scope || !autoOpen || dismissed.current === scope) return;
-    const newest = opensPanel(live);
-    if (!newest?.visual || seen.current.calls.has(newest.id)) return;
-    if (seen.current.calls.size > 100) seen.current.calls.clear();
-    seen.current.calls.add(newest.id);
-    show(newest.visual, { focus: !open });
-  }, [scope, live, autoOpen, open, show]);
+    function check() {
+      const now = Date.now();
+      const newest = opensPanel(live, now);
+      if (newest?.visual && !seen.current.calls.has(newest.id)) {
+        if (seen.current.calls.size > 100) seen.current.calls.clear();
+        seen.current.calls.add(newest.id);
+        if (newest.visual !== "browser") show(newest.visual, { focus: !open });
+        // Keep the source through restores and tab switches so an agent tab
+        // never falls back to the invitation meant for a user-opened tab.
+        else if (!open || !browser) show("browser", { ref: agentBrowserTab, focus: !open });
+      }
+      const at = nextPanelOpen(live, now);
+      return Number.isFinite(at) ? window.setTimeout(() => { timer = check(); }, at - now) : undefined;
+    }
+    let timer = check();
+    return () => window.clearTimeout(timer);
+  }, [scope, live, autoOpen, open, browser, show]);
 }
 
 function pauseMedia(scope: string) {
@@ -59,8 +71,13 @@ function pauseMedia(scope: string) {
   void window.ryoni?.engine({ op: "visual-browser-action", scope, action: "pause" }).catch(() => { /* No session, nothing playing. */ });
 }
 
-function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: string; browserLock?: string; attach?: AttachCapture; mini: boolean; resizing: boolean }) {
+function BrowserView({ scope, agent, userOpened, close, attach, mini, resizing, browserLock }: {
+  scope: string; agent?: OmpActivity; userOpened: boolean; close: () => void;
+  browserLock?: string; attach?: AttachCapture; mini: boolean; resizing: boolean;
+}) {
   const [state, setState] = useState<VisualBrowserState>();
+  const [problem, setProblem] = useState<VisualBrowserReply["problem"]>();
+  const [pending, setPending] = useState<VisualBrowserReply["pending"]>();
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const [streamError, setStreamError] = useState("");
@@ -76,10 +93,13 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
   const stateRef = useRef<VisualBrowserState>(undefined);
   const scrollAt = useRef(0);
   const activeTab = state?.tabs.find(tab => tab.id === state.active);
-  const currentAddress = activeTab?.url === "about:blank" ? "" : activeTab?.url ?? "";
+  const currentAddress = browserPageAddress(state);
+  const frame = currentAddress ? state?.frame : undefined;
+  const work = (!problem || pending) ? agentBrowserWork(agent, pending, !!frame) : undefined;
+  const openingHost = frame ? undefined : work?.host;
   const userControl = !!browserLock || state?.control === "user";
-  const capture = useBrowserCapture(scope, state, attach, userControl ? text => void act({ action: "key", text }) : undefined);
-  const controlling = userControl && !capture.picking;
+  const capture = useBrowserCapture(scope, state, attach, userControl && frame ? text => void act({ action: "key", text }) : undefined);
+  const controlling = userControl && !capture.picking && !work;
   const away = modal || minimized;
 
   function report(cause: unknown) {
@@ -92,7 +112,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
     const retainFrame = next?.active && previous && next.active === previous.active &&
       next.width === previous.width && next.height === previous.height &&
       next.tabs.find(tab => tab.id === next.active)?.url === previous.tabs.find(tab => tab.id === previous.active)?.url;
-    const updated = next && { ...next, frame: next.frame ?? (retainFrame ? previous?.frame : undefined) };
+    const updated = next && { ...next, frame: browserPageAddress(next) ? next.frame ?? (retainFrame ? previous?.frame : undefined) : undefined };
     stateRef.current = updated;
     setState(updated);
   }
@@ -107,7 +127,9 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
         if (!reply) { stop?.(); retry = window.setTimeout(watch, 650); return; }
         if (reply.error) { setStreamError(reply.error); return; }
         setStreamError("");
-        if (reply.visualBrowser || !inFlight.current) update(reply.visualBrowser);
+        setProblem(reply.problem);
+        setPending(reply.pending);
+        if (reply.visualBrowser || !reply.pending && !inFlight.current) update(reply.visualBrowser);
       });
     }
     function changeVisibility() { setMinimized(document.hidden); stop?.(); window.clearTimeout(retry); watch(); }
@@ -148,6 +170,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
         if (!mounted.current) return;
         if (action.action === "stop") stateRef.current = undefined;
         update(result?.visualBrowser);
+        if (action.action !== "viewport") setProblem(result?.problem);
         setError("");
       } catch (cause) {
         if (mounted.current) report(cause);
@@ -160,16 +183,17 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
   }
 
   const stage = useRef<HTMLDivElement>(null);
+  const autoFit = !!currentAddress && !work && !problem && state?.viewport === "fit" && !mini && !resizing && !capture.picking;
   const fit = useEffectEvent(() => {
     const node = stage.current;
-    if (!node || !state?.active || state.viewport !== "fit" || mini || resizing || capture.picking) return;
+    if (!node || !state || !autoFit) return;
     const width = node.clientWidth, height = node.clientHeight;
     if (!width || !height || width === state.width && height === state.height) return;
     void act({ action: "viewport", viewport: "fit", width, height, automatic: true });
   });
   // A floating preview mirrors the current page. Picking must also keep the inspected pixels stable.
   useEffect(() => {
-    if (!stage.current || !state?.active || state.viewport !== "fit" || mini || resizing || capture.picking) return;
+    if (!stage.current || !autoFit) return;
     let timer: number;
     const observer = new ResizeObserver(() => {
       window.clearTimeout(timer);
@@ -177,7 +201,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
     });
     observer.observe(stage.current);
     return () => { observer.disconnect(); window.clearTimeout(timer); };
-  }, [state?.active, state?.viewport, mini, resizing, capture.picking]);
+  }, [autoFit]);
 
   function point(event: MouseEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -209,7 +233,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
       </div>}
       <form className="visual-location" onSubmit={event => {
         event.preventDefault();
-        if (!address.trim()) return;
+        if (openingHost || !address.trim()) return;
         pinned.current = false;
         input.current?.blur();
         void act({ action: "navigate", url: address });
@@ -217,7 +241,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
         <Button type="button" aria-label="Go back" title="Back" disabled={!activeTab} variant="ghost-muted" size="icon-xs" onClick={() => void act({ action: "back" })}><ArrowLeftIcon /></Button>
         <Button type="button" aria-label="Go forward" title="Forward" disabled={!activeTab} variant="ghost-muted" size="icon-xs" onClick={() => void act({ action: "forward" })}><ArrowRightIcon /></Button>
         <Button type="button" aria-label="Reload page" title="Reload" disabled={!activeTab} variant="ghost-muted" size="icon-xs" onClick={() => void act({ action: "reload" })}><ArrowClockwiseIcon /></Button>
-        <label className="visual-address"><GlobeIcon size={13} /><input ref={input} aria-label="Browser address" value={address}
+        <label className="visual-address"><GlobeIcon size={13} /><input ref={input} aria-label="Browser address" value={openingHost ?? address} readOnly={!!openingHost}
           onFocus={() => { pinned.current = true; }} onChange={event => setAddress(event.target.value)}
           onBlur={() => { pinned.current = false; if (activeTab) setAddress(currentAddress); }}
           onKeyDown={event => {
@@ -229,16 +253,17 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
           }}
           spellCheck={false} placeholder="Enter a web address" maxLength={4096} /></label>
         {capture.toolbar}
-        {!state && <Button type="submit" size="compact" variant="secondary" disabled={starting || !address.trim()}>Open</Button>}
+        {!state && !openingHost && <Button type="submit" size="compact" variant="secondary" disabled={starting || !address.trim()}>Open</Button>}
       </form>
+      {!away && <AgentBrowserProgress work={work} />}
     </div>
     {(error || streamError) && <p className="visual-error" role="alert">{error || streamError}</p>}
     <div className="visual-stage" ref={stage}>
       {away ? <div className="visual-idle" data-hidden><EyeSlashIcon size={24} weight="duotone" /><strong>Page hidden</strong>
         <span>{modal ? "Close the dialog to bring the live view back." : "The live view returns when Ryoni is back on screen."}</span></div>
-        : state?.frame ? <div className="visual-frame" style={mini ? undefined : {
+        : <>{frame && state && <div className="visual-frame" style={mini ? undefined : {
         aspectRatio: `${state.width} / ${state.height}`, width: `min(100cqw, calc(100cqh * ${state.width / state.height}))`,
-      }} data-control={userControl ? "user" : "agent"} tabIndex={controlling ? 0 : -1}
+      }} data-control={userControl ? "user" : "agent"} data-agent-working={!!work || undefined} tabIndex={controlling ? 0 : -1}
         role={controlling ? "application" : undefined} aria-label={controlling ? "Interactive browser viewport" : undefined}
         onClick={event => { if (controlling) void act({ action: "click", ...point(event) }); }}
         onKeyDown={keyboard} onPaste={event => {
@@ -251,36 +276,35 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
           scrollAt.current = performance.now();
           void act({ action: "scroll", ...point(event), deltaX: event.deltaX, deltaY: event.deltaY });
         }}>
-        <img src={`data:image/jpeg;base64,${capture.frame ?? state.frame}`} style={{ aspectRatio: `${state.width} / ${state.height}` }}
+        <img src={`data:image/jpeg;base64,${capture.frame ?? frame}`} style={{ aspectRatio: `${state.width} / ${state.height}` }}
           alt={activeTab?.title ? `Live view of ${activeTab.title}` : "Live browser view"} draggable={false} />
         {capture.overlay}
         {!capture.picking && state.pointer && marker === state.pointer.at && <span aria-hidden="true" className="visual-pointer" data-by={state.pointer.by}
           style={{ left: `${state.pointer.x / state.width * 100}%`, top: `${state.pointer.y / state.height * 100}%` }}>
           <CursorIcon weight="fill" size={16} /><small>{state.pointer.by === "agent" ? "Agent" : "You"}</small>
         </span>}
-      </div> : <div className="visual-idle"><BrowserIcon size={27} weight="duotone" />
-        <strong>{starting || activeTab ? "Opening browser…" : browserLock ? "Open a page" : "Browse with your agent"}</strong>
-        {!state && !starting && <span>{browserLock
-          ? "Enter an address to browse, annotate an element or add a screenshot to your draft."
-          : "Open a page here or ask in chat. Take control to interact, annotate an element or add a screenshot to your draft."}</span>}
       </div>}
+        <AgentBrowserState agent={agent} work={work} problem={problem} framed={!!frame} blank={!!activeTab && !currentAddress && (userOpened || userControl)}
+          starting={starting} waitingForFrame={!!currentAddress} locked={!!browserLock} userOpened={userOpened} close={close}
+          retry={url => void act({ action: "navigate", url })} takeControl={() => void act({ action: "take" })} />
+      </>}
     </div>
     {capture.feedback}
-    {state && <footer className="visual-browser-footer">
+    {(state || work) && <footer className="visual-browser-footer">
       <span className="visual-owner" role="status" data-owner={userControl ? "user" : "agent"}>
         <i />{userControl ? "You have control" : "Agent control"}{browserLock && <small>{browserLock}</small>}
       </span>
-      {capture.attachView}
+      {state && <>{capture.attachView}
       <ChoiceSelect compact value={state.viewport}
         aria-label="Browser viewport" onValueChange={selectedValue => void act({ action: "viewport", viewport: selectedValue as keyof typeof browserViewports,
           width: stage.current?.clientWidth, height: stage.current?.clientHeight })}>
         {Object.entries(browserViewports).map(([id, viewport]) => <option key={id} value={id}>{viewport.label}</option>)}
       </ChoiceSelect>
-      {!browserLock && <Button type="button" size="compact" variant={userControl ? "secondary" : "outline"} disabled={capture.picking}
+      {!browserLock && problem?.kind !== "blocked" && <Button type="button" size="compact" variant={userControl ? "secondary" : "outline"} disabled={capture.picking}
         aria-label={userControl ? "Return control to agent" : "Take control of browser"} onClick={() => void act({ action: userControl ? "release" : "take" })}>
         <HandPalmIcon />{userControl ? "Return control" : "Take control"}
       </Button>}
-      <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="End browser session" title="End session" onClick={() => void act({ action: "stop" })}><SquareIcon /></Button>
+      <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="End browser session" title="End session" onClick={() => void act({ action: "stop" })}><SquareIcon /></Button></>}
     </footer>}
     {state?.action && !browserLock && <div className="visual-last-action"><CursorIcon size={12} /><span>{state.action}</span></div>}
   </>;
@@ -367,8 +391,8 @@ function DesktopView({ recent, stopAgent, attach, addResult }: { addResult?: (te
   </>;
 }
 
-export function VisualSurface({ scope, chatId, surface, initialMachine, openBrowser, messages, live, stopAgent, attach, addResult, mini, resizing, browserLock }: {
-  scope: string; chatId?: string; surface: Surface; browserLock?: string; openBrowser: () => void; mini: boolean; resizing: boolean;
+export function VisualSurface({ scope, chatId, surface, initialMachine, openBrowser, close, userOpened, messages, live, stopAgent, attach, addResult, mini, resizing, browserLock }: {
+  scope: string; chatId?: string; surface: Surface; browserLock?: string; openBrowser: () => void; close: () => void; userOpened: boolean; mini: boolean; resizing: boolean;
   attach?: AttachCapture; addResult?: (text: string) => void; initialMachine?: string; messages?: OmpTranscriptMessage[]; live?: readonly OmpActivity[]; stopAgent?: () => void;
 }) {
   const [selection, setSelection] = useState<{ initial?: string; name: string }>();
@@ -381,7 +405,8 @@ export function VisualSurface({ scope, chatId, surface, initialMachine, openBrow
   }
   const images = [...captures.values()].slice(-12).reverse();
   return <>
-    {surface === "browser" ? <BrowserView scope={scope} browserLock={browserLock} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView addResult={addResult} recent={ongoing} stopAgent={stopAgent} attach={attach} />
+    {surface === "browser" ? <BrowserView scope={scope} agent={ongoing} userOpened={userOpened} close={close}
+      browserLock={browserLock} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView addResult={addResult} recent={ongoing} stopAgent={stopAgent} attach={attach} />
       : !machines ? <p className="visual-desktop-status p-4">Enable Ryoport in Settings → Ryoku to access this panel.</p>
       : <MachineWorkspace selection={machine} select={name => setSelection({ initial: initialMachine, name })} browse={async port => {
         const browser = await window.ryoni?.engine({ op: "visual-browser-state", scope });

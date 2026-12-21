@@ -2,7 +2,7 @@ import { CircleNotchIcon, HandPalmIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { OmpLiveState } from "../chat/chat-api";
 import type { OmpActivity } from "../chat/transcript-api";
-import { actionPhrase, reportsAnAction, toolPhrase } from "../lib/tool-phrase";
+import { actionHost, actionPhrase, reportsAnAction, toolPhrase } from "../lib/tool-phrase";
 import "./live-turn-status.css";
 
 export function elapsed(seconds: number) {
@@ -26,8 +26,9 @@ function describe(output: OmpLiveState, quiet: number) {
   if (tool) {
     // A step names its own action, so the line says what is happening now, not just which tool.
     const action = reportsAnAction(tool.name, tool.visual) ? actionPhrase(tool.summary, true) : "";
-    return action ? `${action.charAt(0).toUpperCase()}${action.slice(1)} in the ${tool.visual === "computer" ? "desktop" : "browser"}`
-      : toolPhrase(tool.name, tool.visual);
+    if (!action) return toolPhrase(tool.name, tool.visual);
+    const label = action.charAt(0).toUpperCase() + action.slice(1);
+    return actionHost(tool.summary) ? label : `${label} in the ${tool.visual === "computer" ? "desktop" : "browser"}`;
   }
   if (rows.some(row => row.kind === "reasoning")) return "Thinking";
   if (output.writing && quiet < 3) return "Streaming a reply";

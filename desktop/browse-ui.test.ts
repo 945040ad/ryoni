@@ -3,10 +3,13 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PageCard, PageCards } from "./src/components/chat/page-card";
+import { WorkedFor } from "./src/components/chat/transcript";
 import { readWhen } from "./src/lib/relative-time";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
-import { opensPanel } from "./src/lib/visual-open";
-import { stays } from "./src/lib/turn-fold";
+import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
+import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
+import { actionPhrase } from "./src/lib/tool-phrase";
+import { LiveTurnStatus } from "./src/components/live-turn-status";
 import type { OmpActivity, OmpPage } from "./src/chat/transcript-api";
 
 const read = (id: string, page: Partial<OmpPage> = {}): OmpActivity => ({ id, name: "web_read", kind: "tool", state: "complete",
@@ -76,14 +79,79 @@ test("searching, reading and picking in the chat never opens the side panel", ()
   assert.equal(opensPanel(chat), undefined, "the work stays in the chat");
   assert.equal(opensPanel(undefined), undefined);
   assert.equal(opensPanel([]), undefined);
-  assert.equal(opensPanel([...chat, step("panel", "ryoni_browser", { visual: "browser" })]), undefined,
-    "a model request on its own does not open the panel");
-  assert.equal(opensPanel([...chat, step("panel", "ryoni_browser", { visual: "browser", state: "error" })]), undefined,
-    "a refused browser call does not open the panel");
-  assert.equal(opensPanel([...chat, step("panel", "ryoni_browser", { visual: "browser", state: "complete" })])?.id, "panel",
-    "an accepted visible browser step opens it");
-  assert.equal(opensPanel([step("screen", "computer", { visual: "computer" })])?.id, "screen", "so does desktop control");
-  assert.equal(opensPanel([step("parent", "task", { children: [step("nested", "ryoni_browser", { visual: "browser", state: "complete" })] })])?.id, "nested",
-    "a subagent's browser counts too");
+  assert.equal(opensPanel([step("images", "web_images", { summary: "open · steamdb.info", state: "complete" })]), undefined);
   assert.equal(opensPanel([step("name", "browser")]), undefined, "a row with no surface of its own opens nothing");
+});
+
+const browserStep = (summary?: string, state: OmpActivity["state"] = "running"): OmpActivity => ({
+  id: "browser", name: "ryoni_browser", kind: "tool", visual: "browser", summary, state, startedAt: 1000,
+});
+
+test("an addressed agent opening can show the panel after 400 ms, or on success", () => {
+  const opening = browserStep("open · steamdb.info");
+  assert.equal(opensPanel([opening], 1100), undefined);
+  assert.equal(opensPanel([opening], 1399), undefined);
+  assert.equal(nextPanelOpen([opening], 1100), 1400);
+  assert.equal(nextPanelOpen([opening], 1400), Infinity, "the timer need not rearm after opening");
+  assert.equal(opensPanel([opening], 1400), opening);
+  assert.equal(opensPanel([opening], 1500), opening);
+  assert.equal(opensPanel([browserStep("new · steamdb.info")], 1500)?.id, "browser");
+  const complete = browserStep(opening.summary, "complete");
+  assert.equal(opensPanel([complete], 1100), complete);
+  assert.equal(nextPanelOpen([complete], 1100), Infinity);
+  assert.equal(opensPanel([{ ...opening, id: "parent", visual: undefined, children: [complete] }], 1100), complete);
+});
+
+test("browser errors, hostless steps and non-opening pending steps never show the panel", () => {
+  assert.equal(opensPanel([browserStep("open · steamdb.info", "error")], 1500), undefined);
+  assert.equal(opensPanel([browserStep("open · steamdb.info", "cancelled")], 1500), undefined);
+  for (const summary of [undefined, "open", "open · about:blank", "snapshot · steamdb.info", "tabs", "screenshot", "key", "open · https://example.org/path"]) {
+    assert.equal(opensPanel([browserStep(summary)], 1500), undefined);
+    assert.equal(opensPanel([browserStep(summary, "complete")], 1500), undefined);
+  }
+  assert.equal(opensPanel([browserStep("reload · steamdb.info")], 1500), undefined);
+  const screen = { ...browserStep(), id: "screen", name: "computer", visual: "computer" as const };
+  assert.equal(opensPanel([screen], 1100), screen);
+});
+
+test("the browser names the host in action and live status text", () => {
+  assert.equal(actionPhrase("open · steamdb.info", true), "opening steamdb.info");
+  assert.equal(actionPhrase("open · steamdb.info", false), "opened steamdb.info");
+  const markup = renderToStaticMarkup(createElement(LiveTurnStatus, { output: { busy: true, streamActivity: [browserStep("open · steamdb.info")] } }));
+  assert.match(markup, /Opening steamdb\.info<\/span>/u);
+  assert.doesNotMatch(markup, /in the browser/u);
+});
+
+test("the folded browser line counts unique sites and blocked sites, not steps", () => {
+  const opened = browserStep("open · example.org", "complete");
+  const reload = browserStep("reload · example.org", "complete");
+  const blocked = { ...browserStep("open · steamdb.info", "error"), error: "steamdb.info blocked automated browsing." };
+  assert.equal(labelsForActivity([opened, reload, browserStep("snapshot", "complete"), blocked]), "Visited 2 sites · 1 blocked");
+  assert.equal(labelsForActivity([opened, reload]), "Visited 1 site");
+  assert.equal(labelsForActivity([browserStep("open", "complete")]), "Used the browser");
+
+  const [, work, visible] = foldTurns([
+    { key: "asked", message: { id: "asked", role: "user", at: 100, text: "Open two pages" } },
+    { key: "steps", activity: [opened, blocked] },
+    { key: "answer", message: { id: "answer", role: "bot", at: 500, text: "One site blocked browsing." } },
+  ]);
+  assert.ok("worked" in work && "activity" in visible);
+  assert.deepEqual(visible.activity, [blocked]);
+  assert.deepEqual(work.browserRows, [blocked]);
+  assert.equal(labelsForActivity([opened, ...work.browserRows], work.failed), "Visited 2 sites · 1 blocked");
+});
+
+test("a blocked-only turn shows a summary without folding the error", () => {
+  const blocked = { ...browserStep("open · steamdb.info", "error"), error: "steamdb.info blocked automated browsing." };
+  const [, work, visible] = foldTurns([
+    { key: "asked", message: { id: "asked", role: "user", at: 100, text: "Open the page" } },
+    { key: "step", activity: [blocked] },
+    { key: "answer", message: { id: "answer", role: "bot", at: 500, text: "The site blocked browsing." } },
+  ]);
+  assert.ok("worked" in work && "activity" in visible);
+  assert.deepEqual(visible.activity, [blocked]);
+  assert.deepEqual(work.worked, []);
+  const html = renderToStaticMarkup(createElement(WorkedFor, { ms: work.ms, items: work.browserRows, failed: work.failed, children: null }));
+  assert.match(html, /Visited 1 site · 1 blocked/u);
+  assert.doesNotMatch(html, /<details/u);
 });

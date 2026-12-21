@@ -1,14 +1,14 @@
 import type { OmpActivity, OmpOutputPart, OmpTranscriptMessage } from "../chat/transcript-api";
-import { actionPhrase, reportsAnAction } from "./tool-phrase";
+import { actionHost, actionPhrase, reportsAnAction } from "./tool-phrase";
 
 export type TimelineRow = { key: string; message: OmpTranscriptMessage } | { key: string; activity: OmpActivity[] } | { key: "fork-origin" };
-export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number; failed: number };
+export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number; failed: number; browserRows: OmpActivity[] };
 /** Several identical steps in a row, shown as one line that opens back into them. */
 export type RepeatRow = { key: string; tool: OmpActivity; items: OmpActivity[]; failed: number; cancelled: number; action: string };
 
 /** Results the user came for, and anything that went wrong, stay on screen. */
 export const shows = (row: OmpActivity): boolean => row.name === "ryoni_show" || row.name === "ryoni_secret"
-  || !!(row.shown || row.resultFile || row.images?.length || row.sources?.length || row.picks?.length || row.page || row.children?.some(stays));
+  || !!(row.shown || row.resultFile || row.images?.length || row.sources?.length || row.picks?.length || row.gallery?.length || row.page || row.children?.some(stays));
 export const stays = (row: OmpActivity): boolean => row.state !== "complete" || shows(row);
 
 type ResponsePart = Exclude<OmpOutputPart, { kind: "prompt" }>;
@@ -34,6 +34,21 @@ export function foldLiveSteps(parts: readonly ResponsePart[], thinking: boolean)
   return rows;
 }
 
+export const blockedBrowser = (row: OmpActivity) => row.name === "ryoni_browser" && row.state === "error" && /blocked automated browsing/i.test(row.error ?? "");
+
+export function browserSummaryRows(rows: readonly OmpActivity[]): OmpActivity[] {
+  return rows.flatMap(row => [
+    ...(blockedBrowser(row) || row.name === "ryoni_browser" && row.state === "complete" && actionHost(row.summary) ? [row] : []),
+    ...browserSummaryRows(row.children ?? []),
+  ]);
+}
+
+function browserLabel(rows: readonly OmpActivity[]) {
+  const sites = new Set(rows.map(row => actionHost(row.summary)).filter(Boolean)).size;
+  const blocked = new Set(rows.filter(blockedBrowser).map(row => actionHost(row.summary) ?? row.id)).size;
+  return `${sites ? `Visited ${sites} ${sites === 1 ? "site" : "sites"}` : "Used the browser"}${blocked ? ` · ${blocked} blocked` : ""}`;
+}
+
 export function labelsForActivity(items: readonly OmpActivity[], failed = 0) {
   if (items.length === 1 && !failed) {
     const item = items[0];
@@ -42,11 +57,13 @@ export function labelsForActivity(items: readonly OmpActivity[], failed = 0) {
   }
   const phrases = [
     ["bash", "Ran % command"], ["read", "Read % file"], ["edit write", "Changed % file"],
-    ["web_search web_fetch", "Used % web tool"], ["find grep ryoni_prowl", "Ran % search"],
-    ["ryoni_browser", "Took % browser step"],
+    ["web_search web_images web_fetch", "Used % web tool"], ["find grep ryoni_prowl", "Ran % search"],
   ];
-  const visible: { phrase: string; count: number }[] = [];
-  let other = items.length;
+  const browser = items.filter(row => row.name === "ryoni_browser").length;
+  const browserSites = browserSummaryRows(items);
+  const visible = browser || browserSites.length ? [browserLabel(browserSites)] : [];
+  const numbered = (phrase: string, count: number) => phrase.replace("%", String(count)) + (count === 1 ? "" : phrase.endsWith("search") ? "es" : "s");
+  let other = items.length - browser;
   for (const [names, phrase] of phrases) {
     const tools = names.split(" ");
     const matches = items.filter(item => tools.includes(item.name));
@@ -54,11 +71,11 @@ export function labelsForActivity(items: readonly OmpActivity[], failed = 0) {
     other -= matches.length;
     const files = phrase.endsWith(" file") && matches.every(item => item.summary && !item.summary.endsWith("…"));
     const count = files ? new Set(matches.map(item => item.summary!.replace(/^\.\//, ""))).size : matches.length;
-    visible.push({ phrase, count });
+    visible.push(numbered(phrase, count));
     if (visible.length === 2) break;
   }
-  if (other) visible.push({ phrase: visible.length ? "% other action" : "% tool action", count: other });
-  const line = visible.map(({ phrase, count }) => phrase.replace("%", String(count)) + (count === 1 ? "" : phrase.endsWith("search") ? "es" : "s")).join(" · ");
+  if (other) visible.push(numbered(visible.length ? "% other action" : "% tool action", other));
+  const line = visible.join(" · ");
   return failed ? `${line}${line ? ", " : ""}${failed} failed` : line;
 }
 
@@ -138,9 +155,11 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
     if (!row.message.text && !sequence?.length && !split.work.length) return [];
     return [{ ...row, message: { ...row.message, sequence, activity: split.work } }];
   });
-  if (!worked.length) return turn;
-  const failed = kept.reduce((total, row) => total + (row.state === "error" ? 1
-    : row.children?.filter(child => child.state === "error").length ?? 0), 0);
-  return [asked, { key: `${asked.key}:worked`, worked, ms, failed },
+  const browserRows = browserSummaryRows(kept);
+  if (!worked.length && !browserRows.some(blockedBrowser)) return turn;
+  const failures = (row: OmpActivity) => row.state === "error" && !blockedBrowser(row);
+  const failed = kept.reduce((total, row) => total + (row.state === "error" ? Number(failures(row))
+    : row.children?.filter(failures).length ?? 0), 0);
+  return [asked, { key: `${asked.key}:worked`, worked, ms, failed, browserRows },
     ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: answer }];
 }

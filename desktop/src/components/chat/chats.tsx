@@ -71,7 +71,7 @@ import { ChatUsageBadge } from "../chat-usage";
 import { draftForPreview, readRecovery, writeRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../../chat-recovery";
 import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue";
 import { LiveTurnStatus } from "../live-turn-status";
-import { useVisualAutoOpen, VisualSurface } from "../visual-workspace";
+import { agentBrowserTab, useVisualAutoOpen, VisualSurface } from "../visual-workspace";
 import type { ConversationApproval } from "../../conversation-tools-api";
 import { modelLabel } from "../../harness/pool-api";
 import "./chats.css";
@@ -1234,7 +1234,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
         return <VisualSurface scope={`omp-${selected}`} chatId={selected} surface={tab.kind}
           browserLock={bots.workspace.preferences.visualBrowser?.agent === false ? "Agent access off" : undefined}
           addResult={intent || !current ? undefined : appendToDraft} attach={intent ? undefined : imageDraft.attach} initialMachine={tab.ref}
-          openBrowser={() => panel.show("browser")} messages={messages} live={liveOutput?.streamActivity} stopAgent={() => void stopCurrentTurn()} mini={mini} resizing={resizing} />;
+          openBrowser={() => panel.show("browser")} close={() => panel.close(tab.id)} userOpened={tab.ref !== agentBrowserTab}
+          messages={messages} live={liveOutput?.streamActivity} stopAgent={() => void stopCurrentTurn()} mini={mini} resizing={resizing} />;
       case "terminal": return <Suspense fallback={null}><TerminalPanel key={tab.ref} call={call} id={tab.ref ?? ""} restart={() => void openTerminal(tab.id)} openLink={url => void browseUrl(url)} /></Suspense>;
       case "files": return <FilesPanel key={cwd} call={call} cwd={cwd} active={active} target={fileTarget?.chat === selected ? fileTarget : undefined} mention={mention} />;
       case "diff": return <DiffPanel key={cwd} call={call} cwd={cwd} active={active} busy={busy} open={openFile} mention={mention}
@@ -1253,7 +1254,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   function togglePanel(kind: PanelKind) {
     if (panel.state.open && panel.tab?.kind === kind) { panel.toggle(false); return; }
     const existing = panel.state.tabs.filter(tab => tab.kind === kind).at(-1);
-    if (existing) panel.activate(existing.id);
+    if (existing && kind !== "browser") panel.activate(existing.id);
     else launchPanel(kind);
   }
 
@@ -1335,7 +1336,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 </div></div>}
               {turns.map(function renderRow(row): React.ReactNode {
                 if ("worked" in row) return <WorkedFor key={row.key} ms={row.ms} failed={row.failed}
-                  items={row.worked.flatMap(step => "activity" in step ? step.activity : "message" in step ? step.message.activity ?? [] : [])}>{row.worked.map(renderRow)}</WorkedFor>;
+                   items={[...row.worked.flatMap(step => "activity" in step ? step.activity : "message" in step ? step.message.activity ?? [] : []),
+                     ...row.browserRows]}>{row.worked.length ? row.worked.map(renderRow) : null}</WorkedFor>;
                 if ("activity" in row) return <div className="omp-activity-between" key={row.key}><OmpActivityGroup items={row.activity} chatId={selected} /></div>;
                 if (!("message" in row)) return forkDivider;
                 const { message } = row;

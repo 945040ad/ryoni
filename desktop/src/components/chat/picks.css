@@ -28,7 +28,9 @@
   position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: clip;
   border-block-end: 1px solid var(--line); background: var(--surface); color: var(--subtle);
 }
-.omp-pick-shot img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.omp-pick-shot > img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.omp-pick-site { display: flex; align-items: center; gap: 6px; min-inline-size: 0; max-inline-size: 100%; padding-inline: 9px; }
+.omp-pick .omp-pick-site small { margin-inline-start: 0; color: var(--muted); font-size: 11px; }
 /* No picture: one short row with the site's own mark, so the card stays the shape of its content. */
 .omp-pick-top {
   display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 9px 0;
@@ -61,6 +63,7 @@
   color: var(--muted); font-size: 13.5px; font-weight: 550;
 }
 .omp-pick-note { color: var(--subtle); font-size: 11.5px; }
+.omp-picks-price-note { padding: 6px 4px 0; color: var(--muted); font-size: 11.5px; }
 .omp-pick-rating {
   display: inline-flex; align-items: center; gap: 3px; color: var(--muted);
   font-size: 11.5px; font-variant-numeric: tabular-nums;

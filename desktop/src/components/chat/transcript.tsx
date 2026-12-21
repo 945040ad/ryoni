@@ -28,6 +28,7 @@ import { SentReferences } from "../composer-mentions";
 import { SourceSeen } from "./source-facts";
 import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
 import { PickCards } from "./picks";
+import { ImageGallery } from "./image-gallery";
 import { PageCard, PageCards } from "./page-card";
 import { pageGroup } from "../../lib/page-cards";
 import { FileResultActions } from "./file-result-actions";
@@ -352,6 +353,7 @@ export function OmpTranscriptActivity({ items, chatId, live = false, nested = fa
       if (row.kind === "subagent") return <SubagentActivity row={row} chatId={chatId} key={row.id} />;
       if (row.name === "ryoni_prowl") return <ProwlActivityRow row={row} key={row.id} />;
       if (row.name === "show_picks" && row.picks?.length) return <PickCards row={row} key={row.id} />;
+      if (row.name === "web_images" && row.gallery?.length) return <ImageGallery row={row} key={row.id} />;
       if (row.name === "web_read" && row.page) return <PageCard row={row} key={row.id} />;
       return <ActivityRow row={row} chatId={chatId} key={row.id} />;
     })}
@@ -388,8 +390,10 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
 /** The steps of a finished turn, behind one row. */
 export function WorkedFor({ ms, items, failed = 0, children }: { ms: number; items: readonly OmpActivity[]; failed?: number; children: ReactNode }) {
   const { activity } = useContext(ReadingContext);
-  return <details className="turn-fold" open={activity === "expanded" || undefined}><summary><ChevronRight size={13} />Worked for {elapsed(Math.max(1, Math.round(ms / 1000)))}
-    {(items.length || failed) && <small>{labelsForActivity(items, failed)}</small>}</summary>
+  const label = <><span>Worked for {elapsed(Math.max(1, Math.round(ms / 1000)))}</span>
+    {!!(items.length || failed) && <small>{labelsForActivity(items, failed)}</small>}</>;
+  if (!children) return <div className="flex flex-wrap items-baseline gap-x-3 py-1 ps-1 text-[13px] text-muted-foreground">{label}</div>;
+  return <details className="turn-fold" open={activity === "expanded" || undefined}><summary><ChevronRight size={13} />{label}</summary>
     <div className="turn-fold-body">{children}</div></details>;
 }
 

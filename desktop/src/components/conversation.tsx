@@ -24,7 +24,7 @@ import { fileDrop } from "../lib/context-drag";
 import { ModelPicker } from "./chat/model-picker";
 import { ShownContext } from "./shown-media";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./chat/transcript";
-import { splitWork } from "../lib/turn-fold";
+import { blockedBrowser, browserSummaryRows, splitWork } from "../lib/turn-fold";
 import { AnswerSelection, FindInChat, withQuote } from "./chat-reading";
 import { DraftWarning, useComposerComfort } from "./composer-comfort";
 import { useRecentChat } from "./recent-chats";
@@ -32,7 +32,7 @@ import { useRecoverableDraft } from "../chat-recovery";
 import { LiveTurnStatus } from "./live-turn-status";
 import { ConversationApprovalNotice } from "./conversation-approval";
 import { panelKinds, RightPanel, useRightPanel, type PanelChoice } from "./right-panel";
-import { useVisualAutoOpen, VisualSurface } from "./visual-workspace";
+import { agentBrowserTab, useVisualAutoOpen, VisualSurface } from "./visual-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { panelTab, type PanelKind } from "../lib/panel-state";
 import { FilesPanel } from "./files-panel";
@@ -389,6 +389,7 @@ export function Conversation(props: Props) {
     );
     const worked = asked && message.text ? message.at - asked.at : 0;
     const { work, kept } = splitWork(message.activity);
+    const browserRows = browserSummaryRows(kept);
     return (
       <article className="bot-message" id={`message-${message.id}`} data-reply-target={target === message.id || undefined}>
         <BotPortrait character={character} />
@@ -400,7 +401,9 @@ export function Conversation(props: Props) {
             {message.model && <small title={providerName(message.model.provider)}>{modelLabel(message.model.provider, message.model.id)}</small>}
             {message.tool === "storage-review" && <small>Downloads reviewed</small>}
           </div>
-          {worked > 0 && !!work.length ? <><WorkedFor ms={worked} items={work}><OmpActivityGroup items={work} /></WorkedFor><OmpActivityGroup items={kept} /></>
+          {worked > 0 && (work.length > 0 || browserRows.some(blockedBrowser)) ? <>
+            <WorkedFor ms={worked} items={[...work, ...browserRows]}>{work.length ? <OmpActivityGroup items={work} /> : null}</WorkedFor>
+            <OmpActivityGroup items={kept} /></>
             : <OmpActivityGroup items={message.activity} />}
           {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
             defaultModel={inheritedModel.model ? modelLabel(inheritedModel.model.provider, inheritedModel.model.id) : modelLabel(props.inherited.provider, props.inherited.model)}
@@ -583,7 +586,8 @@ export function Conversation(props: Props) {
         return <VisualSurface scope={`bot-${thread.id}`} surface={tab.kind}
           browserLock={bot.id === controllerBotId ? "Controller delegates browsing" : props.visualBrowser?.agent === false ? "Agent access off" : undefined}
           addResult={props.sending ? undefined : appendToDraft} attach={props.sending ? undefined : imageDraft.attach} initialMachine={tab.ref}
-          openBrowser={() => panel.show("browser")} messages={messages} live={live?.streamActivity} mini={mini} resizing={resizing}
+          openBrowser={() => panel.show("browser")} close={() => panel.close(tab.id)} userOpened={tab.ref !== agentBrowserTab}
+          messages={messages} live={live?.streamActivity} mini={mini} resizing={resizing}
           stopAgent={() => { void call({ op: "bot-cancel", threadId: thread.id }); }} />;
       }} />}
     {memory && memory.thread === thread?.id && <RememberNote bot={bot} text={memory.text} call={call} close={() => setMemory(undefined)}
