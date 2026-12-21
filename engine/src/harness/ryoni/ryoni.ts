@@ -256,7 +256,10 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
     send(message, images, ownerText = "") {
       const run = turn(message, images, ownerText);
-      held = { over: run.then(() => undefined, () => undefined) };
+      // A failed send is ended by the chat with its error, so the end it held must not go out first.
+      const send: typeof held = { over: Promise.resolve() };
+      send.over = run.then(() => undefined, () => { send.end = undefined; });
+      held = send;
       return run;
     },
     async steer(message) {

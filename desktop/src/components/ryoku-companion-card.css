@@ -1,7 +1,7 @@
 /* One slim line above the chat, in the notice style: ink for the ask, muted for the rest. */
 .companion-offer {
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; flex: none;
-  width: min(calc(100% - 24px), 720px); margin: 1px auto 3px; padding: 3px 14px;
+  width: min(100%, 784px); margin: 1px auto 3px; padding: 3px 24px; /* the .reading-thread column */
   color: var(--muted); font-size: 12px; line-height: 1.45;
 }
 .companion-offer-line { color: var(--ink); margin: 0; }

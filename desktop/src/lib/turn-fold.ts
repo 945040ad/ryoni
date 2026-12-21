@@ -172,8 +172,8 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
 export function folderReplies(rows: readonly (TimelineRow | WorkedRow)[], folder: string): Set<string> {
   const steps = (row: TimelineRow) => "activity" in row ? row.activity : "message" in row ? row.message.activity ?? [] : [];
   // "notes.md" is written in the chat folder; "/home/…" and a climb out with ".." are not.
-  const inside = (path: string) => !!path && (path.startsWith(folder + "/") || path === folder
-    || !/^[~/]/.test(path) && !path.split("/").includes(".."));
+  const inside = (path: string) => !!path && !path.split("/").includes("..")
+    && (path.startsWith(folder + "/") || path === folder || !/^[~/]/.test(path));
   const wrote = (item: OmpActivity) => (item.name === "write" || item.name === "edit") && inside(item.resultFile ?? item.summary ?? "");
   const pathish = (token: string) => !token.includes("://") && (token.includes("/") || /^\w[\w-]*\.[a-z]{1,8}$/i.test(token));
   const built = (item: OmpActivity) => item.name === "bash" && (item.summary ?? "")

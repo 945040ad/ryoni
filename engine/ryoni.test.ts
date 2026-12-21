@@ -729,6 +729,22 @@ test("a queued follow-up is closed by its own end, not by the nudged turn before
   } finally { await client.close(); }
 });
 
+test("a nudge the model refuses ends the turn with that refusal, not as the prose before it", { timeout: 40_000 }, async t => {
+  // The first answer's end is held for the nudge; if the nudge then fails, releasing that end would
+  // close the turn as a plain stop and the refusal would never reach the chat.
+  const { model, requests } = await localModel(t, [{ text: "Here is the script.\n```js\nconsole.log('x');\n```" }, "boom"]);
+  const chat = { id: "nudge-refused", cwd: root, path: join(root, "nudge-refused.jsonl") };
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", access: "full",
+    models: () => [model], remember() {} });
+  try {
+    const turn = await client.prompt("Code a Discord Rich Presence script for Hollow Knight.")
+      .then((answer: string) => ({ failed: false as const, answer }), (error: Error) => ({ failed: true as const, error }));
+    assert.equal(requests.length, 2, "the nudge reached the model");
+    assert.ok(turn.failed, `the refused nudge ends the turn as a failure, got ${JSON.stringify(turn)}`);
+    assert.match(String(turn.error?.message ?? turn), /rejected/);
+  } finally { await client.close(); }
+});
+
 test("Ryoni updates the available project tools when Prowl is toggled in an open chat", async t => {
   const { model, requests } = await localModel(t, ["answer", "answer", "answer"], 8192);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",

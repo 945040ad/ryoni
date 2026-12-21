@@ -194,6 +194,7 @@ test("only a write or a command that lands in the chat folder opens it", () => {
   assert.deepEqual([...folderReplies(turn([wrote("w2", `${folder}/notes.md`)]), folder)], ["done"], "and so is the same path written in full");
   assert.deepEqual([...folderReplies(turn([wrote("w3", "/home/nero/.config/ryoku/shell.json")]), folder)], [], "a write elsewhere opens nothing");
   assert.deepEqual([...folderReplies(turn([{ ...tool("w4", "complete", "edit"), summary: "../keep/notes.md" }]), folder)], [], "a climb out of the folder opens nothing");
+  assert.deepEqual([...folderReplies(turn([{ ...tool("w4b", "complete", "write"), summary: `${folder}/../../etc/x` }]), folder)], [], "an absolute path that climbs out opens nothing");
   assert.deepEqual([...folderReplies(turn([ran("b1", `python3 ${folder}/build.py`)]), folder)], ["done"], "a command naming a file in the folder counts");
   assert.deepEqual([...folderReplies(turn([ran("b2", "npm test")]), folder)], [], "a command with no path counts as nothing");
   assert.deepEqual([...folderReplies(turn([ran("b3", "curl -O https://example.org/build.sh")]), folder)], [], "a link is not a file it made");
