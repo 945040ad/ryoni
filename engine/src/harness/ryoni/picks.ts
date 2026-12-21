@@ -74,7 +74,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
       items: { type: "array", minItems: 2, maxItems: 8, description: "The picks, best first.", items: {
         type: "object", required: ["name", "url", "why"], properties: {
           name: { type: "string", minLength: 1, maxLength: 120, description: "Product or place name." },
-          url: { type: "string", minLength: 8, maxLength: 2000, description: "The page for this pick, exactly as web_search returned it. Ryoni only reads a picture or a price for a link the search named." },
+          url: { type: "string", minLength: 8, maxLength: 2000, description: "The page for this pick, exactly as web_search or web_read returned it. Ryoni only reads a picture or a price for a page the search named or this chat already read." },
           price: { type: "number", exclusiveMinimum: 0, maximum: 1000000000, description: "What it costs, when you know it." },
           currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "ISO 4217 code for the price, e.g. USD." },
           rating: { type: "number", minimum: 0, maximum: 5, description: "Out of five, when one is listed." },

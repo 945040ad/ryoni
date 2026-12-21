@@ -75,7 +75,7 @@ test("the tool copy says what the user will actually see", async () => {
   assert.doesNotMatch(webSearchTool().description, /shows the results to the user as cards/u);
   assert.match(showPicksTool().description, /instead of listing them again/u);
   const shape = showPicksTool().parameters as unknown as { properties: { items: { items: { properties: { url: { description: string } } } } } };
-  assert.match(shape.properties.items.items.properties.url.description, /exactly as web_search returned it/u,
+  assert.match(shape.properties.items.items.properties.url.description, /exactly as web_search or web_read returned it/u,
     "the gate is useless if the model writes its own link");
 });
 
@@ -186,6 +186,18 @@ test("an ordinary product slug is kept as a link and read", async () => {
     showPicksTool(request, new Map(), listed(...urls)));
   assert.deepEqual(shown(result).picks.map(row => row.url), urls, "every slug stays on the list");
   for (const url of urls) assert.ok(reads.some(at => at.startsWith(url.replace(/\/$/u, ""))), `${url} is read for its picture`);
+});
+
+test("a page this chat already read gives a pick its picture", async () => {
+  const pages = new PageRegistry();
+  pages.note("https://93.184.216.34/board");
+  const reads: string[] = [];
+  const request = async (url: URL) => { reads.push(url.href); return shop(url); };
+  const result = await run({ title: "Boards", items: [pick(), pick({ name: "RK84", url: "https://93.184.216.35/board" })] },
+    showPicksTool(request, new Map(), pages));
+  assert.ok(reads.includes("https://93.184.216.34/board"), "a page web_read opened is one the card may fetch");
+  assert.ok(shown(result).picks[0].image, "and it comes back with its picture");
+  assert.deepEqual(reads.filter(at => at.includes("93.184.216.35")), [], "a page nobody named is still left alone");
 });
 
 test("a pick link holding a credential is dropped and never fetched", async () => {

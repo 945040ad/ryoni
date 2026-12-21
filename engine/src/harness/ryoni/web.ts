@@ -467,9 +467,15 @@ export class PageRegistry {
     for (const { 0: found } of text.matchAll(/https?:\/\/[^\s<>"'`)\]},;]+/giu)) this.note(found);
   }
 
-  /** The address show_picks may read for a pick, or nothing when the search never named that page. */
+  /**
+   * The address show_picks may read for a pick: what the search handed out, or a page this chat already
+   * opened. Matched with the query stripped, and the stored address is the one to fetch.
+   */
   readable(url: string) {
-    return this.found.get(pageKey(url));
+    const key = pageKey(url), searched = this.found.get(key);
+    if (searched) return searched;
+    for (const href of this.opened) if (pageKey(href) === key) return href;
+    return undefined;
   }
 
   /** web_read and web_browse: this very address is one this chat already has. */
