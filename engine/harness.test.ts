@@ -213,6 +213,32 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(defaultHarness(), "codex");
 });
 
+test("a bot with no harness of its own runs on the default, not on a harness it never asked for", async () => {
+  const { botHarness } = await import("./src/harness/registry");
+  const { defaultHarness, setDefaultHarness } = await import("./src/harness/chat-state");
+  const was = defaultHarness();
+  try {
+    await setDefaultHarness("ryoni");
+    assert.equal(botHarness(undefined), "ryoni", "a seeded bot with no harness answers instead of failing on OMP");
+    assert.equal(botHarness("omp"), "omp", "a bot set to OMP still runs OMP");
+    await setDefaultHarness("omp");
+    assert.equal(botHarness(undefined), "omp", "the owner choosing OMP as the default is still honoured");
+  } finally { await setDefaultHarness(was); }
+});
+
+test("a turn whose agent cannot start says it in one plain sentence", async () => {
+  const { openOmp } = await import("./src/harness/omp/client");
+  const empty = await mkdtemp(join(tmpdir(), "ryoni-noomp-"));
+  const previousPath = process.env.PATH;
+  process.env.PATH = empty;
+  try {
+    const cause = await openOmp(root).then(() => undefined, error => error as Error);
+    assert.ok(cause, "a missing agent program fails the open instead of hanging it");
+    assert.doesNotMatch(cause!.message, /\bOMP\b|\bPATH\b/, "the owner is not sent a tool name or a shell path");
+    assert.match(cause!.message, /could not start/i);
+  } finally { process.env.PATH = previousPath; await rm(empty, { recursive: true, force: true }); }
+});
+
 test("pending chats retain their identity without blocking drafts in saved chats", async t => {
   const { stagedOmpChats, updateStagedOmpChat, retireStagedOmpChats } = await import("./src/chat/staged-chats");
   const { publicEntry } = await import("./src/chat/saved-chats");

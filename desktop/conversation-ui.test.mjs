@@ -9,7 +9,7 @@ import { build } from "vite";
 
 const fixture = String.raw`
   import { initialWorkspace } from "./src/fixtures";
-  import { newBot, newThread } from "./src/model";
+  import { doctorBotId, newBot, newThread } from "./src/model";
 
   const [mode, style] = location.search.slice(1).split(","), now = Date.now();
   const view = mode === "delete-solo" ? "delete" : mode;
@@ -82,6 +82,15 @@ const fixture = String.raw`
     ws.tasks.push({ id: "reported", title, botId: bot.id, status: "review", action: "prompt", threadId: "report-thread", detail: title,
       flow: { stage: "done", goal: true, request: title, report, sourceChat: "ryoni://bot/scout/bot-thread", tries: 1,
         log: [{ at: now - 900, kind: "created", text: title }, { at: now - 100, kind: "accepted", botId: "controller" }] } });
+  }
+  if (view.startsWith("agent-fail")) {
+    // A bot whose agent program is not on this machine. The card has to give a way on, not a tool name.
+    ws.bots.push({ ...newBot(), id: doctorBotId, name: "Doctor", jobTitle: "Ryoku repair" });
+    bot.paused = view === "agent-fail-paused";
+    Object.assign(thread, { title: "Nightly builds", messages: [
+      { id: "ask", at: now - 300, role: "user", text: "Set my wallpaper to the mountain picture." },
+      { id: "down", at: now - 200, role: "event", failed: true, text: "Ryoni could not start its agent on this computer." },
+    ] });
   }
   if (view === "failed-goal") {
     bot.purpose = "Check the acme/widgets GitHub repo for issues and PRs every 10 mins.";
@@ -323,7 +332,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1418,6 +1427,30 @@ async function check(capture) {
     await picture("legacy-report");
   }
 
+  // A bot that cannot start its agent gets one plain sentence and a way on, in the chat and the Inbox.
+  async function agentFailure() {
+    await load("agent-fail,lithic-dark");
+    await find(".run-failure");
+    const card = await read(() => ({ text: document.querySelector(".run-failure").innerText,
+      actions: [...document.querySelectorAll(".run-failure button")].map(button => button.textContent.trim()) }));
+    assert.doesNotMatch(card.text, /\bOMP\b|\bPATH\b/, "the failure names no tool and no shell path");
+    assert.match(card.text, /could not start its agent/i);
+    assert.deepEqual(card.actions, ["Try again", "Open Doctor"], "and it gives two ways on");
+    await picture("agent-failure");
+    await click('.run-failure-actions button:nth-of-type(1)');
+    await until(() => window.actions.some(a => a.op === "send" && a.text === "Set my wallpaper to the mountain picture."));
+    await load("agent-fail-paused,lithic-dark");
+    await find(".run-failure");
+    const held = await read(() => ({ text: document.querySelector(".run-failure").innerText,
+      actions: [...document.querySelectorAll(".run-failure button")].map(button => button.textContent.trim()) }));
+    assert.match(held.text, /This bot is paused\./, "a held bot says so instead of blaming the machine");
+    assert.deepEqual(held.actions, ["Resume"]);
+    await click('.run-failure-actions button');
+    await until(() => window.state.bots.find(b => b.id === "scout")?.paused === undefined);
+    assert.equal(await read(() => window.state.bots.find(b => b.id === "scout").paused), undefined, "Resume puts the bot back at work");
+    await picture("agent-failure-paused");
+  }
+
   async function interruptedGoal() {
     await load("failed-goal,lithic-dark");
     await find(".chat-task .run-failure");
@@ -1966,6 +1999,7 @@ async function check(capture) {
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
+  await agentFailure();
   await interruptedGoal();
   await savedReports();
   await selectionMotion();

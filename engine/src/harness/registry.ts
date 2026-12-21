@@ -86,6 +86,13 @@ export function usableHarness(value: unknown): HarnessId {
   return value;
 }
 
+/**
+ * The harness a bot runs on. A bot that was never given one used to land on OMP whether or not the
+ * machine has it, so it failed instead of answering. It now follows the default harness, which is
+ * Ryoni until the owner chooses another. Naming OMP on the bot still means OMP.
+ */
+export const botHarness = (value: HarnessId | undefined): HarnessId => value ?? defaultHarness();
+
 const installing = new Map<HarnessId, Promise<void>>();
 function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
   const running = installing.get(id);

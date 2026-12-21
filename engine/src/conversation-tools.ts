@@ -12,6 +12,7 @@ import { assignmentCounts, withBotActivity } from "../../desktop/src/lib/task-vi
 import { ompChatActivity } from "./chat/session";
 import type { HostTool } from "./chat/host-tools";
 import { OmpError } from "./harness/omp/client";
+import { botHarness } from "./harness/registry";
 import type { openStore } from "./store";
 import { updateStagedOmpChat } from "./chat/staged-chats";
 
@@ -178,7 +179,7 @@ export function conversationTools(environment: Environment, getOrigin: () => Ori
     return JSON.stringify({ application: "Ryoni", current: origin, device: hostname(), environment: "local",
       botDefault: state.preferences.sharedModel, projects: projects.map(cwd => ({ name: projectOf(cwd), cwd })),
       bots: bots.map(bot => ({ id: bot.id, name: bot.name, purpose: bot.purpose.slice(0, 240), access: bot.permission, assignments: counts(bot.id),
-        harness: (bot.provider === "auto" ? state.preferences.sharedModel.harness : bot.harness) ?? "omp",
+        harness: botHarness(bot.provider === "auto" ? state.preferences.sharedModel.harness : bot.harness),
         status: bot.paused ? "paused" : state.threads.some(t => t.botId === bot.id && workingBots.has(t.id)) ? "working" : "idle" })),
       conversations: [...projectChats, ...botChats].sort((left, right) => right.updated - left.updated).slice(0, limit) });
   }

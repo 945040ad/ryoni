@@ -7,6 +7,7 @@ import { dayKey } from "../../desktop/src/lib/calendar";
 import { scheduleError } from "../../desktop/src/lib/automation-timing";
 import { ryoniChatLink } from "../../desktop/src/chat-links-api";
 import { openBotHome } from "./bot-home";
+import { botHarness } from "./harness/registry";
 import { readBotTimer, setBotTimer } from "./bot-timer";
 import { assignmentCounts } from "../../desktop/src/lib/task-view";
 import { approveConversationAction, pendingConversationApprovals } from "./conversation-approvals";
@@ -87,7 +88,7 @@ function botHome(workspace: Workspace, bot: Bot, catalog?: WorkerModels) {
   const thread = workspace.threads.find(row => row.botId === bot.id && row.title === "Home Chat")
     ?? workspace.threads.find(row => row.botId === bot.id);
   return { id: bot.id, name: bot.name, character: botCharacters[characterOf(bot)].name, jobTitle: bot.jobTitle, purpose: bot.purpose, permission: bot.permission,
-    harness: choice.harness ?? "omp", followsDefault: bot.provider === "auto", project: bot.project, provider: bot.provider, model: bot.model, thinkingLevel: bot.thinkingLevel,
+    harness: botHarness(choice.harness), followsDefault: bot.provider === "auto", project: bot.project, provider: bot.provider, model: bot.model, thinkingLevel: bot.thinkingLevel,
     effectiveModel: effective ? { harness: effective.harness ?? "omp", provider: effective.provider, id: effective.id, name: effective.name, thinkingLevel: effective.thinkingLevel } : null,
     role: bot.id === controllerBotId ? "manager" : "worker", reportsTo: bot.id === controllerBotId ? "owner" : controllerBotId,
     url: thread && ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id }) };

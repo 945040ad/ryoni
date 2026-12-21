@@ -88,6 +88,10 @@ interface Props {
   onNew: () => void;
   createBot: () => void;
   newGoal: () => void;
+  /** Lets this bot take work again, for a run that stopped because it was held. */
+  resume?: () => void;
+  /** Opens the Doctor conversation, for a run whose agent could not start. */
+  doctor?: () => void;
   onFiles: (files: Attachment[]) => void;
   onSend: (text: string, mentions: ComposerMentionRef[], images: OmpImage[], goal: boolean) => Promise<boolean | string>;
   onCreateTask: (message: Message) => void;
@@ -370,7 +374,8 @@ export function Conversation(props: Props) {
         <div className="message-event" data-failed={message.failed || undefined}>
           {message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
           {message.failed ? <div>{message.run && <strong>{message.run === "connector" ? "Connector run failed" : message.run === "scheduled" ? "Scheduled run failed" : "Task run failed"}</strong>}
-            <RunFailure text={message.text} /></div> : <span>{message.text}</span>}
+            <RunFailure text={message.text} paused={bot.paused} retry={asked?.text.trim() && !props.busy
+              ? () => { void props.onSend(asked!.text, [], [], false); } : undefined} resume={props.resume} doctor={props.doctor} /></div> : <span>{message.text}</span>}
           {task && <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(task)}>View task</Button>}
         </div>
       </div>

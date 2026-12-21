@@ -725,6 +725,7 @@ export function App() {
                   helperSettings={() => setEditor({ type: "settings", section: "oni-helper" })}
                   voiceSettings={() => setEditor({ type: "settings", section: "voice" })}
                   onNew={chooseChat} createBot={createBot} newGoal={newGoal} discuss={thread ? text => discuss(text, ryoniChatLink({ kind: "bot", botId: bot.id, id: thread.id }), undefined, bot.id) : undefined}
+                  resume={bot.paused ? () => pauseBot(bot) : undefined} doctor={doctor ? () => openBotChat(doctor) : undefined}
                   onFiles={files => changeThread(value => ({ ...value, files }))}
                   onSend={sendMessage} onCreateTask={createTaskFrom}
                   bookmark={message => {

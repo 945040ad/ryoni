@@ -39,7 +39,7 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
   let next = 0;
   let disposed = false;
   function fail(message: string) { errors.abort(new OmpDisconnected(message)); }
-  child.on("error", () => fail("Ryoni could not start OMP. Install OMP or check that it is on your PATH."));
+  child.on("error", () => fail("Ryoni could not start its agent on this computer."));
   child.stdin.on("error", () => fail("OMP closed the connection."));
   const closed = new Promise<void>(resolve => child.once("close", () => {
     fail("OMP closed the connection.");
