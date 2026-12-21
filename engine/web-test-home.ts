@@ -4,11 +4,16 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { after } from "node:test";
+import { testHomeProblem } from "./src/test-home";
 
 let home: string | undefined;
 
 export function webTestHome(existing?: string) {
   if (home) return home;
+  // A bundle that started against the owner's home resolved its engine folders before this call, so
+  // the fixtures have already written real chats and pictures there. Refuse to run it at all.
+  const problem = testHomeProblem();
+  if (problem) throw new Error(problem);
   const root = home = existing ?? fs.mkdtempSync(join(tmpdir(), "ryoni-web-"));
   process.env.RYONI_ENGINE_HOME = root;
   process.env.TMPDIR = root;
