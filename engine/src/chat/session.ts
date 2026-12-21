@@ -378,8 +378,7 @@ async function stopTurn(session: Session) {
     return {
       text: [unsent, ...[...(restored.steering ?? []), ...(restored.followUp ?? [])]
         .map(item => copy(item.text, chatMessageLimit))].filter(Boolean).join("\n\n"),
-      images: unsent === undefined || stopped?.images?.length ? stopped?.images : undefined,
-      mentions: stopped?.mentions,
+      images: stopped?.images, mentions: stopped?.mentions,
     };
   } finally {
     session.interrupting = undefined;

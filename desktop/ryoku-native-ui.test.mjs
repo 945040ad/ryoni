@@ -43,7 +43,7 @@ const fixture = looks => `
     const [workspace, setWorkspace] = useState(() => {
       const base = initialWorkspace();
       if (!card) return { ...base, preferences: { ryoku: preferences } };
-      const legacy = { ...base, version: Number(savedVersion), preferences: { ryoku: { native: false, machines: false, agentDesktop: false } } };
+      const legacy = { ...base, version: Number(savedVersion), preferences: { ryoku: { native: stored === "follow", machines: false, agentDesktop: false } } };
       return JSON.parse(sessionStorage.getItem("workspace") ?? JSON.stringify(legacy));
     });
     const host = useRyokuNative(workspace.preferences.ryoku, "dark");
@@ -129,7 +129,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         ["accept", "light,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"],
         ["unavailable", "dark,host,2"], ["machinesOnly", "light,no-agent,2", "Turn on"], ["desktopOnly", "light,no-ryoport,2", "Turn on"],
         ["settings", "light,settings,2"],
-        ["cardLight", "light,host,1", undefined, "card-material-light"], ["cardLithic", "lithic,host,1", undefined, "card-lithic-dark"],
+        ["cardMaterial", "light,follow,1", undefined, "card-material-light"], ["cardLithic", "lithic,follow,1", undefined, "card-lithic-dark"],
       ]) {
         await win.loadFile(__dirname + "/index.html", { search: query });
         // A shot has to wait for the desktop look, which the native status reader reports after its first poll.
