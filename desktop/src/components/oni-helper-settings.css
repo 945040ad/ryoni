@@ -10,10 +10,14 @@
 .oni-setup-note { color: var(--muted); font-size: 12px; }
 .oni-setup-note[data-tone="error"] { color: var(--danger); }
 .oni-setup-note[data-tone="attention"] { color: var(--warning); }
-.oni-browser { flex-wrap: wrap; }
-.oni-browser > svg { flex: none; color: var(--muted); }
+/* The base row is a two-column grid. A browser row has an icon, a label and
+   actions, so it names three tracks and keeps the label on the left. */
+.settings-page .settings-row.field.oni-browser { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
+.settings-page .settings-row.field.oni-browser > :nth-child(2) { justify-self: start; }
+.oni-browser > svg { color: var(--muted); }
 .oni-browser[data-live] > svg { color: var(--signal); }
-.oni-browser-label { flex: 1 1 190px; min-width: 0; }
+.oni-browser-label { min-width: 0; }
+.oni-browser-label > small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .oni-browser-label > span { margin-inline-start: 8px; font-size: 11px; color: var(--muted); }
 .oni-browser-label code { display: block; font-size: 11px; overflow-wrap: anywhere; user-select: text; }
 .oni-browser-actions { display: flex; margin-inline-start: auto; gap: 6px; align-items: center; }

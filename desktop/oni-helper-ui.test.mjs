@@ -89,6 +89,12 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const row = await getElement(".oni-browser");
         if (!row.textContent.includes("Open the Ryoku menu in Zen and turn on Help with selections") ||
             !document.querySelector(".oni-browser[data-live]")?.textContent.includes("Oni received a selection")) throw Error("Connection states");
+        // A settings row is a two-column grid; a browser row has an icon, a label
+        // and actions, and must not stack the buttons under the name.
+        const box = row.getBoundingClientRect(), label = row.querySelector(".oni-browser-label").getBoundingClientRect();
+        const actions = row.querySelector(".oni-browser-actions").getBoundingClientRect();
+        if (label.left - box.left > 70) throw Error("Browser name is not beside its icon");
+        if (actions.top >= label.bottom) throw Error("Browser actions fell below the name");
         const repair = [...document.querySelectorAll("button")].find(el => el.textContent === "Repair");
         repair.click();
         await wait(60);
