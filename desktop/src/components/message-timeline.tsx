@@ -115,7 +115,8 @@ export function MessageTimeline({ messages, viewport, content, jump }: {
         {/* No tabindex on a dash: the strip keeps focus itself, as it did as a slider, and each
             dash only carries the turn's name for a reader. */}
         {messages.map((item, index) => <i key={item.id} id={optionId(item.id)} role="option" aria-selected={index === position}
-          aria-label={`Message ${index + 1} of ${count}: ${label(item)}`} data-current={index === position || undefined} data-preview={index === preview || undefined} />)}
+          title={`Turn ${index + 1} of ${count}`}
+          aria-label={`Turn ${index + 1} of ${count}: ${label(item)}`} data-current={index === position || undefined} data-preview={index === preview || undefined} />)}
       </div>
     </div>
     {message && <div role="tooltip" className="message-timeline-preview" style={{ insetBlockStart: `${count === 1 ? 50 : (preview! / (count - 1)) * 100}%` }}>

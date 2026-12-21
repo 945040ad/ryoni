@@ -20,6 +20,7 @@ export function readRecovery(key: string) {
 
 export function writeRecovery(key: string, value: string | null) {
   if (!key.startsWith("media.")) cache.set(key, value);
+  if (key.startsWith("draft.")) kept.set(key, Date.now());
   try {
     if (window.ryoni?.desktopRecovery(key, value) === true) return;
     const fallback = environmentStorageKey(`ryoni.recovery.${key}`);
@@ -58,8 +59,14 @@ export function saveSideDraft(chat: string, draft?: GoalDraft) {
 
 function draftKey(identity: string) { return `draft.${identity}`; }
 
+const kept = new Map<string, number>();
+// One keystroke is not a draft the owner kept, so a row does not rename itself as you type.
+const keepAfter = 1200;
+
 /** Include edits awaiting sync without doing a synchronous disk read for every chat in a list. */
 export function draftForPreview(identity: string, saved = "") {
+  // Text still being typed is not yet a draft the owner kept, so the row holds its name.
+  if (Date.now() - (kept.get(draftKey(identity)) ?? 0) < keepAfter) return "";
   return (cache.get(draftKey(identity)) ?? saved).trim();
 }
 
@@ -73,6 +80,9 @@ export function useRecoverableDraft(identity: string, saved: string, persist?: (
     writeRecovery(key, next);
     setPending(current => ({ ...current, [key]: next }));
   }, [identity, key]);
+
+  // Leaving the chat settles what it holds, so the row may call it a draft at once.
+  useEffect(() => () => { if (identity) kept.set(key, 0); }, [identity, key]);
 
   useEffect(() => {
     if (!identity || local === null || local.length > chatMessageLimit || !persist) return;

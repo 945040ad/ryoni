@@ -32,7 +32,7 @@ const fixture = String.raw`
       "\n~~~\n\n| " + columns.join(" | ") + " |\n" + "| --- ".repeat(columns.length) + "|\n| " + columns.join(" | ") + " |\n\n- Keep focus\n  - " + "Tab".repeat(123);
     messages.pop();
   }
-  if (view === "empty-goal") {
+  if (view === "empty-goal" || view === "first-send") {
     chat.title = "New conversation";
     messages.length = 0;
   }
@@ -255,7 +255,9 @@ const fixture = String.raw`
     if (request.op === "omp-chat-new") {
       window.created = true;
       window.state = { ...window.state, ompChatAccess: { [chat.id]: request.permission } };
-      return { ...result, workspace: window.state, ompNewChat: chat };
+      const reply = { ...result, workspace: window.state, ompNewChat: chat };
+      // A first turn that takes a moment must still hand the screen over to the transcript at once.
+      return view === "first-send" ? new Promise(resolve => setTimeout(() => resolve(reply), 900)) : reply;
     }
     if (request.op === "omp-model-picker") return { ...result, ompModelPicker: { rows: window.disconnected ? [] : [model], total: window.disconnected ? 0 : 1 } };
     if (request.op === "bot-connectors") return { ...result, botConnectors: window.sources ?? [] };
@@ -354,7 +356,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -471,6 +473,9 @@ async function check(capture) {
     assert.match(await read(() => getComputedStyle(document.querySelector(".conversation-scroll")).maskImage), /linear-gradient/,
       "scrolled text fades at the transcript edge");
     assert.match(await read(() => document.querySelector(".omp-transcript-viewport").dataset.fade), /bottom/, "the jump pill has a faded band");
+    // The turn minimap is a control, not a stray mark: each tick names the turn it stands for.
+    assert.equal(await read(() => document.querySelector(".message-timeline-ticks > i").title), "Turn 1 of 1", "a tick carries a hover title");
+    assert.match(await read(() => document.querySelector(".message-timeline-ticks > i").getAttribute("aria-label")), /^Turn 1 of 1: /);
     await picture("edge-fade");
     await click(block + ' [aria-label="Expand code"]');
     await find(".omp-code-block[data-expanded][data-wrap]");
@@ -540,9 +545,10 @@ async function check(capture) {
     await find("#message-answer[data-reply-target]");
     await click('[aria-label="Bookmark reply"]');
     await until(() => !document.querySelector(".library-reply"));
-    await click(".bot-sidebar-more");
-    await find(".bot-sidebar-thread [data-state=Draft]");
-    assert.match(await read(() => document.querySelector(".bot-sidebar-threads").innerText), /orchid menus/i);
+    // 2d6654b made the bots list one row per bot: the chats open from the row's own fold.
+    await click('[aria-label="Show chats with Scout"]');
+    await find(".bot-sidebar-thread b");
+    assert.match(await read(() => document.querySelector(".bot-sidebar-threads").innerText), /Draft[\s\S]*Design review/, "the row marks the unsent draft");
     await key("k", true);
     await fill(".command-palette input", "orchid");
     await find('#command-results [role=option]');
@@ -577,8 +583,8 @@ async function check(capture) {
       document.querySelector(".ProseMirror").focus();
       document.execCommand("insertText", false, "Please summarize.");
     });
-    await until(() => !document.querySelector('[aria-label="Send message"]').disabled);
-    await click('[aria-label="Send message"]');
+    await until(() => !document.querySelector('[aria-label="Send"]').disabled);
+    await click('[aria-label="Send"]');
     await until(() => window.playing);
     assert.deepEqual(await read(() => window.spoken.slice(1)), ["The answer you requested."]);
     await picture("spoken");
@@ -1102,8 +1108,8 @@ async function check(capture) {
     await find('.message-timeline[role="listbox"]');
     const dashes = await read(() => [...document.querySelectorAll('.message-timeline [role="option"]')].map(el => el.getAttribute('aria-label')));
     assert.equal(dashes.length, 2, 'one dash for each of my messages');
-    assert.match(dashes[0], /^Message 1 of 2: Could you check the focus order/);
-    assert.match(dashes[1], /^Message 2 of 2: What about this case\?/);
+    assert.match(dashes[0], /^Turn 1 of 2: Could you check the focus order/);
+    assert.match(dashes[1], /^Turn 2 of 2: What about this case\?/);
     await read(() => document.querySelector(".message-timeline").focus());
     await key("Home");
     await until(() => document.querySelector(".message-timeline")?.getAttribute("aria-activedescendant") === "turn-question");
@@ -1174,11 +1180,11 @@ async function check(capture) {
       document.querySelector(".ProseMirror").focus();
       document.execCommand("insertText", false, "x".repeat(23999));
     });
-    await until(() => !document.querySelector('[aria-label="Send message"]').disabled);
+    await until(() => !document.querySelector('[aria-label="Send"]').disabled);
     await click('[aria-label="Quote reply"]');
     await find(".composer-draft-warning");
     await wait(610);
-    assert.equal(await read(() => document.querySelector('[aria-label="Send message"]').disabled), true);
+    assert.equal(await read(() => document.querySelector('[aria-label="Send"]').disabled), true);
     assert.ok(await read(() => window.ryoni.desktopRecovery("draft.bot-bot-thread").includes("Return focus")));
     assert.ok(await read(() => !window.actions.some(a => ["draft", "send", "bot-queue"].includes(a.op) && a.text.length > 24000)));
   }
@@ -1299,7 +1305,7 @@ async function check(capture) {
 
   async function firstProvider() {
     await load("needs-provider");
-    const send = '[aria-label="Send message"]';
+    const send = '[aria-label="Send"]';
     await find(send);
     assert.equal(await read(s => document.querySelector(s).disabled, send), true);
     await read(() => document.querySelector(".composer").requestSubmit());
@@ -1473,6 +1479,43 @@ async function check(capture) {
     await picture("agent-failure-paused");
   }
 
+  // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
+  async function composerIdentity() {
+    win.setContentSize(1440, 900);
+    await load("first-send,lithic-dark");
+    await find(".new-chat-intro");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Rename the shortlist file");
+    });
+    assert.equal(await read(() => !!document.querySelector(".omp-thread-draft")), false, "one keystroke is not a kept draft");
+    await until(() => [...document.querySelectorAll(".composer-tools button")].some(b => b.getAttribute("aria-label") === "Send"));
+    const names = await read(() => [...document.querySelectorAll(".composer-tools button")].map(b => b.getAttribute("aria-label")).filter(Boolean));
+    assert.ok(names.includes("Send"), `the send control is named Send, it has ${names.join(", ")}`);
+    await read(() => [...document.querySelectorAll(".composer-tools button")].find(b => b.getAttribute("aria-label") === "Send").click());
+    await until(() => !document.querySelector(".new-chat-intro"));
+    assert.match(await read(() => document.querySelector(".reading-thread .user-bubble").innerText), /Rename the shortlist file/,
+      "the message is on screen before the engine answers");
+    assert.match(await read(() => document.querySelector(".live-turn-status").innerText), /Working/, "with the working line under it");
+    await picture("first-send");
+    await until(() => window.created && !!document.querySelector(".ProseMirror"));
+  }
+
+  async function draftLabel() {
+    win.setContentSize(1440, 900);
+    await load("omp,lithic-dark");
+    await find(".omp-thread-row[data-current]");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Wait on it");
+    });
+    await until(() => window.ryoni.desktopRecovery("draft.omp-sample-chat") === "Wait on it" || window.state.ompDrafts?.["sample-chat"] === "Wait on it");
+    assert.equal(await read(() => !!document.querySelector(".omp-thread-draft")), false, "text still being typed is not a kept draft");
+    await until(() => !!document.querySelector(".omp-thread-draft"));
+    assert.equal(await read(() => !!document.querySelector(".omp-thread-row[data-current] .omp-thread-draft")), true, "and shows it once the text is kept");
+    await picture("draft-kept");
+  }
+
   // A greyed-out Run now says who is holding it, and gives the way out.
   async function pausedRun() {
     await load("paused-run,lithic-dark");
@@ -1572,7 +1615,8 @@ async function check(capture) {
     await click(".chat-task .run-failure summary");
     assert.match(await read(() => document.querySelector(".chat-task").innerText), /channel/);
     // 986261e took the review strip out of the bot row; the row points at the task instead.
-    assert.match(await read(() => document.querySelector(".bot-sidebar-card").innerText), /needs you[\s\S]*Check the open issues now/);
+    assert.ok(await read(() => [...document.querySelectorAll(".bot-sidebar-card")].some(el => /needs you[\s\S]*Check the open issues/.test(el.innerText))),
+      "the bot row points at the task that stopped");
     await click('.chat-task-question .chat-task-controls button:nth-of-type(2)');
     await find('[aria-label="Answer bot"]');
     await click('[aria-label="Return to chat"]');
@@ -2091,6 +2135,8 @@ async function check(capture) {
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
+  await composerIdentity();
+  await draftLabel();
   await pausedRun();
   await scheduleMarker();
   await actionChip();

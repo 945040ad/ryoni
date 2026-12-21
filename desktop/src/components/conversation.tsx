@@ -575,7 +575,7 @@ export function Conversation(props: Props) {
               {canQueue && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
               {busy && thread ? <Button type="button" size="icon-sm" aria-label="Stop response" title="Stop response"
                 onClick={() => void props.call({ op: "bot-cancel", threadId: thread.id })}><SquareIcon weight="fill" /></Button>
-                : <Button type="submit" size="icon-sm" aria-label={props.sending ? "Sending message" : goalCommand ? "Start goal" : "Send message"} title={props.sending ? "Sending…" : goalCommand ? "Start goal" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
+                : <Button type="submit" size="icon-sm" aria-label={goalCommand ? "Start goal" : "Send"} title={goalCommand ? "Start goal" : props.sending ? "Sending…" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
                   {props.sending ? <CircleNotchIcon className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}</Button>}
             </InputGroupAddon>
           </InputGroup>

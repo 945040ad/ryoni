@@ -127,6 +127,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [chosenScope, setChosenScope] = useState<ProjectScope | false>(savedProjectScope);
   const [projectSetup, setProjectSetup] = useState<"clone" | "create" | "github">();
   const [creating, setCreating] = useState(false);
+  // The first turn goes on screen as soon as Send is pressed, not when the engine answers.
+  const [opening, setOpening] = useState<string>();
   const failedFirstSend = useRef<string>(undefined);
   const creatingChat = useRef(false);
   const [queueMode, setQueueMode] = useState<OmpQueueMode>("follow_up");
@@ -557,6 +559,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     if (creatingChat.current || imageDraft.busy || !chats || !nextChat.ready) return;
     creatingChat.current = true;
     setCreating(true);
+    setOpening(draft.trim() || undefined);
     setError("");
     setCommandsOpen(false);
     setModelOpen(false);
@@ -589,6 +592,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     } finally {
       creatingChat.current = false;
       setCreating(false);
+      setOpening(undefined);
     }
   }
 
@@ -1211,7 +1215,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const revealFolder = workdir ? () => { void window.ryoni?.revealWorkspace(workdir); } : undefined;
   const showLive = !!liveOutput && ((liveOutput.busy && !activeDialog) || !!liveOutput.stream ||
     !!liveOutput.streamThinking || !!liveOutput.streamActivity?.length || !!liveOutput.streamParts?.length);
-  const welcome = composing || (!!detail?.connected && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
+  const welcome = (composing && !opening) || (!!detail?.connected && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
   const showAssignment = !!currentGoal && !detail?.goal && !messages.length && !historyRows && !showLive && !queuedUser && !busy;
   const { assignments, replyBox } = useChatTasks({
     call, sourceChat: composing || intent ? undefined : handoffChat, tasks: bots.workspace.tasks, threads: bots.workspace.threads, inline: showAssignment,
@@ -1354,6 +1358,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 <div className="user-message"><div className="user-bubble omp-goal-prompt">
                   <span><Target size={13} /> Goal</span><PromptText text={goalPrompt} />
                 </div></div>}
+              {opening && !messages.length && <div className="user-message" aria-live="polite"><div className="user-bubble"><PromptText text={opening} /></div></div>}
               {turns.map(function renderRow(row): React.ReactNode {
                 if ("worked" in row) return <WorkedFor key={row.key} ms={row.ms} failed={row.failed}
                    items={[...row.worked.flatMap(step => "activity" in step ? step.activity : "message" in step ? step.message.activity ?? [] : []),
@@ -1387,9 +1392,11 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               {!historyRows && showLive && <OmpLiveResponse output={liveOutput} name={harnessName} chatId={selected} />}
               {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting}
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}
+              {opening && !messages.length && !busy && !waiting && <div className="omp-live-footer">
+                <LiveTurnStatus key="opening" output={{ busy: true, status: "Sending message" }} /></div>}
               {!historyRows && !busy && !!changes && editedLast && <button type="button" className="changes-card" onClick={() => panel.show("diff")}>
                 <GitDiffIcon size={15} /><strong>{changes.count} {changes.count === 1 ? "file" : "files"} changed</strong><DiffNumbers {...changes} /><span>View diff</span></button>}
-              {!welcome && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
+              {!welcome && !opening && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
                 {detail?.error ? <h2>Connection unavailable</h2> : <>
                   <h2>What should this chat do?</h2>
                   <p>Ask a question, or start from one of these.</p>
@@ -1499,17 +1506,17 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                   <VoiceComposerControl key={`${selected}:${intent?.kind ?? "chat"}`} ref={voice} composer={input}
                     project={current ? current.local ? undefined : current.cwd : activeProject} disabled={starting || !!waiting || stopping || sending}
                     onActiveChange={setDictating} openSettings={() => onSettings("voice")} />
-                  {composing ? <Button type={hasMessage || dictating ? "submit" : "button"} size="sm"
+                  {composing ? <Button type={hasMessage || dictating ? "submit" : "button"} size="sm" aria-label={hasMessage || dictating ? "Send" : undefined}
                     disabled={tooLong || creating || imageDraft.busy || !ready || !nextChat.ready} onClick={() => { if (!hasMessage && !dictating) void startChat(); }}>
                     {creating ? "Starting…" : hasMessage || dictating ? <>Send <ArrowUp /></> : <>Start chat <ArrowRightIcon /></>}
-                  </Button> : intent || inlineCommand ? <Button type="submit" size="icon-sm" aria-label={intent ? "Set goal" : `Send to ${harnessName}`}
+                  </Button> : intent || inlineCommand ? <Button type="submit" size="icon-sm" aria-label={intent ? "Set goal" : "Send"} title={intent ? undefined : `Send to ${harnessName}`}
                     disabled={tooLong || !detail?.connected || (!draft.trim() && !dictating) || commandPending}><ArrowUp /></Button>
                     : busy || stopping ? <>{detail?.connected && <OmpQueueSend mode={queueMode} change={setQueueMode} pending={queuePending || stopping}
                       canSend={!!(canQueue || queueReady && dictating)} send={() => void send(undefined, queueMode)} force={() => void send(undefined, "force_steer")} />}
                     <Button size="icon-sm" type="button" variant="outline" aria-label={`Stop ${harnessName}`} title="Stop and restore queued messages"
                       disabled={stopping || queuePending || !detail?.connected}
                       onClick={() => void stopCurrentTurn()}><Square /></Button></>
-                    : <Button type="submit" size="icon-sm" aria-label={`Send to ${harnessName}`} disabled={tooLong || imageDraft.busy || changingAccess || (!draft.trim() && !attachments.length && !dictating)}><ArrowUp /></Button>}
+                    : <Button type="submit" size="icon-sm" aria-label="Send" title={`Send to ${harnessName}`} disabled={tooLong || imageDraft.busy || changingAccess || (!draft.trim() && !attachments.length && !dictating)}><ArrowUp /></Button>}
                 </div>
               </InputGroupAddon>
             </InputGroup>
