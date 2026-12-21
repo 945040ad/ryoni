@@ -314,11 +314,14 @@ const fs = require("node:fs");
 if (process.argv[2] === "config") { console.log(__dirname); process.exit(); }
 const session = { sessionId: "omp-desktop", sessionFile: __dirname + "/omp-desktop.jsonl",
   model: { provider: "example", id: "one" }, thinkingLevel: "low", thinkingLevels: ["low"] };
+let turns = 0;
 console.log(JSON.stringify({ type: "ready" }));
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const req = JSON.parse(line);
   if (req.type === "prompt") {
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.message) + "\\n");
+    turns++;
+    if (turns === 2 || turns === 3) console.log(JSON.stringify({ type: turns === 2 ? "auto_compaction_end" : "manual_compaction_end", result: { tokensBefore: 500 } }));
     console.log(JSON.stringify({ type: "prompt_result", id: req.id, status: "completed", agentInvoked: true }));
     return;
   }
@@ -344,7 +347,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "omp", model: { provider: "example", id: "one" } });
   const chatId = ompNewChat!.id;
   let turns: string[] = [];
-  for (const text of ["What is in front of me?", "And the wallpaper?"]) {
+  for (const text of ["What is in front of me?", "And the wallpaper?", "After automatic compaction?", "After manual compaction?"]) {
     const before = turns.length;
     await ompChatRequest({ op: "omp-send", chatId, text });
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -353,8 +356,9 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       if (turns.length > before && !(await ompChatRequest({ op: "omp-chat", chatId })).ompChat?.busy) break;
     }
   }
-  assert.equal(turns.length, 2, "OMP never received the turns");
-  // One turn site serves every harness, so OMP hears the desktop too, and only once per change.
+  assert.equal(turns.length, 4, "OMP never received the turns");
   assert.match(turns[0], /^What is in front of me\?\n\n<ryoku-desktop>\nRyoku desktop right now: .*in front: kitty\.\n<\/ryoku-desktop>$/s);
   assert.equal(turns[1], "And the wallpaper?");
+  assert.match(turns[2], /<ryoku-desktop>/, "automatic compaction forgets desktop facts");
+  assert.match(turns[3], /<ryoku-desktop>/, "manual compaction forgets desktop facts");
 });

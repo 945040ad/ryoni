@@ -823,17 +823,19 @@ test("the desktop line is sent with the turn and only when it changed", async t 
   forgetRyokuDesktop();
   assertFakeRyoku();
   assert.equal(await ryokuDesktopTurn("chat-a", false), undefined, "a chat without desktop control says nothing");
-  const block = await ryokuDesktopTurn("chat-a", true);
+  const turn = await ryokuDesktopTurn("chat-a", true);
+  const block = turn?.block;
   assert.match(block ?? "", /^<ryoku-desktop>\nRyoku desktop right now: .*in front: zen\.\n<\/ryoku-desktop>$/);
+  turn?.accepted();
   assert.equal(await ryokuDesktopTurn("chat-a", true), undefined, "the same desktop is not said twice to one chat");
-  assert.match(await ryokuDesktopTurn("chat-b", true) ?? "", /in front: zen\./, "another chat has not been told yet");
+  assert.match((await ryokuDesktopTurn("chat-b", true))?.block ?? "", /in front: zen\./, "another chat has not been told yet");
   // The block is turn context: the owner's own words are all the transcript and the title ever see.
   assert.equal(displayUserText(`Make my bar smaller.\n\n${block}`), "Make my bar smaller.");
   assert.equal(displayUserText(`<ryoni-earlier>\nAnother harness's history\n</ryoni-earlier>\n\nEarlier\n\n${block}\n\n<ryoni-mentions>\nA shared chat\n</ryoni-mentions>`), "Earlier");
   apps = "kitty";
   await writeFile(join(root, "room.json"), JSON.stringify(room(apps)));
   forgetRyokuDesktop();
-  assert.match(await ryokuDesktopTurn("chat-a", true) ?? "", /in front: kitty\./, "a moved desktop comes back on the next turn");
+  assert.match((await ryokuDesktopTurn("chat-a", true))?.block ?? "", /in front: kitty\./, "a moved desktop comes back on the next turn");
   assert.ok(await ryokuDesktopFacts());
 });
 
@@ -932,6 +934,49 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   assert.equal(edited.ompChat?.replacement, "What theme am I on?", "editing a past turn only restores the owner's words");
 });
 
+
+test("Stop before the desktop read lands and Clear both let the next turn get facts", { timeout: 20_000 }, async t => {
+  const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
+  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const cli = join(root, "ryoku"), calls = join(root, "stop-facts-calls");
+  await writeFile(cli, `#!/bin/sh\nif [ "$2" = state ]; then\n  : > '${calls}'\n  /bin/sleep 0.6\n  printf '%s\\n' '{"workspaces":[{"id":"2","active":true}]}'\nfi\n`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); await rm(calls, { force: true }); forgetRyokuDesktop(); stopOmpChats(); });
+  assertFakeRyoku();
+  forgetRyokuDesktop();
+  exposeOmpConversationTools(() => "Fixture instructions.", async () => [
+    { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: {}, run: async () => "ok" },
+  ], async () => ({ prowl: false, visualBrowser: false, connectors: false, ryoport: false, ryokuDesktop: true, studio: "" }), () => "full", async () => {});
+  const { model, requests } = await localModel(t, ["answer", "answer", "answer"]);
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "ryoni", model });
+  const chatId = ompNewChat!.id, text = "Which workspace?";
+  const until = async (ready: () => Promise<unknown>) => {
+    for (let i = 0; i < 250; i++) {
+      if (await ready()) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail("the chat did not reach the expected state");
+  };
+  const idle = () => until(async () => !(await ompChatRequest({ op: "omp-chat", chatId })).ompChat?.busy);
+  await ompChatRequest({ op: "omp-send", chatId, text });
+  await until(() => stat(calls).catch(() => undefined));
+  const stopped = await ompChatRequest({ op: "omp-cancel", chatId });
+  await idle();
+  assert.equal(requests.length, 0);
+  await t.test("Stop restores an unsent draft", () => assert.equal(stopped.ompStoppedDraft, text));
+  await ompChatRequest({ op: "omp-send", chatId, text });
+  await idle();
+  await t.test("retry after Stop sends the desktop", () => assert.match(JSON.stringify(requests[0].messages), /<ryoku-desktop>/));
+  // Change the facts before Clear so its regression is independent of whether Stop lost a mark.
+  await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"workspaces":[{"id":"3","active":true}]}'\n`, { mode: 0o700 });
+  assertFakeRyoku();
+  forgetRyokuDesktop();
+  await ompChatRequest({ op: "omp-send", chatId, text });
+  await idle();
+  await ompChatRequest({ op: "omp-chat-action", chatId, action: "clear" });
+  await ompChatRequest({ op: "omp-send", chatId, text });
+  await idle();
+  await t.test("Clear forgets the earlier desktop", () => assert.match(JSON.stringify(requests[2].messages), /<ryoku-desktop>/));
+});
 
 test("a slow desktop read costs one turn, then reaches the next one", { timeout: 30_000 }, async t => {
   const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");

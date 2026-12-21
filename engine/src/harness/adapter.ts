@@ -50,6 +50,7 @@ export interface HarnessEvents {
   commands(commands: OmpCommand[]): void;
   todos(phases: OmpTodoPhase[]): void;
   status(text?: string): void;
+  compacted?(manual: boolean, result: unknown): void;
   approve(request: Approval): Promise<"once" | "always" | "deny">;
   ask(title: string, questions: Question[]): Promise<NonNullable<OmpAnswer["answers"]> | undefined>;
   end(result: { error?: string; aborted?: boolean }): void;

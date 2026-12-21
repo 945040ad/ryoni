@@ -17,7 +17,7 @@ import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 import { mentionBlock, turnContext } from "./attachment-context";
-import { ryokuDesktopTurn } from "./ryoku-agent";
+import { forgetRyokuDesktopTurn, ryokuDesktopTurn } from "./ryoku-agent";
 
 const storageTool = {
   name: "review_downloads_storage", label: "Review Downloads", loadMode: "essential",
@@ -34,7 +34,8 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
   const choice = botModelSelection(bot, shared);
   // An assigned worker may have interactive tools. Only a direct user message opts in to personal chat notes.
-  const mode = inbound ? "connector" : !toolsForHome || visual?.automation ? "automation" : "chat";
+  const conversational = toolsForHome && !visual?.automation;
+  const mode = inbound ? "connector" : (conversational ? "chat" : "automation");
   const documents = await readBotDocuments(bot, !visual?.team && usesBotMemory(bot, mode, !!visual?.ownerChat));
   const context = botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
   const toolAccess = !manager && direct && !inbound && bot.permission !== "read-only";
@@ -52,14 +53,19 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   else if (visual?.team?.web && !manager) flags.push("--tools", "web_search");
   else if (approvalUi) flags.push("--approval-mode", bot.permission === "full" ? "yolo" : "always-ask");
   else if (visual?.automation) flags.push("--approval-mode", "yolo");
+  const restrictedTools = visual?.team?.web && !manager ? "web" : "none";
   const other = choice.harness && choice.harness !== "omp" ? await openBotChat(choice, directory, cwd, {
     instructions: prompt, access: visual?.automation || bot.permission === "full" ? "full" : "ask",
-    builtins: toolAccess ? "all" : visual?.team?.web && !manager ? "web" : "none",
+    builtins: toolAccess ? "all" : restrictedTools,
   }) : undefined;
   const client = other?.client ?? await openOmp(cwd, flags, approvalUi ? "bot-tools" : "restricted", visual?.team?.web);
   const canceled = new AbortController();
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
-  const unsubscribe = live && client.subscribe(live.frame);
+  const desktopKey = `bot:${thread.id}`;
+  const unsubscribe = client.subscribe(frame => {
+    if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") forgetRyokuDesktopTurn(desktopKey);
+    live?.frame(frame);
+  });
   const stopApprovals = approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
   let scan: Promise<string> | undefined;
   let reviewedStorage = false;
@@ -76,23 +82,26 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     } });
     if (tools.length) await installHostTools(client, tools);
     const earlier = !requireStorage && thread.messages.at(-1)?.role === "user" && thread.messages.at(-1)?.text === text ? thread.messages.slice(0, -1) : thread.messages;
-    const history = !session.resumed ? earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
-      .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n") : "";
+    const history = session.resumed ? "" : earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
+      .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n");
     // The live desktop rides the turn, where the harness already takes its per-turn context.
-    const desktop = await ryokuDesktopTurn(`bot:${thread.id}`, tools.some(tool => tool.name === "ryoni_ryoku"));
-    const expanded = turnContext(text, [desktop, mentionBlock(modelContext)]);
-    const said = history ? `Earlier Ryoni conversation for context:\n${history}\n\nCurrent message:\n${expanded}`
-      : text.trimStart().startsWith("/") ? `User message: ${expanded}` : expanded;
+    if (!session.resumed) forgetRyokuDesktopTurn(desktopKey);
+    const desktop = await ryokuDesktopTurn(desktopKey, tools.some(tool => tool.name === "ryoni_ryoku"));
+    const expanded = turnContext(text, [desktop?.block, mentionBlock(modelContext)]);
+    const message = text.trimStart().startsWith("/") ? `User message: ${expanded}` : expanded;
+    const said = history ? `Earlier Ryoni conversation for context:\n${history}\n\nCurrent message:\n${expanded}` : message;
     await visual?.team?.beforePrompt(model.provider);
     stop.throwIfAborted();
     live?.phase("Waiting for model");
-    const answer = await client.prompt(said, stop, images?.length ? images : undefined) || (scan && reviewedStorage ? await scan : undefined);
+    const reply = await client.prompt(said, stop, images?.length ? images : undefined);
+    desktop?.accepted();
+    const answer = reply || (scan && reviewedStorage ? await scan : undefined);
     if (requireStorage && !reviewedStorage) throw new OmpError("The model did not run the Downloads tool. Choose a model that supports tool calls and try again.");
     if (!answer) throw new OmpError("The model finished without a reply. Try a different model in Bot settings.");
     return { text: answer, reviewedStorage, model: { provider: model.provider, id: model.id } };
   } finally {
     canceled.abort();
-    unsubscribe?.();
+    unsubscribe();
     stopApprovals?.();
     await client.close();
     const sessionFiles = (await readdir(directory).catch(() => [])).filter(name => name.endsWith(".jsonl"));

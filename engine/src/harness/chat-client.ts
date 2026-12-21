@@ -233,6 +233,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     commands(next) { commands = next; emit({ type: "available_commands_update", commands }); },
     todos(phases) { todos = phases; emit({ type: "tool_execution_end", toolName: "todo", result: { details: { phases } } }); },
     status(message) { emit({ type: "notice", message }); },
+    compacted(manual, result) { emit({ type: manual ? "manual_compaction_end" : "auto_compaction_end", result }); },
     async approve({ title, detail, lasting }) {
       const tool = ownTool(title) ?? title;
       if (approved.has(tool)) return "always";
