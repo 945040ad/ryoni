@@ -4,7 +4,7 @@ import { harnessNames } from "../../harness/harness-api";
 import { displayOmpTitle, type OmpChat } from "../../chat/chat-api";
 
 /** A chat Ryoni wrote is Ryoni's data. One another agent wrote keeps its file. */
-export const chatIsRyoniOwn = (chat: OmpChat) => !!chat.harness && chat.harness !== "omp";
+export const chatIsRyoniOwn = (chat: OmpChat) => chat.own === true;
 
 const keptBy = (chat: OmpChat) => harnessNames[chat.harness ?? "omp"];
 

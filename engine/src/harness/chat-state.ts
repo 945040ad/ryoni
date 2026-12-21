@@ -8,7 +8,16 @@ import { engineHome } from "../paths";
 
 /** A harness's own session for a chat, and the last line of the chat it has seen. */
 export interface NativeSession { id: string; file?: string; upTo: string | null }
-export interface ChatHarness { harness: HarnessId; model?: OmpChatModel; effort?: string; native?: Partial<Record<HarnessId, NativeSession>>; used: number }
+export interface ChatHarness {
+  harness: HarnessId;
+  model?: OmpChatModel;
+  effort?: string;
+  native?: Partial<Record<HarnessId, NativeSession>>;
+  /** Set once, when Ryoni writes the chat file. A delete only moves a chat it is present on. */
+  origin?: "ryoni";
+  used: number;
+}
+type ChatChange = Partial<Omit<ChatHarness, "used" | "origin">>;
 interface Saved { default?: HarnessId; off?: HarnessId[]; chats: Record<string, ChatHarness> }
 
 const file = join(engineHome, "harnesses.json");
@@ -20,7 +29,9 @@ let writing = Promise.resolve();
 function load(): Saved {
   try {
     const value = JSON.parse(readFileSync(file, "utf8")) as Saved;
-    const chats = Object.fromEntries(Object.entries(value.chats ?? {}).filter(([, row]) => isHarness(row?.harness)));
+    const chats = Object.fromEntries(Object.entries(value.chats ?? {})
+      .filter(([, row]) => isHarness(row?.harness))
+      .map(([id, row]) => [id, { ...row, origin: row.origin === "ryoni" ? "ryoni" as const : undefined }]));
     return { default: isHarness(value.default) ? value.default : undefined, off: value.off?.filter(isHarness), chats };
   } catch { return { chats: {} }; }
 }
@@ -66,11 +77,18 @@ export function setHarnessOff(id: HarnessId, off: boolean) {
   return save();
 }
 
-export function updateChatHarness(chatId: string, change: Partial<Omit<ChatHarness, "used">>) {
+export function updateChatHarness(chatId: string, change: ChatChange) {
   const previous = saved.chats[chatId];
   saved.chats[chatId] = { ...previous, ...change, harness: change.harness ?? previous?.harness ?? "omp", native: { ...previous?.native, ...change.native }, used: Date.now() };
   const cleared = change.native && Object.hasOwn(change.native, "ryoni") && !change.native.ryoni;
   return save(cleared ? previous?.native?.ryoni : undefined);
+}
+
+/** Ryoni wrote this chat file. Only this mark lets a delete move it, and a harness switch never takes it away. */
+export function createRyoniChat(chatId: string, change: ChatChange) {
+  const previous = saved.chats[chatId];
+  saved.chats[chatId] = { ...previous, ...change, harness: change.harness ?? previous?.harness ?? "ryoni", native: { ...previous?.native, ...change.native }, origin: "ryoni", used: Date.now() };
+  return save();
 }
 
 /** Delete keeps the harness record in the chat trash so undo can put it back exactly. */
@@ -92,5 +110,7 @@ export async function putChatRecord(chatId: string, record: ChatHarness | undefi
 /** Keeps a harness's session for a chat. A fork starts with the model its chat uses now, not the one it was opened with. */
 export function rememberNative(from: string, chatId: string, harness: HarnessId, native: NativeSession | undefined) {
   const now = saved.chats[from];
-  return updateChatHarness(chatId, { harness, model: now?.model, effort: now?.effort, native: { [harness]: native } });
+  const change: ChatChange = { harness, model: now?.model, effort: now?.effort, native: { [harness]: native } };
+  // A fork is a file Ryoni just wrote; keeping the chat as it was says nothing about who wrote it.
+  return chatId === from ? updateChatHarness(chatId, change) : createRyoniChat(chatId, change);
 }

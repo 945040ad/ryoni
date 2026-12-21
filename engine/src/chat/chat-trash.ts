@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cp, readFile, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { ProjectChatAccess, Workspace } from "../../../desktop/src/model";
 import type { DeletedChat } from "../../../desktop/src/chat/chat-api";
 import { chatTrashDays, type OmpThreadState } from "../../../desktop/src/chat/thread-state";
@@ -37,16 +37,13 @@ const safe = (path: string) => isAbsolute(path) && resolve(path) === path;
 const isFile = async (path: string) => !!(await lstat(path).catch(() => undefined))?.isFile();
 const view = ({ id, title, cwd, deletedAt, own }: Kept): DeletedChat => ({ id, title, cwd, deletedAt, own });
 const kept = (id: string) => join(root, id);
-/** Ryoni writes a chat as <time>_<id>.jsonl, so the name tells an adoption from someone else's file. */
-function namedFor(entry: Entry, path: string) {
-  const name = basename(path);
-  return name === `${entry.id}.jsonl` || name.endsWith(`_${entry.id}.jsonl`);
-}
 
-/** Only a chat Ryoni created, that Ryoni can still point at, may have its data moved away. */
+/**
+ * Only a chat Ryoni wrote itself may have its file moved. The mark is set when the file is created,
+ * so an adopted chat or one handed to another harness is hidden from the list but left on disk.
+ */
 export function ryoniWroteChat(entry: Entry, roots: string[]) {
-  const record = chatHarness(entry.id);
-  return !!record && record.harness !== "omp" && safe(entry.path) && inside(entry.path, roots) && namedFor(entry, entry.path);
+  return chatHarness(entry.id)?.origin === "ryoni" && safe(entry.path) && inside(entry.path, roots);
 }
 
 async function moveInto(from: string, to: string) {

@@ -6,7 +6,7 @@ import type { HarnessId } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess } from "../../../desktop/src/model";
 import { ompSessionRoots, type Entry } from "../chat/saved-chats";
 import { openChatClient } from "./chat-client";
-import { chatHarness, rememberNative, updateChatHarness } from "./chat-state";
+import { chatHarness, createRyoniChat, rememberNative } from "./chat-state";
 import { harnessAdapter, harnessModels, readyModels } from "./registry";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
 
@@ -43,6 +43,7 @@ export async function newHarnessEntry(cwd: string, title: string | undefined, ha
   const inside = relative(homedir(), cwd);
   const bucket = inside.startsWith("..") ? `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--` : `-${inside.replace(/[/\\:]/g, "-")}`;
   const chosen = model ?? await firstModel(harness);
-  await updateChatHarness(id, { harness, model: chosen, effort });
+  // The marker is what lets a delete move this file later; a harness switch alone never does.
+  await createRyoniChat(id, { harness, model: chosen, effort });
   return { id, cwd, title: title || untitled, path: join(root, bucket, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`), local: cwd === homedir(), updated: Date.now(), harness, model: chosen };
 }

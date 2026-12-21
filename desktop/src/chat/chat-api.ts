@@ -13,6 +13,8 @@ export interface OmpChat {
   local?: boolean;
   model?: OmpChatModel;
   harness?: HarnessId;
+  /** Ryoni wrote this chat file, so deleting it may move the file. Without it a chat is only hidden. */
+  own?: boolean;
   forkedFrom?: { id: string; title: string; createdAt?: number };
 }
 

@@ -16,6 +16,7 @@ after(() => rm(root, { recursive: true, force: true }));
 const mine = "11111111-2222-4333-8444-555555555555";
 const theirs = "66666666-7777-4888-9888-999999999999";
 const elsewhere = "12121212-3434-4545-8656-787878787878";
+const adopted = "33333333-4444-4555-9666-777777777777";
 const trash = join(root, "chat-trash");
 
 const sessionFile = (id: string) => join(root, ".omp", "agent", "sessions", "-garden", `2026-01-05T09-00-00-000Z_${id}.jsonl`);
@@ -41,7 +42,7 @@ const exists = async (path: string) => !!(await lstat(path).catch(() => undefine
 const gone = async (path: string) => !(await exists(path));
 
 const { ompChats, ompSessionRoots, findOmpChat } = await import("./src/chat/saved-chats");
-const { chatHarness, updateChatHarness } = await import("./src/harness/chat-state");
+const { chatHarness, createRyoniChat, updateChatHarness } = await import("./src/harness/chat-state");
 const { chatDataRoots, deleteBlocker, deleteStoredChat, deletedChats, purgeStoredChat, restoreStoredChat, trashedChatIds,
   withoutChatRecords, withChatRecords } = await import("./src/chat/chat-trash");
 
@@ -58,7 +59,7 @@ test("a chat that is still running says why it cannot be deleted", () => {
 
 test("a Ryoni chat moves to the trash and comes back with its file intact", async t => {
   const before = await seed(mine);
-  await updateChatHarness(mine, { harness: "ryoni" });
+  await createRyoniChat(mine, { harness: "ryoni" });
   t.after(() => rm(trash, { recursive: true, force: true }));
   assert.ok(await listed(mine), "the chat starts in the list");
 
@@ -79,6 +80,34 @@ test("a Ryoni chat moves to the trash and comes back with its file intact", asyn
   assert.equal(await kept(mine), undefined, "restoring empties the trash");
 });
 
+// data-safety#3, engine#4: a harness record says where the chat runs now, not who wrote the file.
+test("a chat another agent wrote is only hidden after it is switched to another harness", async t => {
+  const before = await seed(adopted);
+  t.after(() => rm(trash, { recursive: true, force: true }));
+  await ompChats(true);
+  // The owner opened an OMP terminal's chat in Ryoni and picked a Claude model, which is what changeHarness does.
+  await updateChatHarness(adopted, { harness: "claude" });
+  const removed = await deleteStoredChat(await findOmpChat(adopted), await roots(), {});
+  assert.equal(removed.own, false, "only a chat Ryoni wrote itself is Ryoni's to move");
+  assert.equal(await readFile(sessionFile(adopted), "utf8"), before, "the other agent keeps its own file");
+  assert.equal(await listed(adopted), false, "the chat still leaves Ryoni's list");
+  await restoreStoredChat(adopted);
+  assert.ok(await listed(adopted), "and comes back");
+});
+
+test("a chat Ryoni wrote keeps its marker when it is handed to OMP", async t => {
+  await seed(mine);
+  t.after(() => rm(trash, { recursive: true, force: true }));
+  await createRyoniChat(mine, { harness: "ryoni" });
+  await updateChatHarness(mine, { harness: "omp" });
+  assert.equal(chatHarness(mine)?.origin, "ryoni", "switching harness never rewrites who wrote the chat");
+  const removed = await deleteStoredChat(await findOmpChat(mine), await roots(), {});
+  assert.equal(removed.own, true);
+  assert.ok(await gone(sessionFile(mine)), "Ryoni's own file moves to the trash with it");
+  await restoreStoredChat(mine);
+  assert.equal(chatHarness(mine)?.origin, "ryoni", "restore returns the marker too");
+});
+
 test("another agent's own session is only removed from Ryoni's list", async t => {
   const before = await seed(theirs);
   t.after(() => rm(trash, { recursive: true, force: true }));
@@ -97,7 +126,7 @@ test("a file in a folder Ryoni does not own is never moved, and bad ids are refu
   const text = transcript(elsewhere);
   await mkdir(join(path, ".."), { recursive: true, mode: 0o700 });
   await writeFile(path, text, { mode: 0o600 });
-  await updateChatHarness(elsewhere, { harness: "ryoni" });
+  await createRyoniChat(elsewhere, { harness: "ryoni" });
   const entry: Entry = { id: elsewhere, cwd: root, path, title: "Elsewhere", local: false, updated: Date.now(), harness: "ryoni" };
   const removed = await deleteStoredChat(entry, await roots(), {});
   assert.equal(await readFile(path, "utf8"), text, "a file in another agent's folder stays put");
@@ -120,7 +149,7 @@ test("subagent folders and Ryoni's own harness copies go to the trash with the c
   await mkdir(join(native, ".."), { recursive: true, mode: 0o700 });
   await writeFile(worker, JSON.stringify({ type: "session", forkTrigger: "task", parentSession: sessionFile(mine) }));
   await writeFile(native, "native copy");
-  await updateChatHarness(mine, { harness: "ryoni", native: { ryoni: { id: mine, file: native, upTo: null } } });
+  await createRyoniChat(mine, { harness: "ryoni", native: { ryoni: { id: mine, file: native, upTo: null } } });
   t.after(() => rm(trash, { recursive: true, force: true }));
 
   await deleteStoredChat(await findOmpChat(mine), await roots(), {});
@@ -137,7 +166,7 @@ test("subagent folders and Ryoni's own harness copies go to the trash with the c
 
 test("trash keeps a chat for thirty days, then purges it", async t => {
   await seed(mine);
-  await updateChatHarness(mine, { harness: "ryoni" });
+  await createRyoniChat(mine, { harness: "ryoni" });
   t.after(() => rm(trash, { recursive: true, force: true }));
   const entry = await findOmpChat(mine);
   const first = await deleteStoredChat(entry, await roots(), {});
