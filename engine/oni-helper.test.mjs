@@ -28,7 +28,7 @@ const log=process.env.HOME+"/calls";
 const args=process.argv.slice(2), omp=${name === "omp"};
 const note=value=>appendFileSync(log, JSON.stringify(value)+"\\n");
 const send=value=>console.log(JSON.stringify(value));
-note({cwd:process.cwd(), args, pid:process.pid, inherited:process.env.RYONI_TOOLS_TOKEN});
+note({cwd:process.cwd(), args, pid:process.pid, inherited:process.env.RYONI_TOOLS_TOKEN === "forbidden" || undefined});
 if(args.includes("--version")) {console.log("1.0.0");process.exit(0)}
 let turn;
 if(omp) send({type:"ready",supportedProtocolVersions:[2]});
@@ -55,6 +55,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
     turn=id;
     send({type:"message_end",message:{role:"assistant",stopReason:"toolUse"}});
     return send({type:"host_tool_call",id:"read",toolName:"studio_get",arguments:{}});
+  }
+  if(req.message.includes("provider error text")) {
+    send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage:"403 not_entitled",content:[{type:"text",text:"sensitive details"}]}});
+    return send({type:"agent_settled"});
   }
   if(req.message.includes("no credits") || req.message.includes("successful retry")) {
     const errorMessage='400 invalid_request_error: Your credit balance is too low to access the API. sensitive details';
@@ -140,7 +144,7 @@ for (const name of ["claude", "codex"]) await script(name, () => {
       send({ type: "assistant", message: { id: "two", content: [{ type: "text", text: "Checked" }] } });
       send({ type: "result" });
     } else {
-      send({ method: "item/completed", params: { item: { type: "mcpToolCall", server: "ryoni", tool, id: "call", result, status: result.isError ? "failed" : "completed" } } });
+      send({ method: "item/completed", params: { item: { type: "mcpToolCall", server: "ryoni", tool, id: "call", result, status: "completed" } } });
       send({ method: "item/agentMessage/delta", params: { itemId: "two", delta: "Checked" } });
       send({ method: "turn/completed", params: { turn: { status: "completed" } } });
     }
@@ -172,6 +176,10 @@ for (const name of ["claude", "codex"]) await script(name, () => {
     }
     said = claude ? req.message.content[0].text : req.params.input[0].text;
     note({ said, tools: (await rpc("tools/list", {})).tools.map(tool => tool.name) });
+    if (said.includes("cancel turn")) {
+      note({ waiting: process.pid });
+      return send({ method: "item/agentMessage/delta", params: { itemId: "first", delta: "Waiting" } });
+    }
     if (said.includes("error:")) {
       const error = "sensitive details " + said.slice(said.indexOf("error:"));
       if (said.includes("closed")) { console.error(error); process.exit(1); }
@@ -423,7 +431,7 @@ for (const harness of ["claude", "codex"]) {
   });
   test(harness + " reports only fixed error codes on a failed turn or unexpected exit", async () => {
     for (const [message, expected] of [["unknown", "failed"], ["closed 401", "signin"], ["429", "limit"], ["insufficient credits", "credit"],
-      ["consent_required", "terms"], ["not_entitled", "entitlement"]]) {
+      ["consent_required", "terms"], ["403 not_entitled", "entitlement"]]) {
       const { code, frames } = await run({ ...studio(harness, "error: " + message), tools: undefined });
       assert.equal(code, 1);
       assert.equal(frames.length, 1);
@@ -432,6 +440,17 @@ for (const harness of ["claude", "codex"]) {
     }
   });
 }
+
+test("cancelling a card turn closes the harness and the private tool server", async () => {
+  const selected = Array.from({ length: 64 }, (_, i) => String(i).padStart(64, "_"));
+  const { calls, code, frames } = await run({ ...studio("codex", "cancel turn"), tools: { ...tools, scope: "card", selected } }, true);
+  assert.equal(code, 1);
+  assert.equal(frames[0].delta, "Waiting");
+  assert.equal(frames.at(-1).code, "failed");
+  const hub = calls.find(row => row.hub);
+  assert.deepEqual(hub.hub.slice(-5), ["--scope", "card", "--selected", selected.join(","), "--private"]);
+  for (const pid of [hub.pid, calls.find(row => row.waiting).waiting]) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});
 
 test("missing or unsafe private servers fail closed before the prompt", async () => {
   for (const project of ["000000000000", "ffffffffffff"]) {
@@ -458,6 +477,9 @@ test("Pi with tools uses no session, checks the actual model and refuses saved s
   const args = calls.find(row => row.args?.includes("--extension")).args;
   for (const flag of ["--no-session", "--no-mcp", "--no-skills", "--no-builtin-tools"]) assert.ok(args.includes(flag));
   assert.ok(!args.includes("--session-dir"));
+  const error = await run({ ...request, tools, messages: ask("provider error text") });
+  assert.deepEqual(error.frames.map(frame => frame.code), ["entitlement"]);
+  assert.doesNotMatch(JSON.stringify(error.frames), /sensitive/);
   for (const model of ["saved", "substitute", "no-images"]) {
     const bad = await run({ ...request, model, tools });
     assert.equal(bad.frames[0].code, model === "no-images" ? "images" : "unavailable");
@@ -469,7 +491,7 @@ test("the embedded harness gives only private tools to the scripted model and sa
   const seen = [];
   const server = await fakeModel(seen);
   try {
-    const local = { baseUrl: "http://127.0.0.1:" + server.address().port + "/v1", model: "fixture", contextWindow: 32768 };
+    const local = { baseUrl: "http://127.0.0.1:" + server.address().port + "/v1", model: "fixture", contextWindow: 4096 };
     const { code, frames } = await ryoni({ ...studio("ryoni"), provider: "local" }, { local });
     assert.equal(code, 0, JSON.stringify(frames));
     assert.deepEqual(frames.at(-1), { done: true });

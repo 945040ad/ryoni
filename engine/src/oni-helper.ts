@@ -30,12 +30,12 @@ function providerProblem(error: unknown) {
   if (reason === "Pi did not open the requested model without a session.") return unavailable;
   if (/credit balance (?:is )?too low|insufficient (?:credits?|balance)|out of credits/i.test(reason))
     return new HelperError("credit", "The API credit balance is too low. Add credit or choose another provider in Ryoni Settings › Oni Helper.");
-  if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
-    return new HelperError("signin", "Sign in to the model provider again or choose another provider in Ryoni Settings › Oni Helper.");
   if (/accept the current account terms|consent_required/i.test(reason))
     return new HelperError("terms", "Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
   if (/comes with ryoku ember|not_entitled/i.test(reason))
     return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model in Ryoni Settings › Oni Helper.");
+  if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
+    return new HelperError("signin", "Sign in to the model provider again or choose another provider in Ryoni Settings › Oni Helper.");
   if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))
     return new HelperError("limit", "The provider’s usage limit was reached. Retry later or choose another model in Ryoni Settings › Oni Helper.");
 }
@@ -95,7 +95,7 @@ function modelProblem(state: Frame, request: Request) {
 
 async function run(request: Request, cwd: string, signal: AbortSignal) {
   const { harness, provider, tools } = request;
-  const args = ["--no-session", "--model", provider + "/" + request.model, "--system-prompt", system];
+  const args = ["--no-session", "--model", provider + "/" + request.model, "--system-prompt"];
   let streamed = false;
   let wrote = false;
   let failure: HelperError | undefined;
@@ -107,7 +107,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       if (delta) streamed = true;
     }
     if (frame.type === "message_end" && message.role === "assistant") {
-      const stopped = message.stopReason === "error" || message.stopReason === "aborted" || !tools && message.stopReason === "toolUse";
+      const stopped = message.stopReason === "error" || message.stopReason === "aborted" || (!tools && message.stopReason === "toolUse");
       failure = stopped ? providerProblem(message.errorMessage) ?? failed : undefined;
       if (!streamed && !failure) delta = string(message.content) ?? list(message.content).map(record)
         .map(part => part.type === "text" ? string(part.text) : "").join("");
@@ -143,8 +143,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     let client: OmpClient | undefined;
     try {
       if (harness === "omp") {
-        args[args.length - 1] = instructions;
-        client = await openOmp(cwd, args, "restricted", false, signal);
+        client = await openOmp(cwd, [...args, instructions], "restricted", false, signal);
         const problem = modelProblem(await client.request<Frame>("get_state"), request);
         if (problem) throw problem;
       } else {
@@ -158,7 +157,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
         if (frame.type === "extension_ui_request") {
           const name = /^Allow tool: (?:mcp__ryoni__)?(studio_\w+)(?:\nArguments:|$)/.exec(string(frame.title) ?? "")?.[1];
           const allow = frame.approval === true && frame.method === "select" && name && names.has(name) && list(frame.options).includes("Approve Once");
-          client!.send({ type: "extension_ui_response", id: frame.id, ...(allow ? { value: "Approve Once" } : { value: "Deny", cancelled: true }) });
+          client?.send({ type: "extension_ui_response", id: frame.id, ...(allow ? { value: "Approve Once" } : { value: "Deny", cancelled: true }) });
         } else if (frame.type === "tool_execution_end") {
           const name = string(frame.toolName)?.replace(/^mcp__ryoni__/, "");
           if (name && names.has(name) && !signal.aborted) emit({ tool: name, ok: !frame.isError });
@@ -174,7 +173,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     }
   } else {
     const flags = ["--mode", "rpc", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-context-files",
-      "--no-prompt-templates", "--no-themes", "--no-approve", ...args];
+      "--no-prompt-templates", "--no-themes", "--no-approve", ...args, system];
     let client!: ReturnType<typeof jsonProcess>;
     try {
       await new Promise<void>((resolve, reject) => {

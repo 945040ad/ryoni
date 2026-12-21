@@ -87,7 +87,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (!current) return;
     reply = undefined;
     const blocks = current.blocks.filter(block => block.type === "toolCall" || (block.type === "text" ? block.text : block.thinking).trim());
-    emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks } });
+    if (!options.ephemeral || !stopReason || stopReason === "stop")
+      emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks } });
     if (!blocks.length) return;
     const used = spent, served = routed;
     spent = undefined; routed = undefined;
@@ -157,7 +158,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   async function finish(result: { error?: string; aborted?: boolean }) {
     if (!streaming) return;
     dismiss();
-    flush(result.aborted ? "aborted" : result.error ? "error" : "stop");
+    flush(result.aborted ? "aborted" : result.error !== undefined ? "error" : "stop");
     reclaimSteering();
     writeHeard();
     tools.clear();

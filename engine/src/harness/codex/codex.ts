@@ -73,7 +73,7 @@ function tool(item: Record<string, unknown>): { name: string; args: Record<strin
 }
 
 function result(item: Record<string, unknown>) {
-  const isError = item.status === "failed" || item.status === "declined" || !!item.error || (typeof item.exitCode === "number" && item.exitCode !== 0);
+  const isError = record(item.result).isError === true || item.status === "failed" || item.status === "declined" || !!item.error || (typeof item.exitCode === "number" && item.exitCode !== 0);
   if (item.type === "commandExecution") return { content: text(string(item.aggregatedOutput) ?? ""), isError };
   if (item.type === "fileChange") return { content: text(list(item.changes).map(change => `${string(record(record(change).kind).type) ?? "update"} ${record(change).path}`).join("\n")), isError };
   const output = list(record(item.result).content).map(record).flatMap(block => block.type === "text" ? text(String(block.text)) : []);

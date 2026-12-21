@@ -58,7 +58,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // Keep enough room for a reply on 4K models. They can request the same tools by name.
   const tiny = model.contextWindow < 8192;
   const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"] : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks"];
-  const deferred = (tiny || small && full && !options.persona) && host.length > 4
+  const deferred = !options.ephemeral && (tiny || small && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => !pinned.includes(name)) : [];
   const prompt = options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport"));
