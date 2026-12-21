@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import type { HarnessAdapter, HarnessEvents, HarnessStart } from "./src/harness/adapter";
 import type { NativeSession } from "./src/harness/chat-state";
 import type { OmpFrame } from "./src/harness/omp/client";
@@ -11,7 +13,7 @@ import type { OmpFrame } from "./src/harness/omp/client";
 const root = await mkdtemp(join(tmpdir(), "ryoni-harness-"));
 process.env.RYONI_ENGINE_HOME = root;
 process.env.PATH = root + delimiter + process.env.PATH;
-after(() => rm(root, { recursive: true, force: true }));
+process.on("exit", () => rmSync(root, { recursive: true, force: true }));
 
 /** A harness that is only a script: it records what it is told and answers when the test says so. */
 function scripted(id: "claude" | "codex") {
@@ -214,7 +216,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
 test("pending chats retain their identity without blocking drafts in saved chats", async t => {
   const { stagedOmpChats, updateStagedOmpChat, retireStagedOmpChats } = await import("./src/chat/staged-chats");
   const { publicEntry } = await import("./src/chat/saved-chats");
-  const entry = (i: number) => ({ id: "draft-" + i, path: join(root, "draft-" + i + ".jsonl"), cwd: root, title: "New conversation", updated: i });
+  const entry = (i: number) => ({ id: `draft-${i}`, path: join(root, `draft-${i}.jsonl`), cwd: root, title: "New conversation", updated: i });
   const rows = Array.from({ length: 140 }, (_, i) => entry(i));
   t.after(() => retireStagedOmpChats(rows));
   const [created, draft] = rows;
@@ -333,6 +335,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     forgetRyokuDesktop();
     await stopOmpChats();
   });
+  assert.equal(execFileSync("/bin/sh", ["-c", "command -v ryoku"], { encoding: "utf8" }).trim(), join(root, "ryoku"));
   forgetRyokuDesktop();
   // The engine exposes this seam at startup; a test has to stand in for it.
   exposeOmpConversationTools(() => "Fixture instructions.", async () => [
