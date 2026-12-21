@@ -50,7 +50,7 @@ export const settingsSections: SettingsDestination[] = [
     keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid",
     description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents.",
     rows: [["ryoni-auto", "Ryoni Auto", "model pool fallback free paid default"], ["provider-add", "Add a provider", "API key free plan paid subscription custom server local ollama"]] },
-  { id: "ryoku", label: "Ryoku", icon: DesktopTowerIcon, group: "Desktop",
+  { id: "ryoku", label: "Desktop", icon: DesktopTowerIcon, group: "Desktop", heading: "Ryoku desktop",
     keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness",
     rows: [["ryoku-look", "Follow Ryoku appearance", "style design colors motion theme look"], ["ryoport", "Ryoport integration", "machines SSH servers containers"],
       ["ryoku-desktop-control", "Agent desktop control", "approval permission local commands"], ["computer-model", "Model for computer use", "voice tasks automatic model"]] },

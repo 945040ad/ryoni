@@ -195,7 +195,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   const results = JSON.parse(output.trim().split("\n").at(-1));
   // Material's button is a pill (capped at 20) and its corner moves on the style's press time
   const { section, connected, follows, hub, chatButtons, look: design, corner, moves } = results.dark;
-  assert.deepEqual({ section, connected, follows, hub, chatButtons, design, corner, moves }, { section: "Ryoku", connected: true, follows: true,
+  assert.deepEqual({ section, connected, follows, hub, chatButtons, design, corner, moves }, { section: "Ryoku desktop", connected: true, follows: true,
     hub: ["displays", "style", "keyboard"], chatButtons: ["Open Keyboard"], design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
   assert.equal(results.dark.control, false, "unavailable desktop control looks off");
   // Ryoport is not on this machine, so the Ryoku page has no dead switch for it and no word about it.

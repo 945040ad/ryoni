@@ -120,9 +120,9 @@ export function ModelPool({ call }: { call: EngineCall }) {
   </section>;
 
   return <div className="pool">
-    <section className="pool-hero" aria-label="Ryoni models">
+    <section className="pool-hero" aria-label="Ryoni Auto, Free and Paid">
       <div className="pool-hero-copy">
-        <h2>Ryoni models</h2>
+        <h2>Ryoni Auto, Free and Paid</h2>
         <p>Start new chats with <strong>Ryoni Auto</strong>. It tries free providers first, then the paid ones you turn on. If a provider can’t answer, Ryoni tries the next one.</p>
       </div>
       <SettingsGroup>

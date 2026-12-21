@@ -25,6 +25,15 @@ test("search finds the words a newcomer uses", () => {
   assert.ok(hit("voice").some(item => item.id === "voice" && !item.row), "a page still answers its own name");
 });
 
+test("a nav heading never repeats the item under it", () => {
+  for (const page of pages()) {
+    const first = pages().find(other => other.group === page.group);
+    if (first === page) assert.notEqual(page.label, page.group, `the ${page.group} group opens with an item called ${page.label}`);
+  }
+  const ryoku = pages().find(page => page.id === "ryoku");
+  assert.deepEqual([ryoku?.label, ryoku?.heading, ryoku?.group], ["Desktop", "Ryoku desktop", "Ryoku"]);
+  assert.equal(pages({ shell: false }).some(page => page.id === "ryoku"), false, "no shell, no Ryoku page");
+});
 
 test("a row with no app behind it is not offered", () => {
   assert.deepEqual(row("ryoport"), { id: "ryoku", row: "ryoport", label: "Ryoport integration" });
