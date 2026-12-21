@@ -30,8 +30,10 @@ function agentEntry(operation: RyokuAgentOperation): CatalogEntry {
 
 function formatName(name: string) { return name.slice(0, 1).toUpperCase() + name.slice(1); }
 
-export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
+export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }: {
   call: EngineCall; manifest?: RyokuAgentManifest; loading: boolean; refresh: () => Promise<void>;
+  /** Opens Ryoku's own System check when its agent command is missing. */
+  check?: () => void;
 }) {
   const [tab, setTab] = useState<"agent" | "kit">("agent");
   const [query, setQuery] = useState("");
@@ -70,23 +72,27 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
   }
 
   const pending = local ? loading : reading;
+  // A dead end names the reason and the way out, so the owner knows what to do next.
   const empty = commands.length ? "No matching commands."
-    : !local ? "Kit’s command reference is unavailable."
-    : !manifest ? "Agent commands are unavailable on this version of Ryoku. You can still browse the Kit reference."
-    : !manifest.live ? "Open a Ryoku desktop session to use agent commands." : "No agent commands are available.";
+    : !local ? "Ryoku's command reference did not come back. Refresh to try again."
+    : !manifest ? "The ryoku agent command was not found here, so there is no list to show."
+    : !manifest.live ? "Open a Ryoku desktop session to use agent commands."
+    : "Ryoku answered with an empty list. Its manifest may be from another version.";
 
   return <section className="ryoku-command-catalog" data-slot="settings-group" aria-labelledby="ryoku-catalog-heading">
-    <header className="ryoku-catalog-header">
-      <h2 id="ryoku-catalog-heading">Commands</h2>
-      <div className="ryoku-catalog-tabs" role="group" aria-label="Command library">
-        <Button type="button" size="compact" variant={local ? "secondary" : "ghost-muted"} aria-pressed={local}
-          onClick={() => chooseTab("agent")}>Agent commands</Button>
-        <Button type="button" size="compact" variant={!local ? "secondary" : "ghost-muted"} aria-pressed={!local}
-          onClick={() => chooseTab("kit")}>Kit reference</Button>
-      </div>
-      <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Refresh commands" title="Refresh commands"
-        disabled={pending} onClick={() => void (local ? refresh() : loadKit())}><ArrowClockwiseIcon /></Button>
-    </header>
+    <div className="field settings-row ryoku-catalog-head">
+      <h2 id="ryoku-catalog-heading">Commands<small>What an agent can run on this desktop.</small></h2>
+      <span className="ryoku-catalog-tools">
+        <span className="ryoku-catalog-tabs" role="group" aria-label="Command library">
+          <Button type="button" size="compact" variant={local ? "secondary" : "ghost-muted"} aria-pressed={local}
+            onClick={() => chooseTab("agent")}>Agent commands</Button>
+          <Button type="button" size="compact" variant={!local ? "secondary" : "ghost-muted"} aria-pressed={!local}
+            onClick={() => chooseTab("kit")}>Kit reference</Button>
+        </span>
+        <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Refresh commands" title="Refresh commands"
+          disabled={pending} onClick={() => void (local ? refresh() : loadKit())}><ArrowClockwiseIcon /></Button>
+      </span>
+    </div>
     {!!commands.length && <div className="ryoku-catalog-filters">
       <label className="credential-search"><MagnifyingGlassIcon size={15} />
         <input type="search" aria-label="Search Ryoku commands" placeholder="Search commands…" value={query}
@@ -134,7 +140,13 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
             </div>;
           })}
         </div>;
-      }) : pending ? <SettingsSkeleton rows={1} /> : <p className="ryoku-catalog-empty" role="status">{empty}</p>}
+      }) : pending ? <SettingsSkeleton rows={1} /> : <div className="ryoku-catalog-empty" role="status">
+        <p>{empty}</p>
+        {!commands.length && <span className="ryoku-catalog-empty-actions">
+          <Button type="button" size="compact" variant="outline" onClick={() => void (local ? refresh() : loadKit())}>Refresh</Button>
+          {local && !manifest && check && <Button type="button" size="compact" variant="ghost-muted" onClick={check}>System check</Button>}
+        </span>}
+      </div>}
       {matching.length > limit && <Button className="ryoku-catalog-more" type="button" variant="ghost-muted" size="compact"
         onClick={() => setLimit(count => count + pageSize)}>Show more commands</Button>}
     </div>

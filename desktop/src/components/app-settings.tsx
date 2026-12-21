@@ -229,7 +229,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               <Button type="button" size="sm" variant="outline" onClick={() => openSettings("displays")}>Displays</Button>
             </div></div>}
         </SettingsGroup>
-        <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })} />
+        <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })}
+          models={() => setSection("models")} check={() => openSettings("system-check")} />
         <SettingsGroup>
           <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
             ? `Ryoport ${host.status.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`

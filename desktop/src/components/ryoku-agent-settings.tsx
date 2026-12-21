@@ -14,7 +14,7 @@ type ComputerSettings = NonNullable<EngineResponse["computerSettings"]>;
 const modelText = (m: { provider: string; id: string }) => m.provider === "ember" ? "Ryoku Ember, included with your plan" : modelLabel(m.provider, m.id);
 
 // Desktop tasks and spoken requests share one model preference.
-function ComputerModel({ call }: { call: EngineCall }) {
+function ComputerModel({ call, models }: { call: EngineCall; models: () => void }) {
   const [settings, setSettings] = useState<ComputerSettings>();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -33,15 +33,20 @@ function ComputerModel({ call }: { call: EngineCall }) {
       <span>Model for computer use
         <small>{chosen ? modelText(chosen) : automatic}</small>
       </span>
-      <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
-        open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}
-        useDefault={chosen ? () => void save("") : undefined} defaultAction="Use automatic"
-        onPick={async row => row.harness === "ryoni" && await save(`${row.provider}/${row.id}`)} />
+      {/* Nothing to pick from: send the owner to the page that has the keys instead of a dead select. */}
+      {!settings?.model && !settings?.automatic
+        ? <Button size="sm" variant="outline" onClick={models}>Models and providers</Button>
+        : <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
+          open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}
+          useDefault={chosen ? () => void save("") : undefined} defaultAction="Use automatic"
+          onPick={async row => row.harness === "ryoni" && await save(`${row.provider}/${row.id}`)} />}
     </div>
   </SettingsGroup>;
 }
 
-export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall; enabled: boolean; change: (value: boolean) => void }) {
+export function RyokuAgentSettings({ call, enabled, change, models, check }: {
+  call: EngineCall; enabled: boolean; change: (value: boolean) => void; models: () => void; check: () => void;
+}) {
   const [info, setInfo] = useState<RyokuAgentInfo>();
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState("");
@@ -68,8 +73,8 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
         <Switch id="ryoku-agent-desktop" checked={enabled && available} disabled={!available} onCheckedChange={change} />
       </div>
     </SettingsGroup>
-    <ComputerModel call={call} />
-    <RyokuCommandCatalog call={call} manifest={info?.manifest} loading={loading} refresh={refresh} />
+    <ComputerModel call={call} models={models} />
+    <RyokuCommandCatalog call={call} manifest={info?.manifest} loading={loading} refresh={refresh} check={check} />
     {info?.prompt && <SettingsGroup>
       <div className="field settings-row">
         <span>Command guide<small>Share the Ryoku command guide with another agent.</small></span>
