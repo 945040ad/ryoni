@@ -1,28 +1,55 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { stripDesktopBlocks } from "../attachment-context";
 import { list, record, string } from "../harness/adapter";
-import { readChat } from "../harness/chat-file";
+import { branchTo, readChat } from "../harness/chat-file";
 import { OmpError } from "../harness/omp/client";
 import { ompEnvironment } from "../harness/omp/environment";
 import { displayUserText } from "./transcript";
 
 const exec = promisify(execFile);
 
-export async function exportChat(path: string, cwd: string, output: string, nativeHtml?: () => Promise<unknown>) {
+/** HTML embeds the session, not just the visible transcript, so every string in the file is scrubbed. */
+const scrub = (source: string) => source.split("\n").map(line => {
+  if (!line.includes("<ryoku-desktop>")) return line;
+  try { return JSON.stringify(JSON.parse(line), (_key, value) => typeof value === "string" ? stripDesktopBlocks(value) : value); }
+  catch { return ""; }
+}).join("\n");
+
+/** OMP finds a chat's subagent and advisor transcripts in the folder named after its file, so a copy
+ *  has to bring its own. They carry the same desktop blocks: a subagent starts from the owner's turn. */
+async function copyNeighbours(from: string, to: string) {
+  const files = (await readdir(from).catch(() => [])).filter(name => name.endsWith(".jsonl"));
+  if (!files.length) return;
+  await mkdir(to, { recursive: true, mode: 0o700 });
+  await Promise.all(files.map(async name => {
+    await writeFile(join(to, name), scrub(await readFile(join(from, name), "utf8")), { mode: 0o600 });
+  }));
+}
+
+/** Markdown is text only, so a picture or a tool run leaves a note saying that it happened. */
+function markdownTurns(branch: { message?: Record<string, unknown> }[]) {
+  return branch.flatMap(entry => {
+    const { role, content } = record(entry.message);
+    if (role !== "user" && role !== "assistant") return [];
+    const parts = typeof content === "string" ? [] : list(content).map(record);
+    const words = typeof content === "string" ? content : parts.filter(part => part.type === "text").map(part => string(part.text) ?? "").join("\n");
+    const images = parts.filter(part => part.type === "image").length;
+    const tools = role === "assistant" ? parts.filter(part => part.type === "toolCall").length : 0;
+    const body = (role === "user" ? displayUserText(words) : stripDesktopBlocks(words)).trim();
+    const text = [body, images ? `[${images} image${images > 1 ? "s" : ""}]` : "", tools ? `[ran ${tools} tool${tools > 1 ? "s" : ""}]` : ""]
+      .filter(Boolean).join("\n\n");
+    return text ? [`## ${role === "user" ? "You" : "Reply"}\n\n${text}`] : [];
+  });
+}
+
+export async function exportChat(path: string, cwd: string, output: string, nativeHtml?: () => Promise<unknown>, leaf?: string) {
   if (output.toLowerCase().endsWith(".md")) {
-    const { branch } = await readChat(path);
-    const turns = branch.flatMap(entry => {
-      const { role, content } = record(entry.message);
-      if (role !== "user" && role !== "assistant") return [];
-      const words = typeof content === "string" ? content : list(content).map(record)
-        .filter(part => part.type === "text").map(part => string(part.text) ?? "").join("\n");
-      const body = (role === "user" ? displayUserText(words) : stripDesktopBlocks(words)).trim();
-      return body ? [`## ${role === "user" ? "You" : "Reply"}\n\n${body}`] : [];
-    });
+    const { entries, branch } = await readChat(path);
+    const turns = markdownTurns(leaf ? branchTo(entries, leaf) : branch);
     await writeFile(output, `${turns.join("\n\n")}\n`, { mode: 0o600 });
     return;
   }
@@ -30,17 +57,11 @@ export async function exportChat(path: string, cwd: string, output: string, nati
   const render = (input: string) => exec("omp", ["--export", input, output], { env: ompEnvironment(cwd), timeout: 30_000 })
     .catch(() => { throw new OmpError("The export uses OMP, and it could not read this chat."); });
   if (!source.includes("<ryoku-desktop>")) { await (nativeHtml ? nativeHtml() : render(path)); return; }
-
-  // HTML embeds the session, not just the visible transcript. Scrub the copy passed to the exporter.
-  const safe = source.split("\n").map(line => {
-    if (!line.includes("<ryoku-desktop>")) return line;
-    try { return JSON.stringify(JSON.parse(line), (_key, value) => typeof value === "string" ? stripDesktopBlocks(value) : value); }
-    catch { return ""; }
-  }).join("\n");
   const dir = await mkdtemp(join(tmpdir(), "ryoni-export-"));
   try {
     const copy = join(dir, basename(path));
-    await writeFile(copy, safe, { mode: 0o600 });
+    await writeFile(copy, scrub(source), { mode: 0o600 });
+    await copyNeighbours(`${dirname(path)}/${basename(path).replace(/\.jsonl$/, "")}`, `${dir}/${basename(path).replace(/\.jsonl$/, "")}`);
     await render(copy);
   } finally { await rm(dir, { recursive: true, force: true }); }
 }

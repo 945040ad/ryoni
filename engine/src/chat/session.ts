@@ -958,8 +958,12 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
       }
       const { outputPath } = request;
       const html = () => client.request("export_html", { outputPath });
-      if (session.harness === "omp") await exportChat(session.entry.path, session.entry.cwd, outputPath, html);
-      else await html();
+      if (session.harness !== "omp") await html();
+      else {
+        // OMP keeps a navigated leaf in memory only, so the file alone would export the abandoned branch.
+        const tree = await client.request<{ leafId?: string }>("get_tree").catch(() => undefined);
+        await exportChat(session.entry.path, session.entry.cwd, outputPath, html, tree?.leafId);
+      }
       return {};
     }
     case "omp-chat-action": {

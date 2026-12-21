@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { rmSync, writeFileSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -1113,6 +1113,47 @@ test("Stop before the desktop read lands and Clear both let the next turn get fa
   await ompChatRequest({ op: "omp-send", chatId, text });
   await idle();
   await t.test("Clear forgets the earlier desktop", () => assert.match(JSON.stringify(requests[2].messages), /<ryoku-desktop>/));
+});
+
+test("an export keeps its neighbours, the leaf in view and its pictures", async t => {
+  const { exportChat } = await import("./src/chat/export");
+  const dir = join(root, "export-chat");
+  await mkdir(join(dir, "sub"), { recursive: true });
+  const path = join(dir, "sub.jsonl");
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const entry = (id: string, parentId: string | null, message: unknown) => JSON.stringify({ type: "message", id, parentId, timestamp: stamp, message });
+  const block = "<ryoku-desktop>\nRyoku desktop right now: in front: zen.\n</ryoku-desktop>";
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  await writeFile(join(dir, "sub", "0-Scout.jsonl"), `${entry("s1", null, { role: "assistant", content: `SUBAGENT_WORK\n\n${block}` })}\n`, { mode: 0o600 });
+  await writeFile(path, [JSON.stringify({ type: "session", version: 3, id: "sub", timestamp: stamp, cwd: dir }),
+    entry("u1", null, { role: "user", content: `First question\n\n${block}` }),
+    entry("a1", "u1", { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "ls" } }, { type: "text", text: "First answer." }] }),
+    entry("u2", "a1", { role: "user", content: [{ type: "image", mimeType: "image/png", data: png, name: "square.png" }] }),
+    entry("a2", "u2", { role: "assistant", content: [{ type: "text", text: "Second answer." }] })].join("\n") + "\n", { mode: 0o600 });
+  // A fake exporter that reads a chat the way OMP does: the file, plus the folder named after it.
+  const exporter = join(root, "omp");
+  await writeFile(exporter, `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv[2] === "config") { console.log(__dirname); process.exit(); }
+if (process.argv[2] !== "--export") process.exit(1);
+const [, , , file, out] = process.argv, side = file.replace(/\\.jsonl$/, "");
+const read = name => fs.existsSync(name) ? fs.readFileSync(name, "utf8") : "";
+const kids = fs.existsSync(side) ? fs.readdirSync(side).filter(name => name.endsWith(".jsonl")).map(name => read(side + "/" + name)) : [];
+fs.writeFileSync(out, "<html>" + read(file) + kids.join("\\n") + "</html>");
+`, { mode: 0o700 });
+  t.after(() => rm(exporter, { force: true }));
+  const html = join(dir, "out.html");
+  await exportChat(path, dir, html);
+  const exported = await readFile(html, "utf8");
+  assert.match(exported, /SUBAGENT_WORK/, "a scrubbed copy takes the folder of subagent transcripts with it");
+  assert.doesNotMatch(exported, /ryoku-desktop|in front: zen/, "both files are scrubbed");
+  const markdown = join(dir, "out.md");
+  await exportChat(path, dir, markdown, undefined, "a1");
+  assert.doesNotMatch(await readFile(markdown, "utf8"), /Second answer/, "the export follows the leaf the person is on");
+  await exportChat(path, dir, markdown);
+  const whole = await readFile(markdown, "utf8");
+  assert.match(whole, /\[1 image\]/, "an image-only turn is still a turn");
+  assert.match(whole, /\[ran 1 tool\]/);
 });
 
 test("a malformed desktop reply expires and is read again", async t => {
