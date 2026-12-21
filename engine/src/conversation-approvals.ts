@@ -7,7 +7,7 @@ type Decision = { allow: boolean; note?: string };
 const pending = new Map<string, { request: ConversationApproval; answer: (decision: Decision) => void | Promise<void> }>();
 
 const listeners = new Set<() => void>();
-export function onApprovalChange(listener: () => void) { listeners.add(listener); }
+export function onApprovalChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 function changed() { for (const listener of listeners) listener(); }
 
 export function pendingConversationApprovals() {

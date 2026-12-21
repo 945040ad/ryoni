@@ -203,11 +203,11 @@ for (const allow of [false, true]) {
     const { selection } = await localModel(t, [screenCall("screen.capture", reason), ...(allow ? [screenCall("ui.locate", reason)] : []), "answer"]);
     const bot = botFor("full"), thread = newThread(bot.id);
     const cards: { target: string; detail: string }[] = [];
-    onApprovalChange(() => {
+    const off = onApprovalChange(() => {
       const [card] = pendingConversationApprovals();
       if (card) { cards.push({ target: card.target, detail: card.detail }); answerConversationApproval(card.id, allow); }
     });
-    t.after(() => onApprovalChange(() => {}));
+    t.after(off);
     await turn(bot, selection, { thread, tools: desktop(thread, "ask") });
     assert.deepEqual(cards, [{ target: "Screen control", detail: reason }]);
     assert.equal((await readFile(ryokuLog, "utf8")).match(/^run /gm)?.length ?? 0, allow ? 2 : 0);
