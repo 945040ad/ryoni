@@ -7,8 +7,9 @@ import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { HarnessMark } from "../ui/harness-mark";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
-import { harnessIds, harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
+import { harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
 import { useHarnesses } from "./use-harnesses";
 import { AcpAgents } from "./acp-agents";
 import { HarnessSetup, openSetupNext, setupHarnesses } from "./harness-setup";
@@ -77,8 +78,7 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
         onClick={() => void run("refresh", { op: "harnesses", refresh: true }, "Could not check the harnesses.")}><ArrowsClockwiseIcon className={busy === "refresh" ? "animate-spin motion-reduce:animate-none" : undefined} /></Button></div>
     {error && <p className="harness-error" role="alert">{error}</p>}
     <SettingsGroup className="harness-list">
-      {!harnesses.length && harnessIds.map(id => <div className="harness-row" key={id} data-off><span className="harness-mark"><HarnessMark harness={id} size={20} /></span>
-        <div><strong>{harnessNames[id]}</strong><small>Checking…</small></div></div>)}
+      {!harnesses.length && !error && <SettingsSkeleton rows={4} />}
       {harnesses.map(row => { const setup = setupHarnesses.includes(row.id) && row.installed && row.enabled; return <Fragment key={row.id}>
       <div className="harness-row field settings-row" data-off={!row.installed || !row.enabled || undefined}>
         <div>

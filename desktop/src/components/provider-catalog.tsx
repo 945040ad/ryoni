@@ -5,6 +5,7 @@ import { poolCatalog } from "../harness/pool-api";
 import type { CatalogEntry, HarnessRequest, HarnessStatus } from "../harness/harness-api";
 import { RyoniConnections } from "../harness/ryoni-connections";
 import { CustomProviders } from "../harness/custom-providers";
+import { SettingsSkeleton } from "../ui/skeleton";
 
 // One question first, how to pay, so free tiers, plans and keys never share a list
 const doors = [
@@ -55,12 +56,12 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version, fre
     </div>
     {door === "free" ? freeDoor
       : door === "custom" ? <div className="provider-connect"><CustomProviders entries={entries ?? []} row={row} busy={busy} change={change} call={call} refresh={refresh} /></div>
-      : door === "local" ? local ? <div className="provider-connect">{connect(local)}</div> : <p className="pool-empty">Reading the provider list…</p>
+      : door === "local" ? local ? <div className="provider-connect">{connect(local)}</div> : entries ? <p className="pool-empty">Local providers are unavailable. Refresh Models to try again.</p> : <SettingsSkeleton />
       : <>
         {door === "key" && <label className="provider-search"><MagnifyingGlassIcon aria-hidden="true" />
-          <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={entries ? `Search ${entries.filter(entry => entry.key).length} providers` : "Loading providers…"}
+          <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={entries ? `Search ${entries.filter(entry => entry.key).length} providers` : "Search providers"}
             aria-label="Search providers" spellCheck={false} /></label>}
-        {!entries ? <p className="pool-empty">Reading the provider list…</p> : !shown.length ? <p className="pool-empty">No provider matches.</p>
+        {!entries ? <SettingsSkeleton /> : !shown.length ? <p className="pool-empty">No provider matches.</p>
           : <ul className="provider-grid">{shown.slice(0, limit).flatMap(entry => [<li key={entry.id}>
             <button type="button" className="provider-tile" aria-pressed={chosen === entry.id} aria-expanded={chosen === entry.id} data-connected={entry.connected || undefined}
               onClick={() => setChosen(chosen === entry.id ? undefined : entry.id)}>

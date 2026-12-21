@@ -6,6 +6,7 @@ import { browserViewports, type VisualBrowserPreferences } from "../visual-brows
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { NativeInput, NativeOption, SearchSettings, SupportingModelSettings } from "./browser-native-settings";
 import "./browser-settings.css";
@@ -76,9 +77,9 @@ export function BrowserSettings({ call, value, change, ryoku }: {
       {section !== "visual" && <Button variant="ghost-muted" size="icon-xs" className="browser-settings-refresh" aria-label="Refresh native catalog"
         title="Refresh native catalog" disabled={pending || loading} onClick={() => void save({ op: "omp-specialized-settings", refresh: true })}><ArrowsClockwiseIcon /></Button>}
     </div>
-    {error && <p className="browser-settings-note" role="alert">{error}</p>}
+    {error && (native || section !== "visual") && <p className="browser-settings-note" role="alert">{error}</p>}
     {section !== "visual" ? <>
-      {(!native || loading) && !error && <p className="browser-settings-note" role="status">Reading OMP’s provider and model catalog…</p>}
+      {!native && !error && <SettingsSkeleton />}
       {native?.specialized && !native.specialized.models && <p className="browser-settings-note" role="status">OMP’s model catalog is unavailable. Refresh to retry.</p>}
       {native && (section === "search" ? <SearchSettings call={call} catalog={native} disabled={pending} save={save} /> :
         <SupportingModelSettings call={call} catalog={native} disabled={pending} save={save} />)}
@@ -99,14 +100,12 @@ export function BrowserSettings({ call, value, change, ryoku }: {
         </ChoiceSelect></label>
     </SettingsGroup>
     <h3 className="browser-settings-heading">Computer use</h3>
-    <SettingsGroup>
-      <div className="field settings-row"><span>Local desktop preview<small>Open Desktop in a chat’s side panel and choose a window or display. Add a screenshot to share a single frame in your message.</small></span></div>
-      {ryoku && <div className="field settings-row"><span>Ryoku desktop control<small>Choose a model for desktop and voice tasks and manage which commands agents can run.</small></span>
-        <Button variant="outline" size="sm" onClick={ryoku}>Ryoku settings</Button></div>}
-    </SettingsGroup>
+    <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame.</p>
+    {ryoku && <SettingsGroup><div className="field settings-row"><span>Ryoku desktop control<small>Choose a model for desktop and voice tasks and manage which commands agents can run.</small></span>
+      <Button variant="outline" size="sm" onClick={ryoku}>Ryoku settings</Button></div></SettingsGroup>}
     <h3 className="browser-settings-heading">OMP tools</h3>
     <SettingsGroup title="Native tools">
-      {!native && <p className="field settings-row" role="status">{error ? "OMP tools are unavailable. You can still use the chat browser and local preview." : "Reading OMP tool settings…"}</p>}
+      {!native && (error ? <p className="field settings-row" role="status">OMP tools are unavailable. The chat browser and local preview still work.</p> : <SettingsSkeleton />)}
       {headless && <div className="field settings-row"><label htmlFor="omp-headless">Browser tool<small>Allow OMP to open web pages outside Ryoni’s live viewer.</small></label>
         <Switch id="omp-headless" checked={headless.value === true} disabled={pending} onCheckedChange={next => void save({ op: "omp-setting-set", key: headless.key, value: next })} /></div>}
       <NativeOption setting={option("browser.headless")} label="Launch headless" disabled={pending} save={save} />

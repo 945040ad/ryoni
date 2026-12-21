@@ -66,11 +66,10 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
     </SettingsGroup>
     <ComputerModel call={call} />
     <RyokuCommandCatalog call={call} manifest={info?.manifest} loading={loading} refresh={refresh} />
-    <SettingsGroup>
+    {info?.prompt && <SettingsGroup>
       <div className="field settings-row">
-        <span>Other harnesses<small>Share the Ryoku command guide with an agent.</small></span>
+        <span>Command guide<small>Share the Ryoku command guide with another agent.</small></span>
         <div className="ryoku-agent-exports">
-          {info?.prompt && <>
             <Button size="sm" variant="outline" type="button" onClick={() => copy("prompt", info.prompt)}>
               <ClipboardIcon />{copied === "prompt" ? "Copied" : "Copy prompt"}
             </Button>
@@ -80,9 +79,8 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
             <Button size="sm" variant="ghost-muted" type="button" onClick={() => copy("hook", "ryoku agent hook")}>
               {copied === "hook" ? "Copied" : "Hook command"}
             </Button>
-          </>}
         </div>
       </div>
-    </SettingsGroup>
+    </SettingsGroup>}
   </>;
 }

@@ -17,6 +17,7 @@ import { BackgroundSettings } from "./background-settings";
 import type { Workspace } from "../model";
 import { defaultAutoSettleDays } from "../chat/thread-state";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { SettingsPage, type SettingsDestination } from "./settings-page";
 import { BrowserSettings } from "./browser-settings";
@@ -209,10 +210,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>
-      <TabsContent value="models" className="settings-fields"><Suspense><ModelPool call={call} /></Suspense></TabsContent>
+      <TabsContent value="models" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><ModelPool call={call} /></Suspense></TabsContent>
       <TabsContent value="agents" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openProviders={() => setSection("providers")}
         changeShared={patch => change(value => ({ ...value, preferences: { ...value.preferences, sharedModel: { ...value.preferences.sharedModel, ...patch } } }))} /></TabsContent>
-      <Suspense fallback={<p role="status">Loading…</p>}>
+      <Suspense fallback={<SettingsSkeleton />}>
         <TabsContent value="omp" className="settings-fields">
           <Tabs value={ompTab} onValueChange={setOmpTab}>
             <TabsList aria-label="OMP pages">

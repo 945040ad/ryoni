@@ -8,6 +8,7 @@ import { controllerBotId, type Bot } from "../model";
 import { Button } from "../ui/button";
 import { SettingsDialog } from "../ui/settings-dialog";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { ConnectorAppSetup } from "./connector-app-setup";
 import { ConnectorMark } from "./connector-catalog";
@@ -76,7 +77,7 @@ export function AgentVault({ call, bots, projects }: { call: EngineCall; bots: B
     </button>;
   }
   const errorLine = error && <p className="connector-error" role="alert">{error}</p>;
-  if (!state) return errorLine || <p role="status">Opening Agent Vault…</p>;
+  if (!state) return errorLine || <SettingsSkeleton />;
   const selected = dialog && "id" in dialog && state.apps.find(app => app.id === dialog.id);
   const projectCount = state.sources.filter(source => source.kind === "project").length;
   const projectView = view === "projects";

@@ -9,6 +9,7 @@ import { ChoiceSelect } from "../../ui/choice-select";
 import { Tooltip } from "../../ui/tooltip";
 import { Button } from "../../ui/button";
 import { SettingsGroup } from "../../ui/settings-group";
+import { SettingsSkeleton } from "../../ui/skeleton";
 import { Switch } from "../../ui/switch";
 import { Textarea } from "../../ui/textarea";
 import "./settings.css";
@@ -194,7 +195,7 @@ export function OmpSettingsPanel({ call, project }: { call: EngineCall; project?
     </div>
     {projectPath && <p className="omp-settings-status">Effective settings for <code>{projectPath}</code>. Use Global settings to edit shared values.</p>}
     {(error || notice) && <p className="omp-settings-status" role={error ? "alert" : "status"}>{error || notice}</p>}
-    {!rows && !error && <p className="omp-settings-status" role="status">Reading OMP settings…</p>}
+    {!rows && !error && <SettingsSkeleton />}
     {matched && !matched.length && <p className="omp-settings-status" role="status">{onlyChanged && !words.length ? "No overrides in this view." : "No settings match these filters."}</p>}
     {matched && words.length > 0 && matched.length > 0 && <p className="omp-settings-status" role="status">{matched.length} matching {matched.length === 1 ? "setting" : "settings"}</p>}
     {orderedGroups.map(group => {

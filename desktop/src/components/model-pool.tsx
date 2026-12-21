@@ -5,6 +5,7 @@ import { learnedNames, poolCatalog, poolModels, type PoolCatalogModel, type Pool
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { emberPlanPage } from "../harness/harness-api";
 import { ProviderCatalog } from "./provider-catalog";
 import { useHarnesses } from "../harness/use-harnesses";
@@ -82,7 +83,10 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const adding = (freeDoor: ReactNode) => ryoni && <ProviderCatalog call={call} row={ryoni} busy={connecting} change={change} version={(ryoni.connections ?? []).join()}
     refresh={() => void request({ op: "harnesses" })} freeDoor={freeDoor} door="free" />;
   // keys and plans can be added even while the pool does not answer
-  if (!pool) return <div className="pool">{adding(<p className="pool-loading" role="status">{problem || "Opening the model pool…"}</p>)}</div>;
+  if (!pool) {
+    const pending = problem ? <p className="pool-problem" role="alert">{problem}</p> : <SettingsSkeleton />;
+    return <div className="pool">{adding(pending) || pending}</div>;
+  }
   const members = new Map(pool.members.map(member => [member.id, member]));
   offered = new Map(pool.members.map(member => [member.id, member.available]));
   const keyless = pool.members.find(member => catalog.get(member.id)?.keyless && !member.on);

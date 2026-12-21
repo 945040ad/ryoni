@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { SshDialog, SshPromptDialog } from "./ssh-dialog";
 import { Switch } from "../ui/switch";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import "./environment-settings.css";
 
 const empty = { name: "", target: "" };
@@ -72,7 +73,7 @@ export function EnvironmentSettings() {
     <section aria-labelledby="environment-devices">
       <div className="environment-heading"><h2 id="environment-devices">Devices</h2>
         <Button size="sm" variant="outline" onClick={() => edit(empty)} disabled={!!busy}><PlusIcon /> Add SSH</Button></div>
-      <SettingsGroup>
+      <SettingsGroup>{!catalog && !error ? <SettingsSkeleton rows={1} /> : <>
         <div className="settings-row field">
           <div><DesktopTowerIcon className="settings-inline-icon" /><strong>This computer</strong><small>Local projects and providers</small></div>
           {!catalog?.active ? <span className="environment-current"><CheckIcon size={13} /> Current</span> :
@@ -95,7 +96,7 @@ export function EnvironmentSettings() {
             </>}
           </div>
         </div>)}
-      </SettingsGroup>
+      </>}</SettingsGroup>
     </section>
     {draft && value && <SshDialog title={draft.id ? "Edit SSH environment" : "New SSH environment"} busy={!!busy} close={() => edit()}>
     <form className="environment-form" onSubmit={event => {

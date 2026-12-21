@@ -9,6 +9,7 @@ import type { OmpLibraryRequest, OmpLibrarySnapshot, OmpMemoryBackend, OmpNote, 
 import { ChoiceSelect } from "../../ui/choice-select";
 import { Button } from "../../ui/button";
 import { SettingsGroup } from "../../ui/settings-group";
+import { SettingsSkeleton } from "../../ui/skeleton";
 import { Switch } from "../../ui/switch";
 import { Textarea } from "../../ui/textarea";
 import { OmpSkillViewer, originLabels } from "./skill-viewer";
@@ -148,7 +149,7 @@ function SkillRegistry({ call, cwd, close }: Props & { close: () => void }) {
           </Button>
         </div>}
       </div>)}
-      {!registry.installed.length && <p className="omp-library-empty">{!searched && busy ? "Reading installed skills…" : "No registry skills installed in this profile."}</p>}
+      {!registry.installed.length && (!searched && busy ? <SettingsSkeleton /> : <p className="omp-library-empty">No registry skills installed in this profile.</p>)}
     </SettingsGroup>
   </div>;
 }
@@ -228,10 +229,10 @@ export function OmpSkillsPanel({ call, cwd }: Props) {
         <span><small>Showing {visibleCount} of {matching.length}</small></span>
         <Button size="sm" variant="ghost-muted" onClick={() => setVisibleCount(count => count + 60)}>Show more</Button>
       </div>}
-      {!matching.length && <p className="omp-library-empty">{busy && !catalog ? "Reading OMP’s skills…" : needle ? "No matching skills." :
+      {!matching.length && (busy && !catalog ? <SettingsSkeleton /> : <p className="omp-library-empty">{needle ? "No matching skills." :
         origin === "agent" ? "This OMP runtime reported no bundled agents." :
         origin === "preinstalled" ? "No starter skills in this profile." :
-        origin === "generated" ? "OMP has no generated skills in this scope." : "OMP has no discoverable skills in this location."}</p>}
+        origin === "generated" ? "OMP has no generated skills in this scope." : "OMP has no discoverable skills in this location."}</p>)}
     </SettingsGroup>
     {!!catalog?.exclusions.length && <>
       <div className="omp-library-heading"><h2>Excluded skills <small>{catalog.exclusions.length}</small></h2></div>
@@ -347,7 +348,7 @@ export function OmpMemoryPanel({ call, cwd }: Props) {
     {details?.backend === "hindsight" && <p className="omp-library-empty">Ask OMP to recall Hindsight records in a chat for this project.</p>}
     <SettingsGroup className="omp-library-list">
       {records.map(renderNote)}
-      {!records.length && <p className="omp-library-empty">{details ? "No locally retained memories in this scope." : busy ? "Reading OMP memory…" : "OMP memory is unavailable."}</p>}
+      {!records.length && (busy && !details ? <SettingsSkeleton /> : <p className="omp-library-empty">{details ? "No locally retained memories in this scope." : "OMP memory is unavailable."}</p>)}
     </SettingsGroup>
     {(noteStatus || notice) && <p role="status" className="omp-library-empty">{noteStatus || notice}</p>}
   </div>;

@@ -9,6 +9,7 @@ import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpProviderApi } from 
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import "./provider-connections.css";
 
 type Setup = { kind: "key"; id: string; name?: string } | { kind: "browser"; method: OmpAuthMethod } | { kind: "endpoint" };
@@ -302,7 +303,7 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
               setSetup(method.kind === "key" ? { kind: "key", id: method.credentialProvider, name: method.name } : { kind: "browser", method });
             }}>{!method.available ? "Unavailable" : method.kind === "key" ? "Add key" : "Sign in"}</Button>}
           </div>)}
-          {!matches.length && loading !== "failed" && <p className="credential-empty" role="status">{busy ? "Loading providers…" : "No matching providers."}</p>}
+          {!matches.length && loading !== "failed" && (busy ? <SettingsSkeleton /> : <p className="credential-empty" role="status">No matching providers.</p>)}
         </SettingsGroup>
       </>}
       {(connected.size > 0 || (!setup && !browse && loading !== "failed")) && <SettingsGroup className="credential-list credential-connected">
@@ -313,7 +314,7 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
           </div>
           {accountsFor === item.id && <AccountList call={call} providerId={item.id} refresh={onChanged} />}
         </div>)}
-        {!connected.size && <p className="credential-empty" role="status">{busy ? "Checking connections…" : "No providers connected. Choose Browse providers to sign in or add an API key."}</p>}
+        {!connected.size && (busy ? <SettingsSkeleton /> : <p className="credential-empty" role="status">No providers connected. Choose Browse providers to sign in or add an API key.</p>)}
         {!connected.size && !busy && cloud && <div className="credential-row settings-row field">
           <span><strong>{cloud.name}</strong><small>Use an Ollama Cloud API key.</small></span>
           <Button size="sm" variant="outline" onClick={() => { setNotice(""); setSetup({ kind: "key", id: cloud.credentialProvider, name: cloud.name }); }}>Connect Ollama Cloud</Button>

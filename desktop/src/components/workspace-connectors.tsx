@@ -6,6 +6,7 @@ import { controllerBotId, type Bot } from "../model";
 import { Button } from "../ui/button";
 import { SettingsDialog } from "../ui/settings-dialog";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { ConnectorAppSetup } from "./connector-app-setup";
 import { catalogConnector, ConnectorCatalog, ConnectorMark, type CatalogApp } from "./connector-catalog";
@@ -143,10 +144,10 @@ export function WorkspaceConnectors({ call, bots, openVault }: { call: EngineCal
           placeholder="Find an installed connector" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <Button size="sm" variant="outline" onClick={openVault}>Agent Vault</Button>
         <Button size="sm" variant="outline" onClick={() => setImporting({})}><FileCodeIcon />Import manifest</Button>
-        <Button size="sm" onClick={() => setCatalog(true)}><PlusIcon />Browse connectors</Button>
+        <Button size="sm" variant="outline" onClick={() => setCatalog(true)}><PlusIcon />Browse connectors</Button>
       </div>
       <h3>Installed {accounts && <small>{accounts.length}</small>}</h3><SettingsGroup>
-        {!accounts ? <p className="connector-note" role="status">Loading connectors…</p>
+        {!accounts ? (error ? null : <SettingsSkeleton />)
           : !matching.length ? <div className="workspace-connectors-empty"><PlugsIcon size={19} />
             <p>{needle ? "No matching connectors." : "Add an app, then choose which chats and bots can use it."}</p></div>
           : matching.map(app => <button type="button" className="workspace-connector-header workspace-connector-row" key={app.id} onClick={() => {

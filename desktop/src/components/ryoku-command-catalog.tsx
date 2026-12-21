@@ -4,6 +4,7 @@ import type { EngineCall } from "../engine-api";
 import type { RyokuAgentManifest, RyokuAgentOperation, RyokuCommandReference } from "../ryoku-agent-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
+import { SettingsSkeleton } from "../ui/skeleton";
 import "./ryoku-command-catalog.css";
 
 const desktopGroup = "ryoku-desktop";
@@ -69,11 +70,10 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
   }
 
   const pending = local ? loading : reading;
-  const empty = pending ? "Loading commands…"
-    : local && !manifest ? "The installed Ryoku CLI does not expose agent commands."
-    : local && !manifest?.live ? "A Ryoku desktop session is required for agent commands."
-    : !local && !reference ? "Kit’s command reference is unavailable."
-    : "No matching commands.";
+  const empty = commands.length ? "No matching commands."
+    : !local ? "Kit’s command reference is unavailable."
+    : !manifest ? "Agent commands are unavailable on this version of Ryoku. You can still browse the Kit reference."
+    : !manifest.live ? "Open a Ryoku desktop session to use agent commands." : "No agent commands are available.";
 
   return <section className="ryoku-command-catalog" data-slot="settings-group" aria-labelledby="ryoku-catalog-heading">
     <header className="ryoku-catalog-header">
@@ -87,7 +87,7 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
       <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Refresh commands" title="Refresh commands"
         disabled={pending} onClick={() => void (local ? refresh() : loadKit())}><ArrowClockwiseIcon /></Button>
     </header>
-    <div className="ryoku-catalog-filters">
+    {!!commands.length && <div className="ryoku-catalog-filters">
       <label className="credential-search"><MagnifyingGlassIcon size={15} />
         <input type="search" aria-label="Search Ryoku commands" placeholder="Search commands…" value={query}
           onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} />
@@ -96,7 +96,7 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
         <option value="">All categories</option>
         {groups.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
       </ChoiceSelect>
-    </div>
+    </div>}
     <div className="ryoku-catalog-results" aria-label={local ? "Agent command list" : "Super+K command list"}>
       {matching.length ? groups.map(section => {
         const rows = matching.filter(row => row.group === section.id).slice(0, Math.max(0, remaining));
@@ -134,13 +134,13 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh }: {
             </div>;
           })}
         </div>;
-      }) : <p className="ryoku-catalog-empty" role="status">{empty}</p>}
+      }) : pending ? <SettingsSkeleton rows={1} /> : <p className="ryoku-catalog-empty" role="status">{empty}</p>}
       {matching.length > limit && <Button className="ryoku-catalog-more" type="button" variant="ghost-muted" size="compact"
         onClick={() => setLimit(count => count + pageSize)}>Show more commands</Button>}
     </div>
-    <footer className="ryoku-catalog-footer">
+    {!!commands.length && <footer className="ryoku-catalog-footer">
       <span>{matching.length === commands.length ? `${commands.length} commands` : `${matching.length} of ${commands.length} commands`}</span>
       {!local && <span>Super+K · Commands</span>}
-    </footer>
+    </footer>}
   </section>;
 }

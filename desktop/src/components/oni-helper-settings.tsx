@@ -9,6 +9,7 @@ import { providerName } from "../model";
 import { Button } from "../ui/button";
 import { HarnessMark } from "../ui/harness-mark";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { ModelPicker } from "./chat/model-picker";
 import { oniChoice, type OniCatalog } from "./oni-helper-catalog";
@@ -126,13 +127,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     <Button size="sm" variant="outline" disabled={installing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
-  </section></SettingsGroup> : <SettingsGroup><div className="field settings-row">
-    <span role="status" className="inline-flex items-center gap-2">
-      {!error && <ArrowsClockwiseIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
-      {error || "Checking Oni Helper…"}
-    </span>
-    {error && <Button variant="outline" size="sm" onClick={retry}>Try again</Button>}
-  </div></SettingsGroup>;
+  </section></SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
+    <span role="alert">{error}</span>
+    <Button variant="outline" size="sm" onClick={retry}>Try again</Button>
+  </div> : <SettingsSkeleton />}</SettingsGroup>;
 
   const shortcut = integration?.shortcut;
   const chord = (shortcut?.keys || "Super + Alt + Space").split(/\s*\+\s*/).map(key => key.length > 1 ? key[0] + key.slice(1).toLowerCase() : key);

@@ -3,6 +3,7 @@ import type { EngineCall } from "../engine-api";
 import { sharedMemoryLimit, type SharedMemoryRequest, type SharedNotes as Notes } from "../shared-memory-api";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
+import { SettingsSkeleton } from "../ui/skeleton";
 import "../harness/harness-settings.css";
 
 const nameOf = (cwd?: string) => cwd ? cwd.split("/").filter(Boolean).at(-1) ?? cwd : "Everywhere";
@@ -13,7 +14,7 @@ export function SharedNotes({ call, project }: { call: EngineCall; project?: str
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState("");
   const request = useCallback(async (action: SharedMemoryRequest) => {
-    const reply = await call(action);
+    const reply = await call(action).catch(() => undefined);
     if (reply?.sharedMemory) setNotes(reply.sharedMemory);
     return !!reply?.sharedMemory;
   }, [call]);
@@ -26,6 +27,7 @@ export function SharedNotes({ call, project }: { call: EngineCall; project?: str
     if (await request({ op: "shared-memory-save", cwd: scope, text: value })) setDraft(undefined);
     else setError("These notes were not saved. They cannot hold passwords, tokens or keys.");
   }
+  if (!notes && !error) return <SettingsGroup><SettingsSkeleton /></SettingsGroup>;
   return <section className="shared-notes" aria-label="Shared notes">
       {scopes.length > 1 && <div className="shared-notes-scope" role="group" aria-label="Notes for">
         {scopes.map(cwd => <Button key={cwd ?? ""} size="sm" variant={cwd === scope ? "secondary" : "ghost-muted"} aria-pressed={cwd === scope} title={cwd} disabled={dirty && cwd !== scope}

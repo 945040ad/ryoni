@@ -14,7 +14,7 @@ const fixture = `
   import { TooltipProvider } from "./src/ui/tooltip";
   import "./src/styles.css";
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
-    <AppSettings workspace={{preferences: {}, bots: [], theme: "dark"}} close={() => {}} />
+    <AppSettings workspace={{preferences: {}, bots: [], theme: "dark"}} call={() => new Promise(() => {})} close={() => {}} />
   </TooltipProvider>);
 `;
 
@@ -74,7 +74,14 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
           grid: getComputedStyle(el).display, rightAligned: control.left >= description.right && Math.abs(control.right - box.right) < 20,
           contentWidth: control.width >= 160 && control.width < 220 };
       });
-      console.log(JSON.stringify({ samples, result, row }));
+      await read(() => document.querySelector('[aria-label="Models"]').dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true })));
+      await wait(400);
+      const loading = await read(() => {
+        const skeleton = document.querySelector('.settings-page-content .settings-skeleton');
+        return skeleton && { label: skeleton.textContent.trim(), bars: skeleton.querySelectorAll('i').length,
+          animations: skeleton.getAnimations({ subtree: true }).length };
+      });
+      console.log(JSON.stringify({ samples, result, row, loading }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -83,8 +90,9 @@ test("Settings keeps the backdrop cheap and only creates hover tips for icon nav
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  const { samples, result, row } = JSON.parse(output.trim());
+  const { samples, result, row, loading } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
   assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
+  assert.deepEqual(loading, { label: "Loading settings", bars: 6, animations: 0 });
 });
