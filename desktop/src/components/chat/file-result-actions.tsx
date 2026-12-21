@@ -24,8 +24,8 @@ export function FileResultActions({ path }: { path: string }) {
     setFailed(reply?.ryokuResultFile !== true);
   }
   return <div className="row-actions omp-file-result-actions">
-    <Button type="button" variant="outline" size="xs" onClick={() => void open("files")}>Show in Files</Button>
-    <Button type="button" variant="outline" size="xs" onClick={() => void open("editor")}>Open</Button>
+    <Button type="button" variant="ghost" size="xs" onClick={() => void open("files")}>Show in Files</Button>
+    <Button type="button" variant="ghost" size="xs" onClick={() => void open("editor")}>Open</Button>
     {failed && <span role="alert">Could not open this file.</span>}
   </div>;
 }

@@ -21,6 +21,7 @@ const fixture = looks => `
   import { initialWorkspace } from "./src/fixtures";
   import { RyokuCompanionCard } from "./src/components/ryoku-companion-card";
   import { AppSettings } from "./src/components/app-settings";
+  import { OmpAnswerBody } from "./src/components/chat/transcript";
   import { TooltipProvider } from "./src/ui/tooltip";
   import { RyokuHost, useRyokuNative } from "./src/use-ryoku-native";
   import "./src/styles.css";
@@ -55,6 +56,7 @@ const fixture = looks => `
       setWorkspace(next);
     };
     return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
+      <OmpAnswerBody text="[Open the keyboard page](ryoku-settings:keyboard) [Invalid command](ryoku-settings:terminal)" />
       {card && <RyokuCompanionCard workspace={workspace} change={save} call={call} />}
       {(!card || stored === "settings") && <AppSettings workspace={workspace}
         close={() => {}} change={card ? save : edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
@@ -97,7 +99,11 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
           const hub = links[0];
           links.slice(1).forEach(button => button.click());
           hub?.click();
+          const answer = document.querySelector('.omp-native-response');
+          const chatButtons = [...answer.querySelectorAll('button')].map(item => item.textContent);
+          answer.querySelector('button')?.click();
           return {
+            chatButtons,
             section: document.querySelector('h1')?.textContent,
             connected: status.textContent.includes('Connected to Ryoni.'),
             follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
@@ -142,14 +148,14 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
-  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--disable-dev-shm-usage", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 30_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   // Material's button is a pill (capped at 20) and its corner moves on the style's press time
-  const { section, connected, follows, hub, look: design, corner, moves } = results.dark;
-  assert.deepEqual({ section, connected, follows, hub, design, corner, moves }, { section: "Ryoku", connected: true, follows: true,
-    hub: ["displays", "style"], design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+  const { section, connected, follows, hub, chatButtons, look: design, corner, moves } = results.dark;
+  assert.deepEqual({ section, connected, follows, hub, chatButtons, design, corner, moves }, { section: "Ryoku", connected: true, follows: true,
+    hub: ["displays", "style", "keyboard"], chatButtons: ["Open Keyboard"], design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
   assert.equal(results.dark.control, false, "unavailable desktop control looks off");
   assert.equal(results.dark.ryoport, false, "unavailable Ryoport looks off");
   assert.equal(results.dark.controlDisabled, true);

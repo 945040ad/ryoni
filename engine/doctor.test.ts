@@ -51,7 +51,10 @@ test("Settings opens allowed pages through the shell, including from Doctor", as
   await ryoportRequest({ op: "ryoku-settings", page: "style" }, false);
   await tool.run({ action: "settings", page: "displays" }, signal);
   await assert.rejects(tool.run({ action: "settings", page: "constructor" }, signal), /Choose a Ryoku Settings page/);
-  assert.equal(await readFile(log, "utf8"), "hub open style\nhub open displays\n");
+  await writeFile(join(root, "bin/ryostore-app"), `#!/bin/sh\nprintf '%s\\n' "Store args:$#" >> '${log}'\n`, { mode: 0o755 });
+  await ryoportRequest({ op: "ryoku-settings", page: "ryostore" }, false);
+  for (let i = 0; !(await readFile(log, "utf8")).includes("Store args:") && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(await readFile(log, "utf8"), "hub open style\nhub open displays\nStore args:0\n");
 });
 
 test("one desktop watcher pushes to two readers and polls only after it dies", async t => {
@@ -140,6 +143,11 @@ test("file handoff uses fixed Ryoku roles and stays in the chat folder", async (
   assert.equal(await ryokuResultFile(folder, file, "editor"), true);
   for (let i = 0; !(await read()).includes(file) && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(await read(), `files\n--\n${folder}\neditor\n--\n${file}\n`);
+  const path = process.env.PATH;
+  try {
+    process.env.PATH = folder;
+    assert.equal(await ryokuResultFile(folder, file, "editor"), false, "no desktop app launch off Ryoku");
+  } finally { process.env.PATH = path; }
 });
 
 test("Doctor is added once, and stays away after the owner deletes it", async () => {
