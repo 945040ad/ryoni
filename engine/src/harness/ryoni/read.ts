@@ -1,6 +1,6 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ChatImageRef } from "../../../../desktop/src/chat-images-api";
-import { credentialInLink } from "../../../../desktop/src/chat/transcript-api";
+import { credentialShape } from "../../../../desktop/src/chat/transcript-api";
 import { maskSecrets } from "../../secret-mask";
 import { record, text } from "../adapter";
 import { obscuraBinary, obscuraMarkdown } from "./obscura";
@@ -22,14 +22,11 @@ export type AskOwner = (title: string, detail: string) => Promise<boolean>;
 export function readTarget(value: unknown) {
   if (typeof value !== "string" || value.length > 2000) return undefined;
   const line = value.trim();
-  if (!/^https?:\/\//iu.test(line) || maskSecrets(line) !== line) return undefined;
+  if (!/^https?:\/\//iu.test(line)) return undefined;
   const url = publicUrl(line);
   if (!url) return undefined;
-  if (credentialInLink(line, url.pathname)) return undefined;
-  // The same address with its escapes opened has to read as clean too.
   try {
-    const rest = decodeURIComponent(line);
-    if (credentialInLink(rest, URL.canParse(rest) ? new URL(rest).pathname : rest)) return undefined;
+    if ([line, decodeURIComponent(line)].some(address => credentialShape(address) || maskSecrets(address) !== address)) return undefined;
   } catch { return undefined; }
   url.hash = "";
   return url;

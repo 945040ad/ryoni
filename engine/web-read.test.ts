@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { OmpPage } from "../desktop/src/chat/transcript-api";
 import { applyTranscriptEvent } from "./src/chat/transcript";
+import { rememberSecret } from "./src/secret-mask";
 import { obscuraBinary, obscuraMarkdown, obscuraVersion } from "./src/harness/ryoni/obscura";
 import { blockedText, htmlToText, readTarget, untrusted, webReadTool } from "./src/harness/ryoni/read";
 import { factsFor, PageRegistry, type ReadFacts } from "./src/harness/ryoni/web";
@@ -239,6 +240,24 @@ test("a URL that holds a credential, or is not public, is refused", async () => 
   }
   assert.equal(readTarget("https://93.184.216.43/a#top")?.href, "https://93.184.216.43/a");
   assert.equal(readTarget("javascript:alert(1)"), undefined, "only http and https are read");
+});
+
+test("reading uses key shapes rather than the display token heuristic", () => {
+  for (const url of ["https://ja.wikipedia.org/wiki/キーボード", "https://ru.wikipedia.org/wiki/Клавиатура",
+    "https://zh.wikipedia.org/wiki/机械键盘", "https://example.org/blog/Donaudampfschifffahrtsgesellschaft",
+    `https://github.com/nodejs/node/commit/${"0123456789abcdef".repeat(3).slice(0, 40)}`,
+    `https://www.notion.so/Guide-${"ab12".repeat(8)}`]) {
+    assert.equal(readTarget(url)?.href, new URL(url).href, "an ordinary article or document is readable");
+  }
+});
+
+test("reading refuses encoded keys and handed-out values", () => {
+  const key = `sk-proj-${"Aa9_".repeat(24)}Aa9`;
+  const value = "fixture-handed-out-value";
+  rememberSecret(value);
+  assert.ok(!readTarget(`https://example.org/${key}`), "a project key is refused");
+  assert.ok(!readTarget(`https://example.org/?q=${key.replaceAll("-", "%2D")}`), "an encoded key in the query is refused");
+  assert.ok(!readTarget(`https://example.org/${value.replace("-", "%2D")}`), "a decoded handed-out path value is refused");
 });
 
 test("three reads at once is the cap for one chat", async t => {

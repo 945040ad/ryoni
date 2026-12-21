@@ -3,6 +3,7 @@ import type { ChatImageRef } from "../../../../desktop/src/chat-images-api";
 import { credentialInLink } from "../../../../desktop/src/chat/transcript-api";
 import { maskSecrets, secretLike } from "../../secret-mask";
 import { list, record, text } from "../adapter";
+import { readTarget } from "./read";
 import {
   amount, currencyCode, enrichTimeout, factsFor, listingImage, listingKey, pageFacts, publicUrl, readPage,
   rememberRead, requestPage, PageRegistry, type PageFact, type PageRequest, type ReadFacts,
@@ -92,7 +93,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         const row = record(item), name = words(row.name, 120), why = words(row.why, 220), badge = words(row.badge, 28);
         const link = typeof row.url === "string" ? publicUrl(row.url.trim()) : undefined;
         const cost = amount(row.price), rating = score(row.rating);
-        if (!name || !why || !link || maskSecrets(link.href) !== link.href || credentialInLink(link)) return [];
+        if (!name || !why || !link || !readTarget(link.href) || credentialInLink(link)) return [];
         return [{ name, url: link.href, why,
           ...(badge && { badge }),
           ...(cost !== undefined && { price: cost, priceSource: "model", ...(currencyCode(row.currency) && { currency: currencyCode(row.currency) }) }),

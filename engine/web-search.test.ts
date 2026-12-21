@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -290,6 +291,24 @@ test("a long article slug keeps its link, a long token does not", () => {
     "https://example.org/u/" + "0123456789abcdef".repeat(4)]) {
     assert.equal(ompSourceUrl(token), undefined, `${token} reads as a credential`);
   }
+});
+
+test("international and product slugs stay visible", () => {
+  for (const path of ["ja.wikipedia.org/wiki/キーボード", "ru.wikipedia.org/wiki/Клавиатура", "zh.wikipedia.org/wiki/机械键盘",
+    "example.org/blog/Donaudampfschifffahrtsgesellschaft", "example.org/sk-hynix-platinum-p41-2tb",
+    "example.org/sk-ii-facial-treatment-essence", "example.org/standing-desk-electric-height-adjustable",
+    "example.org/hydro-flask-wide-mouth-32oz", "example.org/office-task-chair-ergonomic", "example.org/bekant-desk-white-s19006323"]) {
+    const url = `https://${path}`;
+    assert.equal(ompSourceUrl(url), new URL(url).href, `keeps ${path}`);
+  }
+});
+
+test("random base64url path tokens are hidden even with separators", () => {
+  let caught = 0;
+  for (let i = 0; i < 20_000; i++) {
+    if (!ompSourceUrl(`https://example.org/u/${randomBytes(32).toString("base64url")}`)) caught++;
+  }
+  assert.ok(caught >= 19_900, `caught ${caught}/20000 base64url path tokens`);
 });
 
 test("a picture cache is capped, oldest first, and never reaches the chat's own attachments", async t => {

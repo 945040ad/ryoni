@@ -109,38 +109,33 @@ export interface OmpTranscriptMessage extends Message {
   endedAt?: number;
 }
 
-// The token shapes count only at the start of a path or query part, so a product slug such as
-// /standing-desk-electric-height-adjustable stays a link. A `password=` pair is refused wherever it sits.
-const secretPath = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|\b(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w_]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)|-----BEGIN/i;
+// An `sk-` prefix alone is not a key: it also starts product names like SK hynix.
+// Read URLs use only these shapes; display links can also hide likely opaque path tokens.
+const secretPath = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|\b(?:sk-(?:(?:proj|ant)-[\w-]{20,}|[a-z0-9]{20,})|gh[pousr]_\w{12,}|github_pat_\w{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)|-----BEGIN/iu;
+export const credentialShape = (address: string) => secretPath.test(address);
 
-/**
- * One path segment at a time. A part of 32 or more characters is never a word, and a long one that
- * mixes digits with both cases reads like base64 or hex. Words joined by hyphens or underscores are a
- * slug however long the segment gets, and a whole segment of 65+ still has to look like words.
- */
-function tokenRun(pathname: string) {
-  for (const segment of pathname.split("/")) {
-    for (const part of segment.split(/[-_]+/u)) {
-      if (part.length >= 32 || part.length >= 20 && /\d/u.test(part) && /[a-z]/u.test(part) && /[A-Z]/u.test(part)) return true;
-    }
-  }
-  for (const { 0: run } of pathname.matchAll(/[A-Za-z0-9_%=-]{65,}/gu)) {
+function tokenRun(segment: string) {
+  for (const { 0: run } of segment.matchAll(/[A-Za-z0-9_-]+/gu)) {
+    const upper = run.match(/[A-Z]/gu)?.length ?? 0;
+    const lower = run.match(/[a-z]/gu)?.length ?? 0;
     const parts = run.split(/[-_]+/u).filter(Boolean);
-    const words = parts.filter(part => /^[a-z]{2,}$/iu.test(part)).length;
-    const letters = run.replace(/[^A-Za-z]/gu, "").length, upper = run.replace(/[^A-Z]/gu, "").length;
-    if (words < 3 || words < parts.length * 0.6 || letters < run.length * 0.5 || upper > letters * 0.6) return true;
+    if (run.length >= 43 && lower >= 5 && upper - parts.filter(part => /^[A-Z]/u.test(part)).length >= 5) return true;
+    if (parts.some(part => /^[a-f0-9]{64,}$/iu.test(part) ||
+      part.length >= 20 && /\d/u.test(part) && /[a-z]/u.test(part) && /[A-Z]/u.test(part))) return true;
+    if (run.length >= 65) {
+      const words = parts.filter(part => /^[a-z]{2,}$/iu.test(part)).length;
+      if (words < 3 || words < parts.length * 0.6 || upper + lower < run.length * 0.5) return true;
+    }
   }
   return false;
 }
 
-/**
- * A link that carries a credential, so the transcript hides it and the engine never fetches it. The whole
- * address is read for a `password=` pair or a key shape; the random-run test looks at the path alone, so a
- * long tracking parameter cannot hide behind it. An ordinary product slug is neither.
- */
-export function credentialInLink(href: string | URL, path = typeof href === "string" ? href : href.pathname) {
-  const address = typeof href === "string" ? href : href.href;
-  return secretPath.test(address) || tokenRun(path);
+export function credentialInLink(url: URL, pathOnly = false) {
+  const address = pathOnly ? url.pathname : url.href;
+  try {
+    return credentialShape(address) || credentialShape(decodeURIComponent(address)) ||
+      url.pathname.split("/").some(part => tokenRun(decodeURIComponent(part)));
+  } catch { return true; }
 }
 
 function browserLink(value: unknown, preview: boolean) {
@@ -148,7 +143,7 @@ function browserLink(value: unknown, preview: boolean) {
   try {
     const url = new URL(value);
     const local = preview && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if ((!local && url.protocol !== "https:") || url.username || url.password || credentialInLink(url.pathname)) return undefined;
+    if ((!local && url.protocol !== "https:") || url.username || url.password || credentialInLink(url, true)) return undefined;
     url.search = "";
     url.hash = "";
     return url.href;

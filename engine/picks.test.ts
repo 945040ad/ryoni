@@ -179,7 +179,9 @@ test("an ordinary product slug is kept as a link and read", async () => {
   // Words that end in -ask-, -desk- or -flask- used to read as an OpenAI key and dropped the whole pick.
   const urls = ["https://example.com/standing-desk-electric-height-adjustable",
     "https://example.com/hydro-flask-wide-mouth-32oz", "https://example.com/office-task-chair-ergonomic",
-    "https://www.ikea.com/us/en/p/bekant-desk-white-s19006323/"];
+    "https://www.ikea.com/us/en/p/bekant-desk-white-s19006323/", "https://example.com/sk-hynix-platinum-p41-2tb",
+    "https://example.com/sk-ii-facial-treatment-essence", new URL("https://ja.wikipedia.org/wiki/キーボード").href,
+    new URL("https://ru.wikipedia.org/wiki/Клавиатура").href];
   const reads: string[] = [];
   const request = async (href: URL) => { reads.push(href.href); return shop(href); };
   const result = await run({ title: "Desks and chairs", items: urls.map((url, index) => pick({ name: `Pick ${index}`, url, price: 40 + index })) },
