@@ -7,8 +7,8 @@ import "./thread-menu.css";
 
 export type ChatHeaderAction = "/rename" | "/tree" | "/fork" | "/copy" | "/export" | "/clear" | "/restart";
 
-export function ChatHeaderMenu({ title, chatId, ready, started, settled, busy, run, settle, remove, copy }: {
-  title: string; chatId: string; ready: boolean; started: boolean; settled: boolean; busy: boolean;
+export function ChatHeaderMenu({ title, chatId, ready, started, settled, busy, run, settle, remove, copy, own, removeBlocker }: {
+  title: string; chatId: string; ready: boolean; started: boolean; settled: boolean; busy: boolean; own: boolean; removeBlocker?: string;
   run: (action: ChatHeaderAction) => void; settle: () => void; remove: () => void;
   copy: (value: string, label: string) => void;
 }) {
@@ -27,8 +27,8 @@ export function ChatHeaderMenu({ title, chatId, ready, started, settled, busy, r
       <Menu.Item disabled={!ready || !started} onSelect={() => requestAnimationFrame(() => run("/clear"))}><BroomIcon /> Clear context…</Menu.Item>
       <Menu.Separator />
       <Menu.Item disabled={busy || settled} onSelect={settle}>{settled ? <><ArchiveIcon /> Settled</> : <><ArchiveIcon /> Settle chat</>}</Menu.Item>
-      <Menu.Item data-destructive="" disabled={busy} onSelect={() => requestAnimationFrame(remove)}>
-        {busy ? <><TrashIcon /> Delete chat <em>Busy</em></> : <><TrashIcon /> Delete chat…</>}
+      <Menu.Item data-destructive="" disabled={!!removeBlocker} onSelect={() => requestAnimationFrame(remove)}>
+        <TrashIcon />{own ? "Delete chat" : "Remove chat"}{removeBlocker ? <em>{removeBlocker}</em> : "…"}
       </Menu.Item>
     </Menu.Content></Menu.Portal>
   </Menu.Root>;

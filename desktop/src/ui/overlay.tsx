@@ -11,15 +11,17 @@ interface OverlayProps {
   children: ReactNode;
   footer?: ReactNode;
   side?: boolean;
+  aboveSettings?: boolean;
+  returnFocus?: () => HTMLElement | undefined;
 }
 
-export function Overlay({ title, description, open, close, children, footer, side }: OverlayProps) {
+export function Overlay({ title, description, open, close, children, footer, side, aboveSettings, returnFocus }: OverlayProps) {
   const opener = useRef<HTMLElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
   return (
     <Dialog.Root open={open} onOpenChange={value => { if (!value) close(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="overlay-scrim" />
+        <Dialog.Overlay className={aboveSettings ? "overlay-scrim settings-confirm-scrim" : "overlay-scrim"} />
         <Dialog.Content
           ref={content}
           onEscapeKeyDown={event => {
@@ -27,7 +29,7 @@ export function Overlay({ title, description, open, close, children, footer, sid
           }}
           data-app-modal=""
           data-side={side || undefined}
-          className="overlay-content"
+          className={aboveSettings ? "overlay-content settings-confirm-popup" : "overlay-content"}
           {...(!description && { "aria-describedby": undefined })}
           onOpenAutoFocus={event => {
             opener.current = document.activeElement as HTMLElement | null;
@@ -35,9 +37,10 @@ export function Overlay({ title, description, open, close, children, footer, sid
             if (input) { event.preventDefault(); input.focus(); }
           }}
           onCloseAutoFocus={event => {
-            if (opener.current?.isConnected) {
+            const target = returnFocus?.() ?? opener.current;
+            if (target?.isConnected) {
               event.preventDefault();
-              opener.current.focus();
+              target.focus();
             }
           }}
         >

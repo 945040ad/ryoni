@@ -1,37 +1,33 @@
 import { Button } from "../../ui/button";
 import { Overlay } from "../../ui/overlay";
-import { harnessNames } from "../../harness/harness-api";
 import { displayOmpTitle, type OmpChat } from "../../chat/chat-api";
+import { chatTrashDays } from "../../chat/thread-state";
 
-/** A chat Ryoni wrote is Ryoni's data. One another agent wrote keeps its file. */
 export const chatIsRyoniOwn = (chat: OmpChat) => chat.own === true;
 
-const keptBy = (chat: OmpChat) => harnessNames[chat.harness ?? "omp"];
-
-function note(chats: OmpChat[]) {
-  const foreign = chats.filter(chat => !chatIsRyoniOwn(chat));
-  const kept = foreign.length ? ` ${keptBy(foreign[0])} wrote ${foreign.length === 1 ? "1 of them" : foreign.length}; Ryoni keeps those files.` : "";
-  if (chats.length === 1) {
-    const chat = chats[0];
-    return chatIsRyoniOwn(chat)
-      ? "Ryoni moves this chat to Recently deleted. You can restore it for 30 days."
-      : `${keptBy(chat)} wrote this chat. Ryoni removes it from your list and keeps the file.`;
-  }
-  return `Ryoni moves ${chats.length} chats to Recently deleted. You can restore them for 30 days.${kept}`;
-}
-
-export function DeleteChats({ chats, busy, close, confirm }: { chats: OmpChat[]; busy: boolean; close: () => void; confirm: () => void }) {
+export function DeleteChats({ chats, busy, close, confirm, returnFocus }: {
+  chats: OmpChat[]; busy: boolean; close: () => void; confirm: () => void; returnFocus: () => HTMLElement | undefined;
+}) {
   const one = chats.length === 1 ? chats[0] : undefined;
-  return <Overlay open close={close}
-    title={one ? `Delete "${displayOmpTitle(one.title)}"?` : `Delete ${chats.length} chats?`}
-    description={note(chats)}
+  const title = one && displayOmpTitle(one.title);
+  const own = chats.filter(chatIsRyoniOwn).length, foreign = chats.length - own;
+  const count = `${own} ${own === 1 ? "chat" : "chats"}`;
+  const heading = one ? own ? `Delete "${title}"?` : `Remove "${title}" from Ryoni?`
+    : own ? `Delete ${count}${foreign ? ` and remove ${foreign} from Ryoni` : ""}?` : `Remove ${foreign} chats from Ryoni?`;
+  const kept = one && (!one.harness || one.harness === "omp") ? "Its file stays where OMP keeps it."
+    : one ? "Its file stays where it is." : "The removed chats keep their files.";
+  const notice = own ? `Ryoni keeps ${one ? "it" : "them"} in Recently deleted for ${chatTrashDays} days.` : "";
+  return <Overlay open close={close} title={heading} returnFocus={returnFocus}
+    description={[notice, foreign ? kept : ""].filter(Boolean).join(" ")}
     footer={<>
-      <Button size="sm" variant="outline" data-initial-focus="" onClick={close}>Cancel</Button>
-      <Button size="sm" variant="destructive" disabled={busy} onClick={confirm}>Delete</Button>
+      <Button size="sm" variant="ghost-muted" data-initial-focus="" disabled={busy} onClick={close}>Cancel</Button>
+      <Button size="sm" variant={own ? "destructive" : "outline"} disabled={busy} onClick={confirm}>
+        {busy ? "Working…" : own ? foreign ? "Delete and remove" : "Delete" : "Remove"}
+      </Button>
     </>}>
     {!one && <ul className="omp-delete-chats">{chats.map(chat => <li key={chat.id}>
       <span>{displayOmpTitle(chat.title)}</span>
-      {!chatIsRyoniOwn(chat) && <small>{keptBy(chat)} keeps its file</small>}
+      {!chatIsRyoniOwn(chat) && <small>File stays</small>}
     </li>)}</ul>}
   </Overlay>;
 }

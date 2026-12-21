@@ -8,11 +8,12 @@ import { snoozeChoices, type OmpThreadAction, type OmpThreadActivity, type OmpTh
 import { Button } from "../../ui/button";
 import { ThreadCopySubmenu } from "../thread-copy-menu";
 
-export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, activity, action, custom, copy, add, remove }: {
+export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, activity, action, custom, copy, add, remove, own }: {
   title: string; chatId: string; add?: () => void; open: boolean; setOpen: (value: boolean) => void; section: OmpThreadSection; state?: OmpThreadState;
   activity?: OmpThreadActivity; action: (action: OmpThreadAction, until?: number) => void; custom: () => void;
-  copy: (value: string, label: string) => void; remove?: () => void;
+  copy: (value: string, label: string) => void; remove?: () => void; own: boolean;
 }) {
+  const removeLabel = own ? "Delete chat" : "Remove chat";
   return <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
     <Menu.Trigger asChild><Button size="icon-xs" variant="ghost-muted" className="omp-thread-menu-trigger"
       aria-label={`Actions for ${title}`}><Ellipsis /></Button></Menu.Trigger>
@@ -43,9 +44,8 @@ export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, ac
       <ThreadCopySubmenu thread={{ kind: "omp", id: chatId }} copy={copy} />
       {remove && <><Menu.Separator /><Menu.Item data-destructive="" disabled={activity?.working || activity?.attention}
         onSelect={() => requestAnimationFrame(remove)}>
-        {activity?.working ? <><TrashIcon /> Delete chat <em>Stop it first</em></>
-          : activity?.attention ? <><TrashIcon /> Delete chat <em>Answer it first</em></>
-            : <><TrashIcon /> Delete chat… <kbd>Delete</kbd></>}
+        <TrashIcon />{removeLabel}{activity?.working ? <em>Stop it first</em>
+          : activity?.attention ? <em>Answer it first</em> : <>… <kbd>Delete</kbd></>}
       </Menu.Item></>}
     </Menu.Content></Menu.Portal>
   </Menu.Root>;

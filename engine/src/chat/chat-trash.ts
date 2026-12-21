@@ -57,7 +57,10 @@ const inside = (path: string, roots: string[]) => roots.some(root => path === ro
 const safe = (path: string) => isAbsolute(path) && resolve(path) === path;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const stat = (path: string) => lstat(path).catch(error => { if (!missing(error)) throw error; });
-const view = ({ id, title, cwd, deletedAt, own, attention }: DeletedChat): DeletedChat => ({ id, title, cwd, deletedAt, own, ...(attention && { attention }) });
+function view({ id, title, cwd, deletedAt, own, attention, data }: DeletedChat & { data?: ChatRecords }): DeletedChat {
+  const draftPreview = title === "New conversation" && typeof data?.draft === "string" ? data.draft.trim().slice(0, 160) : "";
+  return { id, title, cwd, deletedAt, own, ...(attention && { attention }), ...(draftPreview && { draftPreview }) };
+}
 const kept = (id: string) => join(root, id);
 const manifest = (id: string) => join(kept(id), "manifest.json");
 const badManifest = () => new OmpError("Ryoni could not verify this trash manifest. Its data was kept.");

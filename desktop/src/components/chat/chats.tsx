@@ -19,7 +19,7 @@ import type { EngineCall } from "../../engine-api";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { chatGoal } from "../../task-flow-api";
 import { chatMessageLimit, controllerBotId, formatTime, providerName } from "../../model";
-import { displayOmpTitle, type DeletedChat, type OmpChat, type OmpChatDetail, type OmpCommand, type OmpHistoryEntry, type OmpLiveState, type OmpModelRow } from "../../chat/chat-api";
+import { displayOmpTitle, type ChatDeleteResult, type DeletedChat, type OmpChat, type OmpChatDetail, type OmpCommand, type OmpHistoryEntry, type OmpLiveState, type OmpModelRow } from "../../chat/chat-api";
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
 import { Overlay } from "../../ui/overlay";
@@ -55,7 +55,7 @@ import { FilesPanel } from "../files-panel";
 import { SideChat } from "../side-chat";
 import { ChatHeaderMenu } from "../chat-header-menu";
 import { ChatToast, type ChatNotice } from "./chat-toast";
-import { DeleteChats } from "./delete-chats";
+import { chatIsRyoniOwn, DeleteChats } from "./delete-chats";
 import { AgentTranscript } from "./agent-transcript";
 import type { OmpWorkspacePort } from "../../projects/workspace-api";
 import { AgentRow, OmpConversationDetails } from "./conversation-details";
@@ -68,7 +68,7 @@ import type { ForgeKind } from "../../source-control-api";
 import { SentReferences, SentSkill, useComposerMentions } from "../composer-mentions";
 import { fileDrop } from "../../lib/context-drag";
 import { ChatUsageBadge } from "../chat-usage";
-import { readRecovery, writeRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../../chat-recovery";
+import { draftForPreview, readRecovery, writeRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../../chat-recovery";
 import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue";
 import { LiveTurnStatus } from "../live-turn-status";
 import { useVisualAutoOpen, VisualSurface } from "../visual-workspace";
@@ -121,6 +121,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [chatDetail, setChatDetail] = useState<{ chatId: string; value: OmpChatDetail }>();
   const [wire, setWire] = useState<OmpLiveState>();
   const [query, setQuery] = useState("");
+  const catalogRequest = useRef(0);
   const [chosenScope, setChosenScope] = useState<ProjectScope | false>(savedProjectScope);
   const [projectSetup, setProjectSetup] = useState<"clone" | "create" | "github">();
   const [creating, setCreating] = useState(false);
@@ -149,6 +150,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [deleting, setDeleting] = useState<OmpChat[]>();
   const [removing, setRemoving] = useState(false);
   const [toast, setToast] = useState<ChatNotice>();
+  const closeToast = useCallback(() => setToast(undefined), []);
+  const removalFocus = useRef<{ next: () => HTMLElement | undefined; removed: boolean }>(undefined);
   const [sideDraft, setSideDraft] = useState<{ chat: string; value?: GoalDraft }>();
   const draftId = selected || "new";
   const goalDraft = sideDraft?.chat === selected ? sideDraft.value : readSideDraft(draftId);
@@ -251,8 +254,11 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const commands = commandsOpen ? matchCommands(detail?.commands ?? [], draft.startsWith("/") ? draft : "/", harness === "omp", composing) : [];
 
   const refresh = useCallback(async (force = false, quiet = false) => {
+    const request = ++catalogRequest.current;
     if (!quiet) setLoading(true);
     const response = await call({ op: "omp-chats", refresh: force });
+    if (!quiet) setLoading(false);
+    if (request !== catalogRequest.current) return;
     const entries = response?.ompChats;
     if (entries) {
       setChats(entries);
@@ -267,7 +273,6 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
         select(next?.id ?? "");
       }
     } else if (!quiet) setError("Could not load your chats.");
-    if (!quiet) setLoading(false);
   }, [call, select]);
 
   function show(entry: OmpChat) {
@@ -643,42 +648,79 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     setToast({ text: "Chat reopened" });
   }
 
-  function askRemove(chats: OmpChat[]) {
-    if (!chats.length) return;
+  function askRemove(chats: OmpChat[], focus?: () => HTMLElement | undefined) {
+    if (!chats.length || removing) return;
     setError("");
-    setDeleting(chats);
+    removalFocus.current = focus && { next: focus, removed: false };
+    setDeleting(chats.map(chat => ({ ...chat,
+      title: displayOmpTitle(chat.title, draftForPreview(`omp-${chat.id}`, bots.workspace.ompDrafts?.[chat.id])),
+    })));
   }
 
   async function confirmRemove() {
-    const ids = (deleting ?? []).map(chat => chat.id);
-    const ompDeleted: DeletedChat[] = [];
+    if (removing || !deleting) return;
+    const ids = deleting.map(chat => chat.id), kept = new Set<string>();
+    const results: ChatDeleteResult[] = [];
+    let returnTo: string | undefined;
     setRemoving(true);
-    // The engine takes a screenful at a time. Deleting settled chats can be a long list.
     for (let offset = 0; offset < ids.length; offset += 60) {
-      const reply = await call({ op: "omp-chat-delete", chatIds: ids.slice(offset, offset + 60) });
-      if (!reply) break;
-      ompDeleted.push(...reply.ompDeleted ?? []);
+      const chunk = ids.slice(offset, offset + 60);
+      const reply = await call({ op: "omp-chat-delete", chatIds: chunk });
+      const rows = reply?.ompDeleteResults ?? reply?.ompDeleted?.map((chat): ChatDeleteResult => ({ id: chat.id, status: chat.own ? "deleted" : "hidden", chat })) ?? [];
+      for (const id of chunk) results.push(rows.find(row => row.id === id) ?? { id, status: "failed", reason: "Could not remove this conversation." });
+      for (const row of rows) if ("chat" in row) kept.add(row.id);
+      const { workspace } = reply ?? {};
+      if (kept.has(selectedId.current)) {
+        returnTo ??= selectedId.current;
+        if (chosenScope === false) setChosenScope(scope);
+        const next = chats?.find(chat => !kept.has(chat.id) && !workspace?.hiddenOmpProjects?.includes(chat.cwd) &&
+          chatMatchesProject(chat, scope) && isOpenThread(chat, workspace?.ompThreadStates, threadActivity, autoSettleDays));
+        setWire(undefined);
+        select(selectedId.current = next?.id ?? "");
+      }
+      if (rows.some(row => "chat" in row)) {
+        catalogRequest.current++;
+        setChats(list => (list ?? []).filter(chat => !kept.has(chat.id)));
+      }
     }
+    if (removalFocus.current && kept.has(ids[0])) removalFocus.current.removed = true;
     setRemoving(false);
     setDeleting(undefined);
-    if (!ompDeleted.length) { setError("Could not delete this conversation."); return; }
-    const kept = ompDeleted.map(chat => chat.id);
-    setChats(list => (list ?? []).filter(chat => !kept.includes(chat.id)));
+    const failures = results.flatMap(row => "reason" in row ? [row] : []);
+    if (!kept.size) {
+      setError(failures[0]?.reason ?? "Could not remove this conversation.");
+      return;
+    }
+    const title = deleting.find(chat => kept.has(chat.id))?.title;
+    const removed = (status: "deleted" | "hidden") => {
+      const count = results.filter(row => row.status === status).length;
+      const verb = status === "deleted" ? "Deleted" : "Removed";
+      return count ? `${verb} ${kept.size === 1 && title ? `"${title}"` : `${count} ${count === 1 ? "chat" : "chats"}`}${status === "hidden" ? " from Ryoni" : ""}.` : "";
+    };
+    const running = failures.filter(row => row.status === "blocked" && row.waiting === false).length;
+    const waiting = failures.filter(row => row.status === "blocked" && row.waiting).length;
+    const other = failures.length - running - waiting;
+    const note = [removed("deleted"), removed("hidden"), running ? `${running} ${running === 1 ? "chat is" : "chats are"} still running.` : "",
+      waiting ? `${waiting} ${waiting === 1 ? "chat needs" : "chats need"} an answer.` : "",
+      other ? `${other} could not be removed.` : ""].filter(Boolean).join(" ");
     void refresh(true, true);
-    setToast({ text: kept.length === 1 ? "Chat deleted" : `${kept.length} chats deleted`, action: "Undo",
-      run: () => { void restoreChats(kept); } });
+    setToast({ text: note, action: "Undo", run: () => { void restoreChats([...kept], returnTo); } });
   }
 
-  async function restoreChats(ids: string[]) {
-    const restored: string[] = [];
+  async function restoreChats(ids: string[], returnTo?: string) {
+    const restored: DeletedChat[] = [];
+    let error: string | undefined;
     for (let offset = 0; offset < ids.length; offset += 60) {
       const reply = await call({ op: "omp-chat-restore", chatIds: ids.slice(offset, offset + 60) });
-      if (!reply) break;
-      restored.push(...(reply.ompRestored ?? []).map(chat => chat.id));
+      if (!reply) { error ??= "Could not bring every conversation back."; continue; }
+      error ??= reply.ompRestoreFailures?.[0]?.reason;
+      restored.push(...reply.ompRestored ?? []);
     }
-    if (!restored.length) { setError("Could not bring this conversation back."); return; }
-    void refresh(true, true);
-    setToast({ text: restored.length === 1 ? "Chat restored" : `${restored.length} chats restored` });
+    if (error || !restored.length) setError(error ?? "Could not bring this conversation back.");
+    if (!restored.length) return;
+    await refresh(true, true);
+    if (returnTo && restored.some(chat => chat.id === returnTo)) select(returnTo);
+    setToast({ text: restored.length === 1 ? `Restored "${displayOmpTitle(restored[0].title, restored[0].draftPreview)}".` : `Restored ${restored.length} chats.` });
   }
 
   async function action(name: "fork" | "rename" | "navigate" | "clear", value?: string) {
@@ -1214,7 +1256,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               <div className="omp-session-title">{current ? <ChatHeaderMenu title={displayOmpTitle(current.title)} chatId={current.id} copy={copyThread}
                 ready={!busy && !!detail?.connected} started={!!detail?.messages.length} run={action => void localCommand(action)}
                 settled={threadSection(current.updated, threadStates?.[current.id], threadActivity[current.id], autoSettleDays, Date.now()) === "settled"}
-                busy={busy || !!threadActivity[current.id]?.attention} remove={() => askRemove([current])}
+                busy={busy || !!waiting || !!threadActivity[current.id]?.attention} own={chatIsRyoniOwn(current)}
+                removeBlocker={busy || threadActivity[current.id]?.working ? "Stop it first" : waiting || threadActivity[current.id]?.attention ? "Answer it first"
+                  : detail?.status === "Opening conversation…" ? "Opening…" : undefined} remove={() => askRemove([current])}
                 settle={() => { void organize(current, "settle"); }} /> : <h1>{composing ? "New conversation" : "Sessions"}</h1>}
                 {current && !workspaceStatus && <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.local ? "Local" : current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />}
               </div>
@@ -1327,6 +1371,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               return !!response;
             }} openLink={async () => !!(await window.ryoni?.openOmpLink(selected, activeDialog.id))} /></div>}
           {secretsAsked[0] && <div className="omp-active-dialog"><SecretCard key={secretsAsked[0].id} approval={secretsAsked[0]} count={secretsAsked.length} placement="chat" call={call} /></div>}
+          <ChatToast notice={toast} close={closeToast} />
           {(current || composing) && <form className="composer composer-footer omp-composer" ref={composerForm} onSubmit={send}>
 
             {!showAssignment && !intent && assignments}
@@ -1422,7 +1467,6 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           <OmpWorkspaceStatusStrip status={workspaceStatus}
             onReveal={path => { void window.ryoni?.revealWorkspace(path); }} onOpenPort={port => { if (current) void browse(workspaceStatus?.ports.find(item => item.port === port) ?? { port }); else void window.ryoni?.openWorkspacePort(port); }}
             lineage={origin ? origin.title : undefined} onLineage={sourceChat ? () => show(sourceChat) : undefined} />
-        <ChatToast notice={toast} close={() => setToast(undefined)} />
         </div>
         {!!current && panel.state.open && !forgeView && <RightPanel key={selected} panel={panel} waiting={!!waiting} choices={panelChoices} launch={launchPanel} render={renderPanel}
           title={tab => tab.kind === "agent" ? agentLabel(detail?.agents?.find(agent => agent.id === tab.ref)?.name ?? tab.title ?? "") : undefined}
@@ -1456,9 +1500,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"],
           ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"], ["Stash or restore the draft", "Ctrl S"]] as const).map(([label, keys]) => <Fragment key={keys}><dt>{label}</dt><dd>{keys.split(" ").map(value => <kbd key={value}>{value}</kbd>)}</dd></Fragment>)}
         <dt>Show session commands</dt><dd><kbd>/</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Add a line</dt><dd><kbd>Shift</kbd> <kbd>Enter</kbd></dd>
-        <dt>Settle the chat you are on</dt><dd><kbd>E</kbd></dd><dt>Delete the chat you are on</dt><dd><kbd>Delete</kbd></dd>
+        <dt>Settle the focused chat in the list</dt><dd><kbd>E</kbd></dd><dt>Delete or remove the focused chat in the list</dt><dd><kbd>Delete</kbd> <kbd>Backspace</kbd></dd>
         <dt>Earlier messages, in an empty composer</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd><dt>Paste long text in place</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></dd></dl>}
     </Overlay>}
-    {!!deleting?.length && <DeleteChats chats={deleting} busy={removing} close={() => setDeleting(undefined)} confirm={() => void confirmRemove()} />}
+    {!!deleting?.length && <DeleteChats chats={deleting} busy={removing} close={() => { if (!removing) setDeleting(undefined); }}
+      returnFocus={() => removalFocus.current?.removed ? removalFocus.current.next() : undefined} confirm={() => void confirmRemove()} />}
   </>;
 }

@@ -234,7 +234,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .empty-workspace { display: grid; place-items: center; height: 100%; }
 .provider-initial { display: inline-grid; flex: none; place-items: center; line-height: 1; font-weight: 650; border: 1px solid var(--edge); border-radius: 3px; }
 
-.overlay-scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); }
+.overlay-scrim { position: fixed; inset: 0; z-index: 30; background: var(--lithic-paint-scrim, var(--scrim)); }
 .overlay-content {
   position: fixed; z-index: 31; isolation: isolate; top: 50%; left: 50%; transform: translate(-50%, -50%);
   max-height: calc(100dvh - 36px); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column;
@@ -259,6 +259,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .overlay-body { padding-top: 0; min-height: 0; overflow-y: auto; }
 .overlay-body:empty { display: none; }
 .overlay-footer { border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.overlay-footer [data-slot="button"]:focus-visible {
+  box-shadow: none;
+  outline: var(--lithic-size-focus-ring-width, 2px) solid var(--lithic-paint-focus, var(--focus));
+  outline-offset: var(--lithic-size-focus-ring-gap, 2px);
+}
 .settings-fields { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 12px; }
 .settings-fields[hidden] { display: none; }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--ink); font-size: 12px; }

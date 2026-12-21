@@ -12,7 +12,7 @@ import type { OmpProjectInfo } from "../../projects/project-api";
 import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity,
   type OmpThreadSection, type OmpThreadState } from "../../chat/thread-state";
 import { addContext, startContextDrag } from "../../lib/context-drag";
-import { plain } from "../../lib/task-view";
+import { chatIsRyoniOwn } from "../chat/delete-chats";
 import { SelectionMotion } from "../../ui/selection-motion";
 import { SidebarResizer } from "../../lib/sidebar-frame";
 import { Button } from "../../ui/button";
@@ -77,23 +77,41 @@ function ProjectHint({ path, chats, load, disabled, children }: {
   </ProjectTooltip.Root>;
 }
 
+type RowFocus = () => HTMLElement | undefined;
+
+function focusAfterRow(row: HTMLButtonElement): RowFocus {
+  const sidebar = row.closest(".execution-sidebar");
+  const rows = [...(sidebar?.querySelectorAll<HTMLButtonElement>(".omp-project-chat") ?? [])];
+  const index = rows.indexOf(row);
+  const nearby = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()];
+  return () => nearby.find(item => item.isConnected && item.getClientRects().length > 0) ??
+    sidebar?.querySelector<HTMLElement>(".omp-search input") ?? undefined;
+}
+
 function ThreadRow({ chat, draft, state, activity, selected, section, activeModel, now, choose, organize, custom, copy, remove }: {
   chat: OmpChat; state?: OmpThreadState; activity?: OmpThreadActivity; selected: boolean; section: OmpThreadSection;
-  draft: string; activeModel?: OmpChatModel; remove: () => void;
-  now: number; choose: () => void; organize: (action: OmpThreadAction, until?: number) => void; custom: () => void;
+  draft: string; activeModel?: OmpChatModel; remove: (focus?: RowFocus) => void;
+  now: number; choose: () => void; organize: (action: OmpThreadAction, until?: number) => Promise<boolean>; custom: () => void;
   copy: (value: string, label: string) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const title = displayOmpTitle(chat.title);
-  const settling = section !== "settled" && !activity?.working && !activity?.attention;
-  // The row is a button, so its own keys stay out of the composer. E settles, Delete asks to remove the chat.
+  const removable = !activity?.working && !activity?.attention;
+  const settling = section !== "settled" && removable;
   function keys(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.target !== event.currentTarget) return;
-    if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); remove(); return; }
-    if (event.key.toLowerCase() === "e" && settling) { event.preventDefault(); organize("settle"); }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      if (removable) remove(focusAfterRow(event.currentTarget));
+    }
+    if (event.key.toLowerCase() === "e" && settling) {
+      event.preventDefault();
+      const focus = focusAfterRow(event.currentTarget);
+      void organize("settle").then(changed => { if (changed) requestAnimationFrame(() => focus()?.focus()); });
+    }
   }
   // Only the local row can preview unsent text. Dragging a chat uses its saved title.
-  const preview = draft && title === "New conversation" ? plain(draft.slice(0, 160)) || "Code snippet" : title;
+  const preview = displayOmpTitle(chat.title, draft);
   const label = draft ? `Draft, ${preview}` : title;
   const updated = threadActivityTime(chat.updated, state, activity, now);
   const snooze = section === "snoozed" ? state?.snoozedUntil : undefined;
@@ -102,7 +120,7 @@ function ThreadRow({ chat, draft, state, activity, selected, section, activeMode
   const reference = { kind: "chat" as const, id: chat.id, label: title, detail: project ? projectName(project) : undefined };
   return <li className="omp-thread-row" data-current={selected || undefined} data-menu-open={menu || undefined}>
     <Tooltip side="right" disabled={menu} label={label} target={<button type="button" className="omp-project-chat"
-      aria-label={label} aria-current={selected ? "page" : undefined} aria-keyshortcuts={settling ? "E Delete" : "Delete"}
+      aria-label={label} aria-current={selected ? "page" : undefined} aria-keyshortcuts={removable ? `${settling ? "E " : ""}Delete Backspace` : undefined}
       onPointerDown={event => startContextDrag(event, reference)} onClick={choose} onKeyDown={keys} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
       <span className="omp-thread-heading"><span className="omp-thread-title">{preview}</span>
         {activity?.attention ? <CircleAlert size={13} weight="fill" className="omp-thread-attention" role="img" aria-label="Needs input" />
@@ -118,7 +136,8 @@ function ThreadRow({ chat, draft, state, activity, selected, section, activeMode
         {model?.harness && model.harness !== "omp" ? <HarnessMark harness={model.harness} size={13} /> : <ProviderMark provider={model?.provider} size={13} />}
       </span>
     </button>} />
-    <OmpThreadMenu title={title} chatId={chat.id} add={selected ? undefined : () => addContext(reference)} open={menu} setOpen={setMenu} section={section} state={state} activity={activity} action={organize} custom={custom} copy={copy} remove={remove} />
+    <OmpThreadMenu title={title} chatId={chat.id} add={selected ? undefined : () => addContext(reference)} open={menu} setOpen={setMenu} section={section} state={state}
+      activity={activity} action={organize} custom={custom} copy={copy} remove={() => remove()} own={chatIsRyoniOwn(chat)} />
   </li>;
 }
 
@@ -152,7 +171,7 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
   chooseScope: (scope: ProjectScope) => void; chooseChat: (chat: OmpChat) => void;
   copyThread: (value: string, label: string) => void;
   organize: (chat: OmpChat, action: OmpThreadAction, until?: number) => Promise<boolean>;
-  removeChats: (chats: OmpChat[]) => void;
+  removeChats: (chats: OmpChat[], focus?: RowFocus) => void;
   refresh: () => void; loading: boolean; creating: boolean; create: () => void;
   addFolder: () => void; clone: (source?: "github") => void; createProject: () => void; hide: (cwd: string) => void;
   open: boolean; close: () => void; projectInfo: LoadProjectInfo; children?: ReactNode; footer?: ReactNode;
@@ -185,8 +204,8 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
   groups.snoozed.sort((a, b) => (states?.[a.id]?.snoozedUntil ?? 0) - (states?.[b.id]?.snoozedUntil ?? 0));
   const list = (section: OmpThreadSection, rows: OmpChat[]) => <ul className="omp-thread-list" aria-label={`${sections[section]} chats`}>
     {rows.map(chat => <ThreadRow key={chat.id} chat={chat} draft={draftFor(chat)} selected={chat.id === selected} section={section} state={states?.[chat.id]}
-      activity={activity[chat.id]} activeModel={activeModel} now={now} choose={() => chooseChat(chat)} copy={copyThread} remove={() => removeChats([chat])}
-      organize={(action, until) => { void organize(chat, action, until); }} custom={() => { setCustomError(""); setCustom(chat); }} />)}
+      activity={activity[chat.id]} activeModel={activeModel} now={now} choose={() => chooseChat(chat)} copy={copyThread} remove={focus => removeChats([chat], focus)}
+      organize={(action, until) => organize(chat, action, until)} custom={() => { setCustomError(""); setCustom(chat); }} />)}
   </ul>;
 
   const picker = <OmpProjectMenu projects={projects} scope={scope} choose={chooseScope} onMenuOpen={setProjectMenuOpen}
@@ -224,7 +243,7 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
         <div className="omp-sidebar-dock">
           <ThreadShelf key={`${scope}-settled`} name="Settled" total={groups.settled.length} forceOpen={!!term}
             end={!!groups.settled.length && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
-              onClick={() => removeChats(groups.settled)}>Delete settled chats…</Button>}>
+              onClick={() => removeChats(groups.settled)}>{groups.settled.some(chatIsRyoniOwn) ? "Delete" : "Remove"} settled chats…</Button>}>
             {list("settled", term ? groups.settled : groups.settled.slice(0, settledLimit))}
             {!term && groups.settled.length > settledLimit && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
               onClick={() => setSettledLimit(value => value + settledPageSize)}>Show more settled chats</Button>}

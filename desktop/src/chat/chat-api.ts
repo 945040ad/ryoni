@@ -4,6 +4,7 @@ import type { OmpThreadAction, OmpThreadActivity } from "./thread-state";
 import type { ComposerMentionRef } from "../composer-mentions-api";
 import type { ChatUsage } from "../usage-api";
 import type { HarnessId } from "../harness/harness-api";
+import { plain } from "../lib/task-view";
 
 export interface OmpChat {
   id: string;
@@ -18,9 +19,11 @@ export interface OmpChat {
   forkedFrom?: { id: string; title: string; createdAt?: number };
 }
 
-export function displayOmpTitle(title: string) {
+export function displayOmpTitle(title: string, draft?: string) {
   // Terminal icon fonts put decorative glyphs in the Unicode private-use areas.
-  return title.replace(/^[\s\p{Co}]+/u, "") || "Conversation";
+  const shown = title.replace(/^[\s\p{Co}]+/u, "");
+  if (shown === "New conversation" && draft?.trim()) return plain(draft.trim().slice(0, 160)).replace(/^[\s\p{Co}]+/u, "") || "Code snippet";
+  return shown || "Conversation";
 }
 
 export interface OmpChatModel {
@@ -174,7 +177,7 @@ export type HarnessChatRequest = Exclude<OmpChatRequest, LocalChatRequest>;
 export interface OmpHistoryEntry { id: string; label: string; depth: number; current: boolean; }
 
 /** A chat the owner deleted. `own` says whether Ryoni moved the data or only dropped the row. */
-export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean; attention?: true }
+export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean; attention?: true; draftPreview?: string }
 export interface ChatTrashFailure { id: string; reason: string }
 export type ChatDeleteResult = { id: string; status: "deleted" | "hidden"; chat: DeletedChat } |
   (ChatTrashFailure & { status: "blocked" | "failed"; waiting?: boolean });

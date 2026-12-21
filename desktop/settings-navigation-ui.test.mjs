@@ -15,8 +15,28 @@ const fixture = `
   import "./src/styles.css";
   const [section, mode] = location.search.slice(1).split("&");
   // "fail" answers the shared notes read with an error, the way a restarting engine does.
-  const call = async request => mode === "fail" && request.op === "shared-memory"
-    ? Promise.reject(new Error("down")) : new Promise(() => {});
+  const deletedAt = Date.now();
+  let trash = [
+    { id: "garden", title: "New conversation", draftPreview: "Plan the beds", cwd: "/workspace/garden", deletedAt, own: true },
+    { id: "notes", title: "\ue000 Old notes", cwd: "/workspace/garden", deletedAt, own: false },
+    { id: "recovery", title: "Recover this chat", cwd: "/workspace/garden", deletedAt, own: true, attention: true },
+  ];
+  window.trashActions = [];
+  const call = async request => {
+    if (mode === "fail" && request.op === "shared-memory") throw new Error("down");
+    if (request.op === "omp-chat-trash") return { ompTrash: trash };
+    if (request.op === "omp-chat-purge") {
+      window.trashActions.push(request);
+      return new Promise(resolve => { window.finishPurge = () => resolve({ ompTrashError: "The trash entry was kept." }); });
+    }
+    if (request.op === "omp-chat-restore") {
+      window.trashActions.push(request);
+      const ompRestored = trash.filter(row => request.chatIds.includes(row.id));
+      trash = trash.filter(row => !request.chatIds.includes(row.id));
+      return { ompRestored };
+    }
+    return new Promise(() => {});
+  };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
     <AppSettings workspace={{preferences: { sharedModel: { harness: "ryoni", provider: "pool", model: "auto" } }, bots: [], theme: "dark"}} call={call} close={() => {}} project="/tmp/ryoni-notes" initialSection={section || undefined} />
   </TooltipProvider>);
@@ -153,7 +173,41 @@ test("Settings keeps navigation light and opens search results and legacy links"
         alert: document.querySelector('.shared-notes [role=alert]')?.textContent ?? null,
         skeleton: !!document.querySelector('.settings-page-content .settings-skeleton'),
       })) };
-      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, focused, notes }));
+      await win.loadFile(__dirname + '/index.html', { search: 'chat' });
+      await wait(300);
+      await read(() => document.querySelector('[data-setting="recently-deleted"] button').click());
+      await wait(200);
+      const trash = await read(() => document.querySelector('.omp-trash').innerText);
+      await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Delete now').click());
+      await wait(150);
+      const prompt = await read(() => ({ text: [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1)?.innerText,
+        actions: window.trashActions.length, focus: document.activeElement?.innerText }));
+      const pending = prompt.actions === 0 && await read(() => {
+        const dialog = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1);
+        const button = dialog.querySelector('[data-variant="destructive"]');
+        if (!button) return false;
+        button.click();
+        return true;
+      });
+      await wait(170);
+      const disabled = pending && await read(() => [...document.querySelectorAll('.overlay-footer [data-variant="destructive"]')].at(-1)?.disabled);
+      await read(() => window.finishPurge?.());
+      await wait(170);
+      const failedPurge = await read(() => document.querySelector('.overlay-content [role=alert]')?.innerText);
+      await read(() => [...document.querySelectorAll('.overlay-footer button')].find(b => b.textContent === 'Cancel')?.click());
+      await wait(120);
+      const multi = await read(() => {
+        const boxes = [...document.querySelectorAll('.omp-trash input[type=checkbox]')];
+        boxes.slice(0, 2).forEach(box => box.click());
+        return !!boxes.length;
+      });
+      if (multi) {
+        await read(() => [...document.querySelectorAll('.overlay-content button')].find(b => b.textContent === 'Restore selected').click());
+        await wait(200);
+      }
+      const trashAfter = await read(() => ({ text: document.querySelector('.omp-trash')?.innerText,
+        restored: window.trashActions.find(request => request.op === 'omp-chat-restore')?.chatIds }));
+      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -162,7 +216,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  const { samples, result, row, loading, links, omp, viewport, focused, notes } = JSON.parse(output.trim());
+  const { samples, result, row, loading, links, omp, viewport, focused, notes, trash, prompt, disabled, failedPurge, trashAfter } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
   assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
@@ -176,4 +230,15 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.deepEqual(focused, { pressed: true, inPage: true, pulsed: true });
   assert.deepEqual(notes, { failed: "Could not read the shared notes.",
     alert: "Could not read the shared notes.", skeleton: false });
+  assert.equal(prompt.actions, 0, "Delete now asks before contacting the engine");
+  assert.match(prompt.text, /Delete "Plan the beds" for good\?\s+This cannot be undone\./);
+  assert.equal(prompt.focus, "Cancel");
+  assert.ok(disabled, "the pending confirmation cannot submit twice");
+  assert.equal(failedPurge, "The trash entry was kept.");
+  assert.match(trash, /Plan the beds/);
+  assert.match(trash, /Old notes/);
+  assert.match(trash, /Needs attention/);
+  assert.doesNotMatch(trash, /\ue000/);
+  assert.deepEqual(trashAfter.restored, ["garden", "notes"]);
+  assert.match(trashAfter.text, /Recover this chat/);
 });

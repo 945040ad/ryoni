@@ -7,12 +7,11 @@ export interface ChatNotice { text: string; action?: string; run?: () => void }
 export function ChatToast({ notice, close }: { notice?: ChatNotice; close: () => void }) {
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(close, notice.action ? 8000 : 4000);
+    const timer = window.setTimeout(close, 8000);
     return () => window.clearTimeout(timer);
   }, [notice, close]);
-  if (!notice) return null;
-  return <aside className="omp-chat-toast" role="status">
+  return <aside className="omp-chat-notice" role="status" aria-atomic="true">{notice && <div className="omp-chat-toast">
     <span>{notice.text}</span>
-    {notice.action && <Button size="compact" variant="ghost-muted" onClick={() => { notice.run?.(); close(); }}>{notice.action}</Button>}
-  </aside>;
+    {notice.action && <Button size="compact" variant="ghost-muted" onClick={() => { close(); notice.run?.(); }}>{notice.action}</Button>}
+  </div>}</aside>;
 }
