@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { cp, readFile, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { link, readFile, lstat, mkdir, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { harnessIds } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess, Workspace } from "../../../desktop/src/model";
 import type { DeletedChat } from "../../../desktop/src/chat/chat-api";
 import { chatTrashDays, type OmpThreadState } from "../../../desktop/src/chat/thread-state";
 import { chatHarness, putChatRecord, takeChatRecord, type ChatHarness } from "../harness/chat-state";
 import { OmpError } from "../harness/omp/client";
 import { engineHome } from "../paths";
-import type { Entry } from "./saved-chats";
+import { ompSessionRoots, type Entry } from "./saved-chats";
 
 /** What Ryoni keeps beside the transcript, so undo returns the chat as the owner left it. */
 export interface ChatRecords { draft?: string; state?: OmpThreadState; access?: ProjectChatAccess; staged?: Entry }
-interface Kept extends DeletedChat { record?: ChatHarness; data?: ChatRecords; moved: { name: string; from: string }[] }
+interface Move { name: string; from: string }
+interface Kept extends DeletedChat {
+  record?: ChatHarness; data?: ChatRecords; planned?: Move[]; moved: Move[];
+  phase?: "moving" | "deleted" | "restoring";
+}
 
 const day = 86_400_000;
 const root = join(engineHome, "chat-trash");
@@ -20,6 +25,13 @@ const chatId = /^[a-z0-9][a-z0-9-]{5,89}$/i;
 const most = 2000;
 let hidden: Promise<string[]> | undefined;
 let ids: Promise<Set<string>> | undefined;
+const jobs = new Map<string, Promise<unknown>>();
+
+export function chatTrashJob<T>(id: string, run: () => Promise<T>) {
+  const job = (jobs.get(id) ?? Promise.resolve()).catch(() => undefined).then(run);
+  jobs.set(id, job);
+  return job.finally(() => { if (jobs.get(id) === job) jobs.delete(id); });
+}
 
 /** A chat that is still running, or waiting on the owner, is not safe to take away yet. */
 export function deleteBlocker(activity?: { working?: boolean; attention?: boolean }) {
@@ -34,9 +46,13 @@ export function chatDataRoots(sessionRoots: string[]) {
 
 const inside = (path: string, roots: string[]) => roots.some(root => path === root || path.startsWith(root + sep));
 const safe = (path: string) => isAbsolute(path) && resolve(path) === path;
-const isFile = async (path: string) => !!(await lstat(path).catch(() => undefined))?.isFile();
-const view = ({ id, title, cwd, deletedAt, own }: Kept): DeletedChat => ({ id, title, cwd, deletedAt, own });
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
+const stat = (path: string) => lstat(path).catch(error => { if (!missing(error)) throw error; });
+const view = ({ id, title, cwd, deletedAt, own, attention }: DeletedChat): DeletedChat => ({ id, title, cwd, deletedAt, own, ...(attention && { attention }) });
 const kept = (id: string) => join(root, id);
+const manifest = (id: string) => join(kept(id), "manifest.json");
+const badManifest = () => new OmpError("Ryoni could not verify this trash manifest. Its data was kept.");
+const nativeRoot = join(engineHome, "harness");
 
 /**
  * Only a chat Ryoni wrote itself may have its file moved. The mark is set when the file is created,
@@ -46,40 +62,106 @@ export function ryoniWroteChat(entry: Entry, roots: string[]) {
   return chatHarness(entry.id)?.origin === "ryoni" && safe(entry.path) && inside(entry.path, roots);
 }
 
-async function moveInto(from: string, to: string) {
-  await mkdir(dirname(to), { recursive: true, mode: 0o700 });
-  try { await rename(from, to); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    await cp(from, to, { recursive: true, errorOnExist: true, force: false });
-    await rm(from, { recursive: true, force: true });
-  }
+async function unlinked(path: string): Promise<boolean> {
+  try { return await realpath(path) === path; }
+  catch (error) { if (!missing(error)) throw error; }
+  return !(await stat(path)) && await unlinked(dirname(path));
 }
 
-async function moveToTrash(entry: Entry) {
-  const dir = kept(entry.id);
-  const moved: { name: string; from: string }[] = [];
-  const children = entry.path.replace(/\.jsonl$/, "");
-  if (await isFile(entry.path)) { await moveInto(entry.path, join(dir, "chat.jsonl")); moved.push({ name: "chat.jsonl", from: entry.path }); }
-  if (moved.length && (await lstat(children).catch(() => undefined))?.isDirectory() && inside(children, [dirname(entry.path)])) {
-    await moveInto(children, join(dir, "children"));
-    moved.push({ name: "children", from: children });
+async function writeKept(value: Kept) {
+  const path = manifest(value.id), temporary = `${path}.${randomUUID()}.new`;
+  try {
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: "wx", flush: true });
+    await rename(temporary, path);
+  } finally { await rm(temporary, { force: true }); }
+}
+
+async function nativeMoves(record?: ChatHarness): Promise<Move[]> {
+  const moves: Move[] = [];
+  for (const harness of harnessIds) {
+    const file = record?.native?.[harness]?.file;
+    if (!file || !safe(file) || !inside(file, [nativeRoot]) || file === nativeRoot || !await unlinked(file) || !(await stat(file))?.isFile()) continue;
+    const ext = /^[.][a-z0-9]{1,8}$/i.test(extname(file)) ? extname(file) : ".file";
+    if (!moves.some(item => item.from === file)) moves.push({ name: `native/${harness}${ext}`, from: file });
   }
-  for (const [harness, native] of Object.entries(chatHarness(entry.id)?.native ?? {})) {
-    const file = native?.file;
-    const extension = /^[.][a-z0-9]{1,8}$/i.test(extname(file ?? "")) ? extname(file!) : ".file";
-    if (!file || !safe(file) || !inside(file, [engineHome]) || !(await isFile(file))) continue;
-    await moveInto(file, join(dir, "native", harness + extension));
-    moved.push({ name: join("native", harness + extension), from: file });
-  }
-  return moved;
+  return moves;
+}
+
+function knownName(name: unknown): name is string {
+  if (name === "chat.jsonl" || name === "children") return true;
+  if (typeof name !== "string") return false;
+  const native = /^native\/([a-z-]+)\.[a-z0-9]{1,8}$/i.exec(name);
+  return !!native && harnessIds.some(harness => harness === native[1]);
 }
 
 async function readKept(id: string): Promise<Kept | undefined> {
   if (!chatId.test(id)) return;
-  const value = await readFile(join(kept(id), "manifest.json"), "utf8").then(text => JSON.parse(text) as Kept).catch(() => undefined);
-  if (!value || value.id !== id || !Number.isSafeInteger(value.deletedAt) || !Array.isArray(value.moved)) return;
-  return { ...value, own: value.own === true, moved: value.moved.filter(item => typeof item?.from === "string" && safe(item.from)) };
+  if (!await unlinked(manifest(id))) throw badManifest();
+  const text = await readFile(manifest(id), "utf8").catch(error => { if (!missing(error)) throw error; });
+  if (text === undefined) return;
+  let value: Kept;
+  try { value = JSON.parse(text); } catch { throw badManifest(); }
+  const valid = (items: Move[]) => Array.isArray(items) && items.every(item =>
+    knownName(item?.name) && typeof item.from === "string" && safe(item.from)) &&
+    new Set(items.map(item => item.name)).size === items.length && new Set(items.map(item => item.from)).size === items.length;
+  if (!value || value.id !== id || typeof value.title !== "string" || typeof value.cwd !== "string" ||
+    !Number.isSafeInteger(value.deletedAt) || typeof value.own !== "boolean" || !valid(value.moved) ||
+    (value.phase !== undefined && (!['moving', 'deleted', 'restoring'].includes(value.phase) || !valid(value.planned!) ||
+      value.moved.some(item => !value.planned!.some(plan => item.name === plan.name && item.from === plan.from))))) throw badManifest();
+  return value;
+}
+
+async function checkPaths(value: Kept, roots: string[]) {
+  for (const item of value.planned ?? value.moved) {
+    const allowed = item.name.startsWith("native/") ? [nativeRoot] : roots;
+    if (!inside(item.from, allowed) || allowed.includes(item.from) ||
+      !await unlinked(item.from) || !await unlinked(join(kept(value.id), item.name))) throw badManifest();
+  }
+  const staged = value.data?.staged;
+  if (staged && (staged.id !== value.id || typeof staged.path !== "string" || !safe(staged.path) ||
+    !inside(staged.path, roots) || roots.includes(staged.path) || !await unlinked(staged.path))) throw badManifest();
+}
+
+const correctType = (item: Move, info: Awaited<ReturnType<typeof stat>>) => item.name === "children" ? info?.isDirectory() : info?.isFile();
+const restoreConflict = () => new OmpError("A file or folder already exists where this chat was saved. The trash copy is still available.");
+
+async function returnMove(id: string, item: Move) {
+  const from = join(kept(id), item.name);
+  const saved = await stat(from), original = await stat(item.from);
+  if (!saved && correctType(item, original)) return;
+  if (!correctType(item, saved)) throw new OmpError("A file for this chat is missing. Its trash entry was kept.");
+  if (original) {
+    if (saved!.isFile() && original.isFile() && saved!.dev === original.dev && saved!.ino === original.ino) {
+      await unlink(from);
+      return;
+    }
+    throw restoreConflict();
+  }
+  await mkdir(dirname(item.from), { recursive: true, mode: 0o700 });
+  if (saved!.isDirectory()) {
+    // Reserve the name. Rename can only replace an empty directory, never one holding new data.
+    try { await mkdir(item.from, { mode: 0o700 }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw restoreConflict(); throw error; }
+    try { await rename(from, item.from); }
+    catch (error) { await rmdir(item.from).catch(() => undefined); throw error; }
+  } else {
+    try { await link(from, item.from); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw restoreConflict(); throw error; }
+    await unlink(from);
+  }
+}
+
+async function recoveryJournal(id: string, sessionRoot: string): Promise<Kept> {
+  const name = join(sessionRoot, "-ryoni-recovered", id);
+  const planned: Move[] = [
+    { name: "chat.jsonl", from: `${name}.jsonl` }, { name: "children", from: name },
+    ...(await readdir(join(kept(id), "native")).catch(error => { if (!missing(error)) throw error; return []; }))
+      .map(file => ({ name: `native/${file}`, from: join(nativeRoot, "recovered", id, file) })).filter(item => knownName(item.name)),
+  ];
+  const moved: Move[] = [];
+  for (const item of planned) if (await stat(join(kept(id), item.name))) moved.push(item);
+  if (!moved.length) throw new OmpError("No recoverable chat files were found. The trash entry was kept.");
+  return { id, title: `Recovered chat ${id}`, cwd: "", own: true, deletedAt: Date.now(), planned: moved, moved, phase: "restoring" };
 }
 
 function readHidden() {
@@ -98,69 +180,149 @@ async function changeHidden(change: (ids: string[]) => string[]) {
 
 function changed() { ids = undefined; }
 
-async function purge(id: string) {
-  await rm(kept(id), { recursive: true, force: true });
+async function hasOnly(id: string, names: string[]) {
+  const dir = kept(id);
+  const top = await readdir(dir);
+  const allowed = new Set(["manifest.json", ...names.map(name => name.split("/")[0])]);
+  if (top.some(name => !allowed.has(name))) return false;
+  if (!top.includes("native")) return true;
+  const native = join(dir, "native");
+  return (await stat(native))?.isDirectory() && (await readdir(native)).every(name => names.includes(`native/${name}`));
+}
+
+async function completed(value: Kept, roots: string[]) {
+  if (value.phase !== "deleted" && value.phase !== undefined) return false;
+  if (value.planned && value.planned.length !== value.moved.length) return false;
+  await checkPaths(value, roots);
+  for (const item of value.moved) if (!correctType(item, await stat(join(kept(value.id), item.name)))) return false;
+  return hasOnly(value.id, value.moved.map(item => item.name));
+}
+
+async function removeRestored(id: string) {
+  const dir = kept(id);
+  await rmdir(join(dir, "native")).catch(error => { if (!missing(error)) throw error; });
+  if (!await hasOnly(id, [])) throw new OmpError("There are still files in this trash entry. Ryoni kept them.");
+  await unlink(manifest(id));
+  await rmdir(dir);
   changed();
 }
 
-/** Deletions older than the window are gone, so the kept data cannot pile up forever. */
-async function sweep() {
-  for (const row of await rows()) if (row.deletedAt < Date.now() - chatTrashDays * day) await purge(row.id);
+async function trashFolders() {
+  const entries = await readdir(root, { withFileTypes: true }).catch(error => { if (!missing(error)) throw error; return []; });
+  return entries.filter(entry => entry.isDirectory() && chatId.test(entry.name)).map(entry => entry.name);
 }
 
-async function rows() {
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  const found = await Promise.all(entries.filter(entry => entry.isDirectory() && chatId.test(entry.name)).map(entry => readKept(entry.name)));
-  return found.filter((row): row is Kept => !!row).sort((left, right) => right.deletedAt - left.deletedAt);
+async function rows(roots: string[]): Promise<DeletedChat[]> {
+  const found = await Promise.all((await trashFolders()).map(async id => {
+    const row = await readKept(id).catch(() => undefined);
+    const summary = row ?? { id, title: `Recovered chat ${id}`, cwd: "", deletedAt: (await stat(kept(id)))?.mtimeMs ?? 0, own: false };
+    return view({ ...summary, attention: row && await completed(row, roots).catch(() => false) ? undefined : true });
+  }));
+  return found.sort((left, right) => right.deletedAt - left.deletedAt);
 }
 
 export async function deletedChats(): Promise<DeletedChat[]> {
-  await sweep();
-  return (await rows()).map(view);
+  const roots = chatDataRoots(await ompSessionRoots().catch(() => []));
+  for (const row of await rows(roots)) {
+    if (row.attention || row.deletedAt >= Date.now() - chatTrashDays * day) continue;
+    await chatTrashJob(row.id, async () => {
+      const current = await readKept(row.id);
+      // A legacy journal may have moved an adopted chat. Only a newer journal proves ownership.
+      if (current?.phase === "deleted" && current.deletedAt < Date.now() - chatTrashDays * day && await completed(current, roots)) {
+        await rm(kept(row.id), { recursive: true });
+        changed();
+      }
+    }).catch(() => undefined);
+  }
+  return rows(roots);
 }
 
-export async function deleteStoredChat(entry: Entry, roots: string[], data: ChatRecords): Promise<DeletedChat> {
+export async function deleteStoredChat(entry: Entry, roots: string[], data: ChatRecords, removeRecords?: () => Promise<void>): Promise<DeletedChat> {
   if (!entry || typeof entry.id !== "string" || !chatId.test(entry.id) || typeof entry.title !== "string") {
     throw new OmpError("This chat is unavailable.");
   }
-  const own = ryoniWroteChat(entry, roots);
-  const dir = kept(entry.id);
-  const deletedAt = Date.now();
-  await rm(dir, { recursive: true, force: true });
-  const moved = own ? await moveToTrash(entry) : [];
-  const record = own ? takeChatRecord(entry.id) : undefined;
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await writeFile(join(dir, "manifest.json"), JSON.stringify({ id: entry.id, title: entry.title, cwd: entry.cwd, deletedAt, own, record, data, moved }),
-    { mode: 0o600 });
-  if (!own) await changeHidden(current => [...new Set([...current, entry.id])]);
-  changed();
-  return { id: entry.id, title: entry.title, cwd: entry.cwd, deletedAt, own };
-}
-
-export async function restoreStoredChat(id: string): Promise<{ chat: DeletedChat; data: ChatRecords } | undefined> {
-  const record = await readKept(id);
-  if (!record) return;
-  // A file the owner made again is newer than the trash copy, so it is left alone.
-  for (const item of record.moved) {
-    if (!inside(join(kept(id), item.name), [root]) || await lstat(item.from).catch(() => undefined)) continue;
-    await moveInto(join(kept(id), item.name), item.from);
+  const { id, title, cwd } = entry;
+  const own = ryoniWroteChat(entry, roots), dir = kept(id);
+  const record = own ? chatHarness(id) : undefined;
+  const planned: Move[] = [];
+  if (own && (await stat(entry.path))?.isFile()) {
+    planned.push({ name: "chat.jsonl", from: entry.path });
+    const children = entry.path.replace(/\.jsonl$/, "");
+    if (children !== entry.path && (await stat(children))?.isDirectory()) planned.push({ name: "children", from: children });
   }
-  if (record.record) await putChatRecord(id, record.record);
-  await rm(kept(id), { recursive: true, force: true });
-  await changeHidden(current => current.filter(item => item !== id));
+  planned.push(...(await nativeMoves(record)).filter(item => !planned.some(plan => plan.from === item.from)));
+  const value: Kept = { id, title, cwd, own, deletedAt: Date.now(), phase: "moving", record, data, planned, moved: [] };
+  await checkPaths(value, roots);
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  try { await mkdir(dir, { mode: 0o700 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new OmpError("This chat already has a trash entry. Restore it first."); throw error; }
   changed();
-  return { chat: view(record), data: record.data ?? {} };
+  try {
+    await writeKept(value);
+    for (const item of planned) {
+      const to = join(dir, item.name);
+      await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+      // An atomic move cannot discard an external writer's changes during a cross-device copy.
+      await rename(item.from, to);
+      value.moved.push(item);
+      await writeKept(value);
+    }
+    if (!own) await changeHidden(current => [...new Set([...current, id])]);
+  } catch (error) {
+    let returned = true;
+    for (const item of [...value.moved].reverse()) {
+      try { await returnMove(id, item); } catch { returned = false; }
+    }
+    if (returned) await removeRestored(id).catch(() => undefined);
+    if ((error as NodeJS.ErrnoException).code === "EXDEV") throw new OmpError("This chat is on a different drive from the trash. Ryoni kept its files.");
+    throw error;
+  }
+  if (record) await takeChatRecord(id);
+  await removeRecords?.();
+  await writeKept({ ...value, phase: "deleted" });
+  return view(value);
 }
 
-/** Delete now: the kept data goes, a chat that was only hidden stays out of the list. */
-export async function purgeStoredChat(id: string) {
-  if (!chatId.test(id)) throw new OmpError("This chat is unavailable.");
-  await purge(id);
+export function restoreStoredChat(id: string, reapply?: (data: ChatRecords) => Promise<void>) {
+  return chatTrashJob(id, async () => {
+    if (!chatId.test(id) || !(await stat(kept(id)))?.isDirectory()) return;
+    const sessionRoots = await ompSessionRoots(), roots = chatDataRoots(sessionRoots);
+    const row = await readKept(id) ?? await recoveryJournal(id, sessionRoots[0]);
+    await checkPaths(row, roots);
+    const planned = row.planned ?? row.moved;
+    await writeKept({ ...row, planned, phase: "restoring" });
+    for (const item of planned) await returnMove(id, item);
+    if (row.record) await putChatRecord(id, row.record);
+    await reapply?.(row.data ?? {});
+    if (!row.own) await changeHidden(current => current.filter(item => item !== id));
+    await removeRestored(id);
+    return { chat: view(row), data: row.data ?? {} };
+  });
+}
+
+export function purgeStoredChat(id: string) {
+  return chatTrashJob(id, async () => {
+    if (!chatId.test(id)) throw new OmpError("This chat is unavailable.");
+    if (!(await stat(kept(id)))?.isDirectory()) return;
+    const row = await readKept(id);
+    if (!row || !await completed(row, chatDataRoots(await ompSessionRoots()))) {
+      throw new OmpError("This trash entry needs attention. Restore it before removing it again.");
+    }
+    if (row.own && row.phase === undefined && row.record?.origin !== "ryoni") {
+      throw new OmpError("Ryoni cannot verify who wrote this chat. Restore it first.");
+    }
+    if (!row.own) {
+      for (const item of await nativeMoves(chatHarness(id))) await unlink(item.from);
+      await takeChatRecord(id);
+    }
+    await rm(kept(id), { recursive: true });
+    changed();
+  });
 }
 
 /** Chats the list must not show, whether their files are kept or only their record was hidden. */
 export function trashedChatIds() {
-  return ids ??= (async () => new Set([...(await rows()).map(row => row.id), ...(await readHidden())]))();
+  return ids ??= (async () => new Set([...(await trashFolders()), ...(await readHidden())]))();
 }
 
 export function withoutChatRecords(workspace: Workspace, id: string): { next: Workspace; data: ChatRecords } {

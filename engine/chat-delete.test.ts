@@ -1,6 +1,6 @@
 // Deleting a chat must keep Ryoni's own data recoverable and never touch another agent's files.
 import assert from "node:assert/strict";
-import { mkdir, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -181,17 +181,116 @@ test("trash keeps a chat for thirty days, then purges it", async t => {
   assert.deepEqual(await restoreStoredChat(mine), undefined, "there is nothing left to restore");
 });
 
-test("deleting now empties the trash for that chat at once", async t => {
+test("deleting now removes Ryoni's leftovers without touching another agent's data", async t => {
   await seed(theirs);
+  const native = join(root, "harness", "ryoni", "sessions", "hidden.jsonl");
+  const other = join(root, "external-session.jsonl");
+  await writeFile(native, "Ryoni's native copy");
+  await writeFile(other, "another agent's native copy");
+  await updateChatHarness(theirs, { harness: "ryoni", native: {
+    ryoni: { id: theirs, file: native, upTo: null }, claude: { id: theirs, file: other, upTo: null },
+  } });
   t.after(() => rm(trash, { recursive: true, force: true }));
   await deleteStoredChat(await findOmpChat(theirs), await roots(), {});
+  assert.ok(await exists(native), "hiding leaves the native file alone until Delete now");
   assert.equal((await deletedChats()).length, 1);
   await purgeStoredChat(theirs);
   assert.deepEqual(await deletedChats(), []);
   assert.ok(await gone(join(trash, theirs)), "the kept record is gone");
+  assert.ok(await gone(native), "only Ryoni's native copy is removed");
+  assert.equal(chatHarness(theirs), undefined, "the harness record is removed");
+  assert.equal(await readFile(other, "utf8"), "another agent's native copy");
   assert.equal(await readFile(sessionFile(theirs), "utf8"), transcript(theirs), "the agent's own file was never at risk");
   assert.equal(await listed(theirs), false, "a chat the owner deleted stays out of the list after the purge");
   assert.deepEqual([...await trashedChatIds()], [theirs], "the hiding outlives the kept data");
+});
+
+test("repeated and overlapping deletes cannot replace the first transcript", async () => {
+  const before = await seed(mine);
+  await createRyoniChat(mine, { harness: "ryoni" });
+  await ompChats(true);
+  const entry = await findOmpChat(mine), paths = await roots();
+  const attempts = await Promise.allSettled([deleteStoredChat(entry, paths, {}), deleteStoredChat(entry, paths, {})]);
+  assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
+  try {
+    await assert.rejects(deleteStoredChat(entry, paths, {}), /already|trash/i, "a retry must not replace a trash folder");
+    assert.equal(await readFile(join(trash, mine, "chat.jsonl"), "utf8"), before);
+  } finally {
+    if (await kept(mine)) await restoreStoredChat(mine).catch(() => undefined);
+  }
+});
+
+test("a failed second move rolls the transcript back", { skip: process.getuid?.() === 0 }, async () => {
+  const before = await seed(mine);
+  const folder = join(root, "harness", "ryoni", "read-only");
+  const native = join(folder, "session.jsonl");
+  await mkdir(folder, { recursive: true });
+  await writeFile(native, "native transcript");
+  await createRyoniChat(mine, { harness: "ryoni", native: { ryoni: { id: mine, file: native, upTo: null } } });
+  await ompChats(true);
+  await chmod(folder, 0o500);
+  try { await assert.rejects(deleteStoredChat(await findOmpChat(mine), await roots(), {})); }
+  finally { await chmod(folder, 0o700); }
+  assert.equal(await readFile(sessionFile(mine), "utf8"), before, "first move is rolled back");
+  assert.equal(await readFile(native, "utf8"), "native transcript");
+  await rm(trash, { recursive: true, force: true });
+});
+
+test("restore keeps both transcripts when the original path was recreated", async () => {
+  const before = await seed(mine);
+  await createRyoniChat(mine, { harness: "ryoni" });
+  await ompChats(true);
+  await deleteStoredChat(await findOmpChat(mine), await roots(), {});
+  await writeFile(sessionFile(mine), "a late terminal write\n");
+  await assert.rejects(restoreStoredChat(mine), /already exists/i, "a conflict must not report success");
+  assert.equal(await readFile(sessionFile(mine), "utf8"), "a late terminal write\n");
+  assert.equal(await readFile(join(trash, mine, "chat.jsonl"), "utf8"), before);
+  await rm(sessionFile(mine));
+  await restoreStoredChat(mine);
+  assert.equal(await readFile(sessionFile(mine), "utf8"), before);
+});
+
+test("unreadable and invalid journals stay visible and cannot be purged", async () => {
+  const id = "missing-manifest";
+  const dir = join(trash, id);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "chat.jsonl"), transcript(id));
+  assert.equal((await deletedChats()).find(row => row.id === id)?.attention, true, "manifestless data is visible");
+  await assert.rejects(purgeStoredChat(id), /restore|attention/i);
+  await restoreStoredChat(id);
+  assert.ok(await listed(id), "the recovered file is listed");
+});
+
+test("manifest validation retains the transcript when a destination is outside the chat roots", async () => {
+  await seed(mine);
+  await createRyoniChat(mine, { harness: "ryoni" });
+  await ompChats(true);
+  await deleteStoredChat(await findOmpChat(mine), await roots(), {});
+  const manifest = join(trash, mine, "manifest.json");
+  const original = await readFile(manifest, "utf8");
+  const value = JSON.parse(original);
+  const destination = join(root, "not-a-session.jsonl");
+  for (const item of [{ name: "chat.jsonl", from: destination }, { name: "unknown.jsonl", from: sessionFile(mine) }]) {
+    await writeFile(manifest, JSON.stringify({ ...value, planned: [item], moved: [item] }));
+    await assert.rejects(restoreStoredChat(mine), /manifest/i, "an invalid manifest is refused intact");
+    assert.ok(await gone(destination));
+    assert.equal(await readFile(join(trash, mine, "chat.jsonl"), "utf8"), transcript(mine));
+  }
+  await writeFile(manifest, original);
+  await restoreStoredChat(mine);
+});
+
+test("restore keeps its journal if workspace records cannot be reapplied", async () => {
+  const before = await seed(mine);
+  await ompChats(true);
+  const draft = "only in the journal";
+  await deleteStoredChat(await findOmpChat(mine), await roots(), { draft });
+  await assert.rejects(restoreStoredChat(mine, async () => { throw new Error("workspace write failed"); }), /workspace write failed/);
+  assert.equal(JSON.parse((await kept(mine))!).data.draft, draft, "the draft remains recoverable");
+  assert.equal((await deletedChats()).find(row => row.id === mine)?.attention, true);
+  const restored = await restoreStoredChat(mine);
+  assert.equal(restored?.data.draft, draft);
+  assert.equal(await readFile(sessionFile(mine), "utf8"), before);
 });
 
 test("a deletion clears only that chat's workspace records, and restore returns them", () => {

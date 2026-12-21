@@ -174,7 +174,7 @@ export type HarnessChatRequest = Exclude<OmpChatRequest, LocalChatRequest>;
 export interface OmpHistoryEntry { id: string; label: string; depth: number; current: boolean; }
 
 /** A chat the owner deleted. `own` says whether Ryoni moved the data or only dropped the row. */
-export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean }
+export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean; attention?: true }
 
 export interface OmpChatReply {
   ompChats?: OmpChat[];

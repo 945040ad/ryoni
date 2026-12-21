@@ -51,16 +51,18 @@ async function discardResume({ file: path, id }: NativeSession) {
   } finally { await handle.close(); }
 }
 
-function save(discard?: NativeSession) {
+function save(discard?: NativeSession, strict = false) {
   const rows = Object.entries(saved.chats);
   if (rows.length > most) saved.chats = Object.fromEntries(rows.sort(([, a], [, b]) => b.used - a.used).slice(0, most));
   const data = JSON.stringify(saved);
-  return writing = writing.then(async () => {
+  const task = writing.then(async () => {
     const temporary = `${file}.${randomUUID()}.new`;
-    await writeFile(temporary, data, { mode: 0o600, flag: "wx" });
+    await writeFile(temporary, data, { mode: 0o600, flag: "wx", flush: true });
     await rename(temporary, file);
     if (discard) await discardResume(discard).catch(() => undefined);
-  }).catch(() => console.warn("Ryoni could not save which harness each chat uses."));
+  });
+  writing = task.catch(() => console.warn("Ryoni could not save which harness each chat uses."));
+  return strict ? task : writing;
 }
 
 export const defaultHarness = (): HarnessId => saved.default ?? "ryoni";
@@ -92,19 +94,19 @@ export function createRyoniChat(chatId: string, change: ChatChange) {
 }
 
 /** Delete keeps the harness record in the chat trash so undo can put it back exactly. */
-export function takeChatRecord(chatId: string): ChatHarness | undefined {
+export async function takeChatRecord(chatId: string) {
   const previous = saved.chats[chatId];
   if (!previous) return;
   delete saved.chats[chatId];
-  void save();
-  return previous;
+  try { await save(undefined, true); }
+  catch (error) { saved.chats[chatId] ??= previous; throw error; }
 }
 
 /** Restore puts the record back, or takes it away again when the chat never had one. */
 export async function putChatRecord(chatId: string, record: ChatHarness | undefined) {
   if (record) saved.chats[chatId] = record;
   else delete saved.chats[chatId];
-  return save();
+  return save(undefined, true);
 }
 
 /** Keeps a harness's session for a chat. A fork starts with the model its chat uses now, not the one it was opened with. */

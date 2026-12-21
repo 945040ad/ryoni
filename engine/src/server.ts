@@ -215,11 +215,11 @@ async function trashChats(request: LocalChatRequest) {
   if (request.op === "omp-chat-restore") {
     const ompRestored: DeletedChat[] = [];
     for (const id of ids) {
-      const back = await restoreStoredChat(id);
-      if (!back) continue;
-      if (back.data.staged) await updateStagedOmpChat(back.data.staged, back.data.staged.draftOnly ? "draft" : "create");
-      await store.write(({ workspace }) => ({ result: undefined, workspace: withChatRecords(workspace, id, back.data) }));
-      ompRestored.push(back.chat);
+      const back = await restoreStoredChat(id, async data => {
+        if (data.staged) await updateStagedOmpChat(data.staged, data.staged.draftOnly ? "draft" : "create");
+        await store.write(({ workspace }) => ({ result: undefined, workspace: withChatRecords(workspace, id, data) }));
+      });
+      if (back) ompRestored.push(back.chat);
     }
     return result({ ompRestored });
   }
