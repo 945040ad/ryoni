@@ -34,6 +34,15 @@ export async function savePastedText(text: unknown) {
   return path;
 }
 
+/** Mentions and shared chats travel with the message, inside one block at the end of the turn. */
+export const mentionBlock = (context?: string) => context ? `<ryoni-mentions>\n${context}\n</ryoni-mentions>` : undefined;
+
+/** Turn context goes after the owner's words, so the instructions a chat starts with stay put. */
+export function turnContext(text: string, blocks: (string | undefined)[]) {
+  const extra = blocks.filter(Boolean);
+  return extra.length ? `${text}\n\n${extra.join("\n\n")}` : text;
+}
+
 export async function attachmentContext(context?: string, images: OmpImage[] = [], files: Attachment[] = []) {
   const notes = [context];
   if (!Array.isArray(images) || images.length > maxChatImages) throw new OmpError(`Attach up to ${maxChatImages} images or videos.`);

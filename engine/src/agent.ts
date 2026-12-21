@@ -16,6 +16,8 @@ import { watchBotToolApprovals } from "./bot-tool-approval";
 import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
+import { mentionBlock, turnContext } from "./attachment-context";
+import { ryokuDesktopTurn } from "./ryoku-agent";
 
 const storageTool = {
   name: "review_downloads_storage", label: "Review Downloads", loadMode: "essential",
@@ -76,7 +78,9 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     const earlier = !requireStorage && thread.messages.at(-1)?.role === "user" && thread.messages.at(-1)?.text === text ? thread.messages.slice(0, -1) : thread.messages;
     const history = !session.resumed ? earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
       .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n") : "";
-    const expanded = modelContext ? `${text}\n\n<ryoni-mentions>\n${modelContext}\n</ryoni-mentions>` : text;
+    // The live desktop rides the turn, where the harness already takes its per-turn context.
+    const desktop = await ryokuDesktopTurn(`bot:${thread.id}`, tools.some(tool => tool.name === "ryoni_ryoku"));
+    const expanded = turnContext(text, [desktop, mentionBlock(modelContext)]);
     const said = history ? `Earlier Ryoni conversation for context:\n${history}\n\nCurrent message:\n${expanded}`
       : text.trimStart().startsWith("/") ? `User message: ${expanded}` : expanded;
     await visual?.team?.beforePrompt(model.provider);

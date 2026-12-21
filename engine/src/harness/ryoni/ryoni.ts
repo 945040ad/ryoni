@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { maskSecrets, parseMasked } from "../../secret-mask";
-import { ryokuAgentContext, ryokuAgentSummary, ryokuDesktopFacts } from "../../ryoku-agent";
+import { ryokuAgentContext, ryokuAgentSummary } from "../../ryoku-agent";
 import { installed } from "../../ryoku-native";
 import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart } from "../adapter";
 import { harnessOff } from "../chat-state";
@@ -67,15 +67,14 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const desktop = host.some(t => t.name === "ryoni_ryoku");
   // Some chats never get desktop control whatever the owner chose: the Controller,
   // and work that arrives from a connector. So this must not send them to the switch.
-  // The live desktop facts ride the same switch: with control on, a chat knows the machine
-  // it is running on, and neither read is allowed to hold the first token past a second.
-  const [desktopSummary, desktopFacts] = desktop
-    ? await Promise.all([ryokuAgentSummary(), ryokuDesktopFacts()])
-    : [!options.ephemeral && await installed("ryoku-shell")
-      ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings." : undefined, undefined];
+  // Only the stable summary belongs in the instructions. The live desktop travels with each
+  // turn, so a chat that reopens, or a desktop that moved, cannot rewrite this head section.
+  const desktopSummary = desktop ? await ryokuAgentSummary()
+    : !options.ephemeral && await installed("ryoku-shell")
+      ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings." : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport")),
-    desktopSummary, desktopFacts, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
+    desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.

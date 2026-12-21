@@ -17,6 +17,8 @@ import { modelKey, openOmp, openOmpCatalog, OmpDisconnected, OmpError, OmpModelU
 import { projectDirectory } from "../projects/projects";
 import { engineHome } from "../paths";
 import { approveOwnTool, installHostTools, type HostTool } from "./host-tools";
+import { mentionBlock, turnContext } from "../attachment-context";
+import { ryokuDesktopTurn } from "../ryoku-agent";
 import { pendingConversationApprovals } from "../conversation-approvals";
 import { updateStagedOmpChat } from "./staged-chats";
 import { nativeChatUsage, savedChatUsage } from "../harness/omp/usage/usage";
@@ -32,7 +34,8 @@ type Session = { entry: Entry; harness: HarnessId; client: OmpClient; detail: Om
   childPaths: Map<string, string>; childLive: Map<string, OmpChatDetail>; owners: Map<string, string>;
   goalStarting?: boolean; recovering?: boolean; stopped?: boolean;
   subagents: Set<string>; roster: Map<string, OmpSubagent>; changedAt?: number; usageChecked?: number; usagePending?: Promise<void>; usageAgain?: boolean; beforeCompaction?: number;
-  interrupting?: "stop" | "force"; interruptions?: number; hostRevision?: string; disposeHost?: () => void; access?: ProjectChatAccess };
+  interrupting?: "stop" | "force"; interruptions?: number; hostRevision?: string; disposeHost?: () => void; access?: ProjectChatAccess;
+  hostDesktop?: boolean };
 const sessions = new Map<string, Promise<Session>>();
 const closing = new Map<string, Promise<void>>();
 const errors = new Map<string, string>();
@@ -88,6 +91,7 @@ async function syncHostTools(session: Session) {
     session.disposeHost?.();
     session.disposeHost = () => { lifetime.abort(); dispose(); };
     session.hostRevision = revision;
+    session.hostDesktop = tools.some(tool => tool.name === "ryoni_ryoku");
   } catch (error) {
     lifetime.abort();
     throw error;
@@ -654,8 +658,10 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   }
   void (async () => {
     try {
-      await syncHostTools(session).catch(() => undefined);
-      await session.client.turn(modelContext ? `${text}\n\n<ryoni-mentions>\n${modelContext}\n</ryoni-mentions>` : text,
+      const synced = await syncHostTools(session).then(() => true, () => false);
+      const desktop = await ryokuDesktopTurn(`omp:${chatId}`, synced && !command && !!session.hostDesktop);
+      controller.signal.throwIfAborted();
+      await session.client.turn(turnContext(text, [desktop, mentionBlock(modelContext)]),
         controller.signal, blocks.length ? blocks : undefined);
     }
     catch (error) {

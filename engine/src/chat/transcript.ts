@@ -11,7 +11,11 @@ import { isShownMedia } from "../shown-media";
 const activityLimit = 20;
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const items = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-export function displayUserText(value: string) { return value.replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, ""); }
+// The desktop block sits before the mentions block, so a turn can end with two of them.
+export function displayUserText(value: string) {
+  return value.replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, "")
+    .replace(/(?:^|\n\n)<ryoku-desktop>\n[\s\S]*\n<\/ryoku-desktop>$/u, "");
+}
 const identifier = (value: unknown) => typeof value === "string" && /^[\w.:/-]{1,200}$/u.test(value) ? value : undefined;
 // Responses joins the call and item IDs, e.g. call_…|fc_… . OMP sends that opaque ID on both the call and its result.
 const toolId = (value: unknown) => typeof value === "string" && /^[\w.:/|-]{1,300}$/u.test(value) ? value : undefined;

@@ -296,3 +296,62 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
 });
 
 await import("./omp-providers.test");
+
+test("an OMP project chat sends the desktop line with its turn", async t => {
+  const log = join(root, "omp-turns");
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "kitty", workspace: "2", focusOrder: 0 }] };
+  // A stand-in OMP that keeps its own session model and records every prompt it is given. PATH puts
+  // this folder first, so the fake commands answer instead of the ones on this machine.
+  await Promise.all([
+    writeFile(join(root, "ryoku"), `#!/bin/sh\ncase "$2" in state) printf '%s\\n' '${JSON.stringify(state)}' ;; esac\n`, { mode: 0o755 }),
+    writeFile(join(root, "ryoku-shell"), "#!/bin/sh\nexit 0\n", { mode: 0o755 }),
+    writeFile(join(root, "ryoport"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }),
+    writeFile(join(root, "omp"), `#!/usr/bin/env node
+const fs = require("node:fs");
+if (process.argv[2] === "config") { console.log(__dirname); process.exit(); }
+const session = { sessionId: "omp-desktop", sessionFile: __dirname + "/omp-desktop.jsonl",
+  model: { provider: "example", id: "one" }, thinkingLevel: "low", thinkingLevels: ["low"] };
+console.log(JSON.stringify({ type: "ready" }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const req = JSON.parse(line);
+  if (req.type === "prompt") {
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.message) + "\\n");
+    console.log(JSON.stringify({ type: "prompt_result", id: req.id, status: "completed", agentInvoked: true }));
+    return;
+  }
+  const data = req.type === "get_model_picker" ? { rows: [{ provider: "example", id: "one", name: "One" }] } : session;
+  console.log(JSON.stringify({ type: "response", id: req.id, success: true, data }));
+});
+`, { mode: 0o755 }),
+  ]);
+  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
+  t.after(async () => {
+    for (const name of ["ryoku", "ryoku-shell", "ryoport", "omp"]) await rm(join(root, name), { force: true });
+    await rm(log, { force: true });
+    forgetRyokuDesktop();
+    await stopOmpChats();
+  });
+  forgetRyokuDesktop();
+  // The engine exposes this seam at startup; a test has to stand in for it.
+  exposeOmpConversationTools(() => "Fixture instructions.", async () => [
+    { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: {}, run: async () => "ok" },
+  ], async () => ({ prowl: false, visualBrowser: false, connectors: false, ryoport: false, ryokuDesktop: true, studio: "" }), () => "full", async () => {});
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "omp", model: { provider: "example", id: "one" } });
+  const chatId = ompNewChat!.id;
+  let turns: string[] = [];
+  for (const text of ["What is in front of me?", "And the wallpaper?"]) {
+    const before = turns.length;
+    await ompChatRequest({ op: "omp-send", chatId, text });
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      turns = (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+      if (turns.length > before && !(await ompChatRequest({ op: "omp-chat", chatId })).ompChat?.busy) break;
+    }
+  }
+  assert.equal(turns.length, 2, "OMP never received the turns");
+  // One turn site serves every harness, so OMP hears the desktop too, and only once per change.
+  assert.match(turns[0], /^What is in front of me\?\n\n<ryoku-desktop>\nRyoku desktop right now: .*in front: kitty\.\n<\/ryoku-desktop>$/s);
+  assert.equal(turns[1], "And the wallpaper?");
+});

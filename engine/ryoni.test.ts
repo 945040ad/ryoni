@@ -793,37 +793,99 @@ test("the desktop line caps its apps and its length", async () => {
   assert.match(describeRyokuDesktop(look, { workspaces: [{ id: "home office desk", active: true }] }) ?? "", /workspace \? of 1\./);
 });
 
-test("a chat with desktop control learns the live desktop without being told", { timeout: 30_000 }, async t => {
-  const { describeRyokuDesktop, forgetRyokuDesktop } = await import("./src/ryoku-agent");
-  const manifest = { version: 1, live: true, operations: [{ id: "dock.size", label: "Set dock icon size", access: "change" as const, arguments: [] }] };
-  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
-    workspaces: [{ id: "1", index: 1, output: "eDP-1" }, { id: "2", index: 2, output: "eDP-1", active: true }],
-    windows: [{ id: "4", appId: "zen", workspace: "2", title: "Private title", focusOrder: 0 }] };
-  const expected = describeRyokuDesktop(undefined, state)!;
+test("the desktop line is sent with the turn and only when it changed", async t => {
+  const { ryokuDesktopTurn, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { displayUserText } = await import("./src/chat/transcript");
+  const room = (app: string) => ({ focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: app, workspace: "2", focusOrder: 0 }] });
   const cli = join(root, "ryoku");
-  await writeFile(cli, `#!/bin/sh
-case "$2" in
-  manifest) printf '%s\\n' '${JSON.stringify(manifest)}' ;;
-  state) printf '%s\\n' '${JSON.stringify(state)}' ;;
-  *) printf 'Fixture guide\\n' ;;
-esac
-`, { mode: 0o700 });
+  let apps = "zen";
+  // PATH holds only this folder, so the fake reads its state with a shell builtin.
+  await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) read line < '${join(root, "room.json")}'; printf '%s\\n' "$line" ;;\nesac\n`, { mode: 0o700 });
+  await writeFile(join(root, "room.json"), JSON.stringify(room(apps)));
+  t.after(async () => { await rm(cli); await rm(join(root, "room.json")); forgetRyokuDesktop(); });
+  forgetRyokuDesktop();
+  assert.equal(await ryokuDesktopTurn("chat-a", false), undefined, "a chat without desktop control says nothing");
+  const block = await ryokuDesktopTurn("chat-a", true);
+  assert.match(block ?? "", /^<ryoku-desktop>\nRyoku desktop right now: .*in front: zen\.\n<\/ryoku-desktop>$/);
+  assert.equal(await ryokuDesktopTurn("chat-a", true), undefined, "the same desktop is not said twice to one chat");
+  assert.match(await ryokuDesktopTurn("chat-b", true) ?? "", /in front: zen\./, "another chat has not been told yet");
+  // The block is turn context: the owner's own words are all the transcript and the title ever see.
+  assert.equal(displayUserText(`Make my bar smaller.\n\n${block}`), "Make my bar smaller.");
+  assert.equal(displayUserText(`Earlier\n\n${block}\n\n<ryoni-mentions>\nA shared chat\n</ryoni-mentions>`), "Earlier");
+  apps = "kitty";
+  await writeFile(join(root, "room.json"), JSON.stringify(room(apps)));
+  forgetRyokuDesktop();
+  assert.match(await ryokuDesktopTurn("chat-a", true) ?? "", /in front: kitty\./, "a moved desktop comes back on the next turn");
+  assert.ok(await ryokuDesktopFacts());
+});
+
+test("a bot turn carries the desktop line on every harness", async t => {
+  const { agentReply } = await import("./src/agent");
+  const { newBot } = await import("../desktop/src/model");
+  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "kitty", workspace: "2", focusOrder: 0 }] };
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) printf '%s\\n' '${JSON.stringify(state)}' ;;\nesac\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
   forgetRyokuDesktop();
-  for (const desktop of [true, false]) {
-    const { model, requests } = await localModel(t, ["answer"]);
-    const chat = { id: `facts-${desktop}`, cwd: root, path: join(root, `facts-${desktop}.jsonl`) };
-    const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Brief.", models: () => [model], remember() {} });
-    try {
-      if (desktop) await client.request("set_host_tools", { tools: [{ name: "ryoni_ryoku", label: "Ryoku desktop",
-        description: "Fixture desktop tool.", parameters: { type: "object" } }] });
-      await client.prompt("What theme am I on?");
-      const prompt = requests[0].messages.filter(m => m.role === "system").map(m => m.content).join("\n");
-      assert.equal(prompt.includes(expected), desktop, "the desktop facts follow the integration switch");
-      assert.doesNotMatch(prompt, /Private title/);
-    } finally { await client.close(); }
-    forgetRyokuDesktop();
-  }
+  const { model, requests } = await localModel(t, ["answer"]);
+  const bot = { ...newBot(), id: "desktop-bot", name: "Desktop", purpose: "Work on the desktop.", permission: "full" as const,
+    capabilities: ["system"] as ("system" | "storage" | "packages" | "knowledge")[], harness: "ryoni" as const, provider: model.provider, model: model.id };
+  const thread = { id: "desktop-thread", botId: "desktop-bot", title: "Front app", messages: [], draft: "", files: [] };
+  const tool = { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: { type: "object" }, run: async () => "ok" };
+  // One call site covers both harnesses: agent.ts builds the turn for every bot chat.
+  const reply = await agentReply(bot, { harness: "ryoni", provider: model.provider, model: model.id }, thread, "What app is in front?",
+    false, () => [tool], undefined, undefined, false, true);
+  assert.equal(reply.text, "Turn complete.");
+  const turn = (requests[0].messages.filter(row => row.role === "user").at(-1)?.content ?? []) as { text?: string }[];
+  const said = turn.map(block => block.text ?? "").join("");
+  assert.match(said, /^What app is in front\?\n\n<ryoku-desktop>\nRyoku desktop right now: .*in front: kitty\.\n<\/ryoku-desktop>$/);
+});
+
+test("a Ryoni project chat is told the desktop with its message, not its instructions", { timeout: 30_000 }, async t => {
+  const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
+  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
+    workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) printf '%s\\n' '${JSON.stringify(state)}' ;;\nesac\n`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); await stopOmpChats(); });
+  forgetRyokuDesktop();
+  // The engine passes this seam at startup; a test has to stand in for it.
+  let desktop = true;
+  const features = async () => ({ prowl: false, visualBrowser: false, connectors: false, ryoport: false, ryokuDesktop: desktop, studio: "" });
+  exposeOmpConversationTools(() => "Fixture instructions.", async (_chat, { ryokuDesktop }) => ryokuDesktop ? [
+    { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: {}, run: async () => "ok" },
+  ] : [], features, () => "full", async () => {});
+  const { model, requests } = await localModel(t, ["answer", "answer"]);
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "ryoni", model });
+  const chatId = ompNewChat!.id;
+  const sent = async (text: string) => {
+    const before = requests.length;
+    await ompChatRequest({ op: "omp-send", chatId, text });
+    for (let attempt = 0; attempt < 200 && requests.length === before; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
+    return requests[requests.length - 1];
+  };
+  // Only the newest user message is this turn; the harness replays the earlier ones.
+  const turn = (request: { messages: { role: string; content: unknown }[] }) => (
+    (request.messages.filter(row => row.role === "user").at(-1)?.content ?? []) as { text?: string }[]
+  ).map(block => block.text ?? "").join("");
+  const instructions = (request: { messages: { role: string; content: unknown }[] }) => JSON.stringify(
+    request.messages.filter(row => row.role === "system").map(row => row.content));
+  const first = await sent("What theme am I on?");
+  assert.match(turn(first), /<ryoku-desktop>\nRyoku desktop right now: .*workspace 2 of 1\. in front: zen\.\n<\/ryoku-desktop>$/);
+  // The instructions stay the same across a reopen, so the prompt cache and the session head hold.
+  assert.doesNotMatch(instructions(first), /Ryoku desktop right now/);
+  assert.doesNotMatch(turn(await sent("And the wallpaper?")), /ryoku-desktop/, "the desktop the chat already has is not said again");
+  desktop = false;
+  assert.doesNotMatch(turn(await sent("Anything else?")), /ryoku-desktop/, "a chat that lost the tool stops hearing about the desktop");
+  const detail = (await ompChatRequest({ op: "omp-chat", chatId })).ompChat;
+  assert.equal(detail?.messages.find(row => row.role === "user")?.text, "What theme am I on?");
+  assert.doesNotMatch(JSON.stringify(detail?.messages), /ryoku-desktop/);
+  const chats = await ompChatRequest({ op: "omp-chats" });
+  assert.doesNotMatch(chats.ompChats?.find(row => row.id === chatId)?.title ?? "", /ryoku-desktop/);
 });
 
 
@@ -881,6 +943,29 @@ test("a desktop change Ryoni ran is not reported as the old desktop", async t =>
   // The desktop the model was told about is now wrong, so the next chat reads it again.
   assert.match(String(await ryokuDesktopFacts()), /^Ryoku desktop right now:/);
   assert.equal((await readFile(calls, "utf8")).trim().split("\n").length, 2, "the change did not clear the cached desktop");
+});
+
+test("an unattended run may read the desktop but not change it", async t => {
+  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const cli = join(root, "ryoku");
+  const change = { operation: "dock.size", label: "Set dock icon size", target: "Dock", access: "change" as const, session: "0123456789abcdef01234567" };
+  await writeFile(cli, `#!/bin/sh
+case "$2" in
+  preview) printf '%s\\n' '${JSON.stringify(change)}' ;;
+  state) printf '{"windows":[]}\\n' ;;
+  *) echo 'unexpected call' >&2; exit 1 ;;
+esac
+`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
+  forgetRyokuDesktop();
+  // A full-access bot in a routine run: the engine passes the unattended flag here.
+  const tool = ryokuAgentTool(() => ({ id: "unattended", title: "Nightly check", kind: "bot" }), () => true, () => true);
+  const signal = AbortSignal.timeout(3000);
+  assert.equal(String(await tool.run({ action: "state" }, signal)), '{"windows":[]}');
+  await assert.rejects(tool.run({ action: "run", operation: "dock.size", args: ["smaller"] }, signal), /read-only desktop access/);
+  assert.equal(pendingConversationApprovals().length, 0, "a refused change must not raise an approval card");
+  assert.equal(String(await tool.run({ action: "preview", operation: "dock.size", args: ["smaller"] }, signal)), JSON.stringify(change));
 });
 
 test("desktop and machine tools ask in a chat without full access", { timeout: 30_000 }, async t => {

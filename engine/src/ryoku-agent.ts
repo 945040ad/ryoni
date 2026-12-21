@@ -173,6 +173,22 @@ export async function ryokuDesktopFacts(budget = 1000): Promise<string | undefin
   finally { clearTimeout(timer); }
 }
 
+const told = new Map<string, string>();
+
+/**
+ * The desktop for one turn, as a short block after the owner's words. It travels with the message
+ * instead of the instructions, so a reopened chat keeps the same head and its prompt cache, and it
+ * comes back only when the desktop changed since the last turn this chat was sent one.
+ */
+export async function ryokuDesktopTurn(chat: string, allowed: boolean): Promise<string | undefined> {
+  if (!allowed) return undefined;
+  const line = await ryokuDesktopFacts();
+  if (!line || told.get(chat) === line) return undefined;
+  if (told.size > 60) told.delete(told.keys().next().value as string);
+  told.set(chat, line);
+  return `<ryoku-desktop>\n${line}\n</ryoku-desktop>`;
+}
+
 /** Optional context for the first turn, so a slow desktop must not delay it. */
 export async function ryokuAgentSummary() {
   let timer: ReturnType<typeof setTimeout> | undefined;
