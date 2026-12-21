@@ -107,7 +107,7 @@ export function describeRyokuDesktop(look: RyokuLook | undefined, state?: RyokuS
     ? workspaces.find(row => row?.id === named && (!row.output || row.output === focused)) : fallback;
   const hidden = specialWorkspace(front?.id) || front?.special === true;
   const room = hidden ? undefined : workspaceNumber(front);
-  if (shown.length && front) bits.push(`workspace ${room ?? "?"} of ${shown.length}`);
+  if (front) bits.push(`workspace ${room ?? "?"}`);
   // Compositor order is not necessarily focus order, and an app can have no focus history.
   const id = front?.id;
   const windows = Array.isArray(state?.windows) ? state.windows as Record<string, unknown>[] : [];

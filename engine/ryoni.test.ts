@@ -763,7 +763,7 @@ test("the desktop line names the focused display, its workspace and the apps in 
     keyboardLayout: "English (US)",
   };
   assert.equal(describeRyokuDesktop(look, state), "Ryoku desktop right now: Lithic look, dark. 2 displays"
-    + " (eDP-1 1920x1200, DP-3 2560x1440 scale 1.5 focused). workspace 5 of 3."
+    + " (eDP-1 1920x1200, DP-3 2560x1440 scale 1.5 focused). workspace 5."
     + " in front: com.t3tools.T3Code, org.mozilla.firefox, org.signal.Signal, com.valvesoftware.Steam.");
   // Titles and a workspace the owner named are their words, not facts about the machine, and a
   // window on another display or in the scratchpad is not in front of anyone.
@@ -774,11 +774,11 @@ test("the desktop line names the focused display, its workspace and the apps in 
     outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1 }],
     workspaces: [{ id: "1", index: 1, name: "1" }, { id: "2", index: 2, name: "2", active: true }],
     windows: [{ id: "9", appId: "zen", workspace: "2", focusOrder: 0 }],
-  }) ?? "", /workspace 2 of 2\. in front: zen\./);
+  }) ?? "", /workspace 2\. in front: zen\./);
   // A scratchpad in front of the owner is not a workspace and names no hidden window.
   assert.equal(describeRyokuDesktop(look, {
     ...state, outputs: [{ name: "DP-3", width: 2560, height: 1440, scale: 1, activeWorkspace: "special:private" }],
-  }), "Ryoku desktop right now: Lithic look, dark. 1 display (DP-3 2560x1440). workspace ? of 3.");
+  }), "Ryoku desktop right now: Lithic look, dark. 1 display (DP-3 2560x1440). workspace ?.");
   assert.doesNotMatch(describeRyokuDesktop(look, { ...state, workspaces: state.workspaces.slice(0, 1) }) ?? "", /Nautilus|workspace 1/,
     "missing focused workspace data must not select a workspace on another display");
   // Light mode, a missing look and a desktop that answers nothing still read as a sentence.
@@ -806,7 +806,7 @@ test("the desktop line caps its apps and its length", async () => {
   const long = describeRyokuDesktop(look, { ...state, windows: state.windows.map(app => ({ ...app, appId: `${app.appId}-${"x".repeat(39)}` })) })!;
   assert.equal(long.length, 400, "even with four valid app IDs the long line reaches the character cap");
   // A workspace with no number is not repeated back as a name.
-  assert.match(describeRyokuDesktop(look, { workspaces: [{ id: "home office desk", active: true }] }) ?? "", /workspace \? of 1\./);
+  assert.match(describeRyokuDesktop(look, { workspaces: [{ id: "home office desk", active: true }] }) ?? "", /workspace \?\./);
 });
 
 test("the desktop line is sent with the turn and only when it changed", async t => {
@@ -896,7 +896,7 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   const instructions = (request: { messages: { role: string; content: unknown }[] }) => JSON.stringify(
     request.messages.filter(row => row.role === "system").map(row => row.content));
   const first = await sent("What theme am I on?");
-  assert.match(turn(first), /<ryoku-desktop>\nRyoku desktop right now: .*workspace 2 of 1\. in front: zen\.\n<\/ryoku-desktop>$/);
+  assert.match(turn(first), /<ryoku-desktop>\nRyoku desktop right now: .*workspace 2\. in front: zen\.\n<\/ryoku-desktop>$/);
   // The instructions stay the same across a reopen, so the prompt cache and the session head hold.
   assert.doesNotMatch(instructions(first), /Ryoku desktop right now/);
   assert.doesNotMatch(turn(await sent("And the wallpaper?")), /ryoku-desktop/, "the desktop the chat already has is not said again");
@@ -1029,7 +1029,7 @@ test("a slow desktop read costs one turn, then reaches the next one", { timeout:
     await new Promise(resolve => setTimeout(resolve, 100));
     line = await ryokuDesktopFacts();
   }
-  assert.match(line ?? "", /^Ryoku desktop right now:.*workspace 2 of 1\. in front: zen\./, "a late read was held back after it landed");
+  assert.match(line ?? "", /^Ryoku desktop right now:.*workspace 2\. in front: zen\./, "a late read was held back after it landed");
   assert.equal((await readFile(calls, "utf8").catch(() => "")).trim().split("\n").length, 1, "the desktop was read once");
 });
 
