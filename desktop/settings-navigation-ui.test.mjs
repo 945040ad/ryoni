@@ -13,7 +13,8 @@ const fixture = `
   import { AppSettings } from "./src/components/app-settings";
   import { TooltipProvider } from "./src/ui/tooltip";
   import "./src/styles.css";
-  const [section, mode] = location.search.slice(1).split("&");
+  // loadFile encodes the query, so a deep link like "general#privacy-keys" arrives escaped.
+  const [section, mode] = decodeURIComponent(location.search.slice(1)).split("&");
   // "fail" answers the shared notes read with an error, the way a restarting engine does.
   const deletedAt = Date.now();
   let trash = [
@@ -159,7 +160,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
       web.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
       await wait(400);
       const viewport = { away, found: await read(() => !!document.querySelector('[data-setting="browser-viewport"].settings-search-target-pulse')) };
-      // The access chip's link opens General on the row that answers it.
+      // The access chip's link opens General and lands on the row that answers it.
       await win.loadFile(__dirname + '/index.html', { search: 'general#privacy-access' });
       await wait(300);
       const privacy = await read(() => {
@@ -168,6 +169,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
         const box = el.getBoundingClientRect(), page = el.closest('.settings-page-scroll').getBoundingClientRect();
         return { section: document.querySelector('.settings-navigation [aria-selected=true]')?.ariaLabel,
           inView: box.top >= page.top && box.bottom <= page.bottom, pulsed: el.classList.contains('settings-search-target-pulse'),
+          rows: [...document.querySelectorAll('[data-setting^="privacy-"]')].length,
           text: el.closest('.settings-page-content').innerText };
       });
       // Activating a focused search result leaves focus inside the page.
@@ -287,12 +289,15 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.deepEqual(omp, { first: "Accounts", section: "OMP", tab: "Memory" });
   assert.deepEqual(viewport, { away: false, found: true });
   assert.equal(privacy.section, "General", "the access chip opens General");
-  assert.equal(privacy.inView, true, "and lands on the access row");
-  assert.equal(privacy.pulsed, true, "the row is marked so the owner sees it");
+  assert.equal(privacy.inView, true, "and lands on the row that answers it");
+  assert.equal(privacy.pulsed, true, "marked, so the owner sees where they landed");
+  assert.equal(privacy.rows, 3, "three rows a search can point at");
   assert.match(privacy.text, /~\/\.local\/state\/ryoku\/ryoni-engine\/harness\/ryoni/);
   assert.match(privacy.text, /Folder 700, files 600/);
-  assert.match(privacy.text, /DuckDuckGo, then Exa/);
+  assert.match(privacy.text, /Read-only cannot change files/);
   assert.match(privacy.text, /Desktop and screen changes/);
+  assert.match(privacy.text, /DuckDuckGo, then Exa/);
+  // Notes that failed to read stay an error the owner can act on, not a loader.
   assert.deepEqual(focused, { pressed: true, inPage: true, pulsed: true });
   assert.deepEqual(notes, { failed: "Could not read the shared notes.",
     alert: "Could not read the shared notes.", skeleton: false });

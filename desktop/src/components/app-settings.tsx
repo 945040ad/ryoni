@@ -109,7 +109,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
   const [wanted, wantedRow] = (initialSection ?? "").split("#");
-  const [picked, selectSection] = useState(wanted && (renamed[wanted] ?? wanted));
+  // Keep it undefined with no page asked for: the caller's default section depends on it.
+  const [picked, selectSection] = useState(initialSection && (renamed[wanted] ?? wanted));
   const [ompTab, setOmpTab] = useState((wanted && ompTabs[wanted]) || "accounts");
   const [browserView, setBrowserView] = useState<BrowserView>("visual");
   /** A link from inside the app or an old deep link names the OMP page it wants. */

@@ -40,6 +40,8 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   children: ReactNode;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
+  // The dialog mounts its portal a commit later, so the reveal waits for the pane instead of missing it.
+  const [pane, setPane] = useState<HTMLDivElement | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(-1);
@@ -78,7 +80,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   const navigating = !!terms.length || cursor >= 0;
 
   useEffect(() => {
-    const container = scroll.current;
+    const container = pane;
     if (!target?.row || target.id !== active.id || !container) return;
     let marked: HTMLElement | undefined;
     const reveal = () => {
@@ -97,7 +99,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
       return () => { window.clearTimeout(stop); observer.disconnect(); marked?.classList.remove("settings-search-target-pulse"); };
     }
     return () => { marked?.classList.remove("settings-search-target-pulse"); };
-  }, [target, active.id]);
+  }, [target, active.id, pane]);
 
   function changeSection(id: string, row?: SearchResult) {
     change(id, row?.row);
@@ -184,7 +186,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
             </div>
             <div className="workspace-actions">{actions}<WorkspaceModalClose /></div>
           </header>
-          <div className="settings-page-scroll" ref={scroll} tabIndex={-1}>
+          <div className="settings-page-scroll" tabIndex={-1} ref={node => { scroll.current = node; setPane(node); }}>
             <WorkspacePageContainer className="settings-page-content">
               <div className="settings-section-heading">
                 <h1>{active.heading ?? active.label}</h1>
