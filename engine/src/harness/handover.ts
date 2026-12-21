@@ -1,3 +1,4 @@
+import { stripDesktopBlocks } from "../attachment-context";
 import type { ChatEntry } from "./chat-file";
 import { list, record, string } from "./adapter";
 
@@ -16,7 +17,7 @@ function items(entries: ChatEntry[]): Item[] {
     if (entry.type === "compaction") return [{ kind: "assistant", text: `Summary of the part before this: ${string(entry.summary) ?? ""}` }];
     const message = record(entry.message);
     if (message.role === "user") {
-      const said = words(message.content), images = list(message.content).filter(block => record(block).type === "image").length;
+      const said = stripDesktopBlocks(words(message.content)), images = list(message.content).filter(block => record(block).type === "image").length;
       return said || images ? [{ kind: "user", text: [said, images ? `[${images} image${images > 1 ? "s" : ""} attached, not repeated here]` : ""].filter(Boolean).join("\n") }] : [];
     }
     if (message.role === "assistant") {

@@ -25,6 +25,7 @@ import { nativeChatUsage, savedChatUsage } from "../harness/omp/usage/usage";
 import { saveChatImages } from "../chat-images";
 import { endSecretTurn } from "../secret-requests";
 import { displayUserText } from "./transcript";
+import { exportChat } from "./export";
 
 type State = { sessionId?: string; sessionFile?: string; sessionName?: string; model?: unknown;
   goal?: { goal?: unknown } | null; todoPhases?: unknown; configuredThinkingLevel?: string; thinkingLevel?: string; thinkingLevels?: string[]; isStreaming?: boolean; isSettled?: boolean; queuedMessages?: { steering?: string[]; followUp?: string[] } };
@@ -102,8 +103,8 @@ async function syncHostTools(session: Session) {
 function openNativeChat(cwd: string, access?: ProjectChatAccess, resume?: string, recovery?: InterruptedChat) {
   const flags = conversationHost ? ["--append-system-prompt", conversationHost.preamble(cwd)] : [];
   flags.push(continuationConfig());
-  if (resume) flags.push("--resume=" + resume);
-  if (recovery?.goalId && recovery.agents.length && conversationHost) flags[1] += "\n" + revivalContext(recovery.agents);
+  if (resume) flags.push(`--resume=${resume}`);
+  if (recovery?.goalId && recovery.agents.length && conversationHost) flags[1] += `\n${revivalContext(recovery.agents)}`;
   if (access) flags.push("--approval-mode", access === "full" ? "yolo" : "always-ask");
   return openOmp(cwd, flags, "interactive");
 }
@@ -196,7 +197,7 @@ function recordSubagent(session: Session, agent: NativeSubagent) {
   const model = route ? nativeModel({ provider: route.provider, id: route.model }) : previous?.model;
   const progress = agent.progress;
   const task = session.detail.streamActivity?.find(row => row.id === agent.parentToolCallId)
-    ?.children?.find(child => child.kind === "subagent" && child.id.endsWith(":subagent:" + id));
+    ?.children?.find(child => child.kind === "subagent" && child.id.endsWith(`:subagent:${id}`));
   const parentId = agent.parentToolCallId ? session.owners.get(agent.parentToolCallId) : undefined;
   const startedAt = (status === "started" ? undefined : previous?.startedAt) ?? Date.now() - (progress?.durationMs ?? 0);
   session.roster.set(id, { ...previous, id, name: id, status, model, startedAt, parentId: parentId ?? previous?.parentId,
@@ -318,11 +319,10 @@ async function syncState(session: Session) {
 
 async function syncMessages(session: Session) {
   if (!session.bound) return;
-  if (session.harness !== "omp") session.detail.messages = await readOmpMessages(session.entry.path);
-  else {
+  if (session.harness === "omp") {
     const output = await session.client.request<{ messages?: unknown }>("get_messages", {}, 6000);
     session.detail.messages = nativeMessages(output.messages, session.entry.id);
-  }
+  } else session.detail.messages = await readOmpMessages(session.entry.path);
   session.loaded = true;
 }
 
@@ -421,7 +421,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   if (!exists && recovery) throw new OmpError("The interrupted conversation is no longer available.");
   // A startup resume pauses any journaled goal. Merely inspecting an imported chat must never run it.
   let resumed = !!exists;
-  const client = fresh ?? (harness !== "omp" ? await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd, harness) ?? "") : undefined) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
+  const client = fresh ?? (harness === "omp" ? undefined : await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd, harness) ?? "")) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
     if (!exists || recovery) throw error;
     resumed = false;
     return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble(cwd)] : []),
@@ -638,7 +638,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   if (!session.bound) throw new OmpError(session.detail.error || "Finish opening the conversation before sending.");
   if (session.pending || session.detail.busy) throw new OmpError(`${harnessNames[session.harness]} is already working in this conversation.`);
   if (session.access !== chatAccess(chatId)) throw new OmpError("The access setting changed. Send again to use it.");
-  const name = /^\s*\/([^\s\x00-\x1f\x7f]+)/.exec(text)?.[1];
+  const name = /^\s*\/([^\s\p{Cc}]+)/u.exec(text)?.[1];
   const own = session.harness === "omp";
   if (name && own && !session.detail.commands?.some(command => command.name === name || command.aliases?.includes(name))) {
     throw new OmpError("This command is unavailable in this chat. Use the command picker to see its commands.");
@@ -900,10 +900,13 @@ export async function ompChatRequest(request: Exclude<OmpChatRequest, { op: "omp
     case "omp-chat-export": {
       if (!session.bound) throw new OmpError("Open a conversation to export it.");
       if (typeof request.outputPath !== "string" || !isAbsolute(request.outputPath)
-        || request.outputPath.length > 4096 || !request.outputPath.toLowerCase().endsWith(".html")) {
-        throw new OmpError("Choose an HTML file for the conversation export.");
+        || request.outputPath.length > 4096 || !/\.(html|md)$/i.test(request.outputPath)) {
+        throw new OmpError("Choose an HTML or Markdown file for the conversation export.");
       }
-      await client.request("export_html", { outputPath: request.outputPath });
+      const { outputPath } = request;
+      const html = () => client.request("export_html", { outputPath });
+      if (session.harness === "omp") await exportChat(session.entry.path, session.entry.cwd, outputPath, html);
+      else await html();
       return {};
     }
     case "omp-chat-action": {

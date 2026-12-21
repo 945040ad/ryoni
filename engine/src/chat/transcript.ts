@@ -4,7 +4,7 @@ import type { OmpFrame } from "../harness/omp/client";
 import { prowlOperations } from "../prowl-catalog";
 import { prowlReferences } from "../prowl-references";
 import { cacheChatImage, chatImageBlock, chatImageReference, isChatImageReference, maxToolImageBytes } from "../chat-images";
-import { restoreVideoPaths } from "../attachment-context";
+import { restoreVideoPaths, stripDesktopBlocks } from "../attachment-context";
 import { sentReferences } from "../composer-mentions";
 import { isShownMedia } from "../shown-media";
 
@@ -13,9 +13,8 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 const items = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 // The desktop block sits before the mentions block, so a turn can end with two of them.
 export function displayUserText(value: string) {
-  return value.replace(/^<ryoni-earlier>\n[\s\S]*?\n<\/ryoni-earlier>\n\n/u, "")
-    .replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, "")
-    .replace(/(?:^|\n\n)<ryoku-desktop>\n[\s\S]*\n<\/ryoku-desktop>$/u, "");
+  return stripDesktopBlocks(value.replace(/^<ryoni-earlier>\n[\s\S]*?\n<\/ryoni-earlier>\n\n/u, "")
+    .replace(/(?:^|\n\n)<ryoni-mentions>\n[\s\S]*\n<\/ryoni-mentions>$/u, ""));
 }
 const identifier = (value: unknown) => typeof value === "string" && /^[\w.:/-]{1,200}$/u.test(value) ? value : undefined;
 // Responses joins the call and item IDs, e.g. call_…|fc_… . OMP sends that opaque ID on both the call and its result.

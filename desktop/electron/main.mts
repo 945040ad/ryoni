@@ -601,17 +601,19 @@ if (!app.requestSingleInstanceLock()) {
     if (event.senderFrame?.url !== rendererUrl || !window || typeof chatId !== "string" || chatId.length > 100) return false;
     const id = ssh.active;
     const result = await dialog.showSaveDialog(window, {
-      title: "Export conversation", defaultPath: "OMP conversation.html", filters: [{ name: "HTML document", extensions: ["html"] }],
+      title: "Export conversation", defaultPath: "OMP conversation.html",
+      filters: [{ name: "HTML document", extensions: ["html"] }, { name: "Markdown document", extensions: ["md"] }],
     });
     if (result.canceled || !result.filePath) return undefined;
-    const outputPath = result.filePath.toLowerCase().endsWith(".html") ? result.filePath : `${result.filePath}.html`;
+    const markdown = result.filePath.toLowerCase().endsWith(".md");
+    const outputPath = markdown || result.filePath.toLowerCase().endsWith(".html") ? result.filePath : `${result.filePath}.html`;
     if (id !== ssh.active) throw new Error("The workspace changed while choosing the export location.");
     if (!id) await engine({ op: "omp-chat-export", chatId, outputPath }, { id });
     else {
       const session = await ssh.connection();
       if (!session || id !== ssh.active) throw new Error("The SSH workspace changed.");
       await SshFileTransfer.withStage(session, async files => {
-        const name = "conversation.html";
+        const name = markdown ? "conversation.md" : "conversation.html";
         await engine({ op: "omp-chat-export", chatId, outputPath: files.path(name) }, { id, socket: session.socket });
         await files.download(name, outputPath);
       });

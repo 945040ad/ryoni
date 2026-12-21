@@ -1,5 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
+import { desktopBlockPattern } from "../../attachment-context";
 
 // The SDK defaults reserve 16K and keep 20K, more than many local models can hold.
 export function sessionSettings(window: number) {
@@ -74,7 +75,7 @@ export function projectNotes(instructions: string, window: number) {
   const limit = Math.floor(window / 4);
   return instructions.replace(/<ryoni-memory>([\s\S]*)<\/ryoni-memory>/, (block, notes: string) =>
     Buffer.byteLength(notes) <= limit ? block
-      : "<ryoni-memory>Partial notes. Use ryoni_memory to read a scope.\n" + excerpt(notes, limit) + "</ryoni-memory>");
+      : `<ryoni-memory>Partial notes. Use ryoni_memory to read a scope.\n${excerpt(notes, limit)}</ryoni-memory>`);
 }
 
 // Keep the original path and explicitly ask for the missing rules before editing.
@@ -83,11 +84,37 @@ export function projectFiles(files: { path: string; content: string }[], window:
   const limit = Math.max(512, Math.floor(window / (window < 8192 ? 4 : 2) / files.length));
   return files.map(({ path, content }) => ({
     path, content: Buffer.byteLength(content) > limit
-      ? "Partial project instructions. Read the rest from this file in ranges before editing.\n" + excerpt(content, limit) : content,
+      ? `Partial project instructions. Read the rest from this file in ranges before editing.\n${excerpt(content, limit)}` : content,
   }));
 }
 
-export function setupContext(session: AgentSession, window: number) {
+function desktopContext(messages: Message[], enabled: boolean) {
+  let keepNewest = enabled;
+  const clean = (text: string) => {
+    const latest = keepNewest ? Array.from(text.matchAll(desktopBlockPattern)).at(-1) : undefined;
+    if (latest) keepNewest = false;
+    return text.replace(desktopBlockPattern, (block, at: number) => at === latest?.index ? block : "");
+  };
+  const result = messages.slice();
+  for (let i = result.length - 1; i >= 0; i--) {
+    const message = result[i];
+    if (message.role !== "user") continue;
+    const content = typeof message.content === "string" ? clean(message.content) : message.content.slice();
+    if (typeof content !== "string") for (let j = content.length - 1; j >= 0; j--) {
+      const part = content[j];
+      if (part.type === "text") content[j] = { ...part, text: clean(part.text) };
+    }
+    result[i] = { ...message, content };
+  }
+  return result;
+}
+
+export function setupContext(session: AgentSession, window: number, desktop = false) {
+  // Compaction sends its own prompt, so clean at the stream boundary rather than the turn converter.
+  const stream = session.agent.streamFunction;
+  session.agent.streamFunction = (model, context, options) => stream(model, {
+    ...context, messages: desktopContext(context.messages, desktop && !session.isCompacting),
+  }, options);
   if (window > 32768) return;
   const convert = session.agent.convertToLlm;
   session.agent.convertToLlm = async messages => compactTools(await convert(messages), window);

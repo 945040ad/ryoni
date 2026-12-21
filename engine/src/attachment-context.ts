@@ -37,6 +37,9 @@ export async function savePastedText(text: unknown) {
 /** Mentions and shared chats travel with the message, inside one block at the end of the turn. */
 export const mentionBlock = (context?: string) => context ? `<ryoni-mentions>\n${context}\n</ryoni-mentions>` : undefined;
 
+export const desktopBlockPattern = /(?:^|\n\n)<ryoku-desktop>\n[^\n]*\n<\/ryoku-desktop>/gu;
+export const stripDesktopBlocks = (text: string) => text.replace(desktopBlockPattern, "");
+
 /** Turn context goes after the owner's words, so the instructions a chat starts with stay put. */
 export function turnContext(text: string, blocks: (string | undefined)[]) {
   const extra = blocks.filter(Boolean);

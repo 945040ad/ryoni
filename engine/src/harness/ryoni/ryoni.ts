@@ -130,7 +130,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   });
 
   if (deferred.length) session.setActiveToolsByName(initial);
-  setupContext(session, model.contextWindow);
+  setupContext(session, model.contextWindow, desktop);
   const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {

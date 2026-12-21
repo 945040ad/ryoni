@@ -1,18 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import type { OmpCommand, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
 import { harnessNames, type HarnessModel } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess } from "../../../desktop/src/model";
 import type { ChatImageBlock } from "../chat-images";
+import { exportChat } from "../chat/export";
 import { maskSecrets } from "../secret-mask";
 import { count, list, record, string, text as textContent, type Choice, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent, type ToolResult } from "./adapter";
 import { branchTo, ChatWriter, copyChat, newChatId, readChat, renameChat, type ChatEntry } from "./chat-file";
 import type { NativeSession } from "./chat-state";
 import { handover } from "./handover";
 import { OmpDisconnected, OmpError, type OmpClient, type OmpFrame } from "./omp/client";
-import { ompEnvironment } from "./omp/environment";
 import { readableFailure } from "./process";
 import { offerTools, type OfferedTool } from "./tool-server";
 
@@ -41,7 +39,6 @@ type Tool = { name: string; result?: ToolResult };
 type Turn = { resolve: () => void; reject: (error: Error) => void };
 type SideQuestion = { id: string; question: string; answer: string; status: string; followUps: { question: string; answer: string; status: string }[] };
 
-const exec = promisify(execFile);
 const ownTool = (name: string) => /^mcp__ryoni__(\w+)$/.exec(name)?.[1] ?? /(?:^|__|_|\.)(ryoni_(?:(?!ryoni_)\w)+)$/.exec(name)?.[1];
 const plain = (value: string) => [{ type: "text", text: value }];
 const answering = "Answer the question about this conversation in a few sentences. Do not continue its work, run commands or change anything.";
@@ -523,8 +520,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     },
     clear_context: async () => { await writer.moveTo(null); await forget(); todos = []; context = {}; return {}; },
     export_html: async data => {
-      await exec("omp", ["--export", chat.path, String(data.outputPath)], { env: ompEnvironment(chat.cwd), timeout: 30_000 })
-        .catch(() => { throw new OmpError("The export uses OMP, and it could not read this chat."); });
+      await saving;
+      await exportChat(chat.path, chat.cwd, String(data.outputPath));
       return {};
     },
   };

@@ -878,7 +878,7 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   exposeOmpConversationTools(() => "Fixture instructions.", async (_chat, { ryokuDesktop }) => ryokuDesktop ? [
     { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: {}, run: async () => "ok" },
   ] : [], features, () => "full", async () => {});
-  const { model, requests } = await localModel(t, ["answer", "answer"]);
+  const { model, requests } = await localModel(t, ["answer", "answer", "answer", "answer"]);
   const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "ryoni", model });
   const chatId = ompNewChat!.id;
   const sent = async (text: string) => {
@@ -898,8 +898,29 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   // The instructions stay the same across a reopen, so the prompt cache and the session head hold.
   assert.doesNotMatch(instructions(first), /Ryoku desktop right now/);
   assert.doesNotMatch(turn(await sent("And the wallpaper?")), /ryoku-desktop/, "the desktop the chat already has is not said again");
+  await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) printf '%s\\n' '${JSON.stringify(state).replace('"zen"', '"kitty"')}' ;;\nesac\n`, { mode: 0o700 });
+  assertFakeRyoku();
+  forgetRyokuDesktop();
+  const moved = await sent("What app is in front now?");
   desktop = false;
-  assert.doesNotMatch(turn(await sent("Anything else?")), /ryoku-desktop/, "a chat that lost the tool stops hearing about the desktop");
+  const disabled = await sent("Anything else?");
+  await t.test("the provider only sees the newest desktop line", () => {
+    assert.equal((JSON.stringify(moved.messages).match(/<ryoku-desktop>/g) ?? []).length, 1);
+    assert.match(turn(moved), /in front: kitty/);
+  });
+  await t.test("switching desktop control off hides every desktop line", () => {
+    assert.doesNotMatch(JSON.stringify(disabled.messages), /ryoku-desktop/, "a chat that lost the tool stops hearing about the desktop");
+  });
+  const exporter = join(root, "omp");
+  await writeFile(exporter, `#!/bin/sh\ncase "$1" in\n  config) printf '%s\\n' '${root}' ;;\n  --export) exec /bin/cp -- "$2" "$3" ;;\nesac\n`, { mode: 0o700 });
+  t.after(() => rm(exporter));
+  for (const extension of ["html", "md"]) await t.test(`a .${extension} export leaves desktop blocks out`, async () => {
+    const outputPath = join(root, `desktop-export.${extension}`);
+    await ompChatRequest({ op: "omp-chat-export", chatId, outputPath });
+    const exported = await readFile(outputPath, "utf8");
+    assert.match(exported, /What theme am I on\?/);
+    assert.doesNotMatch(exported, /ryoku-desktop|in front: (zen|kitty)/);
+  });
   const detail = (await ompChatRequest({ op: "omp-chat", chatId })).ompChat;
   assert.equal(detail?.messages.find(row => row.role === "user")?.text, "What theme am I on?");
   assert.doesNotMatch(JSON.stringify(detail?.messages), /ryoku-desktop/);
