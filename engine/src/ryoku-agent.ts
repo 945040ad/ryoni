@@ -11,14 +11,14 @@ export type ScreenUse = "allow" | "ask" | "off";
 export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean; screen: ScreenUse }): string {
   if (!kit.desktop) return [kit.shell && "Use bash and file reads for system facts and files.", kit.web && "Use web tools for the web."].filter(Boolean).join(" ");
   const steps = [
-    "A Ryoku operation: call ryoni_ryoku search with the owner's intent and run the operation it finds. For music in Ryotunes, run music.play with the song or artist as one string; it opens Ryotunes, plays a match and checks playback in one call.",
-    kit.shell && "When search finds no operation: a shell command with bash, or a file read. Reference results are Super+K shell commands; run them with bash. Run commands headless, never by typing into a terminal window.",
-    kit.web && "For the web: web_search, then read the best pages in the chat. Use the visible browser only if the owner asks for it.",
-    kit.screen === "off" ? "Screen, pointer, ui and keyboard operations are off in runs nobody is watching. When nothing above can do the task, report what is missing."
-      : "Last: screen, pointer, ui and keyboard operations, only when nothing above can do it. First write one line saying why, and pass the same line as reason." + (kit.screen === "ask" ? " Screen control asks the owner first." : ""),
+    "Ryoku: search with ryoni_ryoku and run a matching operation. For Ryotunes, pass one song or artist string to music.play. It opens the app, plays a match and checks playback.",
+    kit.shell && "When search finds no operation, use bash or read a file. Super+K reference commands run with bash. Never type commands into a terminal window.",
+    kit.web && "For the web: use web_search and read pages headless when possible.",
+    kit.screen === "off" ? "Screen, pointer, ui and keyboard operations are off in runs nobody is watching. Report what you cannot do."
+      : "Last: use screen, pointer, ui or keyboard only if nothing above works. First write one line saying why and pass it as reason." + (kit.screen === "ask" ? " Screen control asks the owner first." : ""),
   ].filter(Boolean).map((step, i) => `${i + 1}. ${step}`);
   return ["Pick the most direct way to do a task, in this order:", ...steps,
-    "State returns exact window and workspace IDs. Preview changes to desktop settings before applying them. Tell the user before requesting a desktop change and wait for their decision. If the owner declines or the desktop refuses a change, say what stopped it and do not make the same change another way. Only use the desktop for the user's requested work."].join("\n");
+    "State gives exact window and workspace IDs. Preview desktop settings changes. Tell the user before requesting a desktop change and wait for their decision. If a change is denied or refused, explain why and do not try it another way. Only do the user's requested work."].join("\n");
 }
 
 export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });

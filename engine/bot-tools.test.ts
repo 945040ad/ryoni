@@ -122,10 +122,10 @@ const botFor = (permission: Bot["permission"]) => ({ ...newBot(), provider: "aut
 const input = "Check the system.";
 const passiveTool: HostTool = { name: "test_tool", label: "Test", description: "Test", parameters: { type: "object" }, async run() { return "Done"; } };
 
-function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, signal = AbortSignal.timeout(10_000) }: {
-  thread?: Thread; kind?: "chat" | "unattended" | "connector" | "team"; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; signal?: AbortSignal;
+function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id), kind = "chat", tools, keep = false, phase = () => {}, signal = AbortSignal.timeout(10_000), context = "" }: {
+  thread?: Thread; kind?: "chat" | "unattended" | "connector" | "team"; tools?: () => HostTool[]; keep?: boolean; phase?: (status: string) => void; signal?: AbortSignal; context?: string;
 } = {}) {
-  const visual = { context: "", ownerChat: kind === "chat", desktop: kind === "chat", interactiveHost: kind === "chat", keep,
+  const visual = { context, ownerChat: kind === "chat", desktop: kind === "chat", interactiveHost: kind === "chat", keep,
     team: kind === "team" ? { web: true, async beforePrompt() {} } : undefined };
   return agentReply(bot, selection, thread, input, false, tools ?? (kind === "chat" ? () => [] : undefined), undefined,
     { signal, phase, frame() {} }, kind === "connector", kind === "chat", undefined, visual);
@@ -159,7 +159,9 @@ for (const [kind, permission] of cases) {
   test(`Ryoni ${kind}/${permission} sends only the available tools and guidance`, timeout, async t => {
     const { requests, selection } = await localModel(t, ["answer"]);
     const bot = botFor(permission), thread = newThread(bot.id);
-    await turn(bot, selection, { thread, kind, tools: desktop(thread, kind === "chat" ? "ask" : "off") });
+    // Leave space for the server's browser, connector and secret guidance.
+    const context = kind === "chat" ? "x".repeat(720) : "";
+    await turn(bot, selection, { thread, kind, context, tools: desktop(thread, kind === "chat" ? "ask" : "off") });
     const [first] = requests;
     const tools = first.tools.map(tool => tool.function.name);
     assert.equal(tools.includes("bash"), permission === "full" || kind === "chat" && permission === "ask");

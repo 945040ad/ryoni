@@ -349,18 +349,19 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const assignmentOrigin = () => ({ ...turnOrigin, ownerQuestion: ownerChat ? openingChoice(text) : undefined });
       const connectorTarget = { kind: "bot" as const, id: bot.id };
       const kit = botKit(botRun(manager, !!work?.inbound, direct, false), profile.permission);
+      const screen = unattended(work) ? "off" : kit.screen;
       const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
         const { workspace } = store.read();
         const currentBot = workspace.bots.find(row => row.id === bot.id);
         const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
         // An unattended run gains nothing by changing the desktop: nobody is there to undo it.
-        return unattended(work) || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
-      }, { screen: () => unattended(work) ? "off" : kit.screen, shell: kit.shell })] : [];
+        return screen === "off" || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
+      }, { screen: () => screen, shell: kit.shell })] : [];
       // A scheduled check has nobody to approve a repair, so it only looks and reports.
       const doctorTools = doctor ? [doctorTool(() => turnOrigin, () => {
         const { workspace } = store.read();
         const permission = workspace.threads.find(row => row.id === origin.id)?.permission ?? workspace.bots.find(row => row.id === bot.id)?.permission;
-        return unattended(work) || !permission || permission === "read-only";
+        return screen === "off" || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
       const desktopContext = doctor ? doctorContext : "";
