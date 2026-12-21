@@ -169,6 +169,21 @@ test("A paused bot says paused in the header, never a next run", () => {
   assert.ok(!paused.title.includes("next"), paused.title);
 });
 
+test("A chat with its own access is described by that access, and its routines by the bot's", () => {
+  const ws = initialWorkspace();
+  const bot = ws.bots.find(row => row.id === "demo:disk")!;
+  const chat = { id: "c-quiet", botId: bot.id, title: "Careful chat", draft: "", files: [], messages: [], permission: "read-only" as const };
+  const head = runNote(ws, bot, chat);
+  assert.equal(head.use, "reads files and searches the web");
+  assert.match(head.title, /Chat: reads files/);
+  assert.match(head.title, /Routine: runs on its own\. Runs commands/);
+  const strict = { ...bot, permission: "read-only" as const };
+  const open = runNote(ws, strict, { ...chat, permission: "full" as const });
+  assert.equal(open.use, "runs commands and searches the web");
+  assert.match(open.title, /Chat: runs commands/);
+  assert.match(open.title, /Routine: runs on its own\. Reads files/);
+});
+
 test("The controller line matches the controller kit: no shell, no web, no screen", () => {
   for (const permission of ["full", "ask", "read-only"] as Permission[]) {
     const kit = botKit(botRun(true, false, true, false), permission);

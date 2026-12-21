@@ -1,6 +1,6 @@
 import { botSchedules, type BotTimers } from "./bot-groups";
 import { toolPhrase } from "./tool-phrase";
-import { botAccess, controllerBotId, type Bot, type Workspace } from "../model";
+import { botAccess, controllerBotId, type Bot, type Permission, type Thread, type Workspace } from "../model";
 
 export interface RunAccess { shell: boolean; web: boolean; screen: boolean }
 
@@ -43,6 +43,9 @@ export function routineWords(permission: Bot["permission"]) {
 export const controllerUse = "plans the steps and hands them to the team";
 export const controllerWords = () => `Controller: ${controllerUse}.`;
 
+/** The engine builds a direct chat's kit from the chat's own permission when it has one. */
+export const chatPermission = (bot: Bot, chat?: Thread): Permission => chat?.permission ?? botAccess(bot);
+
 export const runWords = (bot: Bot, run: "chat" | "routine") =>
   (bot.id === controllerBotId ? controllerWords : run === "routine" ? routineWords : chatWords)(botAccess(bot));
 
@@ -50,8 +53,9 @@ export const runWords = (bot: Bot, run: "chat" | "routine") =>
  * The bot chat header in one compact line: what this chat can use, then how often the bot works on
  * its own. `title` carries the full sentence for both run types.
  */
-export function runNote(ws: Workspace, bot: Bot, timers: BotTimers = {}) {
+export function runNote(ws: Workspace, bot: Bot, chat?: Thread, timers: BotTimers = {}) {
   const manager = bot.id === controllerBotId;
+  const access = chatPermission(bot, chat);
   const open = ws.routines.filter(routine => routine.botId === bot.id && !routine.completed);
   const next = botSchedules(ws, timers).find(row => row.botId === bot.id && !row.paused && row.nextAt);
   const own = open.length ? `${open.length} ${open.length === 1 ? "routine" : "routines"}` : "";
@@ -59,9 +63,10 @@ export function runNote(ws: Workspace, bot: Bot, timers: BotTimers = {}) {
   // cannot keep. The count stays: the routines exist, they just wait for the owner.
   const state = bot.paused ? "paused" : next?.nextAt ? `next ${when.format(next.nextAt)}` : "";
   const note = [own, state].filter(Boolean).join(", ");
-  const words = manager ? controllerWords() : `${chatWords(botAccess(bot))} ${routineWords(botAccess(bot))}`;
+  // A routine is not this chat: it keeps the permission saved on the bot.
+  const words = manager ? controllerWords() : `${chatWords(access)} ${routineWords(botAccess(bot))}`;
   return {
-    use: manager ? controllerUse : verb(chatAccess(botAccess(bot)), true),
+    use: manager ? controllerUse : verb(chatAccess(access), true),
     note,
     title: `${words}${note ? ` ${note}.` : ""}`,
   };

@@ -131,7 +131,7 @@ export function App() {
   const timerScope = showingBots || activity === "routines" || activity === "tasks" ? workspace.bots.map(profile => profile.id).join("\0") : timerBot ?? "";
   const timer = bot && timers[bot.id];
   // The chat header says what this run can use and when the bot next works on its own.
-  const runLine = bot && showingChat ? runNote(workspace, bot, timers) : undefined;
+  const runLine = bot && showingChat ? runNote(workspace, bot, thread, timers) : undefined;
 
   useNotifications({ workspace, active, viewing: editor ? undefined : showingChat ? thread?.id : activity === "omp" ? ompChat : activity === "tasks" ? workspace.tasks.find(task => task.id === boardTask)?.threadId ?? boardTask : undefined, approvals: conversationApprovals, call, openTask: task => openTask(task), openInbox: () => { setEditor(undefined); selectActivity("inbox"); },
     managed: engineChatAlerts && !environment,
