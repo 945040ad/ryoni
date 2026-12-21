@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniHelper, oniQuestionBody, updateOniOnStart } from "./electron/oni-helper.mts";
+import { oniHelper, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
 import { oniChoice, oniEmberRow } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -123,6 +123,7 @@ test("startup updates an installed mismatched revision, not a missing or current
   await mkdir(share, { recursive: true });
   await writeFile(join(bundle, "REVISION"), revision + "\n");
   await writeFile(join(bundle, "install.sh"), `#!/bin/sh
+printf '%s' "$*" > '${bundle}/args'
 printf '%s' '{"revision":"${revision}"}' > '${receipt}'
 `);
   process.env.RYONI_ONI_HELPER = bundle;
@@ -131,20 +132,34 @@ printf '%s' '{"revision":"${revision}"}' > '${receipt}'
     await writeFile(receipt, JSON.stringify({ revision: "b".repeat(40) }));
     assert.equal((await updateOniOnStart()).notice, "Oni Helper updated.");
     assert.equal(JSON.parse(await readFile(receipt, "utf8")).revision, revision);
+    // An update keeps the owner's shortcuts as they are: no --shortcuts, which
+    // would bind again what the owner freed in Ryoku Settings.
+    assert.doesNotMatch(await readFile(join(bundle, "args"), "utf8"), /--shortcuts/);
     assert.deepEqual(await updateOniOnStart(), {});
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt); }
 });
 
-test("a failed install shows the installer's own words", async () => {
+test("a failed install says the sentence the installer wrote for people", async () => {
   const bundle = join(home, "bundle-fail");
   await mkdir(bundle);
-  await writeFile(join(bundle, "install.sh"), '#!/bin/sh\necho "first line" >&2\necho "Refusing to overwrite an unrecognized file" >&2\nexit 1\n');
+  await writeFile(join(bundle, "install.sh"), '#!/bin/sh\necho "first line" >&2\necho "Oni Helper did not add these shortcuts. Free them in Ryoku Settings." >&2\nexit 1\n');
   process.env.RYONI_ONI_HELPER = bundle;
   try {
     const reply = await oniHelper("install");
-    assert.equal(reply.error, "Refusing to overwrite an unrecognized file");
+    assert.equal(reply.error, "Oni Helper did not add these shortcuts. Free them in Ryoku Settings.");
     assert.equal(reply.preferences, undefined);
   } finally { delete process.env.RYONI_ONI_HELPER; }
+});
+
+test("a tool line from the installer never reaches the owner", () => {
+  // Both lines came from a real install: a subprocess repr and a refused path.
+  for (const raw of ["Command '['ryoku', 'owner', '/home/some/.config/systemd/user/oni-helper.service', '--json']' returned non-zero exit status 1.",
+    "Refusing to overwrite an unrecognized or edited file at /home/some/.local/bin/oni-helper",
+    "Traceback (most recent call last):"])
+    assert.equal(oniSetupFailure("install", `noise\n${raw}\n`), "Oni Helper did not finish installing. Restart Ryoni and try again.");
+  assert.equal(oniSetupFailure("remove", "OSError: [Errno 13] Permission denied: '/home/some/x'"),
+    "Oni Helper was not removed. Restart Ryoni and try again.");
+  assert.match(oniSetupFailure("update", "boom"), /did not update/);
 });
 
 test("remove runs the bundled uninstaller for a legacy account install", async () => {
@@ -182,12 +197,18 @@ test("shortcuts and extension state distinguish a live connection, pending insta
 const args = process.argv.slice(2).join(" ");
 if (args.startsWith("shortcuts ")) console.log(JSON.stringify({ available: true, ready: args.endsWith("repair"), keys: "SUPER + ALT + Space" }));
 else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, states: { chromium: "ready", firefox: "palette-only" }, preferences: { exclusions: ["private"] } }));
-else if (["browser list", "browser install zen", "browser open zen", "browser remove zen"].includes(args)) console.log(JSON.stringify({
-  browsers: [{ id: "zen", name: "Zen", family: "firefox", registered: true, pending: true, default: true, available: true, signed: true, path: "/private/file.xpi" },
+else if (["browser list", "browser install zen", "browser open zen", "browser remove zen"].includes(args)) {
+  // A disconnect really ends the connection, so the rows the next read returns
+  // say so: Ryoni answers from that read, not from the verb call.
+  if (args === "browser remove zen") require("node:fs").writeFileSync(process.env.HOME + "/zen-off", "");
+  const off = require("node:fs").existsSync(process.env.HOME + "/zen-off");
+  console.log(JSON.stringify({
+  browsers: [{ id: "zen", name: "Zen", family: "firefox", registered: !off, pending: !off, default: true, available: true, signed: true, path: "/private/file.xpi" },
     { id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true },
     { id: "firefox", name: "Firefox", registered: true, installed: true, family: "firefox", available: true },
     { id: "librewolf", name: "LibreWolf", family: "firefox", available: true, reason: "LibreWolf runs as a Flatpak, whose sandbox does not read this account's extension registration." },
     { id: "unknown", available: true }, { id: "brave", available: false }], message: args, history: "private" }));
+}
 else process.exit(1);
 `);
   const result = await oniHelper("integrations");

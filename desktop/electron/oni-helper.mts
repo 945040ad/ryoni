@@ -19,10 +19,12 @@ const browserStates = ["ready", "awaiting-selection", "palette-only", "helper-of
 export type OniBrowser = {
   id: string; name: string; gecko: boolean; default: boolean; registered: boolean; installed: boolean;
   connected: boolean; pending: boolean; signed: boolean; unpacked?: string; reason?: string;
-  state?: typeof browserStates[number];
+  // automatic: the hands-off install is open for this browser, so Connect runs it
+  automatic?: boolean; state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
+export type OniSetup = "install" | "update" | "start" | "remove";
 export type OniAction = "exclusions" | "include" | "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
   "browser-install" | "browser-remove" | "browser-open";
 export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean };
@@ -33,25 +35,52 @@ const appRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const bundled = () => [process.env.RYONI_ONI_HELPER ?? "", join(appRoot, "oni-helper"), join(appRoot, "out/runtime/oni-helper")]
   .map(folder => folder && join(folder, "install.sh")).find(path => path && existsSync(path));
 export const oniBundled = () => !!bundled();
+const oniReceipt = () => join(homedir(), ".local/share/oni-helper/.install.json");
 
-function setup(action: "install" | "start" | "remove"): Promise<OniReply> {
+// The installer's own tool output is a log line, not a message for the owner.
+// A sentence written for people passes through; anything else says what failed
+// and the one thing to do about it.
+const oniFailures: Record<OniSetup, string> = {
+  install: "Oni Helper did not finish installing. Restart Ryoni and try again.",
+  update: "Oni Helper did not update. Try again in Oni Helper settings.",
+  start: "Oni Helper did not start. Restart Ryoni and try again.",
+  remove: "Oni Helper was not removed. Restart Ryoni and try again.",
+};
+
+export function oniSetupFailure(action: OniSetup, stderr: string) {
+  const line = stderr.trim().split("\n").filter(Boolean).at(-1)?.trim().slice(0, 300) ?? "";
+  // A sentence for people: it starts the line, ends it, names no path, and is not
+  // a traceback or a subprocess repr. Everything else is the tool's business.
+  const plain = /^[A-Z][\w' ,.:;-]{4,298}\.$/.test(line) && !line.includes("/") &&
+    !/Traceback|exit status|Command \['|Errno|File "/.test(line);
+  return plain ? line : oniFailures[action];
+}
+
+// The root helper behind a browser install waits for a typed password, so the
+// CLI call outlives a status read and stays under register.py's own bound.
+const oniAdminBound = 100_000;
+
+function setup(action: OniSetup): Promise<OniReply> {
   const installer = bundled();
-  if (action === "install" && !installer) return Promise.resolve({ error: "This copy of Ryoni has no Oni Helper to install. Update Ryoni." });
+  if ((action === "install" || action === "update") && !installer)
+    return Promise.resolve({ error: "This copy of Ryoni has no Oni Helper to install. Update Ryoni." });
   const localUninstall = join(homedir(), ".local/share/oni-helper/uninstall.sh");
   const uninstaller = [localUninstall, installer && join(dirname(installer), "uninstall.sh")].find(path => path && existsSync(path));
   if (action === "remove" && !uninstaller) return Promise.resolve({ error: "The Oni Helper uninstaller is missing. Reinstall Oni Helper first." });
-  // A taken shortcut is reported without stopping the install.
-  const [file, args] = action === "remove" ? ["/bin/sh", [uninstaller!]] : action === "install"
-    ? ["/bin/sh", [installer!, "--shortcuts"]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
-  return new Promise(resolve => execFile(file, args, { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
-    resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || (action === "remove" ? "Oni Helper did not uninstall." : "Oni Helper did not start.") }
-      : stderr.trim() ? { notice: stderr.trim().slice(0, 300), noticeRole: "attention" } : {})));
+  // Only a first install takes the shortcut keys: an update leaves the owner's
+  // bindings as they set them, and the installer would add back what they freed.
+  const first = action === "install" && !existsSync(oniReceipt());
+  const run: [string, string[]] = action === "install" || action === "update" ? ["/bin/sh", [installer!, ...(first ? ["--shortcuts"] : [])]]
+    : action === "remove" ? ["/bin/sh", [uninstaller!]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
+  return new Promise(resolve => execFile(run[0], run[1], { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
+    resolve(error ? { error: oniSetupFailure(action, stderr) || (action === "remove" ? oniFailures.remove : oniFailures.start) }
+      : stderr.trim() ? { notice: stderr.trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300), noticeRole: "attention" } : {})));
 }
 
 export async function updateOniOnStart(): Promise<OniReply> {
   const installer = bundled();
   if (!installer) return {};
-  const receipt = join(homedir(), ".local/share/oni-helper/.install.json");
+  const receipt = oniReceipt();
   const info = await lstat(receipt).catch(() => undefined);
   if (!info?.isFile() || info.size > 1 << 20) return {};
   const folder = dirname(installer);
@@ -64,7 +93,7 @@ export async function updateOniOnStart(): Promise<OniReply> {
     const saved = JSON.parse(await readFile(receipt, "utf8"));
     if (!saved || typeof saved !== "object" || Array.isArray(saved) || saved.revision === revision) return {};
   } catch { return { error: "Could not read the Oni Helper install record." }; }
-  const result = await setup("install");
+  const result = await setup("update");
   return result.error ? result : { notice: "Oni Helper updated." };
 }
 
@@ -97,10 +126,10 @@ export function oniQuestionBody(value: unknown, preferences?: OniPreferences) {
   ] });
 }
 
-function invoke(args: string[], patch?: unknown): Promise<{ data?: Record<string, unknown>; failure?: OniReply }> {
+function invoke(args: string[], patch?: unknown, timeout = 30_000): Promise<{ data?: Record<string, unknown>; failure?: OniReply }> {
   const installed = join(homedir(), ".local/bin/oni-helper");
   return new Promise(resolve => {
-    const child = execFile(existsSync(installed) ? installed : "oni-helper", args, { timeout: 30_000, maxBuffer: 65_536 }, (error, stdout, stderr) => {
+    const child = execFile(existsSync(installed) ? installed : "oni-helper", args, { timeout, maxBuffer: 65_536 }, (error, stdout, stderr) => {
       const outdated = { error: "This Oni Helper is older than Ryoni.", outdated: true };
       if (error) {
         resolve({ failure: error.code === "ENOENT" ? { error: "Oni Helper isn’t installed on this computer yet.", missing: true }
@@ -123,9 +152,9 @@ function invoke(args: string[], patch?: unknown): Promise<{ data?: Record<string
 
 // Query each source independently. A browser registration alone cannot
 // tell us whether the signed extension has loaded or the helper is live.
-async function integrations(repair: boolean, command: string[] = ["list"]): Promise<OniReply> {
+async function integrations(repair: boolean, command: string[] = ["list"], bound?: number): Promise<OniReply> {
   const [keys, list, status] = await Promise.all([
-    invoke(["shortcuts", repair ? "repair" : "status"]), invoke(["browser", ...command]), invoke(["browser", "status"]),
+    invoke(["shortcuts", repair ? "repair" : "status"]), invoke(["browser", ...command], undefined, bound), invoke(["browser", "status"]),
   ]);
   if (keys.failure?.outdated || typeof keys.data?.keys !== "string" && !keys.failure)
     return { outdated: true, error: "Update Oni Helper to connect your shortcut and browser." };
@@ -145,6 +174,7 @@ async function integrations(repair: boolean, command: string[] = ["list"]): Prom
     rows.push({ id: row.id, name: row.name.slice(0, 60), gecko: row.family === "firefox", default: row.default === true,
       registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
       reason: typeof row.reason === "string" && row.reason ? row.reason.slice(0, 300) : undefined,
+      automatic: row.automatic === true,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }
@@ -176,13 +206,33 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
   }
   if (action === "browser-install" || action === "browser-open" || action === "browser-remove") {
     if (typeof patch !== "string" || !browsers.includes(patch)) throw new Error("Invalid browser.");
-    return integrations(false, [action.slice("browser-".length), patch]);
+    const verb = action.slice("browser-".length);
+    const done = await integrations(false, [verb, patch], verb === "open" ? undefined : oniAdminBound);
+    if (verb === "open") return done;
+    // A pending admin prompt outlives the call and a refused one changes nothing,
+    // so only a fresh read says whether this browser is connected or disconnected.
+    const state = await integrations(false);
+    const row = (state.browsers ?? []).find(entry => entry.id === patch);
+    const name = row?.name ?? "That browser";
+    const finished = verb === "remove"
+      ? !row || (!row.registered && !row.installed && !row.pending)
+      : !!row && (row.installed || row.pending);
+    if (finished) return { ...state, notice: done.notice };
+    return { ...state, noticeRole: "attention", notice: verb === "remove"
+      ? `${name} is still connected to Oni. Finish the administrator prompt, then press Disconnect again.`
+      : `${name} still lacks the Ryoku extension. Press Connect again and allow the administrator prompt.` };
   }
   if (action === "install" || action === "start" || action === "remove") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");
     const done = await setup(action);
     if (done.error) return done;
-    if (action === "remove") return { missing: true, notice: "Oni Helper removed. Settings and saved excerpts stayed here." };
+    if (action === "remove") {
+      // The uninstaller names in its own words what it could not take back, such
+      // as a system browser policy an administrator prompt refused.
+      const left = done.notice;
+      return { missing: true, notice: left ? `Oni Helper is off this account. ${left}`
+        : "Oni Helper removed. Settings and saved excerpts stayed here." };
+    }
     const reply = await oniHelper("preferences");
     return done.notice ? { ...reply, notice: done.notice, noticeRole: done.noticeRole } : reply;
   }
