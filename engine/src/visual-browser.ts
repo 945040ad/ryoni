@@ -1,5 +1,5 @@
-import { browserViewports, type VisualBrowserAction, type VisualBrowserPreferences, type VisualBrowserRequest,
-  type VisualBrowserState, type VisualTab } from "../../desktop/src/visual-browser-api";
+import { browserViewports, type VisualBrowserAction, type VisualBrowserPreferences, type VisualBrowserReply,
+  type VisualBrowserRequest, type VisualBrowserState, type VisualTab } from "../../desktop/src/visual-browser-api";
 import type { HostTool } from "./chat/host-tools";
 import { inspectBrowserElement } from "./browser-inspection";
 import { openChromium } from "./chromium-pipe";
@@ -118,6 +118,18 @@ async function navigate(session: Session, url: string, id: string) {
     if (result.value) break;
     await wait(75);
   }
+}
+
+const pausePage = `(() => {
+  for (const media of document.querySelectorAll("video, audio")) media.pause();
+})()`;
+
+// A page keeps playing when the panel is hidden, covered or minimized. No session and no media stay silent.
+async function pauseMedia(session: Session): Promise<VisualBrowserReply> {
+  if (!session.state.active) return {};
+  const id = await page(session).catch(() => undefined);
+  if (id) await session.cdp.call("Runtime.evaluate", { expression: pausePage, returnByValue: true }, id).catch(() => undefined);
+  return {};
 }
 
 async function snapshot(session: Session) {
@@ -249,7 +261,7 @@ export async function visualBrowserRequest(request: VisualBrowserRequest, prefer
   if (request.op === "visual-browser-action" && request.action === "release" && !preferences.agent) throw new OmpError(accessOff);
   const existing = sessions.get(request.scope);
   if ((request.op === "visual-browser-state" || request.op === "visual-browser-inspect") && !existing) return {};
-  if (!existing && request.op === "visual-browser-action" && (request.action === "stop" || request.action === "viewport")) return {};
+  if (!existing && request.op === "visual-browser-action" && (request.action === "stop" || request.action === "viewport" || request.action === "pause")) return {};
   const session = await (existing ?? sessionFor(request.scope, preferences));
   return serialize(session, async () => {
     if (request.op === "visual-browser-inspect") {
@@ -258,6 +270,7 @@ export async function visualBrowserRequest(request: VisualBrowserRequest, prefer
       const annotationFrame = browserElement && request.capture ? await screenshot(session) : undefined;
       return { browserElement, annotationFrame };
     }
+    if (request.op === "visual-browser-action" && request.action === "pause") return await pauseMedia(session);
     if (request.op === "visual-browser-action") {
       await act(session, request, "user");
       if (request.action === "stop") return {};

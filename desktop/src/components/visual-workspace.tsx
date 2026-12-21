@@ -1,10 +1,11 @@
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BrowserIcon, CameraIcon, CursorIcon, GlobeIcon, HandPalmIcon,
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BrowserIcon, CameraIcon, CursorIcon, EyeSlashIcon, GlobeIcon, HandPalmIcon,
   MonitorIcon, PlusIcon, ScreencastIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ChatImageRef } from "../chat-images-api";
 import type { OmpActivity, OmpTranscriptMessage } from "../chat/transcript-api";
 import type { ConversationApproval } from "../conversation-tools-api";
 import { browserViewports, type VisualBrowserAction, type VisualBrowserState } from "../visual-browser-api";
+import { useAppModal } from "../lib/app-modal";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Tooltip } from "../ui/tooltip";
 import { Button } from "../ui/button";
@@ -52,6 +53,11 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
   }, [scope, live, autoOpen, open, show]);
 }
 
+function pauseMedia(scope: string) {
+  // Nothing to resume here: the page keeps its own controls and the agent keeps its turn.
+  void window.ryoni?.engine({ op: "visual-browser-action", scope, action: "pause" }).catch(() => { /* No session, nothing playing. */ });
+}
+
 function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: string; browserLock?: string; attach?: AttachCapture; mini: boolean; resizing: boolean }) {
   const [state, setState] = useState<VisualBrowserState>();
   const [address, setAddress] = useState("");
@@ -59,6 +65,8 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
   const [streamError, setStreamError] = useState("");
   const [starting, setStarting] = useState(false);
   const [marker, setMarker] = useState(0);
+  const [minimized, setMinimized] = useState(() => document.hidden);
+  const modal = useAppModal();
   const pinned = useRef(false);
   const inFlight = useRef(0);
   const commands = useRef<Promise<void>>(Promise.resolve());
@@ -71,6 +79,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
   const userControl = !!browserLock || state?.control === "user";
   const capture = useBrowserCapture(scope, state, attach, userControl ? text => void act({ action: "key", text }) : undefined);
   const controlling = userControl && !capture.picking;
+  const away = modal || minimized;
 
   function report(cause: unknown) {
     setError(cause instanceof Error ? cause.message.split(": Error: ").at(-1) ?? cause.message : "The browser could not complete the action.");
@@ -92,7 +101,7 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
     let retry: number | undefined;
     let stop: (() => void) | undefined;
     function watch() {
-      if (document.hidden) return;
+      if (away) return;
       stop = window.ryoni?.watchVisualBrowser(scope, reply => {
         if (!reply) { stop?.(); retry = window.setTimeout(watch, 650); return; }
         if (reply.error) { setStreamError(reply.error); return; }
@@ -100,16 +109,21 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
         if (reply.visualBrowser || !inFlight.current) update(reply.visualBrowser);
       });
     }
-    function changeVisibility() { stop?.(); window.clearTimeout(retry); watch(); }
+    function changeVisibility() { setMinimized(document.hidden); stop?.(); window.clearTimeout(retry); watch(); }
     document.addEventListener("visibilitychange", changeVisibility);
     watch();
     return () => {
-      mounted.current = false;
       stop?.();
       window.clearTimeout(retry);
       document.removeEventListener("visibilitychange", changeVisibility);
     };
-  }, [scope]);
+  }, [scope, away]);
+
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  // A page nobody can watch keeps playing. Pausing is one-way, the page owns the play button.
+  useEffect(() => { if (away) pauseMedia(scope); }, [scope, away]);
+  useEffect(() => () => { pauseMedia(scope); }, [scope]);
 
   useEffect(() => {
     if (!pinned.current) setAddress(currentAddress);
@@ -219,7 +233,9 @@ function BrowserView({ scope, attach, mini, resizing, browserLock }: { scope: st
     </div>
     {(error || streamError) && <p className="visual-error" role="alert">{error || streamError}</p>}
     <div className="visual-stage" ref={stage}>
-      {state?.frame ? <div className="visual-frame" style={mini ? undefined : {
+      {away ? <div className="visual-idle" data-hidden><EyeSlashIcon size={24} weight="duotone" /><strong>Page hidden</strong>
+        <span>{modal ? "Close the dialog to bring the live view back." : "The live view returns when Ryoni is back on screen."}</span></div>
+        : state?.frame ? <div className="visual-frame" style={mini ? undefined : {
         aspectRatio: `${state.width} / ${state.height}`, width: `min(100cqw, calc(100cqh * ${state.width / state.height}))`,
       }} data-control={userControl ? "user" : "agent"} tabIndex={controlling ? 0 : -1}
         role={controlling ? "application" : undefined} aria-label={controlling ? "Interactive browser viewport" : undefined}

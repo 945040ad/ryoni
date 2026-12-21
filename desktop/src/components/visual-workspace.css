@@ -32,6 +32,9 @@
 .visual-idle { display: grid; justify-items: center; align-content: center; text-align: center; gap: 6px; min-height: 161px; padding: 12px 8px; color: var(--ink); font-size: 13px; }
 .visual-idle > svg { color: var(--muted); margin-bottom: 1px; }
 .visual-idle > span { max-width: 34ch; margin-bottom: 8px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+/* Stands in for the page surface while a dialog covers it, the window is hidden or the panel is closed. */
+.visual-idle[data-hidden] { color: var(--subtle); }
+.visual-idle[data-hidden] > strong { color: var(--muted); font-weight: 500; }
 .visual-frame { position: relative; max-width: 100%; overflow: hidden; cursor: default; border-radius: max(2px, calc(var(--control-radius) - 3px)); }
 .visual-frame img { display: block; width: auto; max-width: 100%; height: auto; object-fit: contain; user-select: none; }
 .visual-frame[data-control=user] { cursor: crosshair; }

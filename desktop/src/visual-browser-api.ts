@@ -37,6 +37,8 @@ export interface VisualBrowserState {
 
 export type VisualBrowserAction =
   | { action: "take" | "release" | "reload" | "back" | "forward" | "stop" }
+  // One-way: the panel pauses a page nobody can watch, the user presses play to resume.
+  | { action: "pause" }
   | { action: "navigate" | "new"; url: string }
   | { action: "select" | "close"; tabId: string }
   | { action: "click"; x: number; y: number }
