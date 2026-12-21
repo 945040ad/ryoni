@@ -1261,7 +1261,7 @@ test("desktop and machine tools ask in a chat without full access", { timeout: 3
 });
 
 test("an Ask chat approves Studio edits but not reads", async t => {
-  const names = ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_edit"];
+  const names = ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_templates", "studio_list", "studio_check", "studio_render", "studio_edit"];
   const { model } = await localModel(t, [...names.map(name => ({ name, args: {} })), "answer"], 65_536);
   const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "studio-gate", cwd: root, path: join(root, "studio-gate.jsonl") },
     model, instructions: "Answer only.", builtins: "all", access: "ask", models: () => [model], remember() {} });
@@ -1280,4 +1280,7 @@ test("an Ask chat approves Studio edits but not reads", async t => {
   assert.equal(await client.prompt("Read and then edit the card.", AbortSignal.timeout(5000)), "Turn complete.");
   assert.deepEqual(asked, ["Allow tool: studio_edit"], "only Studio writes ask");
   assert.deepEqual(called, names);
+  const { studioReadTools } = await import("./src/card-studio-tools");
+  for (const name of ["studio_templates", "studio_list", "studio_check", "studio_render"])
+    assert.ok(!studioReadTools.includes(name), `${name} stays out of the private Oni Helper session`);
 });

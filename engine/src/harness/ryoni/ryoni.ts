@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { studioReadTools } from "../../card-studio-tools";
+import { studioChatReadTools } from "../../card-studio-tools";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { ryokuAgentContext, ryokuAgentSummary } from "../../ryoku-agent";
 import { installed } from "../../ryoku-native";
@@ -167,7 +167,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
-    if ((full || hostTool) && options.access !== "full" && !studioReadTools.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
+    if ((full || hostTool) && options.access !== "full" && !studioChatReadTools.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });

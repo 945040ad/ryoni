@@ -56,6 +56,9 @@ async function studioServer(args: string[], env: NodeJS.ProcessEnv, signal: Abor
 }
 
 export const studioReadTools = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
+// The Hub behind a project chat lists four more reads. They are exempt from the harness approval only:
+// adding them to studioReadTools would hand the private Oni Helper session a way to reach every project.
+export const studioChatReadTools = [...studioReadTools, "studio_templates", "studio_list", "studio_check", "studio_render"];
 
 export async function cardStudioTools(request: StudioRequest | undefined, signal: AbortSignal, enabled?: () => boolean) {
   const args = ["studio", "mcp"];
