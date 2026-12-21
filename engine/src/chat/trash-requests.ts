@@ -3,7 +3,7 @@ import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { OmpError } from "../harness/omp/client";
 import type { openStore } from "../store";
 import { chatDataRoots, chatTrashJob, deleteBlocker, deleteStoredChat, deletingChats,
-  restoreStoredChat, withChatRecords, withoutChatRecords } from "./chat-trash";
+  recoverTrash, restoreStoredChat, withChatRecords, withoutChatRecords, type ChatRecords } from "./chat-trash";
 import { findOmpChat, forgetOmpChat, ompSessionRoots } from "./saved-chats";
 import { forgetStagedOmpChat, stagedOmpChats, updateStagedOmpChat } from "./staged-chats";
 
@@ -56,14 +56,18 @@ export async function deleteChatBatch(ids: string[], store: Store, activity: (id
   return results;
 }
 
+async function reapplyChat(store: Store, id: string, data: ChatRecords) {
+  if (data.staged) await updateStagedOmpChat(data.staged, data.staged.draftOnly ? "draft" : "create");
+  await store.write(({ workspace }) => ({ result: undefined, workspace: withChatRecords(workspace, id, data) }));
+}
+
+export const recoverChatTrash = (store: Store) => recoverTrash((id, data) => reapplyChat(store, id, data));
+
 export async function restoreChatBatch(ids: string[], store: Store) {
   const ompRestored: DeletedChat[] = [], ompRestoreFailures: ChatTrashFailure[] = [];
   for (const id of ids) {
     try {
-      const back = await restoreStoredChat(id, async data => {
-        if (data.staged) await updateStagedOmpChat(data.staged, data.staged.draftOnly ? "draft" : "create");
-        await store.write(({ workspace }) => ({ result: undefined, workspace: withChatRecords(workspace, id, data) }));
-      });
+      const back = await restoreStoredChat(id, data => reapplyChat(store, id, data));
       if (back) ompRestored.push(back.chat);
       else ompRestoreFailures.push({ id, reason: "This chat is no longer in Recently deleted." });
     } catch (error) {

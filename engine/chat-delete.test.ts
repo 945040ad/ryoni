@@ -49,11 +49,11 @@ const gone = async (path: string) => !(await exists(path));
 
 const { ompChats, ompSessionRoots, findOmpChat } = await import("./src/chat/saved-chats");
 const { chatHarness, createRyoniChat, updateChatHarness } = await import("./src/harness/chat-state");
-const { deleteChatBatch } = await import("./src/chat/trash-requests");
+const { deleteChatBatch, recoverChatTrash } = await import("./src/chat/trash-requests");
 const { openStore } = await import("./src/store");
 const { ompChatRequest } = await import("./src/chat/session");
 const { chatDataRoots, deleteBlocker, deleteStoredChat, deletedChats, purgeStoredChat, restoreStoredChat, trashedChatIds,
-  withoutChatRecords, withChatRecords } = await import("./src/chat/chat-trash");
+  withoutChatRecords, withChatRecords, chatTrashBusy, trackChatTrash, waitForChatTrash } = await import("./src/chat/chat-trash");
 
 const roots = async () => chatDataRoots(await ompSessionRoots());
 const listed = async (id: string) => !!(await ompChats(true)).find(chat => chat.id === id);
@@ -113,6 +113,54 @@ test("trash ids retry after one EIO and after a hidden index fallback", async t 
   assert.equal((await trashedChatIds()).has(id), false, "a read failure uses the last known hidden set");
   fail = false;
   assert.ok((await trashedChatIds()).has(id), "the next call re-reads the hidden index");
+});
+
+test("startup recovers an interrupted delete and restore at each journal step", async () => {
+  for (const phase of ["moving", "restoring"] as const) {
+    for (const step of ["directory", "temporary", "planned", "transcript", "children", "records"]) {
+      const id = `${phase}-${step}`, content = await seed(id), path = sessionFile(id), dir = join(trash, id);
+      const children = path.replace(/\.jsonl$/, "");
+      const journal = join(dir, "manifest.json");
+      await mkdir(children);
+      await writeFile(join(children, "helper.jsonl"), "the subagent data");
+      const item = async (name: string, from: string) => {
+        const st = await lstat(from);
+        return { name, from, object: `${st.dev}:${st.ino}` };
+      };
+      const planned = [await item("chat.jsonl", path), await item("children", children)];
+      const value = { id, phase, title: "Garden", cwd: join(root, "garden"), own: true, deletedAt: Date.now(),
+        record: { harness: "ryoni", origin: "ryoni", used: 1 }, data: { draft: id }, planned, moved: phase === "restoring" ? planned : [] };
+      await mkdir(dir, { recursive: true });
+      if (step === "temporary") await writeFile(`${journal}.12345678-1234-1234-1234-123456789012.new`, JSON.stringify(value));
+      if (step !== "directory" && step !== "temporary") {
+        await writeFile(journal, JSON.stringify(value));
+        if (phase === "moving" ? step !== "planned" : step === "planned") await rename(path, join(dir, "chat.jsonl"));
+        if (phase === "moving" ? step === "children" || step === "records" : step !== "records") await rename(children, join(dir, "children"));
+        if (phase === "restoring" && step === "children") await mkdir(children);
+      }
+      await recoverChatTrash?.(await openStore());
+      assert.ok(await listed(id), `${id} must not stay hidden after restart`);
+      assert.equal(await readFile(path, "utf8"), content);
+      assert.equal(await readFile(join(children, "helper.jsonl"), "utf8"), "the subagent data");
+      assert.ok(await gone(dir));
+      if (step !== "directory" && step !== "temporary") assert.equal((await openStore()).read().workspace.ompDrafts?.[id], id);
+    }
+  }
+});
+
+test("trash work stays busy across the full request and shutdown drains it", async () => {
+  const gate = Promise.withResolvers<void>();
+  const running = trackChatTrash(async () => { await gate.promise; });
+  try {
+    assert.equal(chatTrashBusy(), true);
+    let finished = false;
+    const drained = waitForChatTrash().then(() => { finished = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false, "stop must wait for in-flight trash work");
+    gate.resolve();
+    await drained;
+    assert.equal(chatTrashBusy(), false);
+  } finally { gate.resolve(); await running; }
 });
 
 test("a chat that is still running says why it cannot be deleted", () => {

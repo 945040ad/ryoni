@@ -30,6 +30,7 @@ let lastHidden: HiddenChat[] = [];
 let hiddenWrites = Promise.resolve();
 let ids: Promise<Set<string>> | undefined;
 const jobs = new Map<string, Promise<unknown>>();
+const operations = new Set<Promise<unknown>>();
 export const deletingChats = new Set<string>();
 
 export function refuseDeletingChat(id: string) {
@@ -40,6 +41,18 @@ export function chatTrashJob<T>(id: string, run: () => Promise<T>) {
   const job = (jobs.get(id) ?? Promise.resolve()).catch(() => undefined).then(run);
   jobs.set(id, job);
   return job.finally(() => { if (jobs.get(id) === job) jobs.delete(id); });
+}
+
+export function trackChatTrash<T>(run: () => Promise<T>) {
+  const job = run();
+  operations.add(job);
+  return job.finally(() => { operations.delete(job); });
+}
+
+export const chatTrashBusy = () => operations.size > 0 || jobs.size > 0;
+
+export async function waitForChatTrash() {
+  while (chatTrashBusy()) await Promise.allSettled([...operations, ...jobs.values()]);
 }
 
 /** A chat that is still running, or waiting on the owner, is not safe to take away yet. */
@@ -162,27 +175,31 @@ async function checkPaths(value: Kept, roots: string[]) {
 type FileInfo = Awaited<ReturnType<typeof stat>>;
 const correctType = (item: Move, info: FileInfo) => item.name === "children" ? info?.isDirectory() : info?.isFile();
 const fileObject = (info: FileInfo) => info ? `${info.dev}:${info.ino}` : undefined;
-const restoreConflict = () => new OmpError("A file or folder already exists where this chat was saved. The trash copy is still available.");
+const restoreConflict = () => new OmpError("A file or folder already exists where this chat was saved. Restoring would replace it.");
 
-async function returnMove(id: string, item: Move) {
+async function returnMove(id: string, item: Move, recovering = false) {
   const from = join(kept(id), item.name);
   const saved = await stat(from), original = await stat(item.from);
   if (!saved && correctType(item, original) && item.object === fileObject(original)) return;
-  if (!correctType(item, saved)) throw new OmpError("A file for this chat is missing. Its trash entry was kept.");
+  if (!correctType(item, saved) || (item.object && item.object !== fileObject(saved))) {
+    throw new OmpError("A saved file for this chat is missing or has changed. Its trash entry was kept.");
+  }
   if (original) {
     if (saved!.isFile() && original.isFile() && saved!.dev === original.dev && saved!.ino === original.ino) {
       await unlink(from);
       return;
     }
-    throw restoreConflict();
+    // Older builds reserved the name with mkdir. On startup only, an empty
+    // subagent folder can be replaced without discarding any new data.
+    if (!recovering || !saved!.isDirectory() || !original.isDirectory() || (await readdir(item.from)).length) throw restoreConflict();
   }
   await mkdir(dirname(item.from), { recursive: true, mode: 0o700 });
   if (saved!.isDirectory()) {
-    // Reserve the name. Rename can only replace an empty directory, never one holding new data.
-    try { await mkdir(item.from, { mode: 0o700 }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw restoreConflict(); throw error; }
     try { await rename(from, item.from); }
-    catch (error) { await rmdir(item.from).catch(() => undefined); throw error; }
+    catch (error) {
+      if (["EEXIST", "ENOTEMPTY", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw restoreConflict();
+      throw error;
+    }
   } else {
     try { await link(from, item.from); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw restoreConflict(); throw error; }
@@ -272,13 +289,19 @@ async function completed(value: Kept, roots: string[]) {
 async function removeRestored(id: string) {
   const dir = kept(id);
   await rmdir(join(dir, "native")).catch(error => { if (!missing(error)) throw error; });
-  for (const file of await readdir(dir)) {
-    if (/^manifest\.json\.[\da-f-]{36}\.new$/i.test(file)) await unlink(join(dir, file));
-  }
+  await removeTemps(id);
   if (!await hasOnly(id, [])) throw new OmpError("There are still files in this trash entry. Ryoni kept them.");
   await unlink(manifest(id)).catch(error => { if (!missing(error)) throw error; });
   await rmdir(dir);
   changed();
+}
+
+const isTemp = (file: string) => /^manifest\.json\.[\da-f-]{36}\.new$/i.test(file);
+async function removeTemps(id: string) {
+  const dir = kept(id);
+  for (const file of await readdir(dir, { withFileTypes: true })) {
+    if (isTemp(file.name) && file.isFile()) await unlink(join(dir, file.name));
+  }
 }
 
 async function trashFolders() {
@@ -370,24 +393,54 @@ export async function deleteStoredChat(entry: Entry, roots: string[], data: Chat
   return view(value);
 }
 
+type Reapply = (id: string, data: ChatRecords) => Promise<void>;
+
+async function returnChat(row: Kept, sessionRoots: string[], reapply?: Reapply, recovering = false) {
+  const { id } = row;
+  await checkPaths(row, chatDataRoots(sessionRoots));
+  const planned = row.planned ?? row.moved;
+  for (const item of planned) {
+    const saved = await stat(join(kept(id), item.name));
+    if (!item.object && correctType(item, saved) && !recovering) item.object = fileObject(saved);
+  }
+  await writeKept({ ...row, planned, phase: "restoring" });
+  let failure: unknown;
+  for (const item of planned) {
+    try {
+      if (recovering && !item.object) throw badManifest();
+      await returnMove(id, item, recovering && row.phase === "restoring");
+    } catch (error) { if (!recovering) throw error; failure ??= error; }
+  }
+  if (failure) throw failure;
+  if (row.record) await putChatRecord(id, row.record);
+  await reapply?.(id, row.data ?? {});
+  if (!row.own) await changeHidden(current => current.filter(item => hiddenId(item) !== id), sessionRoots);
+  await removeRestored(id);
+  return { chat: view(row), data: row.data ?? {} };
+}
+
+export async function recoverTrash(reapply: Reapply) {
+  const sessionRoots = await ompSessionRoots().catch(() => undefined);
+  for (const id of await trashFolders()) {
+    try {
+      const row = await readKept(id);
+      if (!row) {
+        const files = await readdir(kept(id), { withFileTypes: true });
+        if (files.every(file => file.isFile() && isTemp(file.name))) await removeRestored(id);
+      } else if (sessionRoots && (row.phase === "moving" || row.phase === "restoring")) {
+        await removeTemps(id);
+        await returnChat(row, sessionRoots, reapply, true);
+      }
+    } catch { /* Keep the entry visible for manual recovery. */ }
+  }
+}
+
 export function restoreStoredChat(id: string, reapply?: (data: ChatRecords) => Promise<void>) {
   return chatTrashJob(id, async () => {
     if (!chatId.test(id) || !(await stat(kept(id)))?.isDirectory()) return;
-    const sessionRoots = await ompSessionRoots(), roots = chatDataRoots(sessionRoots);
+    const sessionRoots = await ompSessionRoots();
     const row = await readKept(id) ?? await recoveryJournal(id, sessionRoots[0]);
-    await checkPaths(row, roots);
-    const planned = row.planned ?? row.moved;
-    for (const item of planned) {
-      const saved = await stat(join(kept(id), item.name));
-      if (!item.object && correctType(item, saved)) item.object = fileObject(saved);
-    }
-    await writeKept({ ...row, planned, phase: "restoring" });
-    for (const item of planned) await returnMove(id, item);
-    if (row.record) await putChatRecord(id, row.record);
-    await reapply?.(row.data ?? {});
-    if (!row.own) await changeHidden(current => current.filter(item => hiddenId(item) !== id), sessionRoots);
-    await removeRestored(id);
-    return { chat: view(row), data: row.data ?? {} };
+    return returnChat(row, sessionRoots, reapply && ((_, data) => reapply(data)));
   });
 }
 

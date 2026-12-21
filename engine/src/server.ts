@@ -26,8 +26,8 @@ import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
-import { deletedChats, purgeStoredChat, refuseDeletingChat } from "./chat/chat-trash";
-import { deleteChatBatch, restoreChatBatch, trashError } from "./chat/trash-requests";
+import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
+import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
 import { updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { projectArtwork } from "./projects/artwork";
@@ -80,6 +80,7 @@ import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTermin
 process.umask(0o077);
 clearSecretFiles();
 const store = await openStore();
+await recoverChatTrash(store).catch(() => console.error("Could not check Recently deleted for interrupted changes."));
 const active = new Set<string>();
 const activeRoutines = new Set<string>();
 let handingOff = false;
@@ -206,7 +207,11 @@ function pickedChatIds(value: unknown) {
   return ids;
 }
 
-async function trashChats(request: LocalChatRequest) {
+function trashChats(request: LocalChatRequest) {
+  return trackChatTrash(() => handleTrash(request));
+}
+
+async function handleTrash(request: LocalChatRequest) {
   if (request.op === "omp-chat-trash") return result({ ompTrash: await deletedChats() });
   if (request.op === "omp-chat-purge") {
     try { await purgeStoredChat(request.chatId); return result(); }
@@ -912,7 +917,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
 async function busy() {
   const chats = await ompChatActivity();
   return active.size > 0 || Object.values(chats).some(chat => chat.working || chat.attention) ||
-    pendingConversationApprovals().length > 0 || ryoportBusy() || await terminalsBusy() || await computerBusy();
+    pendingConversationApprovals().length > 0 || ryoportBusy() || await terminalsBusy() || await computerBusy() || chatTrashBusy();
 }
 
 // An update from Ryoku Hub or a terminal replaces this file but leaves the running engine, and a
@@ -1027,12 +1032,16 @@ if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: 
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); });
 
+let stopping = false;
 async function shutdown(code = 0) {
+  if (stopping) return;
+  stopping = handingOff = true;
+  clearInterval(timer);
+  await waitForChatTrash();
   clearSecretFiles();
   closeTerminals();
   stopProwlJobs();
   stopBotLive();
-  clearInterval(timer);
   connectors.close();
   botApps.close();
   stopOmpChats();
