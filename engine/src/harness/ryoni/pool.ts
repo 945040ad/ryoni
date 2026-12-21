@@ -444,7 +444,7 @@ const refusal = (attempt: PoolAttempt) => {
  */
 function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
   const lead = model === "free" ? "No free provider could answer this chat."
-    : model === "paid" ? "None of your paid providers could answer this chat." : "No provider in your Ryoni pool could answer this chat.";
+    : model === "paid" ? "None of your paid providers could answer this chat." : "No provider for Ryoni Auto could answer this chat.";
   const said = new Map<string, PoolAttempt>();
   for (const attempt of attempts) said.set(attempt.provider, attempt);
   const clauses = new Map<string, string[]>();
