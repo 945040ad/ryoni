@@ -10,8 +10,8 @@ export const defaultRyokuPreferences: RyokuPreferences = { native: true, machine
 export const followsDesktop = (preferences?: Partial<RyokuPreferences>) => preferences?.native !== false;
 
 /** Only a machine that really runs the shell is worth asking often; a default switch is not. */
-export const nativePollMs = (host: { shell: boolean; follow: boolean; machines: boolean }) =>
-  host.shell && (host.follow || host.machines) ? 1_500 : 18_000;
+export const nativePollMs = (host: { shell: boolean; follow: boolean }) =>
+  host.shell && host.follow ? 1_500 : 18_000;
 
 export interface RyokuLook {
   design: "lithic" | "material" | "adwaita" | "fluent";

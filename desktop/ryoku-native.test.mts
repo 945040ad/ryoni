@@ -16,11 +16,10 @@ test("a Ryoku desktop has its companion switched on before anyone touches Settin
   assert.deepEqual(defaultRyokuPreferences, { native: true, machines: true, agentDesktop: true });
 });
 
-test("only a machine that runs the Ryoku shell is asked about it often", () => {
-  assert.equal(nativePollMs({ shell: true, follow: true, machines: false }), 1_500);
-  assert.equal(nativePollMs({ shell: true, follow: false, machines: true }), 1_500);
-  // Both switches default on now, so a preference alone must not make every window poll
-  // a desktop that is not there.
-  assert.equal(nativePollMs({ shell: false, follow: true, machines: true }), 18_000);
-  assert.equal(nativePollMs({ shell: false, follow: false, machines: false }), 18_000);
+test("only a machine following the Ryoku look is polled often", () => {
+  assert.equal(nativePollMs({ shell: true, follow: true }), 1_500);
+  const machinesOn = { shell: true, follow: false, machines: true };
+  assert.equal(nativePollMs(machinesOn), 18_000);
+  assert.equal(nativePollMs({ shell: false, follow: true }), 18_000);
+  assert.equal(nativePollMs({ shell: false, follow: false }), 18_000);
 });

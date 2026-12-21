@@ -22,11 +22,10 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
       finally { pending = false; }
     }
     void refresh();
-    // following is the default, so only a machine that runs the shell asks often
-    const timer = window.setInterval(() => void refresh(), nativePollMs({ shell, follow, machines: !!preferences?.machines }));
+    const timer = window.setInterval(() => void refresh(), nativePollMs({ shell, follow }));
     document.addEventListener("visibilitychange", refresh);
     return () => { canceled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [follow, shell, preferences?.machines]);
+  }, [follow, shell]);
 
   const look = follow && status?.shell ? status.look : undefined;
   useEffect(() => {
