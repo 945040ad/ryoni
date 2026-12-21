@@ -1087,6 +1087,19 @@ test("Stop before the desktop read lands and Clear both let the next turn get fa
   await idle();
   assert.equal(requests.length, 0);
   await t.test("Stop restores an unsent draft", () => assert.equal(stopped.ompStoppedDraft, text));
+  // An image-only message has no words to give back, so its media and references have to travel too.
+  await rm(calls, { force: true });
+  forgetRyokuDesktop();
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  await ompChatRequest({ op: "omp-send", chatId, text: "", images: [{ mimeType: "image/png", data: png, name: "square.png" }],
+    mentions: [{ kind: "file", id: "notes.txt" }] });
+  await until(() => stat(calls).catch(() => undefined));
+  const lost = await ompChatRequest({ op: "omp-cancel", chatId });
+  await idle();
+  await t.test("Stop returns the pictures and references of an unsent message", () => {
+    assert.deepEqual(lost.ompStoppedImages?.map(image => image.name), ["square.png"]);
+    assert.deepEqual(lost.ompStoppedMentions, [{ kind: "file", id: "notes.txt" }]);
+  });
   await ompChatRequest({ op: "omp-send", chatId, text });
   await idle();
   await t.test("retry after Stop sends the desktop", () => assert.match(JSON.stringify(requests[0].messages), /<ryoku-desktop>/));

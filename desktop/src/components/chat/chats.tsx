@@ -248,6 +248,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const inlineCommand = /^\s*\/(?:btw|goal)(?:\s|$)/i.test(draft);
   const imageDraft = useChatImages(identity, input);
   const attachments = imageDraft.images;
+  // A send clears the composer at once, so hold what it took until the harness has the turn: a Stop in the
+  // desktop or host-tool wait gives the words back, and these go with them.
+  const heldSend = useRef<{ chat: string; media: typeof attachments; references: typeof mentions.selected } | undefined>(undefined);
   const tooLong = draft.length > chatMessageLimit;
   const queueReady = !tooLong && busy && !intent && detail?.connected && !attachments.length && !imageDraft.busy &&
     !mentions.selected.length && !draft.trimStart().startsWith("/");
@@ -557,6 +560,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
         if (!selectedId.current) setError(`Could not start ${harnessName}. Check the project and harness settings, then try again.`);
         return;
       }
+      heldSend.current = { chat: chat.id, media: attachments, references: mentions.selected };
       const sent = hasMessage && (await call({ op: "omp-send", chatId: chat.id, text: draft, images: attachments, mentions: mentions.selected }))?.ompChat;
       // A failed first turn belongs to the newly opened session. Keep the
       // prompt, its attachment positions and its references available to retry.
@@ -1058,6 +1062,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     setCommandsOpen(false);
     follow.current = true;
     try {
+      heldSend.current = { chat: selected, media: attachments, references: mentions.selected };
       const response = await call({ op: "omp-send", chatId: selected, text: draft, images: attachments, mentions: mentions.selected });
       if (response?.ompChat) {
         chatDraft.clear(draft);
@@ -1127,6 +1132,16 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           chatDraft.edit([text, response.ompStoppedDraft].filter(Boolean).join("\n\n"));
           setNotice("Stopped. Pending messages returned to the composer.");
         } else setNotice("Stopped.");
+        // The engine only names the media of a turn that never reached the harness. The composer still
+        // holds the original files, so it is the one that can put them back.
+        const held = heldSend.current;
+        heldSend.current = undefined;
+        if (!held || held.chat !== selected) return;
+        if (response.ompStoppedImages?.length && held.media.length) {
+          const media = held.media;
+          requestAnimationFrame(() => input.current?.captureImages()(media));
+        }
+        if (response.ompStoppedMentions?.length) mentions.restore(held.references);
       }
     } finally {
       stopLock.current = false;

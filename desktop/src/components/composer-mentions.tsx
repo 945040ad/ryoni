@@ -156,6 +156,8 @@ export function useComposerMentions({ value, change, identity, scope, input, cal
   return {
     selected,
     clear: (moveTo?: string) => { if (selected.length) store([], moveTo); },
+    // A stopped turn hands back the references the owner had chosen for it.
+    restore: (refs: ComposerMentionOption[]) => { if (refs.length && !selected.length) store(refs); },
     updateCaret: setCaret,
     openFocus: (offset: number) => { setFocused(true); setCaret(offset); },
     closeFocus: () => setFocused(false),

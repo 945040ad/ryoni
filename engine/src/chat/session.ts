@@ -3,6 +3,7 @@ import { lstat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { isAbsolute } from "node:path";
 import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest, HarnessChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
+import type { ComposerMentionRef } from "../../../desktop/src/composer-mentions-api";
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
@@ -38,7 +39,7 @@ type Session = { entry: Entry; harness: HarnessId; client: OmpClient; detail: Om
   goalStarting?: boolean; recovering?: boolean; stopped?: boolean;
   subagents: Set<string>; roster: Map<string, OmpSubagent>; changedAt?: number; usageChecked?: number; usagePending?: Promise<void>; usageAgain?: boolean; beforeCompaction?: number;
   interrupting?: "stop" | "force"; interruptions?: number; hostRevision?: string; disposeHost?: () => void; access?: ProjectChatAccess;
-  hostDesktop?: boolean };
+  hostDesktop?: boolean; unsentMentions?: ComposerMentionRef[] };
 const sessions = new Map<string, Promise<Session>>();
 const closing = new Map<string, Promise<void>>();
 const errors = new Map<string, string>();
@@ -360,6 +361,9 @@ async function stopTurn(session: Session) {
   rememberWork(session);
   session.interruptions = (session.interruptions ?? 0) + 1;
   const unsent = session.unsentDraft;
+  // A stop inside the desktop or host-tool wait happens before the harness has the message, so the whole
+  // turn comes back: its words, the pictures saved for it, and the references the owner chose.
+  const stopped = unsent === undefined ? undefined : { images: session.detail.queuedImages, mentions: session.unsentMentions };
   session.controller?.abort();
   session.detail.status = "Stopping";
   notifyLive(session.entry.id);
@@ -371,8 +375,12 @@ async function stopTurn(session: Session) {
     session.detail.status = undefined;
     session.detail.error = undefined;
     session.detail.dialogs = [];
-    return [unsent, ...[...(restored.steering ?? []), ...(restored.followUp ?? [])]
-      .map(item => copy(item.text, chatMessageLimit))].filter(Boolean).join("\n\n");
+    return {
+      text: [unsent, ...[...(restored.steering ?? []), ...(restored.followUp ?? [])]
+        .map(item => copy(item.text, chatMessageLimit))].filter(Boolean).join("\n\n"),
+      images: unsent === undefined || stopped?.images?.length ? stopped?.images : undefined,
+      mentions: stopped?.mentions,
+    };
   } finally {
     session.interrupting = undefined;
     if (session.detail.status === "Stopping") session.detail.status = undefined;
@@ -683,6 +691,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   session.controller = controller;
   session.pending = true;
   session.ownerPrompt = session.unsentDraft = command ? undefined : text;
+  session.unsentMentions = command ? undefined : request.mentions?.length ? request.mentions : undefined;
   clearOmpLiveOutput(session.detail);
   Object.assign(session.detail, { error: undefined, status: undefined, startedAt: Date.now(),
     queued: command ? undefined : text, queuedImages: !name && attachments.length ? attachments.map(({ ref }) => ref) : undefined });
@@ -710,6 +719,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
     finally {
       session.commandOutput = undefined;
       session.ownerPrompt = session.unsentDraft = undefined;
+      session.unsentMentions = undefined;
       session.controller = undefined;
       session.pending = false;
       session.detail.queued = undefined;
@@ -858,8 +868,8 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
     }
     case "omp-cancel": {
       const session = await sessions.get(chatId);
-      const ompStoppedDraft = session && await stopTurn(session);
-      return { ompChat: await getDetail(chatId), ompStoppedDraft };
+      const stopped = session && await stopTurn(session);
+      return { ompChat: await getDetail(chatId), ompStoppedDraft: stopped?.text, ompStoppedImages: stopped?.images, ompStoppedMentions: stopped?.mentions };
     }
   }
 

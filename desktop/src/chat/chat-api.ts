@@ -198,6 +198,8 @@ export interface OmpChatReply {
   ompChatActivity?: Record<string, OmpThreadActivity>;
   ompChat?: OmpChatDetail;
   ompStoppedDraft?: string;
+  ompStoppedImages?: ChatImageRef[];
+  ompStoppedMentions?: ComposerMentionRef[];
   ompModelPicker?: { rows: OmpModelRow[]; recent: number; total: number };
   ompBrowserUrl?: string;
   ompNewChat?: OmpChat;
