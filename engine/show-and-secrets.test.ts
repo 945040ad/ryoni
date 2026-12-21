@@ -43,6 +43,38 @@ test("a page and a file are copied once, under their content hash", async () => 
   assert.equal((await readdir(shown)).filter(name => name.endsWith(".new")).length, 0);
 });
 
+test("an inline page with remote resources is rejected before saving", async () => {
+  const copies = async () => existsSync(shown) ? (await readdir(shown)).sort() : [];
+  const before = await copies();
+  const remote = "https://example.invalid/picture.png";
+  for (const html of [
+    `<img src="${remote}">`,
+    "<IMG SRC = '//example.invalid/picture.png'>",
+    `<img srcset="data:image/png;base64,AAAA 1x, ${remote} 2x">`,
+    `<video poster=${remote}></video>`,
+    `<table background="${remote}"></table>`,
+    `<object data="${remote}"></object>`,
+    `<div style="background-image: url( '${remote}' )"></div>`,
+    "<style>.picture { background: URL(//example.invalid/picture.png); }</style>",
+    `<LINK rel=stylesheet href=${remote}>`,
+  ]) {
+    await assert.rejects(showMedia({ title: "Picture", html }, cwd), {
+      message: "A shown page cannot load remote images or files. Use web_images to show pictures, or pass path to an image file.",
+    }, html);
+  }
+  assert.deepEqual(await copies(), before);
+});
+
+test("an inline page keeps data images and inert links", async () => {
+  const html = `<a href="https://example.invalid/" data-note="src='https://example.invalid/'">Source</a>
+    <img src="data:image/png;base64,AAAA" srcset="data:image/png;base64,//AA 1x, data:image/png;base64,AAAA 2x">
+    <div style="background-image: url(data:image/png;base64,AAAA)"></div>
+    <!-- <img src="https://example.invalid/"> -->`;
+  const page = await showMedia({ title: "Picture", html }, cwd);
+  assert.equal(page.kind, "html");
+  assert.equal(await readFile(join(shown, page.id), "utf8"), html);
+});
+
 test("relative images use the shown document's own folder, including on a cache hit", async () => {
   const reports = join(cwd, "reports"), path = join(reports, "summary.md");
   await mkdir(reports);

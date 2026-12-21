@@ -141,6 +141,52 @@ async function copyShownFile(value: string, folder: string, ask?: (path: string)
 }
 
 const cleanTitle = (value: unknown) => typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 120) : "";
+const remoteUrl = /^\s*(?:https?:)?\/\//i;
+const remoteAttributes = new Set(["src", "poster", "background", "data"]);
+
+function remoteSrcset(value: string) {
+  // A comma inside a URL belongs to it (notably in data images).
+  // Skip descriptors until the next separator when the URL has no trailing comma.
+  const urls = /[^\s,][^\s]*/g;
+  for (let url; (url = urls.exec(value));) {
+    if (remoteUrl.test(url[0])) return true;
+    if (url[0].endsWith(",")) continue;
+    const comma = value.indexOf(",", urls.lastIndex);
+    if (comma < 0) break;
+    urls.lastIndex = comma + 1;
+  }
+  return false;
+}
+
+function remoteCss(css: string) {
+  const tokens = /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?<![\w-])url\(\s*["']?\s*((?:https?:)?\/\/)/gi;
+  for (const token of css.matchAll(tokens)) if (token[1]) return true;
+  return false;
+}
+
+function hasRemoteResources(html: string) {
+  // Give feedback for resource references the page cannot load.
+  // The renderer's CSP and network limits still enforce isolation.
+  const tags = /<!--[\s\S]*?(?:-->|$)|<([a-z][^\s/<>"']*)((?:"[^"]*"|'[^']*'|[^"'<>])*)>/gi;
+  for (let tag; (tag = tags.exec(html));) {
+    if (!tag[1]) continue;
+    const name = tag[1].toLowerCase();
+    for (const attr of tag[2].matchAll(/([^\s=/"'<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+      const key = attr[1].toLowerCase(), value = attr[2] ?? attr[3] ?? attr[4] ?? "";
+      if (remoteAttributes.has(key) || key === "href" && name === "link") {
+        if (remoteUrl.test(value)) return true;
+      } else if (key === "srcset" && remoteSrcset(value) || key === "style" && remoteCss(value)) return true;
+    }
+    if (name === "style" || name === "script" || name === "title" || name === "textarea") {
+      const end = new RegExp(`</${name}(?=[\\s/>])[^>]*>`, "gi");
+      end.lastIndex = tags.lastIndex;
+      const close = end.exec(html);
+      if (name === "style" && remoteCss(html.slice(tags.lastIndex, close?.index))) return true;
+      tags.lastIndex = close ? end.lastIndex : html.length;
+    }
+  }
+  return false;
+}
 
 export async function showMedia(input: Record<string, unknown>, folder: string, ask?: (path: string) => Promise<void>): Promise<ShownMedia> {
   const { html, path, height } = input;
@@ -152,6 +198,7 @@ export async function showMedia(input: Record<string, unknown>, folder: string, 
   if (typeof html === "string") {
     const data = Buffer.from(html);
     if (data.length > shownTypes.html.limit) throw new OmpError("This page is too large to show. The limit is 2 MB.");
+    if (hasRemoteResources(html)) throw new OmpError("A shown page cannot load remote images or files. Use web_images to show pictures, or pass path to an image file.");
     saved = await keepCopy("html", copy => copy.writeFile(data));
   } else saved = await copyShownFile(path as string, folder, ask);
   const { kind } = shownType(saved.id)!;
