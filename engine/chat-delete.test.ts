@@ -259,6 +259,7 @@ test("a chat that is still running says why it cannot be deleted", () => {
 });
 
 test("a Ryoni chat moves to the trash and comes back with its file intact", async t => {
+  const mine = "own-round-trip";
   const before = await seed(mine);
   await createRyoniChat(mine, { harness: "ryoni" });
   t.after(() => rm(trash, { recursive: true, force: true }));
@@ -297,11 +298,13 @@ test("a chat another agent wrote is only hidden after it is switched to another 
 });
 
 test("a chat Ryoni wrote keeps its marker when it is handed to OMP", async t => {
+  const mine = "own-switched";
   await seed(mine);
   t.after(() => rm(trash, { recursive: true, force: true }));
   await createRyoniChat(mine, { harness: "ryoni" });
   await updateChatHarness(mine, { harness: "omp" });
   assert.equal(chatHarness(mine)?.origin, "ryoni", "switching harness never rewrites who wrote the chat");
+  await ompChats(true);
   const removed = await deleteStoredChat(await findOmpChat(mine), await roots(), {});
   assert.equal(removed.own, true);
   assert.ok(await gone(sessionFile(mine)), "Ryoni's own file moves to the trash with it");
@@ -334,17 +337,14 @@ test("a file in a folder Ryoni does not own is never moved, and bad ids are refu
   assert.equal(removed.own, false, "a chat is only Ryoni's when Ryoni can prove it wrote the file");
   await restoreStoredChat(elsewhere);
 
-  await seed(mine);
-  await createRyoniChat(mine, { harness: "ryoni" });
-  await ompChats(true);
-  const known = await findOmpChat(mine);
   const all = await roots();
   for (const id of ["../evil", "..", "a/b", "", "no", `${"x".repeat(200)}`, ".hidden", "11111111-2222-4333-8444-555555555555/.."]) {
-    await assert.rejects(async () => deleteStoredChat({ ...known, id }, all, {}), /chat is unavailable/i, `${id} is not a chat id`);
+    await assert.rejects(async () => deleteStoredChat({ ...entry, id }, all, {}), /chat is unavailable/i, `${id} is not a chat id`);
   }
 });
 
 test("subagent folders and Ryoni's own harness copies go to the trash with the chat", async t => {
+  const mine = "own-with-subagents";
   const before = await seed(mine);
   const child = sessionFile(mine).replace(/\.jsonl$/, "");
   const worker = join(child, "Helper.jsonl");
@@ -355,6 +355,7 @@ test("subagent folders and Ryoni's own harness copies go to the trash with the c
   await writeFile(native, "native copy");
   await createRyoniChat(mine, { harness: "ryoni", native: { ryoni: { id: mine, file: native, upTo: null } } });
   t.after(() => rm(trash, { recursive: true, force: true }));
+  await ompChats(true);
 
   await deleteStoredChat(await findOmpChat(mine), await roots(), {});
   assert.ok(await gone(worker) && await gone(native), "everything Ryoni stored only for this chat moved");
@@ -369,9 +370,11 @@ test("subagent folders and Ryoni's own harness copies go to the trash with the c
 });
 
 test("trash keeps a chat for thirty days, then purges it", async t => {
+  const mine = "own-expired";
   await seed(mine);
   await createRyoniChat(mine, { harness: "ryoni" });
   t.after(() => rm(trash, { recursive: true, force: true }));
+  await ompChats(true);
   const entry = await findOmpChat(mine);
   const first = await deleteStoredChat(entry, await roots(), {});
   const manifest = join(trash, mine, "manifest.json");
@@ -386,6 +389,7 @@ test("trash keeps a chat for thirty days, then purges it", async t => {
 });
 
 test("deleting now removes Ryoni's leftovers without touching another agent's data", async t => {
+  const theirs = "foreign-native", adopted = "foreign-sharing";
   await seed(theirs);
   const native = join(root, "harness", "ryoni", "sessions", "hidden.jsonl");
   const other = join(root, "external-session.jsonl");
@@ -399,6 +403,7 @@ test("deleting now removes Ryoni's leftovers without touching another agent's da
     ryoni: { id: theirs, file: native, upTo: null }, claude: { id: theirs, file: other, upTo: null }, pi: { id: adopted, file: shared, upTo: null },
   } });
   t.after(() => rm(trash, { recursive: true, force: true }));
+  await ompChats(true);
   await deleteStoredChat(await findOmpChat(theirs), await roots(), {});
   assert.ok(await exists(native), "hiding leaves the native file alone until Delete now");
   assert.equal((await deletedChats()).length, 1);
@@ -415,6 +420,7 @@ test("deleting now removes Ryoni's leftovers without touching another agent's da
 });
 
 test("repeated and overlapping deletes cannot replace the first transcript", async () => {
+  const mine = "own-overlap";
   const before = await seed(mine);
   await createRyoniChat(mine, { harness: "ryoni" });
   await ompChats(true);
@@ -431,7 +437,7 @@ test("repeated and overlapping deletes cannot replace the first transcript", asy
 
 test("a failed second move rolls the transcript back", { skip: process.getuid?.() === 0 }, async t => {
   t.after(() => rm(trash, { recursive: true, force: true }));
-  const before = await seed(mine);
+  const mine = "own-rollback", before = await seed(mine);
   const folder = join(root, "harness", "ryoni", "read-only");
   const native = join(folder, "session.jsonl");
   await mkdir(folder, { recursive: true });
@@ -446,6 +452,7 @@ test("a failed second move rolls the transcript back", { skip: process.getuid?.(
 });
 
 test("restore keeps both transcripts when the original path was recreated", async () => {
+  const mine = "own-recreated";
   const before = await seed(mine);
   await createRyoniChat(mine, { harness: "ryoni" });
   await ompChats(true);
@@ -536,6 +543,7 @@ test("unreadable and invalid journals stay visible and cannot be purged", async 
 });
 
 test("manifest validation retains the transcript when a destination is outside the chat roots", async () => {
+  const mine = "own-bad-destination";
   await seed(mine);
   await createRyoniChat(mine, { harness: "ryoni" });
   await ompChats(true);
@@ -555,6 +563,8 @@ test("manifest validation retains the transcript when a destination is outside t
 });
 
 test("restore keeps its journal if workspace records cannot be reapplied", async () => {
+  const mine = "own-workspace-retry";
+  await createRyoniChat(mine, { harness: "ryoni" });
   const before = await seed(mine);
   await ompChats(true);
   const draft = "only in the journal";
