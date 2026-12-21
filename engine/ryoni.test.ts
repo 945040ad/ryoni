@@ -929,6 +929,7 @@ test("the desktop line caps its apps and its length", async () => {
 test("the desktop line is sent with the turn and only when it changed", async t => {
   const { ryokuDesktopTurn, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
   const { displayUserText } = await import("./src/chat/transcript");
+  const { stripDesktopBlocks } = await import("./src/attachment-context");
   const room = (app: string) => ({ focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
     workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: app, workspace: "2", focusOrder: 0 }] });
   const cli = join(root, "ryoku");
@@ -949,6 +950,11 @@ test("the desktop line is sent with the turn and only when it changed", async t 
   // The block is turn context: the owner's own words are all the transcript and the title ever see.
   assert.equal(displayUserText(`Make my bar smaller.\n\n${block}`), "Make my bar smaller.");
   assert.equal(displayUserText(`<ryoni-earlier>\nAnother harness's history\n</ryoni-earlier>\n\nEarlier\n\n${block}\n\n<ryoni-mentions>\nA shared chat\n</ryoni-mentions>`), "Earlier");
+  // Only the block Ryoni appended goes: a lookalike in the owner's words is what they typed.
+  const pasted = "Why does my session log hold this?\n\n<ryoku-desktop>\nOWNER_PASTED_LINE\n</ryoku-desktop>\n\nIs it a leak?";
+  assert.equal(displayUserText(`${pasted}\n\n${block}`), pasted, "the owner's own block shape survives");
+  assert.equal(stripDesktopBlocks(`Reply that ends before its mentions.\n\n${block}\n\n<ryoni-mentions>\nB\n\n<ryoku-desktop>\nQUOTED\n</ryoku-desktop>\n</ryoni-mentions>`), "Reply that ends before its mentions.\n\n<ryoni-mentions>\nB\n\n<ryoku-desktop>\nQUOTED\n</ryoku-desktop>\n</ryoni-mentions>");
+  assert.match(stripDesktopBlocks(`Plain turn.\n\n${block}\n\n${block}`), /^Plain turn\.$/, "blocks written back to back still clear");
   apps = "kitty";
   await writeFile(join(root, "room.json"), JSON.stringify(room(apps)));
   forgetRyokuDesktop();
