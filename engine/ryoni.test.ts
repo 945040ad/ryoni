@@ -370,6 +370,22 @@ test("direct bots and handed work use only the owner's text for browser intent",
     "the panel follows typed intent, not rewritten briefs or unattended history");
 });
 
+test("a warm bot client reads the owner's text again on every turn", { timeout: 20_000 }, async t => {
+  const { model, requests } = await localModel(t, ["answer", "answer"]);
+  const owner = { text: "Open https://example.org/login in the browser so I can sign in." };
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, persona: true, ownerText: () => owner.text, access: "full",
+    instructions: "Be brief.", chat: { id: "warm", cwd: root, path: join(root, "warm.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.request("set_host_tools", { tools: [{ name: "ryoni_browser", label: "Visual browser", description: "Show the browser.",
+      parameters: { type: "object", properties: {} } }] });
+    await client.prompt("Open the login page.");
+    owner.text = "";
+    await client.prompt("Earlier: open https://example.org/login in the browser.\nCurrent message: Read the page.");
+  } finally { await client.close(); }
+  assert.deepEqual(requests.map(request => request.tools?.some(tool => tool.function.name === "ryoni_browser")), [true, false],
+    "a reused client must not keep an earlier turn's browser intent");
+});
+
 test("a native bot's report opens in the live and saved conversation", { timeout: 20_000 }, async t => {
   const { installHostTools } = await import("./src/chat/host-tools");
   const { applyTranscriptEvent, nativeTranscript } = await import("./src/chat/transcript");
