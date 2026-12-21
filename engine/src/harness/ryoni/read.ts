@@ -103,7 +103,7 @@ const titleOf = (html: string) => plainText(metaContent(html, ["og:title", "twit
 const describe = (html: string) => plainText(metaContent(html, ["og:description", "description", "twitter:description"]) ?? "", 220) || undefined;
 const heading = (markdown: string) => plainText(/^#\s+(.+)$/mu.exec(markdown)?.[1] ?? "", 160) || undefined;
 
-interface CardFacts { url: string; html: string; title?: string; description?: string; site?: string; price?: number; currency?: string; image?: ChatImageRef; favicon?: ChatImageRef }
+interface CardFacts { url: string; html: string; /** The status a site answered a plain read with, when it answered nothing else. */ refused?: number; title?: string; description?: string; site?: string; price?: number; currency?: string; image?: ChatImageRef; favicon?: ChatImageRef }
 
 /** One plain HTTP read for the card. A page that refuses leaves the card bare; it never fails the read. */
 async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, seen: ReadFacts): Promise<CardFacts | undefined> {
@@ -111,6 +111,8 @@ async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, 
   try {
     const found = await readPage(request, href, budget);
     if (!found) return undefined;
+    // A 403 or a 429 is the site saying no to an agent, which is news the owner should hear.
+    if (!("html" in found)) return { url: found.url.href, html: "", refused: found.refused };
     const host = found.url.hostname, facts = pageFacts(found.html), cached = factsFor(seen, href);
     const [image, favicon] = await Promise.all([
       cached.image ? Promise.resolve(cached.image) : listingImage(request, facts.image, found.url, `Page image for ${host}`, budget).catch(() => undefined),
@@ -168,8 +170,10 @@ export function webReadTool(options: {
         // HTML, so a failed render reads that page over HTTP instead of failing the turn. A stop is not a
         // render failure: an interrupted turn says so.
         const rendered = pageResult.status === "fulfilled" ? pageResult.value : undefined;
-        if (!rendered && !card?.html)
+        if (!rendered && !card?.html) {
+          if (card?.refused) throw new Error(`The site answered ${card.refused} to automated reading. Say so in one sentence and offer the browser instead of retrying.`);
           throw pageResult.status === "rejected" && pageResult.reason instanceof Error ? pageResult.reason : new Error("That page could not be read.");
+        }
         const engine: PageRead["engine"] = rendered ? "obscura" : "http";
         const markdown = rendered?.markdown ?? htmlToText(card!.html);
         if (blockedText(markdown)) return {

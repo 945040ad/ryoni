@@ -160,6 +160,17 @@ test("a bot check is reported plainly, without its challenge text", async t => {
     "a long article that mentions a block is not one");
 });
 
+test("a site that answers a plain read with 403 or 429 says it blocked the agent", async () => {
+  for (const status of [403, 429]) {
+    const refusing = async () => new Response("no", { status });
+    await assert.rejects(run(webReadTool({ request: refusing, binary: () => undefined }), { url: "https://93.184.216.44/k2" }),
+      new RegExp(`answered ${status} to automated reading`), `${status}`);
+  }
+  const gone = async () => new Response("no", { status: 404 });
+  await assert.rejects(run(webReadTool({ request: gone, binary: () => undefined }), { url: "https://93.184.216.44/k2" }),
+    /answered 404 to automated reading/u, "a plain refusal is reported as one");
+});
+
 test("an Obscura that fails on one page still gives the chat that page's text", async t => {
   const directory = await mkdtemp(join(tmpdir(), "obscura-"));
   t.after(() => void rm(directory, { recursive: true, force: true }));

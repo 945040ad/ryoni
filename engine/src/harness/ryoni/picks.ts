@@ -117,7 +117,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         const per = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
         try {
           const page = await readPage(request, read, per);
-          if (!page) return;
+          if (!page || !("html" in page)) return;
           const facts = pageFacts(page.html);
           // A price read off the page is the one to show. The model's is a memory of one.
           const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(),

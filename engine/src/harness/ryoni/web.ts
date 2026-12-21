@@ -173,7 +173,13 @@ async function readBody(response: Response, bytes: number) {
   return { data: Buffer.concat(blocks), overflow };
 }
 
-async function safeFetch(request: PageRequest, href: string, signal: AbortSignal, accept = "text/html,application/xhtml+xml") {
+/** One read that ends on a page, on the answer a site refused with, or on nothing at all. */
+type Fetched = { response: Response; url: URL; refused?: undefined } | { refused: number; url: URL };
+
+/** A page read: its markup and where it landed, or the status a site answered instead. */
+export type PageResult = { html: string; url: URL; refused?: undefined } | { refused: number; url: URL };
+
+async function safeFetch(request: PageRequest, href: string, signal: AbortSignal, accept = "text/html,application/xhtml+xml"): Promise<Fetched | undefined> {
   let target = publicUrl(href);
   for (let hop = 0; target && hop < 4; hop++) {
     signal.throwIfAborted();
@@ -181,7 +187,8 @@ async function safeFetch(request: PageRequest, href: string, signal: AbortSignal
     if (response.status === 200) return { response, url: target };
     await response.body?.cancel().catch(() => undefined);
     const location = response.headers.get("location");
-    target = response.status >= 300 && response.status < 400 && location ? publicUrl(location, target) : undefined;
+    if (response.status < 300 || response.status >= 400 || !location) return { refused: response.status, url: target };
+    target = publicUrl(location, target);
   }
 }
 
@@ -196,7 +203,7 @@ const imageTypes: [ChatImageMimeType, (data: Buffer) => boolean][] = [
 async function downloadImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal) {
   if (!href) return;
   const page = await safeFetch(request, href, signal, "image/webp,image/png,image/jpeg,image/gif");
-  if (!page) return;
+  if (!page || page.refused !== undefined) return;
   if (!/^image\//i.test(page.response.headers.get("content-type") ?? "")) {
     await page.response.body?.cancel().catch(() => undefined);
     return;
@@ -358,10 +365,14 @@ function assetUrl(value: string | undefined, base: URL) {
   catch { return undefined; }
 }
 
-/** One HTML read and the address it ended on. Search results and show_picks both need this. */
-export async function readPage(request: PageRequest, href: string, signal: AbortSignal) {
+/**
+ * One HTML read and the address it ended on, or the status a site answered with. Search results,
+ * show_picks and web_read all need the same answer, and a 403 or a 429 is not the same news as silence.
+ */
+export async function readPage(request: PageRequest, href: string, signal: AbortSignal): Promise<PageResult | undefined> {
   const page = await safeFetch(request, href, signal);
   if (!page) return;
+  if (page.refused !== undefined) return { refused: page.refused, url: page.url };
   if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(page.response.headers.get("content-type") ?? "")) {
     await page.response.body?.cancel().catch(() => undefined);
     return;
@@ -502,7 +513,7 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
     const signal = AbortSignal.any([stop, AbortSignal.timeout(enrichTimeout)]);
     try {
       const page = await readPage(request, source.url, signal);
-      if (!page) return;
+      if (!page || !("html" in page)) return;
       const host = page.url.hostname, facts = pageFacts(page.html);
       source.readAt = new Date().toISOString();
       if (facts.site) source.site = facts.site;
