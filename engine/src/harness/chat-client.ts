@@ -39,7 +39,7 @@ type Turn = { resolve: () => void; reject: (error: Error) => void };
 type SideQuestion = { id: string; question: string; answer: string; status: string; followUps: { question: string; answer: string; status: string }[] };
 
 const exec = promisify(execFile);
-const ownTool = (name: string) => /(?:^|__|_|\.)(ryoni_(?:(?!ryoni_)\w)+)$/.exec(name)?.[1];
+const ownTool = (name: string) => /^mcp__ryoni__(\w+)$/.exec(name)?.[1] ?? /(?:^|__|_|\.)(ryoni_(?:(?!ryoni_)\w)+)$/.exec(name)?.[1];
 const plain = (value: string) => [{ type: "text", text: value }];
 const answering = "Answer the question about this conversation in a few sentences. Do not continue its work, run commands or change anything.";
 
@@ -247,6 +247,12 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     end(result) { finishing = finishing.then(() => finish(stopping ? { aborted: true } : result)).catch(() => undefined); },
     closed(reason) {
       // stopRun clears the handle before closing it, including during a model change.
+      // During startup an adapter closes its child before rejecting. Let the
+      // rejection carry the actual error instead of reporting an unexpected exit.
+      if (options.ephemeral && !run && starting) {
+        void starting.then(() => events.closed(reason), () => {});
+        return;
+      }
       if (!run && !starting) return;
       run = undefined;
       starting = undefined;

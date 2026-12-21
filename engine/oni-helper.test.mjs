@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer, request as httpRequest } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,8 +13,9 @@ const root = await mkdtemp(join(tmpdir(), "ryoni-oni-test-"));
 after(() => rm(root, { recursive: true, force: true }));
 const cli = process.env.RYONI_TEST_CLI || join(root, "cli.mjs");
 if (!process.env.RYONI_TEST_CLI) {
+  await symlink(join(import.meta.dirname, "node_modules"), join(root, "node_modules"), "dir");
   createRequire(new URL("../desktop/package.json", import.meta.url))("esbuild").buildSync({
-    entryPoints: [join(import.meta.dirname, "src/cli.ts")], outfile: cli, bundle: true, platform: "node", format: "esm",
+    entryPoints: ["cli", "server"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
     loader: { ".svg": "text" }, nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
     banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" },
   });
@@ -27,20 +29,33 @@ const args=process.argv.slice(2), omp=${name === "omp"};
 const note=value=>appendFileSync(log, JSON.stringify(value)+"\\n");
 const send=value=>console.log(JSON.stringify(value));
 note({cwd:process.cwd(), args, pid:process.pid, inherited:process.env.RYONI_TOOLS_TOKEN});
+if(args.includes("--version")) {console.log("1.0.0");process.exit(0)}
+let turn;
 if(omp) send({type:"ready",supportedProtocolVersions:[2]});
 require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
   const req=JSON.parse(line), id=req.id;
   note(req);
   const reply=data=>send({type:"response",success:true,id,data});
-  if(req.type==="negotiate_protocol") return reply({});
+  if(["negotiate_protocol","get_commands","set_host_tools"].includes(req.type)) return reply({});
+  if(req.type==="get_available_models") return reply({models:["vendor/chat:v1","saved","no-images","substitute"].map(id=>({provider:"local",id}))});
+  if(req.type==="host_tool_result"){
+    send({type:"tool_execution_end",toolName:"studio_get",isError:req.isError});
+    send({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"Checked"}});
+    return send({type:"prompt_result",id:turn,status:"completed"});
+  }
   if(req.type==="get_state") {
-    if(args.includes("local/no-images")) return reply({model:{provider:"local",id:"no-images",input:["text"]}});
-    if(args.includes("local/saved")) return reply({sessionFile:"history.jsonl",model:{provider:"local",id:"saved"}});
+    if(args.includes("local/no-images") || args.includes("no-images")) return reply({model:{provider:"local",id:"no-images",input:["text"]}});
+    if(args.includes("local/saved") || args.includes("saved")) return reply({sessionFile:"history.jsonl",model:{provider:"local",id:"saved"}});
     return reply({model:{provider:"local",id:"vendor/chat:v1"}});
   }
   if(req.type!=="prompt") return process.exit(2);
   if(req.message.includes("missing login")) return send({type:"response",id,success:false,error:"No API key found for sensitive-provider"});
   reply({agentInvoked:true});
+  if(omp && req.message.includes("check studio")) {
+    turn=id;
+    send({type:"message_end",message:{role:"assistant",stopReason:"toolUse"}});
+    return send({type:"host_tool_call",id:"read",toolName:"studio_get",arguments:{}});
+  }
   if(req.message.includes("no credits") || req.message.includes("successful retry")) {
     const errorMessage='400 invalid_request_error: Your credit balance is too low to access the API. sensitive details';
     send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage}});
@@ -65,6 +80,113 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
   send(omp?{type:"prompt_result",id,status:"completed"}:{type:"agent_settled"});
 });
 `, { mode: 0o700 });
+
+async function script(name, main) {
+  const body = "#!" + process.execPath + "\n(" + main + ")();\n";
+  await writeFile(join(root, name), body, { mode: 0o700 });
+}
+
+await script("ryoku-hub", () => {
+  const args = process.argv.slice(2);
+  if (args[0] !== "studio" || args[1] !== "mcp") process.exit(1);
+  const note = value => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(value) + "\n");
+  note({ hub: args, pid: process.pid, inherited: process.env.RYONI_TOOLS_TOKEN });
+  if (args.includes("000000000000")) process.exit(1);
+  const names = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
+  if (!args.includes("ask")) names.push("studio_edit");
+  if (!args.includes("--private") || args.includes("ffffffffffff")) names.push("studio_render", "studio_wear");
+  require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+    const { id, method, params } = JSON.parse(line);
+    if (id == null) return;
+    const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
+      serverInfo: { name: "ryoku-studio", version: "1" }, instructions: "Only propose the change." });
+    if (method === "tools/list") return reply({ tools: names.map(name => ({ name, inputSchema: { type: "object", properties: {} } })) });
+    if (method !== "tools/call") process.exit(2);
+    note({ called: params.name, input: params.arguments });
+    if (params.name === "studio_render") return reply({ content: [{ type: "image", mimeType: "image/png", data: "AQID" }] });
+    const isError = params.name !== "studio_get";
+    reply({ isError, content: [{ type: "text", text: isError ? "Layer locked" : "Projected layout" }] });
+  });
+});
+
+// Speak the adapters' two protocols and call the actual loopback tool server.
+// The test sees tool names and outcomes only, never the bearer token.
+for (const name of ["claude", "codex"]) await script(name, () => {
+  const fs = require("node:fs");
+  const claude = process.argv[1].endsWith("claude"), args = process.argv.slice(2);
+  const send = row => console.log(JSON.stringify(row));
+  const note = row => fs.appendFileSync(process.env.HOME + "/calls", JSON.stringify(row) + "\n");
+  if (args[0] === "--version") return console.log("1.0.0");
+  if (args[0] === "auth") return send({ loggedIn: true });
+  const flag = name => args[args.indexOf(name) + 1];
+  let url, said;
+  async function rpc(method, params) {
+    const res = await fetch(url, { method: "POST", headers: { authorization: "Bearer " + process.env.RYONI_TOOLS_TOKEN },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    const body = await res.text();
+    return JSON.parse(body.startsWith("{") ? body : body.split("\n").find(line => line.startsWith("data: ")).slice(6)).result;
+  }
+  const ask = (id, tool) => send(claude
+    ? { type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "mcp__ryoni__" + tool } }
+    : { id, method: "mcpServer/elicitation/request", params: { serverName: "ryoni", _meta: { tool_name: tool } } });
+  async function answer() {
+    const tool = said.includes("locked") ? "studio_edit" : "studio_get";
+    const result = url && !said.includes("without tools") ? await rpc("tools/call", { name: tool, arguments: {} }) : {};
+    note({ result });
+    if (claude) {
+      send({ type: "assistant", message: { id: "one", content: [{ type: "tool_use", name: "mcp__ryoni__" + tool, id: "call" }] } });
+      send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "call", content: result.content, is_error: result.isError }] } });
+      send({ type: "assistant", message: { id: "two", content: [{ type: "text", text: "Checked" }] } });
+      send({ type: "result" });
+    } else {
+      send({ method: "item/completed", params: { item: { type: "mcpToolCall", server: "ryoni", tool, id: "call", result, status: result.isError ? "failed" : "completed" } } });
+      send({ method: "item/agentMessage/delta", params: { itemId: "two", delta: "Checked" } });
+      send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+    }
+  }
+  require("node:readline").createInterface({ input: process.stdin }).on("line", async line => {
+    const req = JSON.parse(line);
+    if (req.type === "control_request") {
+      if (args.includes("--mcp-config")) {
+        url = JSON.parse(flag("--mcp-config")).mcpServers.ryoni.url;
+        note({ args, instructions: fs.readFileSync(flag("--system-prompt-file"), "utf8") });
+      }
+      return send({ type: "control_response", response: { request_id: req.request_id, response: { models: [{ value: "fixture" }] } } });
+    }
+    if (req.method === "initialized") return;
+    if (req.method) {
+      const data = { "model/list": { data: [{ model: "fixture" }] }, "config/read": { config: { mcp_servers: { other: {} } } },
+        "thread/start": { thread: { id: "thread" } }, "turn/start": { turn: { id: "turn" } } };
+      if (req.method === "thread/start") {
+        url = req.params.config["mcp_servers.ryoni.url"];
+        note({ thread: req.params, instructions: req.params.baseInstructions });
+      }
+      send({ id: req.id, result: data[req.method] ?? {} });
+      if (req.method !== "turn/start") return;
+    }
+    if (req.type === "control_response" || req.result) {
+      const id = req.response?.request_id ?? req.id;
+      note({ approval: id, decision: req.response?.response.behavior ?? req.result.action });
+      return id === "bad" ? ask("good", "studio_get") : answer();
+    }
+    said = claude ? req.message.content[0].text : req.params.input[0].text;
+    note({ said, tools: (await rpc("tools/list", {})).tools.map(tool => tool.name) });
+    if (said.includes("error:")) {
+      const error = "sensitive details " + said.slice(said.indexOf("error:"));
+      if (said.includes("closed")) { console.error(error); process.exit(1); }
+      if (claude) send({ type: "assistant", error: "invalid_request", message: { content: [{ type: "text", text: error }] } });
+      return send(claude ? { type: "result", is_error: true, result: error }
+        : { method: "turn/completed", params: { turn: { status: "failed", error: { message: error } } } });
+    }
+    if (said.includes("without tools")) return answer();
+    ask("bad", "studio_wear");
+  });
+});
+
+const tools = { kind: "card-studio", project: "123456abcdef", scope: "selection", selected: ["layer-X", "_2"] };
+const ask = content => [{ role: "user", content }];
+const studio = (harness, content = "check studio") => ({ harness, model: "fixture", provider: harness === "claude" ? "anthropic" : "openai", messages: ask(content), tools });
 
 const request = {
   harness: "pi", provider: "local", model: "vendor/chat:v1",
@@ -91,7 +213,10 @@ async function run(input, cancel = false) {
   assert.equal(stderr, "");
   const calls = await readFile(join(home, "calls"), "utf8").catch(() => "");
   const lines = text => text.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-  assert.deepEqual(await readdir(home), calls ? ["calls"] : [], "no chat, project or temporary folder remains");
+  const files = await readdir(home, {recursive:true});
+  const allowed = ["calls", ".local", ".local/state", ".local/state/ryoku", ".local/state/ryoku/ryoni-engine",
+    ".local/state/ryoku/ryoni-engine/harness", ".local/state/ryoku/ryoni-engine/harness/pi-tools.mjs"];
+  assert.deepEqual(files.filter(file => !allowed.includes(file)), [], "no chat, session or temporary folder remains");
   return { code, calls: lines(calls), frames: lines(stdout) };
 }
 
@@ -117,6 +242,7 @@ for (const harness of ["pi", "omp"]) {
     for (const model of ["unavailable", "no-images", "saved"]) {
       const {code, calls, frames} = await run({...request, harness, model});
       assert.equal(code, 1);
+      assert.equal(frames[0].code, model === "no-images" ? "images" : "unavailable");
       assert.match(frames[0].error, model === "no-images" ? /image/i : /model/i);
       assert.equal(calls.at(-1).type, "get_state");
     }
@@ -124,14 +250,15 @@ for (const harness of ["pi", "omp"]) {
   test(harness + " never reports success for a failed partial turn or exposes raw errors", async () => {
     const {code, frames} = await run({...request, harness, messages: [{role:"user",content:"simulate failure"}]});
     assert.equal(code, 1);
-    assert.ok(frames.at(-1).error);
+    assert.equal(frames.at(-1).code, "failed");
     assert.doesNotMatch(JSON.stringify(frames), /sensitive|done/);
   });
   test(harness + " distinguishes provider credit, login and usage failures without revealing raw details", async () => {
-    for (const [content, message] of [["no credits", /credit balance.*another provider/i], ["missing login", /sign in/i], ["usage limit", /limit.*later/i]]) {
+    for (const [content, reason, message] of [["no credits", "credit", /credit balance.*another provider/i], ["missing login", "signin", /sign in/i], ["usage limit", "limit", /limit.*later/i]]) {
       const { code, frames } = await run({ ...request, harness, messages: [{ role: "user", content }] });
       assert.equal(code, 1);
       assert.equal(frames.length, 1);
+      assert.equal(frames[0].code, reason);
       assert.match(frames[0].error, message);
       assert.doesNotMatch(frames[0].error, /sensitive|connection|invalid_request_error/);
     }
@@ -149,8 +276,8 @@ for (const harness of ["pi", "omp"]) {
   });
 }
 
-test("invalid, oversized, tool-enabled or external content never reaches a harness", async () => {
-  for (const input of ["{", "x".repeat(16 * 1024 * 1024 + 1), {...request,harness:"codex"}, {...request,provider:"--extension"},
+test("invalid, oversized, unsupported or external content never reaches a harness", async () => {
+  for (const input of ["{", "x".repeat(16 * 1024 * 1024 + 1), {...request,harness:"acp"}, {...request,provider:"--extension"},
     {...request,messages:[{role:"tool",content:"ignored"}]}, {...request,messages:[{role:"user",content:[{type:"image_url",image_url:{url:"file:///etc/passwd"}}]}]}]) {
     const {code, calls, frames} = await run(input);
     assert.equal(code, 1);
@@ -160,19 +287,17 @@ test("invalid, oversized, tool-enabled or external content never reaches a harne
 });
 
 // The built-in Ryoni harness: Ember by default, any provider saved in Ryoni otherwise.
-// Its SDK is a dynamic import, so this CLI sits beside the engine's node_modules.
-const sdkCli = process.env.RYONI_TEST_CLI || join(import.meta.dirname, "node_modules/.cache/ryoni-oni-cli.mjs");
-if (!process.env.RYONI_TEST_CLI) await import("node:fs/promises").then(fs => fs.cp(cli, sdkCli));
 async function ryoni(input, providers, extra = {}) {
   const home = await mkdtemp(join(root, "ryoni-"));
   await mkdir(join(home, "harness", "ryoni"), { recursive: true });
   if (providers) await writeFile(join(home, "harness", "ryoni", "providers.json"), JSON.stringify(providers));
   const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_ENGINE_HOME: home, ...extra };
-  const proc = spawn(process.execPath, [sdkCli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
+  const proc = spawn(process.execPath, [cli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
   let stdout = "";
   proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
   proc.stdin.end(JSON.stringify(input));
   const [code] = await once(proc, "close");
+  assert.ok(!(await readdir(home, { recursive: true })).some(name => /sessions|\.jsonl$|ryoni-oni-/.test(name)));
   const saved = await readFile(join(home, "harness", "ryoni", "providers.json"), "utf8").catch(() => "");
   return { code, saved, frames: stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) };
 }
@@ -180,6 +305,7 @@ async function ryoni(input, providers, extra = {}) {
 test("ryoni without a Ryoku Account asks to sign in instead of failing silently", async () => {
   const { code, frames } = await ryoni({ ...request, harness: "ryoni", provider: "ember", model: "ember" });
   assert.equal(code, 1);
+  assert.equal(frames.at(-1).code, "ember-signin");
   assert.match(frames.at(-1).error, /Sign in to your Ryoku Account/);
 });
 
@@ -240,4 +366,169 @@ test("ryoni skips a provider it does not know instead of refusing every saved pr
     assert.equal(code, 0, JSON.stringify(frames));
     assert.deepEqual(frames.at(-1), { done: true });
   } finally { server.close(); }
+});
+
+test("only a complete bounded Card Studio request may start a tool server or harness", async () => {
+  for (const bad of [null, [], "card-studio", { ...tools, kind: "custom" }, { ...tools, command: "other" }, { ...tools, project: "ABCDEF123456" },
+    { ...tools, project: 123456789012 }, { ...tools, project: "abc" }, { ...tools, scope: "all" }, { ...tools, selected: undefined },
+    ...[[""], ["x,y"], ["id/path"], [3], ["x".repeat(65)], Array(65).fill("x")].map(selected => ({ ...tools, selected }))]) {
+    const { code, calls, frames } = await run({ ...request, tools: bad });
+    assert.equal(code, 1);
+    assert.deepEqual(calls, []);
+    assert.equal(frames[0].code, "invalid");
+  }
+});
+
+for (const harness of ["claude", "codex"]) {
+  test(harness + " checks the exact model first and sends a private Studio call through the facade", async () => {
+    const missing = await run({ ...studio(harness), model: "other" });
+    assert.deepEqual(missing.calls, []);
+    assert.equal(missing.frames[0].code, "unavailable");
+    const { code, calls, frames } = await run(studio(harness));
+    assert.equal(code, 0, JSON.stringify({ calls, frames }));
+    assert.deepEqual(frames, [{ tool: "studio_get", ok: true }, { delta: "Checked" }, { done: true }]);
+    const hub = calls.find(row => row.hub);
+    assert.deepEqual(hub.hub, ["studio", "mcp", "--project", tools.project, "--scope", "selection", "--selected", "layer-X,_2", "--private"]);
+    assert.equal(hub.inherited, undefined);
+    assert.throws(() => process.kill(hub.pid, 0), { code: "ESRCH" });
+    const start = calls.find(row => row.instructions);
+    assert.match(start.instructions, /Oni Helper.*\nOnly propose the change\./s);
+    if (harness === "claude") {
+      for (const flag of ["--no-session-persistence", "--strict-mcp-config", "--setting-sources"]) assert.ok(start.args.includes(flag));
+      assert.equal(start.args[start.args.indexOf("--tools") + 1], "");
+      assert.equal(start.args[start.args.indexOf("--model") + 1], "fixture");
+      assert.doesNotMatch(start.args.join(" "), /--session-id|--resume|--plugin-dir|check studio/);
+    } else {
+      assert.equal(start.thread.ephemeral, true);
+      assert.equal(start.thread.model, "fixture");
+      assert.equal(start.thread.sandbox, "read-only");
+      assert.equal(start.thread.config["mcp_servers.other.enabled"], false);
+      assert.equal(start.thread.config["features.shell_tool"], false);
+    }
+    assert.deepEqual(calls.find(row => row.said).tools, ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_edit"]);
+    assert.deepEqual(calls.filter(row => row.approval).map(row => row.decision), harness === "claude" ? ["deny", "allow"] : ["decline", "accept"]);
+    assert.equal(calls.find(row => row.result).result.content[0].text, "Projected layout");
+  });
+  test(harness + " reports failed tools, respects Ask and sends no tool frames to older callers", async () => {
+    const locked = await run(studio(harness, "locked"));
+    assert.deepEqual(locked.frames, [{ tool: "studio_edit", ok: false }, { delta: "Checked" }, { done: true }]);
+    assert.equal(locked.calls.find(row => row.result).result.content[0].text, "Layer locked");
+    const read = await run({ ...studio(harness), tools: { ...tools, scope: "ask", selected: [] } });
+    assert.deepEqual(read.calls.find(row => row.hub).hub, ["studio", "mcp", "--project", tools.project, "--scope", "ask", "--private"]);
+    assert.ok(!read.calls.find(row => row.said).tools.includes("studio_edit"));
+    const plain = await run({ ...studio(harness, "without tools"), tools: undefined });
+    assert.deepEqual(plain.calls.find(row => row.said).tools, []);
+    assert.deepEqual(plain.frames, [{ delta: "Checked" }, { done: true }]);
+    assert.ok(!plain.calls.some(row => row.hub));
+  });
+  test(harness + " reports only fixed error codes on a failed turn or unexpected exit", async () => {
+    for (const [message, expected] of [["unknown", "failed"], ["closed 401", "signin"], ["429", "limit"], ["insufficient credits", "credit"],
+      ["consent_required", "terms"], ["not_entitled", "entitlement"]]) {
+      const { code, frames } = await run({ ...studio(harness, "error: " + message), tools: undefined });
+      assert.equal(code, 1);
+      assert.equal(frames.length, 1);
+      assert.equal(frames[0].code, expected);
+      assert.doesNotMatch(JSON.stringify(frames), /sensitive|error:|done/);
+    }
+  });
+}
+
+test("missing or unsafe private servers fail closed before the prompt", async () => {
+  for (const project of ["000000000000", "ffffffffffff"]) {
+    const { code, frames, calls } = await run({ ...studio("claude"), tools: { ...tools, project } });
+    assert.equal(code, 1);
+    assert.equal(frames[0].code, "tools");
+    assert.ok(!calls.some(row => row.said));
+  }
+});
+
+test("OMP stays restricted, handles host tools and keeps going after a toolUse stop", async () => {
+  const { code, frames, calls } = await run({ ...request, harness: "omp", messages: ask("check studio @/tmp/file"), tools });
+  assert.equal(code, 0, JSON.stringify({ frames, calls }));
+  assert.deepEqual(frames, [{ tool: "studio_get", ok: true }, { delta: "Checked" }, { done: true }]);
+  const args = calls.find(row => row.args).args;
+  for (const flag of ["--no-session", "--no-tools", "--no-skills", "--offline"]) assert.ok(args.includes(flag));
+  assert.ok(!calls.find(row => row.type === "prompt").message.includes("@"));
+  assert.equal(calls.find(row => row.type === "host_tool_result").result.content[0].text, "Projected layout");
+});
+
+test("Pi with tools uses no session, checks the actual model and refuses saved sessions", async () => {
+  const { code, frames, calls } = await run({ ...request, tools });
+  assert.equal(code, 0, JSON.stringify({ frames, calls }));
+  const args = calls.find(row => row.args?.includes("--extension")).args;
+  for (const flag of ["--no-session", "--no-mcp", "--no-skills", "--no-builtin-tools"]) assert.ok(args.includes(flag));
+  assert.ok(!args.includes("--session-dir"));
+  for (const model of ["saved", "substitute", "no-images"]) {
+    const bad = await run({ ...request, model, tools });
+    assert.equal(bad.frames[0].code, model === "no-images" ? "images" : "unavailable");
+    assert.ok(!bad.calls.some(row => row.type === "prompt"));
+  }
+});
+
+test("the embedded harness gives only private tools to the scripted model and saves no session", async () => {
+  const seen = [];
+  const server = await fakeModel(seen);
+  try {
+    const local = { baseUrl: "http://127.0.0.1:" + server.address().port + "/v1", model: "fixture", contextWindow: 32768 };
+    const { code, frames } = await ryoni({ ...studio("ryoni"), provider: "local" }, { local });
+    assert.equal(code, 0, JSON.stringify(frames));
+    assert.deepEqual(frames.at(-1), { done: true });
+    assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_edit"]);
+    assert.match(JSON.stringify(seen[0].messages), /Only propose the change/);
+  } finally { server.close(); }
+});
+
+test("the engine advertises Oni capabilities and gates live Studio tools with desktop control", { skip: !!process.env.RYONI_TEST_CLI }, async t => {
+  const home = await mkdtemp(join(root, "project-")), socketPath = join(home, "engine.sock");
+  const seen = [], model = await fakeModel(seen);
+  t.after(() => model.close());
+  await symlink(join(root, "ryoku-hub"), join(home, "ryoku-hub"));
+  await symlink(join(root, "codex"), join(home, "codex"));
+  await writeFile(join(home, "ryoku"), "#!" + process.execPath + '\nif (process.argv[3] === "manifest") console.log(JSON.stringify({ version:1, operations:[], live:require("node:fs").existsSync(process.env.HOME+"/live") }));', { mode: 0o700 });
+  const env = { HOME: home, TMPDIR: home, PATH: home, RYONI_ENGINE_HOME: home, RYONI_TUNNEL_SOCKET: socketPath };
+  const engine = spawn(process.execPath, [join(root, "server.mjs")], { env, cwd: home, timeout: 20_000 });
+  const stopped = once(engine, "close");
+  t.after(async () => { engine.kill(); await stopped; });
+  const rpc = (op, data = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ socketPath, method: "POST", path: "/rpc" }, res => {
+      let body = "";
+      res.on("data", chunk => { body += chunk; });
+      res.on("end", () => res.statusCode === 200 ? resolve(JSON.parse(body)) : reject(new Error(body)));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ op, ...data }));
+  });
+  for (let i = 0; i < 200 && !(await readdir(home)).includes("engine.sock"); i++) await delay(20);
+  assert.deepEqual((await rpc("harnesses")).oniHelper, { harnesses: ["ryoni", "pi", "omp", "claude", "codex"], tools: ["card-studio"] });
+  await rpc("harness-connect", { id: "ryoni", provider: "local", baseUrl: "http://127.0.0.1:" + model.address().port + "/v1", model: "fixture", contextWindow: 65536 });
+  const open = async harness => {
+    const { ompNewChat: { id: chatId } } = await rpc("omp-chat-new", { harness, cwd: home });
+    await rpc("omp-connect", { chatId });
+    return chatId;
+  };
+  const calls = async () => (await readFile(join(home, "calls"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(JSON.parse).filter(row => row.hub);
+  await open("ryoni");
+  assert.deepEqual(await calls(), []);
+  const { workspace, revision } = await rpc("get");
+  workspace.preferences.ryoku = { agentDesktop: true };
+  assert.equal((await rpc("update", { workspace, revision })).conflict, false);
+  await open("ryoni");
+  assert.deepEqual(await calls(), []);
+  await writeFile(join(home, "live"), "");
+  await rpc("ryoku-agent-info");
+  await open("codex");
+  assert.deepEqual(await calls(), []);
+  const chatId = await open("ryoni");
+  const [hub] = await calls();
+  assert.deepEqual(hub.hub, ["studio", "mcp"]);
+  await rpc("omp-send", { chatId, text: "Which tools are available?" });
+  for (let i = 0; i < 200 && !seen.length; i++) await delay(20);
+  const names = seen[0].tools.map(tool => tool.function.name);
+  for (const name of ["ryoni_ryoku", "studio_get", "studio_edit", "studio_render", "studio_wear"]) assert.ok(names.includes(name), name);
+  await rpc("omp-disconnect", { chatId });
+  for (let i = 0; i < 100; i++) {
+    try { process.kill(hub.pid, 0); } catch (error) { assert.equal(error.code, "ESRCH"); return; }
+    await delay(20);
+  }
+  assert.fail("Studio server remained after the chat closed");
 });

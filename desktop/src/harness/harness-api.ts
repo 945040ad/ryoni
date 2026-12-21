@@ -109,6 +109,7 @@ export interface HarnessSetup {
 }
 
 export interface HarnessReply {
+  oniHelper?: { harnesses: readonly HarnessId[]; tools: readonly string[] };
   setup?: HarnessSetup;
   harnesses?: HarnessStatus[];
   defaultHarness?: HarnessId;

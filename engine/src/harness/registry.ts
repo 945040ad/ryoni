@@ -19,6 +19,8 @@ import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin"
 import { harnessEnvironment, missing, run } from "./process";
 import { harnessLoginCode, harnessLoginStatus, harnessLogout, loginHarness, opencodeSetup, startHarnessLogin } from "./logins";
 
+export const oniHelperCapabilities = { harnesses: ["ryoni", "pi", "omp", "claude", "codex"], tools: ["card-studio"] } as const;
+
 const adapters: Record<Exclude<HarnessId, "omp">, HarnessAdapter> = { ryoni, claude, codex, opencode, pi, "little-coder": littleCoder, acp };
 export const harnessAdapter = (id: Exclude<HarnessId, "omp">) => adapters[id];
 
@@ -166,5 +168,6 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
     await setHarnessOff(request.id, false);
     await check(request.id);
   }
-  return { harnesses: await harnesses(request.op === "harnesses" && request.refresh), defaultHarness: defaultHarness() };
+  return { harnesses: await harnesses(request.op === "harnesses" && request.refresh), defaultHarness: defaultHarness(),
+    ...(request.op === "harnesses" ? { oniHelper: oniHelperCapabilities } : {}) };
 }
