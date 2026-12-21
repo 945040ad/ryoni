@@ -20,6 +20,10 @@ const oniHarnesses = ["ryoni", "pi", "omp"] as const;
 // The browsers Ryoku's system setup can hold a policy for. Oni Helper is gone by
 // the time one is left behind, so this page names them itself.
 const systemNames: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
+// What the helper keeps, said once, on its own line. The same pair lives in the
+// helper's payload.js and in the Hub's schema, word for word.
+const KEEPS = "Answers stay in memory for two hours after their last use and are dropped the next time you ask. "
+  + "Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it.";
 
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
@@ -186,7 +190,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
 
   const removeControls = <>
     <div className="field settings-row">
-      <span>Remove Oni Helper<small>Stops Oni in every app on this computer.</small></span>
+      <span>Remove Oni Helper<small>Removes its service, shortcut and browser connections for this account.</small></span>
       <Button size="sm" variant="outline" aria-label="Remove Oni Helper"
         disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
     </div>
@@ -327,9 +331,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     </section>
     {!remote && exclusions && <section className="settings-subsection" aria-labelledby="oni-exclusions">
       <div className="settings-section-heading"><h2 id="oni-exclusions">Excluded sites and apps</h2>
-        <p>Oni reads nothing in these sites and apps. Answers stay in memory for two hours after their last
-          use and are dropped the next time you ask. Text you keep is saved on this computer with its page
-          title and address, the newest 500, until you remove it.</p></div>
+        <p>Oni reads nothing in these sites and apps.</p></div>
       <SettingsGroup>
         {!exclusions.sites.length && !exclusions.apps.length && <p className="settings-empty" role="status">No exclusions.</p>}
         {(["sites", "apps"] as const).flatMap(kind => exclusions[kind].map(value => <div key={`${kind}:${value}`} className="field settings-row oni-exclusion">
@@ -338,7 +340,14 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
             onClick={() => void include(kind, value)}>Remove</Button>
         </div>))}
       </SettingsGroup>
+      <p className="oni-keeps">{KEEPS}</p>
     </section>}
-    <SettingsGroup>{removeControls}</SettingsGroup>
+    {/* Removal is its own group with a heading: under the exclusions it read as one
+        more row of the list, with the same Remove button. */}
+    <section className="settings-subsection oni-removal" aria-labelledby="oni-removal">
+      <div className="settings-section-heading"><h2 id="oni-removal">Remove Oni Helper</h2>
+        <p>Stops Oni in every app on this computer, and takes back its shortcut and browser connections.</p></div>
+      <SettingsGroup>{removeControls}</SettingsGroup>
+    </section>
   </>;
 }

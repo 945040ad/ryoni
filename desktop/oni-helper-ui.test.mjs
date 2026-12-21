@@ -111,6 +111,12 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         if (seen.querySelectorAll("button").length !== 1) throw Error("A seen row has more than one action");
         const wolf = [...document.querySelectorAll(".oni-browser")].find(el => el.textContent.startsWith("LibreWolf"));
         if (wolf.textContent.includes("Palette only")) throw Error("A row was called palette only without a state");
+        // A manual browser that still needs the add-on: Open is its one primary
+        // action, and Disconnect stays reachable in the quiet style.
+        const wolfOpen = [...wolf.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Open LibreWolf");
+        const wolfOff = [...wolf.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Disconnect LibreWolf");
+        if (!wolfOpen || wolfOpen.dataset.variant !== "outline") throw Error("A manual row has no primary Open");
+        if (!wolfOff || wolfOff.dataset.variant !== "ghost-muted") throw Error("A manual row's Disconnect is not the quiet control");
         // The settings page repeats the helper's own words, including what an
         // action sends on the click and how much of it is kept.
         const words = document.body.textContent;
@@ -342,6 +348,16 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         const emptyStyle = getComputedStyle(empty);
         // Read the values now: the removal below replaces the node, and a live
         // style of a detached element answers with nothing.
+        // Removal sits under a heading of its own, and the retention pair is said
+        // once, outside the exclusions description.
+        const removal = await el(".oni-removal");
+        const removalHeading = removal.querySelector("h2")?.textContent;
+        const removalInk = getComputedStyle(removal.querySelector("h2")).color;
+        const otherInk = getComputedStyle(document.querySelector("#oni-exclusions")).color;
+        const exclusionsBlock = [...document.querySelectorAll(".settings-subsection")]
+          .find(el => el.querySelector("#oni-exclusions"));
+        const exclusionsLine = exclusionsBlock?.querySelector(".settings-section-heading p")?.textContent || "";
+        const keeps = [...document.querySelectorAll(".oni-keeps")].map(el => el.textContent);
         const emptyRow = { emptyText: empty.textContent, emptyRole: empty.getAttribute("role"),
           emptyInk: emptyStyle.color, emptyWeight: emptyStyle.fontWeight };
         // Every browser the uninstaller left behind is named, each with its verb.
@@ -354,7 +370,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         left.click();
         for (let i = 0; i < 200 && document.querySelectorAll(".settings-row[data-tone=danger]").length > 1; ++i) await wait(25);
         const after = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
-        return { busyText, spinner, calls, errorText, notice, staleRow, ...emptyRow, leftRows: leftRows, after };
+        return { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows: leftRows, after };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -363,13 +379,18 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
-  const { busyText, spinner, calls, errorText, notice, staleRow, emptyText, emptyRole, emptyInk, emptyWeight, leftRows, after } = JSON.parse(output.trim());
+  const { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
+    emptyText, emptyRole, emptyInk, emptyWeight, leftRows, after } = JSON.parse(output.trim());
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
   assert.match(errorText, /^Oni Helper did not finish installing\. Restart Ryoni and try again\.$/);
   assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
   assert.match(staleRow ?? "", /Newer Oni Helper is ready/, "the row says what it offers");
+  assert.equal(removalHeading, "Remove Oni Helper", "removal has no group of its own");
+  assert.notEqual(removalInk, otherInk, "the removal heading reads like every other heading");
+  assert.ok(!exclusionsLine.includes("Answers stay in memory"), "the exclusions line still carries the retention copy");
+  assert.equal(keeps.length, 1, "the retention pair is said more than once");
   assert.equal(emptyText, "No exclusions.");
   assert.equal(emptyRole, "status");
   assert.equal(emptyWeight, "400", "an empty row is not a row label");

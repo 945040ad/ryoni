@@ -30,3 +30,7 @@
 /* A browser whose system policy outlived the uninstall is the page's one danger
    row: ink only, no stripe and no filled button. */
 .settings-page .settings-row.field[data-tone="danger"] > span > small { color: var(--danger); }
+/* The removal group takes its own heading, in the ink every other page uses when
+   a control takes something away, instead of a coloured edge on the card. */
+.oni-removal > .settings-section-heading h2 { color: var(--danger); }
+.oni-keeps { max-width: 74ch; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
