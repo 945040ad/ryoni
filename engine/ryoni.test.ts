@@ -1345,3 +1345,24 @@ test("an Ask chat approves Studio edits but not reads", async t => {
   for (const name of ["studio_templates", "studio_list", "studio_check", "studio_render"])
     assert.ok(!studioReadTools.includes(name), `${name} stays out of the private Oni Helper session`);
 });
+
+test("a full-access chat runs Studio writes with no card", async t => {
+  const names = ["studio_templates", "studio_edit"];
+  const { model } = await localModel(t, [...names.map(name => ({ name, args: {} })), "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "studio-full", cwd: root, path: join(root, "studio-full.jsonl") },
+    model, instructions: "Answer only.", builtins: "all", access: "full", models: () => [model], remember() {} });
+  t.after(() => client.close());
+  const asked: string[] = [], called: string[] = [];
+  client.subscribe(frame => {
+    if (frame.approval) asked.push(String(frame.title));
+    else if (frame.type === "host_tool_call") {
+      called.push(String(frame.toolName));
+      client.send({ type: "host_tool_result", id: frame.id, result: { content: [{ type: "text", text: "Studio fixture." }] } });
+    }
+  });
+  await client.request("set_host_tools", { tools: names.map(name => ({ name, label: name, description: "Studio fixture.", parameters: { type: "object" } })) });
+  assert.equal(await client.prompt("Read and then edit the card.", AbortSignal.timeout(5000)), "Turn complete.");
+  // The consent says a full-access chat asks for nothing, and Card Studio has no approval of its own.
+  assert.deepEqual(asked, []);
+  assert.deepEqual(called, names);
+});
