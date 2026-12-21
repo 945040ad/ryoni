@@ -1,4 +1,5 @@
 import { GlobeHemisphereWestIcon as Globe2, StarIcon as Star } from "@phosphor-icons/react";
+import { useId } from "react";
 import { readWhen } from "../../lib/relative-time";
 import { SourceLink } from "./message-link";
 import { hostOf, money, sourceLetter, SourceMark, useLocalPicture } from "./transcript";
@@ -11,6 +12,7 @@ import "./picks.css";
  * host, not a tall empty well. A price the page never listed says so.
  */
 function PickCard({ pick }: { pick: OmpPick }) {
+  const id = useId();
   const shot = useLocalPicture(pick.image);
   // The shape comes from the reference the engine sent, so a pick with a picture is a well from the first paint.
   const well = !!pick.image && !shot.failed;
@@ -21,6 +23,8 @@ function PickCard({ pick }: { pick: OmpPick }) {
   const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
   const since = readWhen(pick.readAt);
   const listed = [checked, since].filter(Boolean).join(" · ");
+  const hasFacts = !!cost || pick.rating !== undefined;
+  const describedBy = [hasFacts && `${id}-facts`, listed && `${id}-listed`, `${id}-why`].filter(Boolean).join(" ");
   const body = <>
     {well
       ? <span className="omp-pick-shot">{shot.source ? <img src={shot.source} alt="" decoding="async" />
@@ -32,18 +36,18 @@ function PickCard({ pick }: { pick: OmpPick }) {
       </span>}
     <span className="omp-pick-text">
       <span className="omp-pick-name">{pick.name}</span>
-      {(cost || pick.rating !== undefined) && <span className="omp-pick-facts">
-        {cost && <strong className={remembered ? "omp-pick-guess" : undefined} title={listed || undefined}
-        >{remembered ? `about ${cost}` : cost}</strong>}
+      {hasFacts && <span className="omp-pick-facts" id={`${id}-facts`}>
+        {cost && <strong className={remembered ? "omp-pick-guess" : undefined}>{remembered ? `about ${cost}` : cost}</strong>}
         {remembered && <span className="omp-pick-note">not checked</span>}
         {pick.rating !== undefined && <span className="omp-pick-rating"><Star size={11} aria-hidden="true" />{pick.rating.toFixed(1)}</span>}
       </span>}
-      <span className="omp-pick-why">{pick.why}</span>
+      {listed && <small className="omp-pick-listed" id={`${id}-listed`}>{listed}</small>}
+      <span className="omp-pick-why" id={`${id}-why`}>{pick.why}</span>
       {!!host && well && <small>{host}</small>}
     </span>
   </>;
   return <li className={well ? "omp-pick" : "omp-pick omp-pick-compact"}>
-    {pick.url ? <SourceLink url={pick.url} title={pick.name}>{body}</SourceLink>
+    {pick.url ? <SourceLink url={pick.url} title={pick.name} describedBy={describedBy}>{body}</SourceLink>
       : <div className="omp-source-button">{body}</div>}
   </li>;
 }
@@ -59,7 +63,7 @@ export function PickCards({ row }: { row: OmpActivity }) {
         <small>{picks.length} {picks.length === 1 ? "option" : "options"}</small>
       </div>
       <ul className="omp-picks-grid" aria-label={title}>
-        {picks.map((pick, index) => <PickCard key={pick.url ?? `${pick.name}:${index}`} pick={pick} />)}
+        {picks.map((pick, index) => <PickCard key={`${pick.url ?? pick.name}:${index}`} pick={pick} />)}
       </ul>
     </div>
   </li>;

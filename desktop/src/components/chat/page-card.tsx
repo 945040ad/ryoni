@@ -5,16 +5,18 @@ import { readWhen } from "../../lib/relative-time";
 import { ompSourceUrl, type OmpActivity, type OmpPage } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { SourceLink } from "./message-link";
-import { hostOf, money, sourceLetter, SourceMark, useLocalImage } from "./transcript";
+import { hostOf, money, sourceLetter, SourceMark, useLocalPicture } from "./transcript";
 import "./page-card.css";
 
 /** One page an agent read, shown in the chat as a card. The picture comes from the engine cache, never from the host. */
 function PageBody({ page }: { page: OmpPage }) {
-  const picture = useLocalImage(page.blocked ? undefined : page.image);
+  const image = page.blocked ? undefined : page.image;
+  const picture = useLocalPicture(image);
   const host = hostOf(page.url), site = page.site && page.site !== host ? `${page.site} · ` : "";
   const cost = page.blocked ? undefined : money(page), when = page.blocked ? undefined : readWhen(page.readAt);
   return <>
-    {picture && <span className="omp-page-shot"><img src={picture} alt="" decoding="async" /></span>}
+    {image && !picture.failed && <span className="omp-page-shot">{picture.source
+      ? <img src={picture.source} alt="" decoding="async" /> : <Globe2 size={20} aria-hidden="true" />}</span>}
     <span className="omp-page-text">
       <span className="omp-page-title">{page.blocked ? "Blocked" : page.title}</span>
       <small className="omp-page-host"><SourceMark image={page.favicon} letter={sourceLetter(page.url)} />
@@ -49,10 +51,9 @@ export function PageCard({ row }: { row: OmpActivity }) {
   </li>;
 }
 
-/** Several reads in one turn fold under one row. One read is just its card. */
 export function PageCards({ rows, open }: { rows: readonly OmpActivity[]; open?: boolean }) {
   if (!rows.length) return null;
-  if (rows.length === 1) return <PageCard row={rows[0]} />;
+  if (rows.length === 1 && open !== false) return <PageCard row={rows[0]} />;
   const label = pageLabel(rows.length);
   return <li className="omp-activity-item omp-pages-item">
     <details className="omp-activity-group omp-pages" open={open || undefined}>

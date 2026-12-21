@@ -2,7 +2,8 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PageCard } from "./src/components/chat/page-card";
+import { PageCard, PageCards } from "./src/components/chat/page-card";
+import { readWhen } from "./src/lib/relative-time";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
 import { opensPanel } from "./src/lib/visual-open";
 import { stays } from "./src/lib/turn-fold";
@@ -37,6 +38,27 @@ test("the reads of one turn sit together, open unless picks take the space", () 
   assert.equal(group.open, false, "the picks are the answer, so the cards start folded");
   assert.equal(pageGroup([read("a"), read("b")]).open, true, "with no picks the cards are already open");
   assert.deepEqual(pageGroup([other]).rows, []);
+});
+
+test("a single read follows the fold rule when the turn has picks", () => {
+  const { rows, open } = pageGroup([read("a"), picks]);
+  const html = renderToStaticMarkup(createElement(PageCards, { rows, open }));
+  assert.match(html, /<details class="omp-activity-group omp-pages">/u, "one read with picks starts folded");
+  assert.match(html, /Read 1 page/u);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(PageCards, { rows, open: true })), /<details/u);
+});
+
+test("a page card reserves the picture well on the first paint", () => {
+  const row = read("board", { image: { id: "a".repeat(64), mimeType: "image/png", name: "Board" } });
+  assert.match(renderToStaticMarkup(createElement(PageCard, { row })), /class="omp-page-shot"/u,
+    "the picture well is present before the image loads");
+});
+
+test("a date older than a week is not followed by ago", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z"), old = "2026-12-13T12:00:00Z";
+  const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(Date.parse(old));
+  assert.equal(readWhen(old, now), `Read ${date}`, "a calendar date is not a duration");
+  assert.equal(readWhen("2026-12-20T12:00:00Z", now), "Read 1d ago");
 });
 
 test("the step row says how many pages were read", () => {

@@ -5,15 +5,15 @@ import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
 
-export function SourceLink({ url, title, children }: { url: string; title?: string; children: ReactNode }) {
+export function SourceLink({ url, title, children, describedBy }: { url: string; title?: string; children: ReactNode; describedBy?: string }) {
   const browse = useContext(ShownContext)?.browse;
   const host = new URL(url).hostname;
   const label = title ? `Copy source link for ${title}` : `Copy link ${host}`;
   const className = title ? "omp-source-button" : "omp-inline-source";
-  if (!browse) return <CopyControl value={url} label={label} className={className}>{children}</CopyControl>;
+  if (!browse) return <CopyControl value={url} label={label} className={className} describedBy={describedBy}>{children}</CopyControl>;
   return <>
     <button type="button" className={className} aria-label={`Open ${title ?? (typeof children === "string" ? children : "link")} in browser at ${host}`}
-      title={`Open in this chat’s browser · ${url}`} onClick={() => browse(url)}>
+      aria-describedby={describedBy} title={`Open in this chat’s browser · ${url}`} onClick={() => browse(url)}>
       {children}
     </button>
     <CopyControl value={url} label={label} className={title ? "message-copy" : "inline-link-copy"} />

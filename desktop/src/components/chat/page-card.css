@@ -10,8 +10,8 @@
 .omp-page-item > .message-copy { display: none; }
 /* Article and product pictures are usually on white, so they sit contained on a neutral well. */
 .omp-page-shot {
-  display: grid; place-items: center; aspect-ratio: 16 / 9; max-block-size: 150px; overflow: clip;
-  border-block-end: 1px solid var(--line); background: var(--surface);
+  display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: clip;
+  border-block-end: 1px solid var(--line); background: var(--surface); color: var(--subtle);
 }
 .omp-page-shot img { inline-size: 100%; block-size: 100%; object-fit: contain; }
 .omp-page-text { display: grid; gap: 3px; align-content: start; min-width: 0; padding: 8px 9px 9px; }

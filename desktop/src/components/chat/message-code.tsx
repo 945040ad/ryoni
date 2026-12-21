@@ -4,7 +4,8 @@ import { useHighlighter } from "../../lib/use-highlight";
 import { Overlay } from "../../ui/overlay";
 import { ReadingContext } from "../chat-reading";
 
-export function CopyControl({ value, children, className, label, link }: { value: string; link?: boolean; children?: ReactNode; className: string; label: string }) {
+export function CopyControl({ value, children, className, label, link, describedBy }: { value: string; link?: boolean; children?: ReactNode;
+  className: string; label: string; describedBy?: string }) {
   const [feedback, setFeedback] = useState("");
   useEffect(() => {
     if (!feedback) return;
@@ -18,7 +19,7 @@ export function CopyControl({ value, children, className, label, link }: { value
     setFeedback("Could not copy");
   }
   const Icon = !feedback ? (link ? LinkSimpleIcon : CopyIcon) : feedback === "Copied" ? CheckIcon : WarningCircleIcon;
-  return <button type="button" className={className} onClick={() => void copy()} title={feedback || label} aria-label={label}>
+  return <button type="button" className={className} onClick={() => void copy()} title={feedback || label} aria-label={label} aria-describedby={describedBy}>
     {children}<Icon size={14} aria-hidden="true" />
     {feedback && <span className="sr-only" role="status">{feedback}</span>}
   </button>;
