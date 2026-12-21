@@ -471,6 +471,16 @@ function fits(route: Route, tokens: number) {
 // a chat stays on the route that last answered it (Kilo's sticky decision), so the model
 // does not change between turns and the provider's prompt cache keeps working
 const sticky = new Map<string, string>();
+// Keep routes that answered a build request in prose as fallbacks for tool turns.
+// The next tool turn can ask for a call without forcing later replies to use tools.
+const toolShy = new Map<string, number>();
+const forceTool = new Set<string>();
+export function poolAvoid(session: string | undefined, route: string, force = false) {
+  const key = route.replace(/^pool:/, "");
+  toolShy.set(key, Date.now() + 6 * 3600_000);
+  if (session && sticky.get(session) === key) sticky.delete(session);
+  if (session && force) forceTool.add(session);
+}
 const remember = (session: string | undefined, route: Route) => {
   if (!session) return;
   sticky.delete(session); sticky.set(session, restKey(route, false));
@@ -480,12 +490,20 @@ const remember = (session: string | undefined, route: Route) => {
 export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string[], session?: string): Promise<Served> {
   const tokens = estimateTokens(body);
   const listed = (await routesFor(poolModels[model].tiers)).filter(route => !only?.length || only.includes(route.provider.id));
-  // routes this request is too big for go last, still a last resort
-  const routes = [...listed.filter(route => fits(route, tokens)), ...listed.filter(route => !fits(route, tokens))];
-  const kept = session ? routes.findIndex(route => restKey(route, false) === sticky.get(session)) : -1;
-  if (kept > 0 && !resting(routes[kept]) && fits(routes[kept], tokens)) routes.unshift(...routes.splice(kept, 1));
+  const tooled = Array.isArray(body.tools) && body.tools.length > 0, now = Date.now();
+  const shy = (route: Route) => tooled && (toolShy.get(restKey(route, false)) ?? 0) > now;
+  const preferred: Route[] = [], deferred: Route[] = [], oversized: Route[] = [];
+  for (const route of listed) {
+    if (!fits(route, tokens)) oversized.push(route);
+    else if (shy(route)) deferred.push(route);
+    else preferred.push(route);
+  }
+  const routes = [...preferred, ...deferred, ...oversized];
+  const kept = session ? preferred.findIndex(route => restKey(route, false) === sticky.get(session)) : -1;
+  if (kept > 0 && !resting(routes[kept])) routes.unshift(...routes.splice(kept, 1));
   const attempts: PoolAttempt[] = [];
   if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider is ready for Ryoni Auto. Add one in Settings › Models." };
+  let forced = tooled && !!session && forceTool.delete(session) && body.tool_choice === undefined;
   let last: Extract<Outcome, { ok: false }> | undefined;
   const down = new Set<string>();
   for (const route of routes) {
@@ -493,7 +511,8 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
     if (down.has(route.provider.id)) continue;
     for (const strict of [false, true]) {
       const started = Date.now();
-      const outcome = await attempt(route, body, signal, strict);
+      const outcome = await attempt(route, forced ? { ...body, tool_choice: "required" } : body, signal, strict);
+      forced = false;
       const ms = Date.now() - started;
       usage(route.provider.id).requests++;
       if (outcome.ok) {

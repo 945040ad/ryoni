@@ -4,11 +4,12 @@ import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
 import { poolCatalog, routeLabel } from "../desktop/src/harness/pool-api";
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
-import { leftFromHeaders, opened, poolChain, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
+import { leftFromHeaders, opened, poolAvoid, poolChain, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
 
 type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
 async function fake(handler: Handler) {
@@ -338,6 +339,50 @@ served = await serve("free", { model: "free", stream: true, messages: [] }, new 
 assert.ok(served.ok && served.route.provider.id === "groq", "the chat stays on its route");
 served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal, undefined, "chat-2");
 assert.ok(served.ok && served.route.provider.id === "cerebras", "another chat starts at the top of the order");
+
+const plainTurn = { model: "free", stream: true, messages: [{ role: "system", content: "Use the tools when needed." }] };
+const toolTurn = { ...plainTurn, tools: [{ type: "function", function: { name: "write", parameters: { type: "object" } } }] };
+await test("free routes keep the system prompt and tools in both shapes", () => {
+  for (const provider of poolCatalog) for (const model of provider.models) for (const strict of [false, true]) {
+    const body = shape(structuredClone(toolTurn), { provider, model: model.id }, strict);
+    const label = `${provider.id}/${model.id}, strict=${strict}`;
+    assert.deepEqual(body.messages, plainTurn.messages, label);
+    assert.deepEqual(body.tools, toolTurn.tools, label);
+    assert.ok(!Object.hasOwn(body, "tool_choice"), label);
+  }
+});
+
+await test("a route marked for prose goes last only on turns with tools", async () => {
+  await poolRequest({ op: "pool-order", order: ["groq", "cerebras"] });
+  const groqRoute = `groq/${groq.models[0].id}`;
+  poolAvoid("chat-1", `pool:${groqRoute}`);
+  const send = (body: typeof plainTurn, session: string, only?: string[]) => serve("free", body, new AbortController().signal, only, session);
+  const next = await send(toolTurn, "chat-1");
+  const plain = await send(plainTurn, "chat-3");
+  const stickyPlain = await send(plainTurn, "chat-1", ["groq"]);
+  const afterSticky = await send(toolTurn, "chat-1");
+  const fallback = await send(toolTurn, "chat-1", ["groq"]);
+  assert.deepEqual([next, plain, stickyPlain, afterSticky, fallback].map(reply => reply.ok && reply.route.provider.id),
+    ["cerebras", "groq", "groq", "cerebras", "groq"]);
+});
+
+await test("a requested tool choice is sent once and is dropped on a strict retry", async t => {
+  const rejectsChoice = await fake((body, response) => body.tool_choice === "required"
+    ? response.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"tool_choice required is not supported"}}')
+    : sse(response, "ok"));
+  t.after(() => { rejectsChoice.close(); cerebras.baseUrl = good.url; });
+  const groqRoute = `groq/${groq.models[0].id}`;
+  const send = (body: typeof plainTurn, session: string) => serve("free", body, new AbortController().signal, ["cerebras"], session);
+  poolAvoid("force-once", groqRoute, true);
+  for (const body of [plainTurn, toolTurn, toolTurn]) await send(body, "force-once");
+  const choices = good.hits.slice(-3).map(body => body.tool_choice);
+  cerebras.baseUrl = rejectsChoice.url;
+  poolAvoid("force-retry", groqRoute, true);
+  const retried = await send(toolTurn, "force-retry");
+  assert.deepEqual({ choices, retryChoices: rejectsChoice.hits.map(body => body.tool_choice), statuses: retried.attempts.map(item => item.status) },
+    { choices: [undefined, "required", undefined], retryChoices: ["required", undefined], statuses: [400, 200] });
+});
+await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
 
 // A provider can return HTTP 200, stream reasoning and then reject its own tool call.
 // Continue the same model request, including the tool result the bot already obtained.
