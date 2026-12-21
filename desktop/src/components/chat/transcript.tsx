@@ -314,7 +314,9 @@ function RepeatedSteps({ row, chatId }: { row: RepeatRow; chatId?: string }) {
         </small>
         <ChevronRight size={12} className="omp-activity-chevron" />
       </summary>
-      <div className="omp-activity-detail"><OmpTranscriptActivity items={row.items} chatId={chatId} nested /></div>
+      <div className="omp-activity-detail"><ul className="omp-activity-list omp-activity-nested" aria-label="Folded steps">
+        {row.items.map(item => <ActivityRow row={item} chatId={chatId} key={item.id} />)}
+      </ul></div>
     </details>
   </li>;
 }
