@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniHelper, oniQuestionBody } from "./electron/oni-helper.mts";
+import { oniHelper, oniQuestionBody, updateOniOnStart } from "./electron/oni-helper.mts";
 import { oniChoice, oniEmberRow } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -112,6 +112,27 @@ test("a missing helper installs from the copy Ryoni carries, then answers", asyn
     assert.match(reply.notice ?? "", /did not add these shortcuts: SUPER \+ ALT \+ Space/);
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(helper); }
   await assert.rejects(oniHelper("install", { enabled: true }));
+});
+
+test("startup updates an installed mismatched revision, not a missing or current helper", async () => {
+  const bundle = join(home, "bundle-update");
+  const share = join(home, ".local/share/oni-helper");
+  const receipt = join(share, ".install.json");
+  const revision = "c".repeat(40);
+  await mkdir(bundle);
+  await mkdir(share, { recursive: true });
+  await writeFile(join(bundle, "REVISION"), revision + "\n");
+  await writeFile(join(bundle, "install.sh"), `#!/bin/sh
+printf '%s' '{"revision":"${revision}"}' > '${receipt}'
+`);
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    assert.deepEqual(await updateOniOnStart(), {});
+    await writeFile(receipt, JSON.stringify({ revision: "b".repeat(40) }));
+    assert.equal((await updateOniOnStart()).notice, "Oni Helper updated.");
+    assert.equal(JSON.parse(await readFile(receipt, "utf8")).revision, revision);
+    assert.deepEqual(await updateOniOnStart(), {});
+  } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt); }
 });
 
 test("a failed install shows the installer's own words", async () => {

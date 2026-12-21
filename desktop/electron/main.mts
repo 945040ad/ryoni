@@ -11,9 +11,9 @@ import { basename, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, shell, type WebContents } from "electron";
+import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, shell, type WebContents } from "electron";
 import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
-import { oniHelper, oniQuestionBody } from "./oni-helper.mjs";
+import { oniHelper, oniQuestionBody, updateOniOnStart, type OniReply } from "./oni-helper.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
 import { githubAssetUrl } from "./github-asset-url.mjs";
@@ -363,9 +363,13 @@ if (!app.requestSingleInstanceLock()) {
     remoteFolder = undefined;
   });
   ipcMain.handle("ryoni:initial-target", event => event.senderFrame?.url === rendererUrl ? selected : undefined);
-  ipcMain.handle("ryoni:oni-helper", (event, action: unknown, patch: unknown) => {
+  let oniUpdate: Promise<OniReply> | undefined;
+  ipcMain.handle("ryoni:oni-helper", async (event, action: unknown, patch: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent) throw new Error("Oni Helper request denied.");
-    return oniHelper(action, patch);
+    const updated = await oniUpdate;
+    const reply = await oniHelper(action, patch);
+    if (action !== "preferences" || !updated) return reply;
+    return { ...reply, notice: updated.error ? `Oni Helper did not update: ${updated.error}` : updated.notice ?? reply.notice };
   });
   ipcMain.on("ryoni:watch-oni-question", (event, request: unknown, key: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || typeof key !== "number" || !Number.isSafeInteger(key)) return;
@@ -635,6 +639,10 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(() => {
     if (ryokuComputerUse()) app.setAccessibilitySupportEnabled(true);
+    oniUpdate = updateOniOnStart().catch(() => ({ error: "Oni Helper did not update." }));
+    void oniUpdate.then(({ notice }) => {
+      if (notice && Notification.isSupported()) new Notification({ title: "Ryoni", body: notice }).show();
+    });
     registerUpdates(rendererUrl);
     registerDesktopUpdates(rendererUrl, () => window, lockWorkspace, pauseForRestart);
     registerVoiceIpc(rendererUrl, new SshVoice(ssh));

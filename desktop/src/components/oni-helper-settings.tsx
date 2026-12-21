@@ -67,6 +67,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       }
       setSetup(undefined);
       setPrefs(result.preferences);
+      if (result.notice) setNotice(result.notice);
       if (remote) return;
       const { harnesses } = await call({ op: "harnesses", refresh: refresh > 0 }) ?? {};
       if (!live) return;

@@ -27,7 +27,8 @@ CGO_ENABLED=1 go -C "$stage/prowl" build -buildvcs=true -p 4 -mod=readonly -tags
 go version -m "$out/prowl" | grep -F "vcs.revision=$revision"
 ln -sf prowl "$out/prowl-agent"
 # Oni Helper, built, with the installer files Settings › Oni Helper runs.
-oni=f96dfcfb4ca3fe8fda85e9cb4a0b68999e4a168d
+oni=${RYONI_ONI_REVISION:-f96dfcfb4ca3fe8fda85e9cb4a0b68999e4a168d}
+[[ $oni =~ ^[a-f0-9]{40}$ ]]
 git init --quiet "$stage/oni"
 git -C "$stage/oni" fetch --quiet --no-tags --depth=1 https://github.com/Ryoku-dev/oni-helper.git "$oni"
 git -C "$stage/oni" checkout --quiet --detach "$oni"
@@ -35,6 +36,10 @@ rm -rf -- "$out/oni-helper"
 mkdir -p "$out/oni-helper/bin" "$out/oni-helper/browser"
 go -C "$stage/oni" build -buildvcs=true -mod=readonly -trimpath -ldflags "-s -w" -o "$out/oni-helper/bin/oni-helper" ./cmd/oni-helper
 go version -m "$out/oni-helper/bin/oni-helper" | grep -F "vcs.revision=$oni"
+# Older installers do not record or support revision-based updates.
+if [[ $("$out/oni-helper/bin/oni-helper" version 2>/dev/null) == "$oni" ]]; then
+  printf '%s\n' "$oni" > "$out/oni-helper/REVISION"
+fi
 cp -a "$stage/oni"/{install.sh,uninstall.sh,LICENSE,packaging,ui} "$out/oni-helper/"
 cp -a "$stage/oni/browser"/{register.py,manifest.chromium.json,manifest.firefox.json,src,packages} "$out/oni-helper/browser/"
 rm -rf -- "$out/oni-helper/ui/tests"

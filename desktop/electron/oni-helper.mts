@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { lstat, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 export type OniSelection = { harness: "ryoni" | "pi" | "omp"; provider: string; model: string };
 export type OniPreferences = OniSelection & {
@@ -39,6 +41,26 @@ function setup(action: "install" | "start"): Promise<OniReply> {
   return new Promise(resolve => execFile(file, args, { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
     resolve(error ? { error: stderr.trim().split("\n").at(-1)?.slice(0, 300) || "Oni Helper did not install." }
       : stderr.trim() ? { notice: stderr.trim().slice(0, 300) } : {})));
+}
+
+export async function updateOniOnStart(): Promise<OniReply> {
+  const installer = bundled();
+  if (!installer) return {};
+  const receipt = join(homedir(), ".local/share/oni-helper/.install.json");
+  const info = await lstat(receipt).catch(() => undefined);
+  if (!info?.isFile() || info.size > 1 << 20) return {};
+  const folder = dirname(installer);
+  const revision = (await readFile(join(folder, "REVISION"), "utf8").catch(async () => {
+    if (!existsSync(join(folder, ".git"))) return "";
+    return promisify(execFile)("git", ["-C", folder, "rev-parse", "HEAD"], { timeout: 4000 }).then(result => result.stdout, () => "");
+  })).trim();
+  if (!/^[a-f0-9]{40}$/.test(revision)) return {};
+  try {
+    const saved = JSON.parse(await readFile(receipt, "utf8"));
+    if (!saved || typeof saved !== "object" || Array.isArray(saved) || saved.revision === revision) return {};
+  } catch { return { error: "Could not read the Oni Helper install record." }; }
+  const result = await setup("install");
+  return result.error ? result : { notice: "Oni Helper updated." };
 }
 
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";
