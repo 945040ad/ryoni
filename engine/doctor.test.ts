@@ -14,7 +14,7 @@ const { answerConversationApproval, pendingConversationApprovals } = await impor
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
 const { doctorBotId, ryoniAuto } = await import("../desktop/src/model");
-const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent } = await import("../desktop/src/ryoku-native-api");
+const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent, ryokuChangeConsent } = await import("../desktop/src/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
 
 // Stands in for `ryoku doctor`: one finding, whose repair wants the password "open sesame".
@@ -254,17 +254,23 @@ test("the card only offers off switches available on this host", () => {
 });
 
 test("the desktop consent names what the turn shares and what chats can read", async () => {
-  const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const { describeRyokuDesktop, isScreenControl } = await import("./src/ryoku-agent");
   const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, {
     outputs: [{ name: "fixture", width: 1920, height: 1200, activeWorkspace: "2", focused: true }],
     workspaces: [{ id: "2", output: "fixture", active: true }],
     windows: [1, 2, 3, 4, 5].map(i => ({ workspace: "2", appId: `app-${i}`, focusOrder: i, title: `Private title ${i}` })),
   })!;
   const apps = line.match(/in front: ([^.]+)\./)![1].split(", ").length;
-  assert.match(ryokuDesktopConsent, /look, displays, workspace number/);
-  assert.match(ryokuDesktopConsent, new RegExp(`up to ${["", "one", "two", "three", "four"][apps]} apps`));
-  assert.doesNotMatch(line, /Private title/);
-  assert.match(ryokuDesktopConsent, /no window titles.*can read window titles/);
+  // The companion card and both Settings rows show these sentences, so they are pinned whole.
+  assert.equal(ryokuDesktopConsent, "Chats see your look, displays, workspace number and the apps open on it, with no window titles. They can read window titles and ask to look at your screen when they need to.");
+  assert.equal(ryokuChangeConsent, "Every change asks first, unless the chat has Full access.");
+  assert.equal(ryoportConsent, "Chats can read your saved SSH servers (names and ports), virtual machines and containers when they need them.");
+  assert.match(line, /Lithic look, dark\. 1 display \(fixture 1920x1200 focused\)\. workspace 2\. in front: app-1, app-2, app-3, app-4\./);
+  assert.equal(apps, 4, "the turn shares the apps open on the workspace, and only their ids");
+  assert.doesNotMatch(line, /Private title/, "a window title never rides with the turn");
+  // The look operations are the ones the second sentence says a chat has to ask for.
+  for (const operation of ["screen.capture", "screen.capture-output", "ui.snapshot", "ui.locate"])
+    assert.ok(isScreenControl(operation), `${operation} must go through the ask gate`);
 });
 
 test("a first engine start has the same integration switches as Settings", async () => {

@@ -254,6 +254,27 @@ test("a voice ask on an Ask bot reads the desktop with no harness card", timeout
   assert.match(output(2), /read-only desktop access|did not approve/, "the change is refused or denied");
 });
 
+test("a chat that must ask looks once per turn", timeout, async () => {
+  await writeFile(ryokuLog, "");
+  const cards: string[] = [];
+  onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.target); answerConversationApproval(card.id, true); } });
+  const origin = { kind: "project" as const, id: "gate-chat", title: "Gate", cwd: root };
+  const tool = ryokuAgentTool(() => origin, () => true, () => false, { screen: () => "ask", shell: true, turn: () => turn });
+  const look = () => tool.run({ action: "run", operation: "ui.locate", reason }, AbortSignal.timeout(5000));
+  let turn = 1;
+  await Promise.all([look(), look()]);
+  assert.deepEqual(cards, ["Screen control"], "two looks in one turn ask once");
+  turn = 2;
+  await look();
+  assert.equal(cards.length, 2, "the next turn has to ask again");
+  // A chat with Full access runs the same read without a card, which is what the consent says.
+  const free = ryokuAgentTool(() => ({ ...origin, fullAccess: true }), () => true, () => false, { screen: () => "allow", shell: true, turn: () => turn });
+  await free.run({ action: "run", operation: "screen.capture", reason }, AbortSignal.timeout(5000));
+  assert.equal(cards.length, 2, "full access does not ask");
+  // Four looks ran: the two in the first turn share one grant, then one per turn after it.
+  assert.equal((await readFile(ryokuLog, "utf8")).match(/^run /gm)?.length, 4);
+});
+
 test("desktop manifest and schema fit the turn budget", timeout, async t => {
   const [tool] = desktop(newThread("fixture"), kitFor("chat", "full"))();
   const { run, ...schema } = tool;

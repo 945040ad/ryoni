@@ -10,9 +10,9 @@ import electron from "electron";
 import { build } from "vite";
 
 // the desktop's look as the shipped reader resolves it, from empty config and cache folders
-const look = (home, mode) => JSON.parse(execFileSync("go", ["run", "./cmd/lithic-desktop-json"], {
+const look = (home, mode, design = "material") => JSON.parse(execFileSync("go", ["run", "./cmd/lithic-desktop-json"], {
   cwd: join(import.meta.dirname, "../native"), encoding: "utf8",
-  env: { ...process.env, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, LITHIC_DESIGN: "material", LITHIC_MODE: mode },
+  env: { ...process.env, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, ...(design ? { LITHIC_DESIGN: design } : {}), LITHIC_MODE: mode },
 }));
 
 const fixture = looks => `
@@ -30,11 +30,11 @@ const fixture = looks => `
   const card = Boolean(savedVersion);
   const engine = async request => {
     if (request.op === "ryoku-settings") (window.openedHub ??= []).push(request.page);
-    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode === "light" && stored !== "no-ryoport" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
+    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode !== "dark" && stored !== "no-ryoport" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
   };
   const call = async request => {
     if (request.op === "harnesses") return { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] };
-    if (request.op === "ryoku-agent-info" && mode === "light" && stored !== "no-agent") return { ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
+    if (request.op === "ryoku-agent-info" && mode !== "dark" && stored !== "no-agent") return { ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
     return {};
   };
   window.ryoni = new Proxy({ engine }, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
@@ -70,7 +70,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   const home = await mkdtemp(join(tmpdir(), "ryoku-native-"));
   t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
   const entry = join(import.meta.dirname, "ryoku-native-test-entry.tsx");
-  const source = fixture({ dark: look(home, "dark"), light: look(home, "light") });
+  const source = fixture({ dark: look(home, "dark"), light: look(home, "light"), lithic: look(home, "dark", "") });
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "ryoku-native-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? source : null }],
@@ -128,13 +128,15 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       for (const [name, query, answer] of [
         ["accept", "light,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"],
         ["unavailable", "dark,host,2"], ["machinesOnly", "light,no-agent,2", "Turn on"], ["desktopOnly", "light,no-ryoport,2", "Turn on"],
-        ["settings", "light,settings,2"],
+        ["settings", "light,settings,2"], ["lithicSettings", "lithic,settings,2"],
       ]) {
         await win.loadFile(__dirname + "/index.html", { search: query });
         await wait(400);
         const card = '[aria-label="Connect chats to Ryoku"]';
         const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"] p')?.textContent;
         const before = await read(inspect);
+        const shot = { settings: "material-light", lithicSettings: "lithic-dark" }[name];
+        if (shot && ${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/companion-" + shot + ".png", (await web.capturePage()).toPNG());
         if (name === "settings") await read(() => document.querySelector("#ryoport-integration")?.click());
         if (answer) await web.executeJavaScript("[...document.querySelectorAll(" + JSON.stringify(card + " button") + ")].find(button => button.textContent === " + JSON.stringify(answer) + ")?.click()");
         await wait(100);
@@ -172,7 +174,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results["dark,off"].look, null);
   assert.equal(results["dark,off"].follows, false);
   for (const name of ["accept", "decline"]) {
-    assert.match(results[name].before ?? "", /look.*displays.*workspace number.*up to four apps.*no window titles.*can read window titles.*Ryoport machines.*asks first/i,
+    assert.match(results[name].before ?? "",
+      /look.*displays.*workspace number.*apps open on it.*no window titles.*read window titles.*ask to look at your screen.*saved SSH servers.*virtual machines and containers.*asks first.*Full access/i,
       "the card explains what the chat will get");
     assert.equal(results[name].after, undefined, `the ${name} choice survives reload`);
     const enabled = name === "accept";
@@ -186,7 +189,17 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.match(results.desktopOnly.before, /Turn on desktop control\./);
   assert.doesNotMatch(results.desktopOnly.before, /Ryoport/);
   assert.ok(results.desktopOnly.before.includes(results.light.controlReason), "Settings and the desktop-only card explain the same disclosure");
-  assert.ok(results.light.ryoportReason.endsWith(results.machinesOnly.before.replace("Turn on Ryoport. ", "")),
+  // Both Settings rows and the card carry the screen sentence, so no path hides what a chat may look at.
+  const screens = "They can read window titles and ask to look at your screen when they need to.";
+  const changes = "Every change asks first, unless the chat has Full access.";
+  for (const [where, text] of [["the card", results.desktopOnly.before], ["the desktop row", results.light.controlReason],
+    ["the Ryoport row", results.light.ryoportReason]]) {
+    assert.ok(String(text).includes(screens), `${where} says a chat may ask to look at the screen`);
+    assert.ok(String(text).includes(changes), `${where} says who asks first`);
+  }
+  assert.ok(results.light.ryoportReason.includes("saved SSH servers (names and ports), virtual machines and containers"),
+    "the Ryoport row names the machines, servers and containers a chat can read");
+  assert.ok(results.machinesOnly.before.includes("saved SSH servers (names and ports), virtual machines and containers"),
     "Settings and the Ryoport-only card explain the same disclosure");
   assert.deepEqual(results.desktopOnly.saved, [1, 1, { native: true, machines: false, agentDesktop: true }]);
   assert.ok(results.settings.before, "the card was offered before the Settings toggle");

@@ -582,7 +582,7 @@ const conversationEnvironment = {
 };
 exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt. Put an owner decision needed before work in question.`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() ? ryoportContext + "\n" : ""}${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, signal) => [
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() ? ryoportContext + "\n" : ""}${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
@@ -597,7 +597,9 @@ exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
   ...(visualBrowser ? [visualBrowserTool(() => `omp-${getChat().id}`, browserPreferences)] : []),
   ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title, cwd: getChat().cwd })) : []),
   ...(ryoport ? [ryoportTool(() => ({ ...getChat(), kind: "project" }), ryoportEnabled, ryoportSource)] : []),
-  ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled)] : []),
+  ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled, undefined,
+    // Looking at the screen reads whatever is in front: a chat without Full access asks once per turn.
+    { screen: () => localOrigin(getChat()).fullAccess ? "allow" : "ask", shell: true, turn })] : []),
   ...(ryokuDesktop && getChat().harness === "ryoni"
     ? await cardStudioTools(undefined, signal, ryokuDesktopEnabled).then(studio => studio.tools.map(tool => ({ ...tool, instructions: studio.instructions })), () => []) : []),
 ], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,

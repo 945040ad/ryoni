@@ -48,7 +48,7 @@ const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean; studio: string };
-type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, signal: AbortSignal) => Promise<HostTool[]>;
+type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, turn: () => number | undefined, signal: AbortSignal) => Promise<HostTool[]>;
 let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
@@ -107,7 +107,7 @@ async function syncHostTools(session: Session) {
   if (session.hostRevision === revision) return;
   const lifetime = new AbortController();
   try {
-    const tools = await conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt, lifetime.signal);
+    const tools = await conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt, () => session.detail.startedAt, lifetime.signal);
     const dispose = await installHostTools(session.client, tools);
     session.disposeHost?.();
     session.disposeHost = () => { lifetime.abort(); dispose(); };

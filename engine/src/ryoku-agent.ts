@@ -255,8 +255,9 @@ async function preview(operation: string, args: string[], signal: AbortSignal) {
 }
 
 export function ryokuAgentTool(origin: () => ConversationApproval["origin"], enabled: () => boolean, readOnly = () => false,
-  options: { screen: () => ScreenUse; shell: boolean } = { screen: () => "allow", shell: true }): HostTool {
-  let screenApproval: Promise<void> | undefined;
+  options: { screen: () => ScreenUse; shell: boolean; turn?: () => unknown } = { screen: () => "allow", shell: true }): HostTool {
+  // One look at the screen per turn: the grant is keyed so a chat that lives across turns has to ask again.
+  let screenGrant: { turn: unknown; approval: Promise<void> } | undefined;
   return {
     name: "ryoni_ryoku", label: "Ryoku desktop", loadMode: "essential",
     description: "Search local Ryoku operations, apps and Super+K commands. Super+K commands run in bash, not here. For Ryotunes, music.play takes a song or artist and verifies playback. Screen, pointer, ui and keyboard operations are the last resort and need a reason. Run applies a manifest operation and asks the owner before every change.",
@@ -318,8 +319,11 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
           throw new OmpError("Say in reason, in one line under 200 characters, why no Ryoku operation, shell command or web tool can do this, then call again.");
         }
         if (screen === "ask") {
-          screenApproval ??= approveConversationAction({ action: "ryoku-desktop", origin: origin(), target: "Screen control", detail: reason }, signal);
-          await screenApproval;
+          const turn = options.turn?.();
+          if (!screenGrant || screenGrant.turn !== turn) {
+            screenGrant = { turn, approval: approveConversationAction({ action: "ryoku-desktop", origin: origin(), target: "Screen control", detail: reason }, signal) };
+          }
+          await screenGrant.approval;
         }
       }
       checkEnabled();
