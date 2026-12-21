@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test, { after } from "node:test";
@@ -51,7 +51,45 @@ test("Settings opens allowed pages through the shell, including from Doctor", as
   await ryoportRequest({ op: "ryoku-settings", page: "style" }, false);
   await tool.run({ action: "settings", page: "displays" }, signal);
   await assert.rejects(tool.run({ action: "settings", page: "constructor" }, signal), /Choose a Ryoku Settings page/);
-  assert.equal(await (await import("node:fs/promises")).readFile(log, "utf8"), "hub open style\nhub open displays\n");
+  assert.equal(await readFile(log, "utf8"), "hub open style\nhub open displays\n");
+});
+
+test("one desktop watcher pushes to two readers and polls only after it dies", async t => {
+  const { createRyokuLookWatch, forgetRyokuNative } = await import("./src/ryoku-native");
+  const dir = join(root, "bin");
+  const path = join(dir, "look"), log = join(root, "look.log"), fixture = join(root, "look.json");
+  const look = (design: string) => JSON.stringify({ design, dark: true, reduceMotion: false, variables: {} });
+  await writeFile(join(dir, "ryoku-shell"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await writeFile(join(dir, "ryoport"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await writeFile(fixture, look("fluent"));
+  await writeFile(path, `#!/bin/sh
+if [ "$1" = --watch ]; then
+  printf 'watch\\n' >> '${log}'
+  printf '%s\\n' '${look("lithic")}' '${look("material")}'
+else
+  printf 'poll\\n' >> '${log}'
+  IFS= read -r line < '${fixture}' || :
+  printf '%s\\n' "$line"
+fi
+`, { mode: 0o755 });
+  forgetRyokuNative();
+  const watch = createRyokuLookWatch(path, 20);
+  const next = (first: string, second?: string) => new Promise<void>(resolve => {
+    const stop = watch(status => {
+      if (status.look?.design === first) resolve();
+      if (second && status.look?.design === second) void writeFile(fixture, look(first));
+    });
+    t.after(stop);
+  });
+  const seen: string[] = [];
+  t.after(watch(status => { if (status.look) seen.push(status.look.design); }));
+  await next("adwaita", "fluent");
+  assert.deepEqual(seen, ["lithic", "material", "fluent", "adwaita"]);
+  assert.match(await readFile(log, "utf8"), /^watch\n(?:poll\n){2,}$/);
+  let missing = false;
+  t.after(createRyokuLookWatch(join(dir, "missing-look"), 20)(status => { missing = status.shell && status.look === undefined; }));
+  for (let i = 0; !missing && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(missing, "a missing executable falls back without dropping shell status");
 });
 
 test("Doctor is added once, and stays away after the owner deletes it", async () => {

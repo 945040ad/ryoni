@@ -29,9 +29,7 @@ export function ryokuCompanionOffer(state: RyokuChoices, host: { shell?: boolean
     machines: eligible && !!host.ryoport && ryoku?.machines !== true };
 }
 
-/** Only a machine that really runs the shell is worth asking often; a default switch is not. */
-export const nativePollMs = (host: { shell: boolean; follow: boolean }) =>
-  host.shell && host.follow ? 1_500 : 18_000;
+export const nativePollMs = 18_000;
 
 export interface RyokuLook {
   design: "lithic" | "material" | "adwaita" | "fluent";

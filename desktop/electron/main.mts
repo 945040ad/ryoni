@@ -406,6 +406,13 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on("ryoni:unwatch-workspace", (event, key: unknown) => {
     if (event.senderFrame?.url === rendererUrl) unwatchEngine("ryoni:workspace-live", key);
   });
+  ipcMain.on("ryoni:watch-ryoku-look", (event, _id: unknown, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl && !event.senderFrame.parent && typeof key === "number" && Number.isSafeInteger(key))
+      watchEngine(event.sender, "ryoni:ryoku-look-live", key, ["watch-ryoku-look"]);
+  });
+  ipcMain.on("ryoni:unwatch-ryoku-look", (event, key: unknown) => {
+    if (event.senderFrame?.url === rendererUrl && !event.senderFrame.parent) unwatchEngine("ryoni:ryoku-look-live", key);
+  });
   ipcMain.on("ryoni:watch-computer", (event, _id: unknown, key: unknown) => {
     if (event.senderFrame?.url === rendererUrl && !ssh.active && typeof key === "number" && Number.isSafeInteger(key))
       watchEngine(event.sender, "ryoni:computer-live", key, ["watch-computer"]);

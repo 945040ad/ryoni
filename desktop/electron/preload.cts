@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   engine: (request: object) => ipcRenderer.invoke("ryoni:engine", request),
   watchOmpChat: (id: string, receive: (state: unknown) => void, kind?: "bot") => watch("ryoni:omp-live", "omp-chat", id, receive, kind),
   watchWorkspace: (receive: (state: unknown) => void) => watch("ryoni:workspace-live", "workspace", "", receive),
+  watchRyokuLook: (receive: (state: unknown) => void) => watch("ryoni:ryoku-look-live", "ryoku-look", "", receive),
   watchComputer: (receive: (task: unknown) => void) => watch("ryoni:computer-live", "computer", "", receive),
   watchVisualBrowser: (scope: string, receive: (state: unknown) => void) => watch("ryoni:visual-live", "visual", scope, receive),
   watchMachine: (name: string, receive: (state: unknown) => void) => watch("ryoni:machine-live", "machine", name, receive),

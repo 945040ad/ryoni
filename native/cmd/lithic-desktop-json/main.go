@@ -2,7 +2,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"image/color"
 	"os"
@@ -31,7 +33,26 @@ func each(group string, fields any, put func(name string, value any)) {
 func hex(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A) }
 
 func main() {
-	desktop := palette.ReadDesktop()
+	watch := flag.Bool("watch", false, "write the initial look and subsequent changes as JSON lines")
+	flag.Parse()
+	encoder := json.NewEncoder(os.Stdout)
+	write := func(desktop palette.Desktop) {
+		if err := encodeLook(encoder, desktop); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if *watch {
+		if err := palette.WatchDesktop(context.Background(), write, palette.WithInitialReading()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	write(palette.ReadDesktop())
+}
+
+func encodeLook(encoder *json.Encoder, desktop palette.Desktop) error {
 	roles := desktop.Roles
 	planes := roles.Planes(desktop.Design)
 	style := design.For(desktop.Design)
@@ -83,8 +104,5 @@ func main() {
 		ReduceMotion bool              `json:"reduceMotion"`
 		Variables    map[string]string `json:"variables"`
 	}{desktop.Design.String(), roles.Dark, desktop.ReduceMotion, variables}
-	if err := json.NewEncoder(os.Stdout).Encode(output); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	return encoder.Encode(output)
 }

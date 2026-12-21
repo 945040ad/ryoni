@@ -64,7 +64,13 @@ type readConfig struct {
 	cache     string
 	osRelease string
 	// armed, when set, runs once WatchDesktop's watches are in place (tests)
-	armed func()
+	armed   func()
+	initial bool
+}
+
+// WithInitialReading publishes the first look after all file watches are armed.
+func WithInitialReading() Option {
+	return func(c *readConfig) { c.initial = true }
 }
 
 // WithEnv turns the LITHIC_MODE, LITHIC_DESIGN and LITHIC_PALETTE_JSON overrides on or off.

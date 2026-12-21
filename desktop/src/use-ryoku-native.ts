@@ -8,24 +8,40 @@ export const useRyokuHost = () => useContext(RyokuHost);
 export function useRyokuNative(preferences: RyokuPreferences | undefined, theme: "light" | "dark") {
   const [status, setStatus] = useState<RyokuNativeStatus>();
   const follow = followsDesktop(preferences);
-  const shell = !!status?.shell;
   useEffect(() => {
     let canceled = false;
     let pending = false;
+    let streaming = false;
+    let timer: number | undefined;
+    function update(next?: RyokuNativeStatus) {
+      if (!canceled) setStatus(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    }
     async function refresh() {
-      if (pending || document.hidden) return;
+      if (pending || streaming || document.hidden) return;
       pending = true;
       try {
         const result = await window.ryoni?.engine({ op: "ryoku-native", look: follow });
-        if (!canceled) setStatus(previous => JSON.stringify(previous) === JSON.stringify(result?.ryokuNative) ? previous : result?.ryokuNative);
-      } catch { if (!canceled) setStatus(undefined); }
+        if (!streaming) update(result?.ryokuNative);
+      } catch { if (!streaming) update(undefined); }
       finally { pending = false; }
     }
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), nativePollMs({ shell, follow }));
+    const fallback = () => {
+      if (canceled || timer !== undefined) return;
+      void refresh();
+      timer = window.setInterval(() => void refresh(), nativePollMs);
+    };
+    fallback();
+    const unwatch = follow ? window.ryoni?.watchRyokuLook?.(next => {
+      if (canceled) return;
+      streaming = !!next;
+      if (!next) { fallback(); return; }
+      window.clearInterval(timer);
+      timer = undefined;
+      update(next);
+    }) : undefined;
     document.addEventListener("visibilitychange", refresh);
-    return () => { canceled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [follow, shell]);
+    return () => { canceled = true; unwatch?.(); window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [follow]);
 
   const look = follow && status?.shell ? status.look : undefined;
   useEffect(() => {

@@ -41,6 +41,7 @@ declare global {
       engine(request: EngineRequest): Promise<EngineResponse>;
       watchOmpChat(chatId: string, receive: (state?: OmpLiveState) => void, kind?: "bot"): () => void;
       watchWorkspace(receive: (state?: import("./task-flow-api").WorkspacePulse) => void): () => void;
+      watchRyokuLook?(receive: (status?: import("./ryoku-native-api").RyokuNativeStatus) => void): () => void;
       watchComputer(receive: (task?: import("./engine-api").ComputerResult | null) => void): () => void;
       watchVisualBrowser(scope: string, receive: (state?: VisualBrowserReply & { error?: string }) => void): () => void;
       watchMachine(name: string, receive: (state?: { screen?: RyoportConsole; error?: string }) => void): () => void;

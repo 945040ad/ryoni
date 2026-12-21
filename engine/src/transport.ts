@@ -23,6 +23,10 @@ export function streamTerminal(id: string) {
   return stream(`/terminal-live/${id}`);
 }
 
+export function streamRyokuLook() {
+  return stream("/ryoku-look-live");
+}
+
 export function streamWorkspace() {
   return stream("/workspace-live");
 }

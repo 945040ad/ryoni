@@ -43,7 +43,7 @@ import { ompLibrary } from "./harness/omp/library/library";
 import { sourceControl } from "./source-control";
 import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
-import { installed } from "./ryoku-native";
+import { installed, watchRyokuLook } from "./ryoku-native";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { nextOccurrence, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
@@ -1015,7 +1015,7 @@ const server = createServer(async (request, response) => {
     response.once("close", () => { unwatch(); holdTerminal(liveTerminal[1], false); });
     return;
   }
-  if (liveChat || liveBrowser || liveMachine || pulse || path === "/computer-live") {
+  if (liveChat || liveBrowser || liveMachine || pulse || path === "/computer-live" || path === "/ryoku-look-live") {
     response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
     response.flushHeaders();
     let last = "";
@@ -1026,6 +1026,7 @@ const server = createServer(async (request, response) => {
     response.on("drain", flush);
     function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
     if (pulse) { response.once("close", watchPulse(send)); return; }
+    if (path === "/ryoku-look-live") { response.once("close", watchRyokuLook(send)); return; }
     if (path === "/computer-live") { response.once("close", watchComputer(send)); return; }
     if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
     if (liveMachine) { response.once("close", watchMachine(liveMachine[1], ryoportEnabled, send)); return; }

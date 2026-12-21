@@ -36,10 +36,6 @@ test("chat settings buttons only accept exact page IDs", () => {
   }
 });
 
-test("only a machine following the Ryoku look is polled often", () => {
-  assert.equal(nativePollMs({ shell: true, follow: true }), 1_500);
-  const machinesOn = { shell: true, follow: false, machines: true };
-  assert.equal(nativePollMs(machinesOn), 18_000);
-  assert.equal(nativePollMs({ shell: false, follow: true }), 18_000);
-  assert.equal(nativePollMs({ shell: false, follow: false }), 18_000);
+test("Ryoku look polling is only an 18-second fallback", () => {
+  assert.equal(nativePollMs, 18_000);
 });
