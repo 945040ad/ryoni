@@ -94,9 +94,9 @@ function readHidden() {
 async function changeHidden(change: (ids: string[]) => string[]) {
   const next = change(await readHidden());
   const temporary = `${hiddenFile}.${randomUUID()}.new`;
-  await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flag: "wx" });
+  await writeFile(temporary, JSON.stringify(next.slice(-most)), { mode: 0o600, flag: "wx" });
   await rename(temporary, hiddenFile);
-  hidden = Promise.resolve(next);
+  hidden = Promise.resolve(next.slice(-most));
 }
 
 function changed() { ids = undefined; }
