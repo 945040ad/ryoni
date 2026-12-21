@@ -597,16 +597,26 @@ test("the first look at Settings › Models already has OpenCode's providers", a
   assert.ok(first.some(item => item.id === "ember") && first.some(item => item.id === "anthropic" && item.subscription), "Ember and pi's providers are there too");
 });
 
-test("Ryoni includes only the live desktop groups in its harness prompt", async t => {
+test("Ryoni lists the live desktop groups in plain words", async t => {
   const { summarizeRyokuManifest } = await import("./src/ryoku-agent");
-  const info = { version: 1, live: true, operations: ["window.move", "window.close", "music.play", "dock.size", "store.find", "bad!"].map(id => ({
+  // Real operation ids from `ryoku agent manifest`, covering every group it reports.
+  const ids = ["manager.status", "manager.processes", "manager.app", "window.focus", "window.close", "workspace.focus",
+    "pointer.click", "pointer.drag", "ui.locate", "ui.snapshot", "screen.capture", "screen.zoom", "keyboard.next", "keyboard.key", "keyboard.type",
+    "shell.launcher", "shell.settings", "session.lock", "session.suspend", "system.status", "system.restart", "power.profile",
+    "brightness.step", "output.focus", "output.enable", "dock.pin", "dock.autohide", "audio.volume", "audio.mute",
+    "appearance.scheme", "wallpaper.set", "music.play", "music.next", "store.install", "store.items", "app.launch",
+    "network.wifi", "notifications.dnd", "terminal.type", "ssh.connect", "vm.start", "containers.list", "zzz.unknown"];
+  const info = { version: 1, live: true, operations: ids.map(id => ({
     id, label: "Fixture", access: "read" as const, arguments: [],
   })) } as const;
   const summary = summarizeRyokuManifest(info)!;
-  assert.equal(summary.split("\n").length, 3);
-  assert.match(summary, /arrange windows \(2\).*adjust the dock \(1\)/);
-  assert.match(summary, /play music in Ryotunes \(1\)/);
-  assert.doesNotMatch(summary, /window\.move|bad!|system health/);
+  assert.match(summary, /use apps on screen when you ask \(8\)/);
+  assert.match(summary, /switch keyboard layouts \(1\)/);
+  assert.match(summary, /open installed apps \(1\)/);
+  assert.match(summary, /switch and organize workspaces \(1\)/);
+  assert.match(summary, /list containers \(1\)/);
+  assert.doesNotMatch(summary, /zzz|unknown|\bwindow\.|pointer\.|ui\.|screen\.|session\.|system\.|output\.|dock\.|keyboard\./);
+  assert.equal(summarizeRyokuManifest({ ...info, operations: info.operations.slice(-1) }), undefined);
   assert.equal(summarizeRyokuManifest({ ...info, live: false }), undefined);
   assert.equal(summarizeRyokuManifest({ ...info, operations: [] }), undefined);
 
@@ -625,9 +635,46 @@ test("Ryoni includes only the live desktop groups in its harness prompt", async 
       const prompt = requests[0].messages.filter(m => m.role === "system").map(m => m.content).join("\n");
       assert.match(prompt, /not internal IDs, tool names or slash commands/);
       assert.equal(prompt.includes(summary), desktop);
-      assert.equal(prompt.includes("turn it on in Settings › Ryoku"), !desktop);
+      // Some chats never get desktop control, so this must not send the owner to the switch.
+      assert.equal(prompt.includes("Ryoku desktop control is unavailable in this chat."), !desktop);
+      assert.doesNotMatch(prompt, /If it is off, the owner can turn it on/);
     } finally { await client.close(); }
   }
+});
+
+test("one slow desktop manifest serves both checks", async t => {
+  const { ryokuAgentInfo, ryokuAgentSummary, ryokuAgentAvailable, summarizeRyokuManifest } = await import("./src/ryoku-agent");
+  const manifest = { version: 1, live: true, operations: ["window.focus"].map(id => ({
+    id, label: "Focus window", access: "read" as const, arguments: [],
+  })) } as const;
+  const expected = summarizeRyokuManifest(manifest);
+  const cli = join(root, "ryoku"), calls = join(root, "manifest-calls");
+  // A compositor that takes longer than the cache window used to expire it while
+  // the call was still running, so the caller that waited for it read it twice.
+  await writeFile(cli, `#!/bin/sh
+if [ "$2" = manifest ]; then printf x >> '${calls}'; /bin/sleep 3.4; printf '%s\\n' '${JSON.stringify(manifest)}'; else printf 'Fixture guide\\n'; fi
+`, { mode: 0o700 });
+  t.after(() => Promise.all([rm(cli), rm(calls, { force: true })]));
+  await rm(calls, { force: true });
+  const at = Date.now();
+  assert.equal((await ryokuAgentInfo())?.manifest.live, true);
+  assert.equal(await ryokuAgentSummary(), expected);
+  assert.equal(await ryokuAgentAvailable(), true);
+  assert.equal(await ryokuAgentSummary(), expected);
+  assert.ok(Date.now() - at >= 3000, "the fixture really answered late");
+  assert.equal((await readFile(calls, "utf8")).length, 1, "the desktop was asked once");
+});
+
+test("a hung desktop manifest does not hold the first token", async t => {
+  const { ryokuAgentInfo, ryokuAgentSummary } = await import("./src/ryoku-agent");
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh\nexec /bin/sleep 3\n`, { mode: 0o700 });
+  const pending = ryokuAgentInfo();
+  t.after(async () => { await pending; await rm(cli); });
+  const at = Date.now();
+  // The summary is optional context. A chat starts without it rather than waiting.
+  assert.equal(await ryokuAgentSummary(), undefined);
+  assert.ok(Date.now() - at < 1_900, "the optional summary gave up on its own budget");
 });
 
 test("a dock change shows its preview before approval and reports a refused run", async t => {

@@ -158,7 +158,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
         if (typeof manifest.version !== "string" || !newer(manifest.version, state.current)) {
           if (kind === "hub") {
             change({ phase: retry, error: limit.until > Date.now() ? rateLimitMessage(limit.until)
-              : "Ryoku Hub still has the previous version. Refresh Installed apps in Ryoku Hub and try again." });
+              : "The previous version is still installed. Refresh Installed apps in Ryoku Settings and try again." });
             return;
           }
           throw new Error("Unchanged installation.");

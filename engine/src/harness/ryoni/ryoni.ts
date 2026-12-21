@@ -65,8 +65,10 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const deferred = !options.ephemeral && (tiny || small && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => !pinned.includes(name)) : [];
   const desktop = host.some(t => t.name === "ryoni_ryoku");
+  // Some chats never get desktop control whatever the owner chose: the Controller,
+  // and work that arrives from a connector. So this must not send them to the switch.
   const desktopSummary = desktop ? await ryokuAgentSummary() : !options.ephemeral && await installed("ryoku-shell")
-    ? "Ryoku desktop control is unavailable in this chat. If it is off, the owner can turn it on in Settings › Ryoku."
+    ? "Ryoku desktop control is unavailable in this chat. Do not assume it is turned off in Settings."
     : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
     !!deferred.length, host.some(t => t.name === "ryoni_ryoport")),

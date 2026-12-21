@@ -38,6 +38,7 @@ import { ompLibrary } from "./harness/omp/library/library";
 import { sourceControl } from "./source-control";
 import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
+import { installed } from "./ryoku-native";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { nextOccurrence, runnableTask, syncSchedule } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
@@ -205,7 +206,7 @@ async function nativeChat(request: Exclude<OmpChatRequest, { op: "omp-chat-organ
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
   const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
     ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
-  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text)].filter(Boolean).join("\n\n") : undefined;
+  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked, productContext(request.text, { ryoku: await installed("ryoku-shell") })].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);
@@ -468,7 +469,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     }
     if (!reserved) return result({ threadId: setup.thread.id });
     const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
-    const context = [found, extraContext, linked, focus && productContext(text)].filter(Boolean).join("\n\n") || undefined;
+    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true })].filter(Boolean).join("\n\n") || undefined;
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
     if (reserved) active.delete(reserved);

@@ -13,12 +13,14 @@ import "./browser-settings.css";
 
 const sections = { visual: { name: "Browser and desktop", icon: BrowserIcon }, search: { name: "Search and fetch", icon: MagnifyingGlassIcon },
   models: { name: "Supporting models", icon: CpuIcon } };
+export type BrowserView = keyof typeof sections;
 
-export function BrowserSettings({ call, value, change, ryoku }: {
+export function BrowserSettings({ call, value, change, ryoku, view: section, onView: setSection }: {
   ryoku?: () => void;
   call: EngineCall; value: VisualBrowserPreferences; change: (patch: Partial<VisualBrowserPreferences>) => void;
+  /** AppSettings owns the sub-view, so a row search can bring the row back on screen. */
+  view: BrowserView; onView: (view: BrowserView) => void;
 }) {
-  const [section, setSection] = useState<keyof typeof sections>("visual");
   const [native, setNative] = useState<OmpSettingsCatalog>();
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -102,7 +104,7 @@ export function BrowserSettings({ call, value, change, ryoku }: {
     <h3 className="browser-settings-heading">Computer use</h3>
     <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame.</p>
     {ryoku && <SettingsGroup><div className="field settings-row"><span>Ryoku desktop control<small>Choose a model for desktop and voice tasks and manage which commands agents can run.</small></span>
-      <Button variant="outline" size="sm" onClick={ryoku}>Ryoku settings</Button></div></SettingsGroup>}
+      <Button variant="outline" size="sm" onClick={ryoku}>Open Ryoku page</Button></div></SettingsGroup>}
     <h3 className="browser-settings-heading">OMP tools</h3>
     <SettingsGroup title="Native tools">
       {!native && (error ? <p className="field settings-row" role="status">OMP tools are unavailable. The chat browser and local preview still work.</p> : <SettingsSkeleton />)}

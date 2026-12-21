@@ -21,7 +21,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { SettingsPage, type SettingsDestination } from "./settings-page";
-import { BrowserSettings } from "./browser-settings";
+import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
@@ -104,9 +104,17 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
 }) {
   const [picked, selectSection] = useState(initialSection && (renamed[initialSection] ?? initialSection));
   const [ompTab, setOmpTab] = useState((initialSection && ompTabs[initialSection]) || "accounts");
+  const [browserView, setBrowserView] = useState<BrowserView>("visual");
+  /** A link from inside the app or an old deep link names the OMP page it wants. */
   function setSection(id: string) {
     const tab = ompTabs[id];
     if (tab) setOmpTab(tab);
+    selectSection(renamed[id] ?? id);
+  }
+  /** The sidebar and the search pass the page the owner chose, so it keeps its state. */
+  function choose(id: string, row?: string) {
+    // Every row the search offers here sits in the Browser page's first sub-view.
+    if (row && id === "browser-computer") setBrowserView("visual");
     selectSection(renamed[id] ?? id);
   }
   const [notify, setNotify] = useState(alertMode);
@@ -130,14 +138,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
 
   return (
-    <SettingsPage title="Settings" sections={destinations} selected={section} change={setSection} close={close}>
+    <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}>
       <TabsContent value="about" className="settings-fields"><About welcome={welcome} preferRtk={workspace.preferences.preferRtk !== false}
         setRtk={preferRtk => change(value => ({ ...value, preferences: { ...value.preferences, preferRtk } }))} /></TabsContent>
       <TabsContent value="general" className="settings-fields">
         <h2 className="settings-subtitle">Appearance</h2>
         {ryoku.native && host.status?.shell && host.status.look ? <SettingsGroup>
           <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku<small>Style, colors and motion come from the desktop.</small></span>
-            <Button size="sm" variant="outline" onClick={() => setSection("ryoku")}>Ryoku settings</Button></div>
+            <Button size="sm" variant="outline" onClick={() => setSection("ryoku")}>Open Ryoku page</Button></div>
         </SettingsGroup> : <SettingsGroup>
           <label className="field settings-row" data-setting="color-mode">
             <span>Color mode<small>Applies to this device.</small></span>
@@ -191,10 +199,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             <Switch id="ryoku-look" checked={ryoku.native} onCheckedChange={native => setRyoku({ native })} /></div>
           <div className="field settings-row"><span>Ryoku Ember<small>{!ryoni ? "Connection status unavailable." : ember ? "Connected to Ryoni." : "Not connected to Ryoni."}</small></span>
             <Button size="sm" variant="outline" onClick={() => setSection("models")}>Models and providers</Button></div>
-          {window.ryoni && <div className="field settings-row"><span>Ryoku Hub<small>Opens the desktop’s Style settings.</small></span>
+          {window.ryoni && <div className="field settings-row"><span>Ryoku Settings<small>Opens the desktop’s Style page.</small></span>
             <Button type="button" size="sm" variant="outline" onClick={() => {
               void window.ryoni?.engine({ op: "ryoku-style-settings" }).then(() => setLaunchError(false), () => setLaunchError(true));
-            }}>Open Ryoku Hub</Button></div>}
+            }}>Open Ryoku Settings</Button></div>}
         </SettingsGroup>
         <RyokuAgentSettings call={call} enabled={ryoku.agentDesktop} change={agentDesktop => setRyoku({ agentDesktop })} />
         <SettingsGroup>
@@ -220,6 +228,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>
       <TabsContent value="connectors" className="settings-fields"><WorkspaceConnectors openVault={() => setSection("vault")} call={call} bots={workspace.bots} /></TabsContent>
       <TabsContent value="browser-computer" className="settings-fields"><BrowserSettings call={call} ryoku={host.status?.shell ? () => setSection("ryoku") : undefined}
+        view={browserView} onView={setBrowserView}
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>

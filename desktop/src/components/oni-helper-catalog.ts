@@ -9,7 +9,7 @@ export function oniChoice(catalog: OniCatalog | undefined, id: "ryoni" | "pi" | 
   if (!catalog) return { problem: "Checking…" };
   if (!row) return { problem: "Couldn’t check this harness. Try refreshing." };
   if (!row.installed) return { problem: "Not installed on this computer.", destination: "harnesses" };
-  if (!row.enabled) return { problem: "Turned off in Harnesses.", destination: "harnesses" };
+  if (!row.enabled) return { problem: "Turned off in Other agents.", destination: "harnesses" };
   if (row.problem) return { problem: row.problem, destination: "harnesses" };
   if (id === "omp") {
     if (providers === undefined) return { problem: "Checking…" };

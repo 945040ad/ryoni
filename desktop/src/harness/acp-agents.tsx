@@ -38,7 +38,7 @@ export function AcpAgents({ call, changed }: { call: EngineCall; changed: () => 
 
   return <section className="settings-subsection acp-agents" aria-labelledby="acp-heading">
     <div className="settings-section-heading"><h2 id="acp-heading">Add another agent</h2>
-      <p>Choose one from the ACP list or add your own command. In chat, find it under ACP agents. Ryoni asks before it runs commands or changes files.</p></div>
+      <p>Click Add agent to choose a listed agent or add your own command. In chat, find it under ACP agents. Ryoni asks before it runs commands or changes files.</p></div>
     {agents?.length ? <ul className="acp-list">{agents.map(agent => <li key={agent.id}>
       <span className="pool-initial" aria-hidden="true">{agent.name.slice(0, 1)}</span>
       <span><strong>{agent.name}</strong><code>{[agent.command.split("/").at(-1), ...agent.args].join(" ")}{agent.models?.length ? ` · ${agent.models.length} models` : ""}</code></span>

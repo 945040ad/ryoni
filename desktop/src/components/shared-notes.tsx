@@ -31,7 +31,7 @@ export function SharedNotes({ call, project }: { call: EngineCall; project?: str
   return <section className="shared-notes" aria-label="Shared notes">
       {scopes.length > 1 && <div className="shared-notes-scope" role="group" aria-label="Notes for">
         {scopes.map(cwd => <Button key={cwd ?? ""} size="sm" variant={cwd === scope ? "secondary" : "ghost-muted"} aria-pressed={cwd === scope} title={cwd} disabled={dirty && cwd !== scope}
-          onClick={() => { setScope(cwd); setDraft(undefined); setError(""); }}>{nameOf(cwd)}</Button>)}
+          onClick={() => { setScope(cwd); setDraft(undefined); if (notes) setError(""); }}>{nameOf(cwd)}</Button>)}
       </div>}
     <SettingsGroup divided={false}>
       <textarea aria-label={`Shared notes, ${nameOf(scope)}`} value={value} disabled={!notes} maxLength={sharedMemoryLimit} spellCheck

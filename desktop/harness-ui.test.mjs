@@ -24,7 +24,7 @@ const fixture = `
       window.actions.push([op, id, provider, action.apiKey === "test-only", action.baseUrl ?? null]);
     }
     if (op === "harness-disconnect") { profiles.delete(provider); window.actions.push([op, id, provider]); }
-    if (op === "harness-catalog") return { catalog: [["openai", "OpenAI", true], ["local", "Local server", false]]
+    if (op === "harness-catalog") return { catalog: (location.search ? [] : [["openai", "OpenAI", true], ["local", "Local server", false]])
       .map(([id, name, key]) => ({ id, name, key, models: 3, source: "pi", connected: profiles.has(id), subscription: id === "openai" ? "ChatGPT" : undefined })) };
     if (op === "omp-chat-new") window.actions.push([op, action.harness, model.provider, model.id]);
     if (op === "omp-model-picker") return { ompModelPicker: { rows: action.harness === "ryoni" ? [...profiles.values()] : [], total: profiles.size } };
@@ -108,11 +108,23 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         (await find('.ryoni-connections [data-variant="ghost-destructive"]:enabled')).click();
         await until(() => draft.missingModel);
         (await find('[role="tab"][aria-label="Other agents"]')).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        const addAgent = (await find('.acp-agents .settings-section-heading p')).textContent;
         (await find('[aria-label^="Model:"]')).click();
         (await find('.harness-rail [aria-label="Ryoni"]')).click();
         const model = await find('.omp-popup-option:not(:disabled) strong');
         const rail = [...document.querySelectorAll(".harness-rail [aria-pressed]")].map(el => el.ariaLabel);
-        return { initial, cleared, fits, ready: draft.ready, rail, available: model.textContent, actions };
+        return { initial, cleared, fits, ready: draft.ready, rail, available: model.textContent, actions, addAgent };
+      });
+      await win.loadFile(__dirname + "/index.html", { search: "no-local" });
+      result.localUnavailable = await run(async () => {
+        for (let i = 0; i < 100; ++i) {
+          const local = [...document.querySelectorAll('.provider-doors [role=radio]')].find(el => el.querySelector('strong')?.textContent === 'On this computer');
+          if (local?.getAttribute('aria-checked') === 'false') local.click();
+          const message = document.querySelector('.provider-catalog .pool-empty')?.textContent;
+          if (message) return message;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw Error('Missing local-provider empty state');
       });
       console.log(JSON.stringify(result));
       app.exit();
@@ -121,7 +133,10 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
   const output = execFileSync("xvfb-run", ["-a", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, timeout: 20_000, encoding: "utf8", stdio: "pipe",
   });
-  assert.deepEqual(JSON.parse(output.trim()), { initial: "omp", cleared: true, fits: true, ready: false, rail: ["OMP", "Ryoni", "Pi"], available: "demo", actions: [
+  const { addAgent, localUnavailable, ...result } = JSON.parse(output.trim());
+  assert.match(addAgent, /^Click Add agent.*find it under ACP agents/);
+  assert.equal(localUnavailable, "Local providers are unavailable. Close Models and open it again to retry.");
+  assert.deepEqual(result, { initial: "omp", cleared: true, fits: true, ready: false, rail: ["OMP", "Ryoni", "Pi"], available: "demo", actions: [
     ["harness-connect", "ryoni", "openai", true, null], ["omp-chat-new", "ryoni", "openai", "demo"],
     ["harness-connect", "ryoni", "local", false, "http://127.0.0.1:11434/v1"], ["omp-chat-new", "ryoni", "local", "example:8b"],
     ["harness-disconnect", "ryoni", "local"],

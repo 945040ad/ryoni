@@ -56,7 +56,7 @@ function detail(s: UpdateState) {
     switch (s.stage) {
       case "preflight": return "Checking for active chats and tasks…";
       case "authorization": return "Approve the Ryoku prompt if it appears.";
-      case "package": return "Ryoku Hub is downloading and checking the package.";
+      case "package": return "Ryoku is downloading and checking the package.";
       case "verifying": return "Checking the installed version…";
       default: return "Applying the update. Ryoni will restart automatically.";
     }

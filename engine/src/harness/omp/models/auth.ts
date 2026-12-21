@@ -91,7 +91,7 @@ function receiveAuth(flow: ReturnType<typeof findFlow>, frame: OmpFrame) {
   if (!isPending(state)) return;
   if (frame.type === "response" && frame.command === "login" && frame.success === false && typeof frame.error === "string") {
     if (/requires (secret input|interactive prompts)/i.test(frame.error)) {
-      finishFlow(flow, "error", "This sign-in requires an input that OMP cannot pass to Ryoni. If your provider issues an API key, you can add it in OMP accounts.");
+      finishFlow(flow, "error", "This sign-in requires an input that OMP cannot pass to Ryoni. If your provider issues an API key, you can add it in Settings › OMP › Accounts.");
     }
     return;
   }
@@ -193,7 +193,7 @@ export async function ompAuth(cwd: string, request: OmpAuthRequest): Promise<Omp
       await writeKey(cwd, provider, request.apiKey);
       const accounts = await withClient(cwd, client => listAccounts(client, provider));
       if (!accounts.some(account => account.type === "api_key")) {
-        throw new OmpError("OMP could not confirm the saved key in the active profile. Refresh OMP accounts and try again.");
+        throw new OmpError("OMP could not confirm the saved key in the active profile. In Settings › OMP › Accounts, refresh providers and try again.");
       }
       return { ompAuthNotice: "API key saved." };
     }

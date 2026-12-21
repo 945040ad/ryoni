@@ -10,7 +10,7 @@ A Linux desktop for conversations, coding and personal assistants. Ask a questio
 
 ## Install
 
-**Ryoku** · On builds with Ryoni support, open **Ryoku Hub → Installed apps → Ryoku apps**. Switch Ryoni on. The same row handles updates and removal.
+**Ryoku** · On builds with Ryoni support, open **Ryoku Settings → Installed apps → Ryoku apps**. Switch Ryoni on. The same row handles updates and removal.
 
 **Other Linux desktops** · On x86-64 Linux with glibc, Git, FFmpeg and [desktop dependencies](docs/RELEASE.md#linux-requirements), run as your regular user.
 
@@ -19,9 +19,9 @@ curl -fL https://github.com/Ryoku-dev/ryoni/releases/latest/download/install.sh 
 bash ryoni-install.sh
 ```
 
-**Updates** · When a new release is available on your channel, select **Update** above **Settings**. On a per-user install, select **Download**, then **Install and restart** when your chats are idle. On Ryoku, **Update and restart** uses the same authorization prompt as Ryoku Hub. The popup shows the current step and elapsed time while Hub works. Select **Hide** to dismiss it and **Updating** to check again. Check manually or manage automatic checks in **Settings → About**.
+**Updates** · When a new release is available on your channel, select **Update** above **Settings**. On a per-user install, select **Download**, then **Install and restart** when your chats are idle. On Ryoku, **Update and restart** uses the same authorization prompt as Ryoku Settings. The popup shows the current step and elapsed time while Ryoku applies the update. Select **Hide** to dismiss it and **Updating** to check again. Check manually or manage automatic checks in **Settings → About**.
 
-**Upgrading an older copy** · If About has no Ryoni update controls, quit Ryoni and run both installer commands above again as the same user with the original `XDG_DATA_HOME`. If you used the default, leave it unset. Your workspace and edited skills stay in place. For a Hub installation, use **Installed apps** in Hub.
+**Upgrading an older copy** · If About has no Ryoni update controls, quit Ryoni and run both installer commands above again as the same user with the original `XDG_DATA_HOME`. If you used the default, leave it unset. Your workspace and edited skills stay in place. On Ryoku, use **Installed apps** in Ryoku Settings.
 
 If you see **“Existing …/bin/ryoni would be overwritten”**, leave the launcher in place. The installer couldn't confirm that the link belongs to this installation. [Check the install location](docs/RELEASE.md#launcher-conflicts) before retrying.
 
@@ -66,7 +66,7 @@ Open [Settings → Agent Vault](docs/AGENT-VAULT.md) to connect Composio apps, s
 
 In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:ryoni-debug` to investigate a failure or `/skill:ryoni-review` to review a diff. Manage the [starter skills](docs/RELEASE.md#included-skills) in **Settings → Skills**.
 
-**Doctor** · On a Ryoku desktop, Ryoni comes with Doctor, a bot that repairs it. **Ask Doctor** in **Ryoku Hub → System check**, or `ryoku doctor --ask`, opens a chat with what is wrong. Doctor uses the model you chose for bots. It asks before each repair, and your password goes straight to the repair, never to the model. Delete Doctor and it stays gone until you ask for it again.
+**Doctor** · On a Ryoku desktop, Ryoni comes with Doctor, a bot that repairs it. **Ask Doctor** under **System check in Ryoku Settings**, or `ryoku doctor --ask`, opens a chat with what is wrong. Doctor uses the model you chose for bots. It asks before each repair, and your password goes straight to the repair, never to the model. Delete Doctor and it stays gone until you ask for it again.
 
 New workspaces start with Controller. The chat above, [example teams](docs/teams.png) and dashboard below use sample data. No accounts, conversations or usage history come with the app.
 

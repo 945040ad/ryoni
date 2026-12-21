@@ -56,13 +56,22 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
   assert.ok(withDoctor(gone, true)!.bots.some(bot => bot.id === doctorBotId));
 });
 
-test("workspace defaults follow Ryoku and use Ryoni Auto unless the owner chose otherwise", () => {
+test("workspace defaults follow Ryoku for a new workspace and keep a saved choice", () => {
   const fresh = initialWorkspace();
   assert.equal(followsDesktop(fresh.preferences.ryoku), true);
   assert.deepEqual(fresh.preferences.sharedModel, ryoniAuto);
+  // No saved choice at all: a new workspace follows the Ryoku desktop.
   const existing = normalizeWorkspace({ ...fresh, preferences: {} })!;
   assert.equal(existing.preferences.ryoku?.native, true);
   assert.deepEqual(existing.preferences.sharedModel, ryoniAuto);
+  // Ryoni wrote `native: false` for every workspace it loaded until 92e2f69, so an
+  // older file cannot be told apart from an owner who turned this off on purpose.
+  // Existing users are left alone: a saved false stays false.
+  const legacy = normalizeWorkspace({ ...fresh, preferences: {
+    ryoku: { native: false, machines: false, agentDesktop: false },
+  } })!;
+  assert.equal(legacy.preferences.ryoku?.native, false);
+  assert.equal(followsDesktop(legacy.preferences.ryoku), false);
   const chosen = { harness: "ryoni", provider: "pool", model: "free" };
   const saved = normalizeWorkspace({ ...fresh, preferences: {
     sharedModel: chosen, ryoku: { ...defaultRyokuPreferences, native: false, machines: true },

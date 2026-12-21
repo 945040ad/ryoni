@@ -56,7 +56,7 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version, fre
     </div>
     {door === "free" ? freeDoor
       : door === "custom" ? <div className="provider-connect"><CustomProviders entries={entries ?? []} row={row} busy={busy} change={change} call={call} refresh={refresh} /></div>
-      : door === "local" ? local ? <div className="provider-connect">{connect(local)}</div> : entries ? <p className="pool-empty">Local providers are unavailable. Refresh Models to try again.</p> : <SettingsSkeleton />
+      : door === "local" ? local ? <div className="provider-connect">{connect(local)}</div> : entries ? <p className="pool-empty">Local providers are unavailable. Close Models and open it again to retry.</p> : <SettingsSkeleton />
       : <>
         {door === "key" && <label className="provider-search"><MagnifyingGlassIcon aria-hidden="true" />
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={entries ? `Search ${entries.filter(entry => entry.key).length} providers` : "Search providers"}

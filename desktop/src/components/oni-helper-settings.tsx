@@ -208,7 +208,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
             </div>
             <div className="harness-actions">
               {problem ? destination && <Button size="sm" variant="outline" onClick={() => navigate(destination)}>
-                {destination === "credentials" ? "OMP accounts" : "Other agents"}</Button> :
+                {destination === "credentials" ? "OMP › Accounts" : "Other agents"}</Button> :
                 <ModelPicker call={call} settingsMenu={{ initial: id, choices }} model={current} modelLocked={!!pending}
                   open={open === id} setOpen={show => setOpen(show ? id : undefined)} triggerText={selected ? "Change model" : "Choose model"}
                   manage={() => navigate("harnesses")} credentials={() => navigate("credentials")}

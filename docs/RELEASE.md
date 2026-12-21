@@ -7,7 +7,7 @@ The desktop and its local engine ship together from this repository. The first p
 - Bundle the Electron app, Node runtime, engine with the built-in Ryoni harness, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Claude Code, Codex, OpenCode, the standalone Pi CLI and little-coder stay out of the package: **Settings → Harnesses** installs them with npm into `~/.local` when the user asks. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
 - A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
 - Include only the reviewed [starter preset](../skills/preset) and the separate [built-in Ryoni preset](../engine/skills-native/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
-- Ryoku Hub consumes a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
+- Ryoku Settings uses a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
 - Other Linux users run the installer for the current user. Verify the archive before activation, register the launcher, and leave conversations and settings intact on removal. Updates replace application files independently of personal data.
 
 ## Release gates
@@ -19,7 +19,7 @@ The desktop and its local engine ship together from this repository. The first p
 
 ## Linux requirements
 
-The desktop targets glibc-based Linux on x86-64 with a graphical session, GTK 3, NSS, ALSA, Mesa, CUPS libraries, libnotify, X11 or Wayland support and sandboxed Electron. The installer checks for Bash, coreutils, gzip, tar, flock, curl, OpenSSL, Git, FFmpeg including ffprobe, GIO and xdg-utils. On systems that restrict user namespaces, allow Electron's sandbox through your distribution's supported setup. Ryoku Hub uses the Arch package on pacman systems. An SSH environment, local Chromium, GitHub CLI, speech models and a systemd user session are optional for their respective features.
+The desktop targets glibc-based Linux on x86-64 with a graphical session, GTK 3, NSS, ALSA, Mesa, CUPS libraries, libnotify, X11 or Wayland support and sandboxed Electron. The installer checks for Bash, coreutils, gzip, tar, flock, curl, OpenSSL, Git, FFmpeg including ffprobe, GIO and xdg-utils. On systems that restrict user namespaces, allow Electron's sandbox through your distribution's supported setup. Ryoku Settings uses the Arch package on pacman systems. An SSH environment, local Chromium, GitHub CLI, speech models and a systemd user session are optional for their respective features.
 
 The script installs under `$XDG_DATA_HOME/ryoni` (normally `~/.local/share/ryoni`) with links in `~/.local/bin`. An existing launcher owned by a different installation is left alone. Use one installation method per machine. Workspace and desktop state live under `$XDG_STATE_HOME/ryoku`. A fresh profile uses `~/.omp/profiles/ryoni/agent`. Explicit OMP profile variables and existing Ryoni workspaces keep their current OMP configuration. A local OMP installation may discover the recipient's own skills, project context or credentials. File access depends on the permissions granted to the local process. Review access before running a task.
 
@@ -53,7 +53,7 @@ readlink -e "$HOME/.local/bin/ryoni"
 
 For an install made with the default data directory, retry with `env -u XDG_DATA_HOME bash ryoni-install.sh`. For a custom location, set `XDG_DATA_HOME` to the original **parent** of the `ryoni` directory. Use the latest installer from the README. Versions through v0.1.3 compared the link text literally, so even an extra slash could trigger the warning.
 
-If the path points to another installation, update through its original installer or Ryoku Hub. If ownership is unclear or the link is broken, stop and report the installer version and redacted paths. Keep the original launcher and workspace intact.
+If the path points to another installation, update through its original installer or Ryoku Settings. If ownership is unclear or the link is broken, stop and report the installer version and redacted paths. Keep the original launcher and workspace intact.
 
 ### Included skills
 

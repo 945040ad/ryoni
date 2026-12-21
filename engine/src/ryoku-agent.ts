@@ -11,13 +11,18 @@ const id = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const sections = ["all", "windows", "workspaces", "outputs", "keyboard", "apps"];
 const command = (args: string[], signal?: AbortSignal) => localCommand("ryoku", ["agent", ...args], 22_000, { signal });
 
-const groupNames: Readonly<Record<string, string>> = {
-  app: "open and manage apps", appearance: "change the desktop look", dock: "adjust the dock",
-  audio: "adjust sound", sound: "adjust sound", brightness: "adjust brightness", power: "manage power",
-  display: "manage displays", window: "arrange windows", workspace: "switch and organize workspaces",
-  music: "play music in Ryotunes", store: "find and install apps in Ryostore", manager: "check system health in RyoManager",
-  vm: "manage virtual machines", ssh: "open saved SSH connections", terminal: "open terminals",
-  computer: "use the desktop on request", keyboard: "adjust keyboard settings",
+const screenApps = "use apps on screen when you ask";
+const groupLabels: Readonly<Record<string, string>> = {
+  manager: "check system health in RyoManager", pointer: screenApps, ui: screenApps, screen: screenApps,
+  keyboard: "switch keyboard layouts", "keyboard.key": screenApps, "keyboard.type": screenApps,
+  window: "arrange windows", workspace: "switch and organize workspaces",
+  shell: "open the launcher, overview and Ryoku Settings", session: "lock or suspend",
+  system: "check updates, restart or shut down", power: "manage power profiles",
+  brightness: "adjust brightness", output: "manage displays", dock: "adjust the dock", audio: "adjust sound",
+  appearance: "change desktop colors", wallpaper: "change the wallpaper",
+  music: "play music in Ryotunes", store: "find and install apps in Ryostore", app: "open installed apps",
+  network: "manage Wi-Fi and Bluetooth", notifications: "toggle Do Not Disturb",
+  terminal: "use open terminals", ssh: "open saved SSH connections", vm: "manage virtual machines", containers: "list containers",
 };
 
 export function summarizeRyokuManifest(info: RyokuAgentManifest): string | undefined {
@@ -26,13 +31,16 @@ export function summarizeRyokuManifest(info: RyokuAgentManifest): string | undef
   for (const op of info.operations) {
     if (typeof op?.id !== "string" || op.id.length > 64 || !id.test(op.id)) continue;
     const group = op.id.split(".", 1)[0];
-    counts.set(group, (counts.get(group) ?? 0) + 1);
+    const label = Object.hasOwn(groupLabels, op.id) ? groupLabels[op.id] : Object.hasOwn(groupLabels, group) ? groupLabels[group] : undefined;
+    if (!label) continue;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  const groups = [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b)).slice(0, 12);
-  if (!groups.length) return;
-  const labels = groups.map(([group, count]) => `${Object.hasOwn(groupNames, group) ? groupNames[group] : group.replaceAll("-", " ")} (${count})`);
+  // Keep even the small groups: operation count does not measure how often a
+  // user needs the action, and the whole list still fits in the prompt.
+  const labels = [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b));
+  if (!labels.length) return;
   const lines = ["Ryoku desktop control is on. Available actions by group (counts for context, not for the reply):"];
-  for (let i = 0; i < labels.length; i += 4) lines.push(labels.slice(i, i + 4).join("; ") + ".");
+  for (let i = 0; i < labels.length; i += 4) lines.push(labels.slice(i, i + 4).map(([label, count]) => `${label} (${count})`).join("; ") + ".");
   lines.push("Check the live catalog for other actions before saying they are available.");
   return lines.join("\n");
 }
@@ -41,12 +49,16 @@ type Catalog = { info: RyokuAgentManifest; summary?: string };
 let cached: { expires: number; value: Promise<Catalog | undefined> } | undefined;
 function catalog(refresh = false) {
   if (refresh || !cached || cached.expires <= Date.now()) {
-    const value = command(["manifest"]).then(output => {
+    const entry = { expires: Number.POSITIVE_INFINITY, value: command(["manifest"]).then(output => {
       const result = JSON.parse(output) as RyokuAgentManifest;
       if (result?.version !== 1 || !Array.isArray(result.operations)) return;
       return { info: result, summary: summarizeRyokuManifest(result) };
-    }).catch(() => undefined);
-    cached = { expires: Date.now() + 3000, value };
+    }).catch(() => undefined) };
+    // The three seconds start when the desktop answers. Timing them from the
+    // spawn let a slow manifest expire mid-call, so the caller that waited for
+    // it paid for a second one before its first token.
+    void entry.value.then(() => { entry.expires = Date.now() + 3000; });
+    cached = entry;
   }
   return cached.value;
 }
@@ -55,8 +67,15 @@ export async function ryokuAgentAvailable() {
   return (await catalog())?.info.live === true;
 }
 
+/** Optional context for the first turn, so a slow desktop must not delay it. */
 export async function ryokuAgentSummary() {
-  return (await catalog())?.summary;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([catalog().then(entry => entry?.summary), new Promise<undefined>(resolve => {
+      timer = setTimeout(() => resolve(undefined), 1000);
+      timer.unref();
+    })]);
+  } finally { clearTimeout(timer); }
 }
 
 export async function ryokuAgentInfo(): Promise<RyokuAgentInfo | undefined> {

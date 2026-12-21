@@ -31,7 +31,7 @@ export function hubUpdateError(error: unknown, until: number) {
   const limited = output.match(/GitHub is limiting requests from this network\. Try again in (?:a minute|\d+ minutes)\./);
   if (limited) return until > Date.now() ? rateLimitMessage(until) : limited[0];
   if (output.includes("root staging dir: context deadline exceeded")) {
-    return "Ryoku Hub timed out checking the package. Update Ryoku before trying again.";
+    return "Ryoku timed out checking the package. Update Ryoku before trying again.";
   }
-  return "Couldn’t apply the update. Retry or open Installed apps in Ryoku Hub.";
+  return "Couldn’t apply the update. Retry or open Installed apps in Ryoku Settings.";
 }

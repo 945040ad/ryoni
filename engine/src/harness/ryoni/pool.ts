@@ -371,7 +371,7 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
   const kept = session ? routes.findIndex(route => restKey(route, false) === sticky.get(session)) : -1;
   if (kept > 0 && !resting(routes[kept]) && fits(routes[kept], tokens)) routes.unshift(...routes.splice(kept, 1));
   const attempts: PoolAttempt[] = [];
-  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider in the Ryoni pool is ready. Add one in Settings › Models." };
+  if (!routes.length) return { ok: false, attempts, status: 503, error: "No provider is ready for Ryoni Auto. Add one in Settings › Models." };
   let last: Extract<Outcome, { ok: false }> | undefined;
   const down = new Set<string>();
   for (const route of routes) {
@@ -404,7 +404,7 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
     }
   }
   flush();
-  return { ok: false, attempts, status: typeof last?.status === "number" ? last.status : 502, error: last?.error ?? "Every provider in the pool failed." };
+  return { ok: false, attempts, status: typeof last?.status === "number" ? last.status : 502, error: last?.error ?? "Every provider tried for Ryoni Auto failed." };
 }
 
 function record(model: PoolModelId, served: Served, input = 0, output = 0) {
@@ -432,7 +432,7 @@ const defaultPort = Number(process.env.RYONI_POOL_PORT) || 7741;
 export function startPool(): Promise<string> {
   if (address) return Promise.resolve(address);
   return new Promise((resolve, reject) => {
-    const next = createServer((request, response) => { void handle(request, response).catch(() => { if (!response.headersSent) send(response, 500, { error: { message: "The Ryoni pool failed." } }); else response.end(); }); });
+    const next = createServer((request, response) => { void handle(request, response).catch(() => { if (!response.headersSent) send(response, 500, { error: { message: "Ryoni Auto could not answer." } }); else response.end(); }); });
     next.keepAliveTimeout = 30_000;
     const listen = (port: number) => next.listen(port, "127.0.0.1");
     next.on("error", error => (error as NodeJS.ErrnoException).code === "EADDRINUSE" && !next.listening ? listen(0) : reject(error));
@@ -460,7 +460,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const token = readPool().token;
   const given = request.headers.authorization?.replace(/^Bearer\s+/i, "") ?? request.headers["x-api-key"];
-  if (given !== token) return send(response, 401, { error: { message: "Use the Ryoni pool key from Settings › Models.", type: "authentication_error" } });
+  if (given !== token) return send(response, 401, { error: { message: "Use the API key shown in Settings › Models under Use it in other tools.", type: "authentication_error" } });
   if (request.method === "GET" && url.pathname === "/v1/models")
     return send(response, 200, { object: "list", data: Object.entries(poolModels).map(([id, item]) => ({ id, object: "model", owned_by: "ryoni", name: item.name })) });
   const anthropic = url.pathname === "/v1/messages" || url.pathname === "/v1/messages/count_tokens";
@@ -589,14 +589,14 @@ async function refreshOpenRouter(config: Config) {
 
 function save(config: Config) {
   try { writePrivate(file(), config); }
-  catch { throw new OmpError("Could not save the model pool. Check file permissions and disk space."); }
+  catch { throw new OmpError("Could not save your model providers. Check file permissions and disk space."); }
 }
 
 export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
   const config = readPool();
   if (request.op === "pool-set") {
     const provider = catalogById.get(String(request.provider));
-    if (!provider) throw new OmpError("Choose a provider from the pool.");
+    if (!provider) throw new OmpError("Choose a provider in Settings › Models.");
     if (request.direct === false && (!provider.baseUrl || provider.subscription)) throw new OmpError(`${provider.name} can only be called directly.`);
     const member = config.members[provider.id] ?? { on: !provider.ryoni && !provider.keyless, models: [] };
     if (request.forget) { delete config.members[provider.id]; rests.delete(provider.id); }

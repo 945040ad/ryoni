@@ -178,7 +178,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
       {review && <>
         <p>The model can see and control your whole screen, including other windows. Close sensitive content first.</p>
         {route.some((key, index) => (index === 0 || fallback) && key.startsWith("pool/")) &&
-          <p>Your Ryoni pool can use multiple configured providers.</p>}
+          <p>Ryoni Auto can use more than one provider you set up.</p>}
         {route.length > 1 && <label className="desktop-fallback">
           <input type="checkbox" aria-label="Allow fallback models" checked={fallback} disabled={pending} onChange={event => setFallback(event.target.checked)} />
           Allow fallback to {route.slice(1).map(model).join(", ")} if the first model fails.

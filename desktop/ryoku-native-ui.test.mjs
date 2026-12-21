@@ -69,7 +69,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
           const button = document.querySelector('.settings-modal-popup [data-slot="button"]');
           if (!button) return { error: window.__error ?? "nothing rendered" };
           const status = document.querySelector('[aria-label="Ryoku status"]');
-          const hub = [...status.querySelectorAll('button')].find(item => item.textContent === 'Open Ryoku Hub');
+          const hub = [...status.querySelectorAll('button')].find(item => item.textContent === 'Open Ryoku Settings');
           hub?.click();
           return {
             section: document.querySelector('h1')?.textContent,

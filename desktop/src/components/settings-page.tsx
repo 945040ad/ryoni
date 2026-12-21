@@ -28,7 +28,8 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   bot?: boolean;
   sections: readonly SettingsDestination[];
   selected: string;
-  change: (id: string) => void;
+  /** `row` is the setting the owner picked from a search, when there was one. */
+  change: (id: string, row?: string) => void;
   close: () => void;
   beforeClose?: () => boolean;
   formId?: string;
@@ -87,17 +88,26 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
     };
     // Some panels load on demand. Wait for the row instead of mounting every page for search.
     const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
-    if (!reveal()) observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "open"] });
-    return () => { observer.disconnect(); marked?.classList.remove("settings-search-target-pulse"); };
+    if (!reveal()) {
+      observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "open"] });
+      // A row this page cannot show must not keep the observer for the whole visit.
+      const stop = window.setTimeout(() => observer.disconnect(), 4000);
+      return () => { window.clearTimeout(stop); observer.disconnect(); marked?.classList.remove("settings-search-target-pulse"); };
+    }
+    return () => { marked?.classList.remove("settings-search-target-pulse"); };
   }, [target, active.id]);
 
   function changeSection(id: string, row?: SearchResult) {
-    change(id);
+    change(id, row?.row);
     setTarget(row?.row ? row : undefined);
     setCursor(-1);
+    const fromSearch = row || terms.length > 0;
     setQuery("");
     setExpanded(false);
     scroll.current?.scrollTo({ top: 0 });
+    // Clearing the query unmounts the result button, so the dialog takes focus back
+    // to its own root. Put it on the page on the next frame, so Tab goes on inside.
+    if (fromSearch) requestAnimationFrame(() => scroll.current?.focus({ preventScroll: true }));
   }
 
   function focusSearch() {
@@ -129,7 +139,6 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
                   } else if (event.key === "Enter" && found) {
                     event.preventDefault();
                     changeSection(found.id, found);
-                    scroll.current?.focus({ preventScroll: true });
                   } else if (event.key === "Escape" && (query || expanded)) {
                     event.preventDefault();
                     event.stopPropagation();

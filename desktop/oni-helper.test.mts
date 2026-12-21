@@ -49,6 +49,7 @@ test("the picker only accepts enabled harnesses, exact Pi models and connected O
     assert.equal(choice.accepts, undefined);
     assert.equal(choice.destination, "harnesses");
   }
+  assert.equal(oniChoice({ harnesses: [{ ...pi, enabled: false }] }, "pi").problem, "Turned off in Other agents.");
   const choice = oniChoice({ harnesses: [pi] }, "pi");
   assert.equal(choice.accepts?.("local", "fast"), true);
   assert.equal(choice.accepts?.("another", "fast"), false);

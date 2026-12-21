@@ -323,6 +323,30 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     await ask.run({ question: "  Pine or plum? " }, signal);
     assert.equal(received, "Pine or plum?");
   });
+  await t.test("abilities help answers a whole question without hijacking project or persona chat", async () => {
+    const { productContext } = await import("./src/conversation-tools");
+    assert.equal(productContext("What can you do to speed up this query?", { ryoku: true }), undefined);
+    assert.equal(productContext("What can you do?", { ryoku: true, persona: true }), undefined);
+    const standalone = productContext("What can you do?")!;
+    assert.match(standalone, /work in project chats/);
+    assert.doesNotMatch(standalone, /desktop|Ryoku/);
+    assert.match(productContext("What can you do in Ryoku?", { ryoku: true })!, /work in project chats[\s\S]*live desktop summary/);
+    const goal = productContext("What can Ryoni do with goals?", { ryoku: true })!;
+    assert.match(goal, /New goal/);
+    assert.doesNotMatch(goal, /live desktop summary/);
+  });
+  await t.test("Ryoku help requires a desktop question, not the name of a command", async () => {
+    const { productContext } = await import("./src/conversation-tools");
+    const desktop = { ryoku: true };
+    for (const question of ["How does ryoku-shell load plugins?", "Why does `ryoku update` fail with a 404?",
+      "What changed in ryoku update?", "What can you do in ryoku-shell?", "Where does ryoku-hub write its config?"]) {
+      assert.equal(productContext(question, desktop), undefined, question);
+    }
+    const question = "Why is my Ryoku desktop so slow?";
+    assert.equal(productContext(question, { ...desktop, persona: true }), undefined);
+    assert.equal(productContext(question), undefined);
+    assert.match(productContext(question, desktop)!, /System check in Ryoku Settings/);
+  });
   await t.test("a project chat can create, launch and follow a Ryoni bot without opening OMP or a separate board", async () => {
     const { ryoniAuto } = await import("../desktop/src/model");
     const { ryoniChatLink } = await import("../desktop/src/chat-links-api");
@@ -333,13 +357,9 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.match(quickStart!, /New goal.*\/goal/);
     assert.doesNotMatch(quickStart!, /Nori|changelog|project-1234/);
     assert.match(productContext("How do I turn on Oni Helper?")!, /Super \+ Alt \+ Space/);
-    for (const question of ["What can you do in Ryoku?", "What can you do?", "What can Ryoni do with goals?"]) {
-      const context = productContext(question)!;
-      assert.match(context, /work in project chats/);
-      assert.match(context, /live desktop summary/);
-      assert.match(context, /without internal IDs, tool names, or slash commands/);
-      assert.doesNotMatch(context, /\bryoni_\w+|\/\w+/);
-    }
+    const models = productContext("How do Ryoni models work?")!;
+    assert.match(models, /Ryoni Auto tries your free providers first/);
+    assert.doesNotMatch(models, /\bpool\b/i);
     assert.equal(productContext("Write a Telegram bot with a daily goal."), undefined);
     assert.equal(productContext("/goal What should my bot do?"), undefined);
     assert.equal(productContext("How do I write a bot using Python?"), undefined);
