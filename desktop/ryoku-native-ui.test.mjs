@@ -114,6 +114,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             controlReason: document.querySelector('[data-setting="ryoku-desktop-control"] small')?.textContent,
             ryoportReason: document.querySelector('[data-setting="ryoport"] small')?.textContent,
             hub: window.openedHub,
+            catalog: document.querySelector('.ryoku-command-catalog')?.open,
+            catalogCount: document.querySelector('.ryoku-catalog-count')?.textContent,
             look: document.documentElement.dataset.ryokuLook ?? null,
             corner: getComputedStyle(button).borderTopLeftRadius,
             moves: getComputedStyle(button).transitionDuration,
@@ -202,11 +204,14 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.dark.ryoport, null, "no Ryoport, no row");
   assert.equal(results.dark.ryoportReason, undefined);
   assert.equal(results.dark.controlDisabled, true);
+  assert.equal(results.dark.catalog, false, "the command list waits behind its heading");
+  assert.equal(results.dark.catalogCount, "Not available here", "a catalogue that did not load says so, not Checking forever");
   assert.equal(results.dark.saved.ryokuDefaults, 1);
   assert.deepEqual(results.dark.saved.preferences.ryoku, { native: false, machines: true, agentDesktop: true });
   assert.equal(results.light.look, "material");
   assert.equal(results.lithic.look, "lithic", "the reader's own default is the Lithic look");
   assert.equal(results.light.control, true);
+  assert.equal(results.light.catalogCount, "0 commands", "the summary counts what is inside");
   assert.equal(results.light.ryoport, "true");
   assert.match(results.light.ryoportReason, /Ryoport 1\.0/);
   assert.equal(results.light.controlDisabled, false);

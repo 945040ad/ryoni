@@ -85,7 +85,7 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
   return <details className="ryoku-command-catalog" data-slot="settings-group">
     <summary className="field settings-row ryoku-catalog-head" aria-labelledby="ryoku-catalog-heading">
       <h2 id="ryoku-catalog-heading">Commands Ryoni can run<small>What an agent can run on this desktop.</small></h2>
-      <span className="ryoku-catalog-count">{count === undefined ? "Checking…" : `${count} commands`}</span>
+      <span className="ryoku-catalog-count">{pending ? "Checking…" : count === undefined ? "Not available here" : `${count} commands`}</span>
     </summary>
     <div className="ryoku-catalog-tools">
         <span className="ryoku-catalog-tabs" role="group" aria-label="Command library">
