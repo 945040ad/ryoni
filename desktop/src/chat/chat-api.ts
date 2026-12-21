@@ -153,6 +153,7 @@ export type OmpChatRequest =
   | { op: "omp-chat-restore"; chatIds: string[] }
   | { op: "omp-chat-trash" }
   | { op: "omp-chat-purge"; chatId: string }
+  | { op: "omp-chat-show-trash"; chatId: string }
   | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string }
   | { op: "omp-connect"; chatId: string; refresh?: boolean }
   | { op: "omp-send"; chatId: string; text: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
@@ -171,13 +172,16 @@ export type OmpChatRequest =
   | { op: "omp-chat-queue"; chatId: string; action: "force_queue" };
 
 /** Ryoni answers these itself; they never reach a harness client. */
-export type LocalChatRequest = Extract<OmpChatRequest, { op: "omp-chat-organize" | "omp-chat-delete" | "omp-chat-restore" | "omp-chat-trash" | "omp-chat-purge" }>;
+export type LocalChatRequest = Extract<OmpChatRequest, { op: "omp-chat-organize" | "omp-chat-delete" | "omp-chat-restore" | "omp-chat-trash" | "omp-chat-purge" | "omp-chat-show-trash" }>;
 export type HarnessChatRequest = Exclude<OmpChatRequest, LocalChatRequest>;
 
 export interface OmpHistoryEntry { id: string; label: string; depth: number; current: boolean; }
 
 /** A chat the owner deleted. `own` says whether Ryoni moved the data or only dropped the row. */
-export interface DeletedChat { id: string; title: string; cwd: string; deletedAt: number; own: boolean; attention?: true; draftPreview?: string }
+export interface DeletedChat {
+  id: string; title: string; cwd: string; deletedAt: number; own: boolean;
+  attention?: true; attentionReason?: string; canPurge?: true; draftPreview?: string;
+}
 export interface ChatTrashFailure { id: string; reason: string }
 export type ChatDeleteResult = { id: string; status: "deleted" | "hidden"; chat: DeletedChat } |
   (ChatTrashFailure & { status: "blocked" | "failed"; waiting?: boolean });

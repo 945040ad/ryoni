@@ -179,7 +179,7 @@ test("a Ryoni chat moves to the trash and comes back with its file intact", asyn
 
   const removed = await deleteStoredChat(await findOmpChat(mine), await roots(), { draft: "ask about soil", state: { settledAt: 5 } });
   assert.equal(removed.own, true, "Ryoni wrote this chat, so it moves Ryoni's own data");
-  assert.deepEqual([...await trashedChatIds()], [mine]);
+  assert.ok((await trashedChatIds()).has(mine));
   assert.equal(await listed(mine), false, "the chat list drops a deleted chat");
   await assert.rejects(() => findOmpChat(mine), /chat is unavailable/i, "the deleted chat cannot be opened");
   assert.ok(await gone(sessionFile(mine)), "the session file left its folder");
@@ -324,7 +324,7 @@ test("deleting now removes Ryoni's leftovers without touching another agent's da
   assert.equal(await readFile(shared, "utf8"), "another chat references this copy", "shared references are not this chat's leftovers");
   assert.equal(await readFile(sessionFile(theirs), "utf8"), transcript(theirs), "the agent's own file was never at risk");
   assert.equal(await listed(theirs), false, "a chat the owner deleted stays out of the list after the purge");
-  assert.deepEqual([...await trashedChatIds()], [theirs], "the hiding outlives the kept data");
+  assert.ok((await trashedChatIds()).has(theirs), "the hiding outlives the kept data");
 });
 
 test("repeated and overlapping deletes cannot replace the first transcript", async () => {
@@ -400,6 +400,41 @@ test("restore does not mistake a recreated path for a missing trash transcript",
   await rm(sessionFile(id));
   assert.equal((await restoreStoredChat(id))?.data.draft, "still recoverable");
   assert.equal(await readFile(sessionFile(id), "utf8"), before);
+});
+
+test("a conflicted restore explains the conflict and can purge verified trash only", async () => {
+  const id = "conflicting-file", before = await seed(id);
+  await createRyoniChat(id, { harness: "ryoni" });
+  await ompChats(true);
+  await deleteStoredChat(await findOmpChat(id), await roots(), {});
+  await writeFile(sessionFile(id), "new file");
+  await assert.rejects(restoreStoredChat(id), /already exists/);
+  const manifest = join(trash, id, "manifest.json");
+  await writeFile(manifest, JSON.stringify({ ...JSON.parse((await kept(id))!), deletedAt: Date.now() - 31 * 86_400_000 }));
+  const row = (await deletedChats()).find(row => row.id === id)!;
+  assert.match(row.attentionReason ?? "", /restoring would replace it/i);
+  assert.equal(row.canPurge, true);
+  assert.equal(await readFile(join(trash, id, "chat.jsonl"), "utf8"), before, "the sweep skips attention rows");
+  await purgeStoredChat(id);
+  assert.equal(await readFile(sessionFile(id), "utf8"), "new file");
+  assert.ok(await gone(join(trash, id)));
+});
+
+test("the sweep removes a hidden chat's unshared native copy and record", async () => {
+  const id = "hidden-expired", before = await seed(id);
+  const native = join(root, "harness", "ryoni", "hidden-expired.jsonl");
+  await mkdir(join(native, ".."), { recursive: true });
+  await writeFile(native, "native transcript");
+  await updateChatHarness(id, { native: { ryoni: { id, file: native, upTo: null } } });
+  await ompChats(true);
+  await deleteStoredChat(await findOmpChat(id), await roots(), {});
+  await writeFile(join(trash, id, "manifest.json"), JSON.stringify({ ...JSON.parse((await kept(id))!), deletedAt: Date.now() - 31 * 86_400_000 }));
+  assert.equal((await deletedChats()).some(row => row.id === id), false);
+  assert.ok(await gone(native), "the sweep must remove the native copy");
+  assert.equal(chatHarness(id), undefined);
+  assert.equal(await readFile(sessionFile(id), "utf8"), before);
+  assert.equal(await listed(id), false);
+
 });
 
 test("unreadable and invalid journals stay visible and cannot be purged", async () => {

@@ -26,7 +26,7 @@ import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
-import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
+import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, showTrashFiles, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
 import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
 import { updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
@@ -217,6 +217,10 @@ async function handleTrash(request: LocalChatRequest) {
     try { await purgeStoredChat(request.chatId); return result(); }
     catch (error) { return result({ ompTrashError: trashError(error, "Could not permanently remove this chat.") }); }
   }
+  if (request.op === "omp-chat-show-trash") {
+    try { await showTrashFiles(request.chatId); return result(); }
+    catch (error) { return result({ ompTrashError: trashError(error, "Could not open the trash folder.") }); }
+  }
   const ids = pickedChatIds("chatIds" in request ? request.chatIds : []);
   if (request.op === "omp-chat-restore") return result(await restoreChatBatch(ids, store));
   const ompDeleteResults = await deleteChatBatch(ids, store, async id => {
@@ -232,7 +236,7 @@ async function handleTrash(request: LocalChatRequest) {
 function chatRequest(request: OmpChatRequest): Promise<OmpChatReply> {
   switch (request.op) {
     case "omp-chat-organize": return organizeThread(request);
-    case "omp-chat-delete": case "omp-chat-restore": case "omp-chat-trash": case "omp-chat-purge": return trashChats(request);
+    case "omp-chat-delete": case "omp-chat-restore": case "omp-chat-trash": case "omp-chat-purge": case "omp-chat-show-trash": return trashChats(request);
     default: return nativeChat(request);
   }
 }
@@ -876,7 +880,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-project-clone-status": case "omp-project-clone-cancel":
       return result({ ompClone: cloneStatus(request.id, request.op === "omp-project-clone-cancel") });
     case "omp-chat-organize": return organizeThread(request);
-    case "omp-chat-delete": case "omp-chat-restore": case "omp-chat-trash": case "omp-chat-purge": return trashChats(request);
+    case "omp-chat-delete": case "omp-chat-restore": case "omp-chat-trash": case "omp-chat-purge": case "omp-chat-show-trash": return trashChats(request);
     case "omp-chats": case "omp-chat-activity": case "omp-chat": case "omp-connect": case "omp-disconnect": case "omp-send": case "omp-cancel":
     case "omp-model-picker": case "omp-chat-model": case "omp-chat-thinking": case "omp-dialog-answer": case "omp-dialog-link":
     case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);

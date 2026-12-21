@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import { link, readFile, lstat, mkdir, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { harnessIds } from "../../../desktop/src/harness/harness-api";
@@ -70,9 +72,9 @@ const inside = (path: string, roots: string[]) => roots.some(root => path === ro
 const safe = (path: string) => isAbsolute(path) && resolve(path) === path;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const stat = (path: string) => lstat(path).catch(error => { if (!missing(error)) throw error; });
-function view({ id, title, cwd, deletedAt, own, attention, data }: DeletedChat & { data?: ChatRecords }): DeletedChat {
+function view({ id, title, cwd, deletedAt, own, attention, attentionReason, canPurge, data }: DeletedChat & { data?: ChatRecords }): DeletedChat {
   const draftPreview = title === "New conversation" && typeof data?.draft === "string" ? data.draft.trim().slice(0, 160) : "";
-  return { id, title, cwd, deletedAt, own, ...(attention && { attention }), ...(draftPreview && { draftPreview }) };
+  return { id, title, cwd, deletedAt, own, ...(attention && { attention, attentionReason, canPurge }), ...(draftPreview && { draftPreview }) };
 }
 const kept = (id: string) => join(root, id);
 const manifest = (id: string) => join(kept(id), "manifest.json");
@@ -309,11 +311,36 @@ async function trashFolders() {
   return entries.filter(entry => entry.isDirectory() && chatId.test(entry.name)).map(entry => entry.name);
 }
 
+async function attentionFor(row: Kept, roots: string[]): Promise<Pick<DeletedChat, "attention" | "attentionReason" | "canPurge">> {
+  const reason = (attentionReason: string, canPurge?: true) => ({ attention: true as const, attentionReason, canPurge });
+  try {
+    if (await completed(row, roots)) return {};
+    await checkPaths(row, roots);
+    const savedNames: string[] = [];
+    let conflict = false;
+    for (const item of row.planned ?? row.moved) {
+      const saved = await stat(join(kept(row.id), item.name)), home = await stat(item.from);
+      if (saved && correctType(item, saved) && item.object === fileObject(saved)) {
+        savedNames.push(item.name);
+        if (home && item.object !== fileObject(home)) conflict = true;
+      } else if (saved || !home || item.object !== fileObject(home)) {
+        return reason("A file is missing or has changed. Ryoni kept this entry so you can check its files.");
+      }
+    }
+    const canPurge = row.own && row.record?.origin === "ryoni" && savedNames.length > 0 && await hasOnly(row.id, savedNames) ? true : undefined;
+    return reason(conflict ? "A newer file now sits where this chat was. Restoring would replace it."
+      : "An earlier change did not finish. Try restoring this chat again.", canPurge);
+  } catch {
+    return reason("Ryoni could not verify where this chat’s files belong. Check the files before moving them.");
+  }
+}
+
 async function rows(roots: string[]): Promise<DeletedChat[]> {
   const found = await Promise.all((await trashFolders()).map(async id => {
     const row = await readKept(id).catch(() => undefined);
-    const summary = row ?? { id, title: `Recovered chat ${id}`, cwd: "", deletedAt: (await stat(kept(id)))?.mtimeMs ?? 0, own: false };
-    return view({ ...summary, attention: row && await completed(row, roots).catch(() => false) ? undefined : true });
+    if (row) return view({ ...row, ...await attentionFor(row, roots) });
+    return { id, title: "Recovered chat", cwd: "", deletedAt: (await stat(kept(id)))?.mtimeMs ?? 0, own: false,
+      attention: true as const, attentionReason: "Ryoni could not read the record for this chat. Check its files." };
   }));
   return found.sort((left, right) => right.deletedAt - left.deletedAt);
 }
@@ -325,10 +352,8 @@ export async function deletedChats(): Promise<DeletedChat[]> {
     await chatTrashJob(row.id, async () => {
       const current = await readKept(row.id);
       // A legacy journal may have moved an adopted chat. Only a newer journal proves ownership.
-      if (current?.phase === "deleted" && current.deletedAt < Date.now() - chatTrashDays * day && await completed(current, roots) &&
-        (current.own || (await readHidden()).some(item => hiddenId(item) === row.id))) {
-        await rm(kept(row.id), { recursive: true });
-        changed();
+      if (current?.phase === "deleted" && current.deletedAt < Date.now() - chatTrashDays * day && await completed(current, roots)) {
+        await discardTrash(current);
       }
     }).catch(() => undefined);
   }
@@ -444,21 +469,35 @@ export function restoreStoredChat(id: string, reapply?: (data: ChatRecords) => P
   });
 }
 
+async function discardTrash(row: Kept) {
+  if (!row.own) {
+    if (!(await readHidden()).some(item => hiddenId(item) === row.id)) throw hiddenError();
+    for (const item of await nativeMoves(row.id, chatHarness(row.id))) await unlink(item.from);
+    await takeChatRecord(row.id);
+  }
+  await rm(kept(row.id), { recursive: true });
+  changed();
+}
+
+export function showTrashFiles(id: string) {
+  return chatTrashJob(id, async () => {
+    if (!chatId.test(id) || !(await stat(kept(id)))?.isDirectory()) throw badManifest();
+    const dir = await realpath(kept(id));
+    if (dir !== join(await resolvedRoot(engineHome), "chat-trash", id)) throw badManifest();
+    await promisify(execFile)("xdg-open", [dir], { timeout: 4000 });
+  });
+}
+
 export function purgeStoredChat(id: string) {
   return chatTrashJob(id, async () => {
     if (!chatId.test(id)) throw new OmpError("This chat is unavailable.");
     if (!(await stat(kept(id)))?.isDirectory()) return;
     const row = await readKept(id);
-    if (!row || !await completed(row, chatDataRoots(await ompSessionRoots()))) {
-      throw new OmpError("This trash entry needs attention. Restore it before removing it again.");
+    const status = row && await attentionFor(row, chatDataRoots(await ompSessionRoots()));
+    if (!row || (status?.attention && !status.canPurge)) {
+      throw new OmpError("This trash entry needs attention. Check its files before removing it.");
     }
-    if (!row.own) {
-      if (!(await readHidden()).some(item => hiddenId(item) === id)) throw hiddenError();
-      for (const item of await nativeMoves(id, chatHarness(id))) await unlink(item.from);
-      await takeChatRecord(id);
-    }
-    await rm(kept(id), { recursive: true });
-    changed();
+    await discardTrash(row);
   });
 }
 
