@@ -28,6 +28,11 @@
 .secret-input:focus-within { border-color: var(--focus); outline: 1px solid var(--focus); }
 .secret-input input { flex: 1; min-width: 0; height: 100%; background: none; outline: none; color: var(--ink); font: 13px var(--font-mono); }
 .secret-input input::placeholder { color: var(--subtle); }
+/* Plain lines, not tiles: these state what an approval allows, next to the raw values above them. */
+.approval-facts { display: grid; gap: 3px; margin: 0; font-size: 12px; }
+.approval-facts > div { display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.approval-facts dt { flex: none; min-width: 4.5rem; color: var(--subtle); }
+.approval-facts dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .tool-request { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
 .tool-request > div { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 7px 10px; background: var(--raised); border-radius: var(--control-radius); }
 .tool-request > div > span { flex: none; color: var(--muted); }

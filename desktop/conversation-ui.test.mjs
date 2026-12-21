@@ -829,6 +829,7 @@ async function check(capture) {
     assert.equal(await read(() => document.querySelector(".omp-dialog-title").textContent), "Open this page in the chat browser?");
     assert.equal(await read(() => document.querySelector(".tool-request code").textContent), "https://example.org/path?filter=1");
     assert.match(await read(() => document.querySelector(".omp-dialog-options").textContent), /all browser actions in this chat/i);
+    assert.match(await read(() => document.querySelector(".approval-facts")?.innerText), /can touch[\s\S]+this browser tab/i);
     assert.ok(await read(() => !document.activeElement.closest(".omp-dialog")));
     await wait(500);
     await click(".omp-dialog-option:first-child");
@@ -838,9 +839,11 @@ async function check(capture) {
     await wait(520);
     await click(".omp-dialog-option:last-child");
     await until(() => document.querySelector(".tool-request code")?.textContent === "npm run check");
+    assert.match(await read(() => document.querySelector(".approval-facts")?.innerText), /terminal on this computer[\s\S]+undo[\s\S]+cannot undo a command/i);
     await wait(510);
     await click(".omp-dialog-option:last-child");
     await until(() => document.querySelector(".tool-request code")?.textContent === "Menu.tsx");
+    assert.match(await read(() => document.querySelector(".approval-facts")?.innerText), /the file at this path[\s\S]+source control/i);
     await picture("edit-review");
     assert.deepEqual(await read(() => [...document.querySelectorAll(".tool-change code")].map(row => row.textContent)),
       ["  trigger.blur();", "  trigger.focus();", "  return;"]);

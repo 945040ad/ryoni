@@ -5,7 +5,7 @@ import type { EngineCall } from "../engine-api";
 import { justTyped, mayAnswer } from "../lib/typing-guard";
 import { Button } from "../ui/button";
 import { SecretCard } from "./secret-card";
-import { ToolRequest, toolRequest } from "./tool-request";
+import { ToolRequest, toolRequest, ApprovalFacts, UNDO_COMMAND } from "./tool-request";
 import "./conversation-approval.css";
 
 const actions: Record<ConversationApproval["action"], string> = {
@@ -89,6 +89,7 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
         {inline && <strong>{approval.target}</strong>}
         <p>{approval.detail}</p>
         <div className="approval-tool"><span><TerminalWindowIcon /><code dir="ltr">{approval.ryoportCommand}</code></span></div>
+        <ApprovalFacts touch="a terminal on the host above, with your saved keys" undo={UNDO_COMMAND} />
       </> : tool ? <>
         <div className="approval-tool">
           <span><FolderOpenIcon /><code>{tool.directory}</code></span>
@@ -98,7 +99,13 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
           {tool.mcpTool && <code>{tool.mcpTool} {tool.arguments || "{}"}</code>}
         </div>
         <small>Runs with your file permissions on {window.ryoni?.currentEnvironment() ? "the SSH host" : "this machine"}. Only allow trusted code.</small>
-      </> : request ? <ToolRequest request={request} raw={detail} /> : approval.detail && <div className="conversation-approval-detail">{approval.detail}</div>}
+        <ApprovalFacts touch="that endpoint, with the saved credential above" undo="No. Ryoni cannot undo a call to another service." />
+      </> : request ? <ToolRequest request={request} raw={detail} /> : approval.detail ? <>
+        {/* A chat card left out what the request points at, which is the one thing a stranger needs. */}
+        {inline && <p><strong>{approval.target}</strong></p>}
+        <div className="conversation-approval-detail">{approval.detail}</div>
+        {approval.action === "ryoku-desktop" && <ApprovalFacts touch="your Ryoku desktop" undo="Mostly, by setting it back in Ryoku. Not by Ryoni itself." />}
+      </> : null}
       {error && <p role="alert">{error}</p>}
     </div>
     <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={event => void decide(false, event)}>{memory ? "Skip" : "Deny"}</Button>
