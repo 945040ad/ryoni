@@ -978,6 +978,24 @@ test("Stop before the desktop read lands and Clear both let the next turn get fa
   await t.test("Clear forgets the earlier desktop", () => assert.match(JSON.stringify(requests[2].messages), /<ryoku-desktop>/));
 });
 
+test("a malformed desktop reply expires and is read again", async t => {
+  const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { forgetRyokuNative } = await import("./src/ryoku-native");
+  const cli = join(root, "ryoku");
+  await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf 'not json\\n'\n`, { mode: 0o700 });
+  t.after(async () => { await rm(cli); forgetRyokuDesktop(); forgetRyokuNative(); });
+  assertFakeRyoku();
+  forgetRyokuDesktop();
+  forgetRyokuNative();
+  assert.equal(await ryokuDesktopFacts(), undefined);
+  await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"workspaces":[{"id":"2","active":true}]}'\n`, { mode: 0o700 });
+  assertFakeRyoku();
+  assert.equal(await ryokuDesktopFacts(), undefined, "failed reads use the same cache window");
+  const future = Date.now() + 16_000;
+  t.mock.method(Date, "now", () => future);
+  assert.match(await ryokuDesktopFacts() ?? "", /workspace 2/, "a bad state reply must not poison later reads");
+});
+
 test("a slow desktop read costs one turn, then reaches the next one", { timeout: 30_000 }, async t => {
   const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
   const { forgetRyokuNative } = await import("./src/ryoku-native");

@@ -138,7 +138,7 @@ export function forgetRyokuDesktop() { facts = undefined; }
 
 async function readDesktopFacts() {
   const [state, native] = await Promise.all([
-    localCommand("ryoku", ["agent", "state"], 900).then(output => JSON.parse(output) as RyokuSessionState, () => undefined),
+    localCommand("ryoku", ["agent", "state"], 900).then(output => JSON.parse(output) as RyokuSessionState).catch(() => undefined),
     ryokuNative(true).catch(() => undefined),
   ]);
   return describeRyokuDesktop(native?.look, state);
@@ -151,12 +151,9 @@ async function readDesktopFacts() {
 export async function ryokuDesktopFacts(budget = 1000): Promise<string | undefined> {
   if (!facts || facts.expires <= Date.now()) {
     const entry: { value: Promise<string | undefined>; expires: number; hesitate: number } = { expires: Number.POSITIVE_INFINITY, hesitate: 0, value: undefined! };
-    entry.value = readDesktopFacts().then(line => {
-      // Timed from the answer, so a slow desktop is not refreshed by everyone who waited for it.
+    entry.value = readDesktopFacts().finally(() => {
+      // Cache from the answer, even on failure. Late answers are available immediately.
       entry.expires = Date.now() + factsWindow;
-      return line;
-    }).finally(() => {
-      // A read that answered late has its line in the cache: the next chat may use it now.
       entry.hesitate = 0;
     });
     facts = entry;
