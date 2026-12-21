@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { record, text } from "../adapter";
 
-export const imageResearch = "When the user asks for an image, picture, photo, screenshot or wallpaper of something, call web_images once and let its gallery answer in one or two sentences. You cannot see the pictures, so do not describe them beyond their titles. Never use ryoni_browser, ryoni_show, bash or a subagent to look for pictures, and never write an image address.";
+export const imageResearch = "For pictures, call web_images once and let its gallery answer; you cannot see them. Never browse for pictures or write image links.";
 
 export function instructions(prowl: boolean, rtk: boolean, small: boolean, deferred: boolean, ryoport: boolean, browse: boolean) {
   return [
