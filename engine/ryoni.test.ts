@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { NativeSession } from "./src/harness/chat-state";
 import type { OmpFrame } from "./src/harness/omp/client";
+import { webTestHome } from "./web-test-home";
 
 const root = await mkdtemp(join(tmpdir(), "ryoni-sdk-"));
 // Update the actual environment so os.homedir() and subprocesses see the test home too.
@@ -20,6 +21,7 @@ function replaceEnv(values: NodeJS.ProcessEnv) {
 const env = { ...process.env };
 replaceEnv({ HOME: root, PATH: root, RYONI_ENGINE_HOME: root, RYONI_POOL_PORT: "9796" });
 assert.equal(homedir(), root);
+webTestHome(root);
 process.on("exit", () => { replaceEnv(env); rmSync(root, { recursive: true, force: true }); });
 
 function assertFakeRyoku() {

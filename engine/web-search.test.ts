@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { OmpSource } from "../desktop/src/chat/transcript-api";
-import { ompSourceUrl } from "../desktop/src/chat/transcript-api";
-import { applyTranscriptEvent } from "./src/chat/transcript";
-import { trimImageCache } from "./src/chat-images";
-import { engineHome } from "./src/paths";
-import { pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool, type WebSource } from "./src/harness/ryoni/web";
+import type { WebSource } from "./src/harness/ryoni/web";
+import { webTestHome } from "./web-test-home";
+
+const home = webTestHome();
+const { ompSourceUrl } = await import("../desktop/src/chat/transcript-api");
+const { applyTranscriptEvent } = await import("./src/chat/transcript");
+const { trimImageCache } = await import("./src/chat-images");
+const { engineHome } = await import("./src/paths");
+const { pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool } = await import("./src/harness/ryoni/web");
+assert.equal(engineHome, home, "engine modules resolve their home after the test sets it");
 
 // A real DuckDuckGo HTML answer: one ad, one direct link and one wrapped in the uddg redirect.
 const ddgPage = `<div id="links" class="results">
@@ -74,6 +80,16 @@ function serve(t: TestContext, route: (url: string, init?: RequestInit) => Respo
   }) as unknown as typeof fetch;
   return calls;
 }
+
+test("outbound sockets are refused before they resolve a name", () => {
+  const socket = new Socket();
+  socket.on("error", () => undefined);
+  try {
+    assert.throws(() => socket.connect({ host: "external.invalid", port: 443,
+      lookup: (_host, _options, callback) => callback(Object.assign(new Error("fixture DNS only"), { code: "ENOTFOUND" }), "", 4) }),
+    /outbound network is disabled/u, "the fixtures refuse outbound connects before DNS");
+  } finally { socket.destroy(); }
+});
 
 test("DuckDuckGo's HTML gives the target URL, the title and a snippet without markup", () => {
   const found = parseDuckDuckGo(ddgPage, 8);

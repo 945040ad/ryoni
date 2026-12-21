@@ -3,10 +3,13 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { applyTranscriptEvent } from "./src/chat/transcript";
-import { webBrowseTool } from "./src/harness/ryoni/browse";
-import { PageRegistry } from "./src/harness/ryoni/web";
 import { exampleSnapshot, loginSnapshot } from "./obscura-snapshots.fixture";
+import { webTestHome } from "./web-test-home";
+
+webTestHome();
+const { applyTranscriptEvent } = await import("./src/chat/transcript");
+const { webBrowseTool } = await import("./src/harness/ryoni/browse");
+const { PageRegistry } = await import("./src/harness/ryoni/web");
 
 const login = "https://news.ycombinator.com/login", example = "https://example.com/";
 const help = "https://www.iana.org/help/example-domains", reset = "https://news.ycombinator.com/forgot";

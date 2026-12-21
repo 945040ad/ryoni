@@ -4,11 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { OmpPage } from "../desktop/src/chat/transcript-api";
-import { applyTranscriptEvent } from "./src/chat/transcript";
-import { rememberSecret } from "./src/secret-mask";
-import { obscuraBinary, obscuraMarkdown, obscuraVersion } from "./src/harness/ryoni/obscura";
-import { blockedText, htmlToText, readTarget, untrusted, webReadTool } from "./src/harness/ryoni/read";
-import { factsFor, PageRegistry, type ReadFacts } from "./src/harness/ryoni/web";
+import type { ReadFacts } from "./src/harness/ryoni/web";
+import { webTestHome } from "./web-test-home";
+
+webTestHome();
+const { applyTranscriptEvent } = await import("./src/chat/transcript");
+const { rememberSecret } = await import("./src/secret-mask");
+const { obscuraBinary, obscuraMarkdown, obscuraVersion } = await import("./src/harness/ryoni/obscura");
+const { blockedText, htmlToText, readTarget, untrusted, webReadTool } = await import("./src/harness/ryoni/read");
+const { factsFor, PageRegistry } = await import("./src/harness/ryoni/web");
 
 /** A stand-in Obscura on a temporary PATH. It records every argument it was given, one per line. */
 const fakeObscura = (log: string, pid: string) => `#!/bin/sh

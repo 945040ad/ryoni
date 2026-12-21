@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { OmpPick } from "../desktop/src/chat/transcript-api";
-import { applyTranscriptEvent } from "./src/chat/transcript";
-import { rememberSecret } from "./src/secret-mask";
-import { showPicksTool, type ListedPick } from "./src/harness/ryoni/picks";
-import { factsFor, listingKey, webSearchTool, PageRegistry, type ReadFacts } from "./src/harness/ryoni/web";
+import type { ListedPick } from "./src/harness/ryoni/picks";
+import type { ReadFacts } from "./src/harness/ryoni/web";
+import { webTestHome } from "./web-test-home";
+
+webTestHome();
+const { applyTranscriptEvent } = await import("./src/chat/transcript");
+const { rememberSecret } = await import("./src/secret-mask");
+const { showPicksTool } = await import("./src/harness/ryoni/picks");
+const { factsFor, listingKey, webSearchTool, PageRegistry } = await import("./src/harness/ryoni/web");
 
 // Offline fixtures use literal public addresses, so no page or picture read needs a DNS answer.
 const png = new Uint8Array(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(64, 1)]));
@@ -51,7 +56,7 @@ const pick = (rest: Record<string, unknown> = {}) => ({ name: "Keychron C2 Pro",
   url: "https://93.184.216.34/board", why: "Hot swappable and wireless under the budget.", ...rest });
 
 /** The pages this run pretends web_search handed the model. show_picks reads no other address. */
-function listed(...urls: string[]): PageRegistry {
+function listed(...urls: string[]) {
   const pages = new PageRegistry();
   pages.listed(urls);
   return pages;
