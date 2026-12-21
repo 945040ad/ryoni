@@ -271,6 +271,38 @@ test("a status read that did not answer is never called clear", async () => {
   assert.doesNotMatch((await oniHelper("browser-remove", "zen")).notice ?? "", /may still hold/);
 });
 
+test("a notice names the control the row really shows", async () => {
+  await writeFile(helper, browserStub);
+  const set = async (rows, message = "", fail = "") => { await writeFile(join(home, "rows.json"), JSON.stringify(rows));
+    await writeFile(join(home, "climessage"), message); await writeFile(join(home, "failremove"), fail); };
+  // A manual browser is finished by the person in the browser: the helper's own
+  // line says where, and no administrator prompt is promised for a row with Open.
+  await set([browserRow("librewolf", "LibreWolf", { automatic: false })],
+    "Open the signed Ryoku extension in LibreWolf to approve it.");
+  let reply = await oniHelper("browser-install", "librewolf");
+  assert.equal(reply.notice, "Open the signed Ryoku extension in LibreWolf to approve it.");
+  assert.doesNotMatch(reply.notice ?? "", /administrator prompt|Press Connect again/);
+  // A system policy row waits on the root helper, so it names Connect and the prompt.
+  await set([browserRow("firefox", "Firefox", { automatic: true, system: true })]);
+  reply = await oniHelper("browser-install", "firefox");
+  assert.match(reply.notice ?? "", /^Firefox still lacks the Ryoku extension\. Press Connect again and allow the administrator prompt\.$/);
+  // A manual row that is still there carries the CLI's own words, not a prompt.
+  await set([browserRow("librewolf", "LibreWolf", { automatic: false, installed: true })],
+    "Oni reads nothing more from this browser. Restart it to finish disconnecting.");
+  reply = await oniHelper("browser-remove", "librewolf");
+  assert.equal(reply.notice, "Oni reads nothing more from this browser. Restart it to finish disconnecting.");
+  await set([browserRow("librewolf", "LibreWolf", { automatic: false, installed: true })],
+    "LibreWolf refused the host registration. Try again.", "1");
+  reply = await oniHelper("browser-remove", "librewolf");
+  assert.equal(reply.notice, "LibreWolf refused the host registration. Try again.");
+  assert.doesNotMatch(reply.notice ?? "", /administrator/);
+  // With no sentence from the helper, a manual row still names the control it has.
+  await set([browserRow("librewolf", "LibreWolf", { automatic: false, installed: true })]);
+  reply = await oniHelper("browser-remove", "librewolf");
+  assert.match(reply.notice ?? "", /Open LibreWolf and remove the Ryoku extension/);
+  assert.doesNotMatch(reply.notice ?? "", /administrator/);
+});
+
 test("toggles leave the selection alone, choices are atomic, and only preferences cross IPC", async () => {
   await writeFile(helper, `#!${process.execPath}
 const { readFileSync, writeFileSync } = require("node:fs");

@@ -220,11 +220,15 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
       ? !row || (!row.registered && !row.installed && !row.pending)
       : !!row && (row.installed || row.pending);
     if (finished && !row?.unknown) return { ...state, notice: done.notice };
+    const plain = (done.notice || done.error || "").trim();
     if (row?.unknown)
-      return { ...state, noticeRole: "attention", notice: (done.notice || done.error || "").trim() ||
+      return { ...state, noticeRole: "attention", notice: plain ||
         `${name} may still hold the Ryoku extension. Press ${verb === "remove" ? "Disconnect" : "Connect"} again and allow the administrator prompt.` };
+    // An administrator prompt only stands behind a system policy row. A manual
+    // browser is finished in the browser, and the helper already said how.
+    if (!row?.automatic && plain) return { ...state, noticeRole: "attention", notice: plain };
     return { ...state, noticeRole: "attention", notice: verb === "remove"
-      ? `${name} is still connected to Oni. Finish the administrator prompt, then press Disconnect again.`
+      ? `${name} is still connected to Oni. ${row?.automatic ? "Finish the administrator prompt, then press Disconnect again." : `Open ${name} and remove the Ryoku extension, or press Disconnect again.`}`
       : `${name} still lacks the Ryoku extension. Press Connect again and allow the administrator prompt.` };
   }
   if (action === "install" || action === "start" || action === "remove") {
