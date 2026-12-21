@@ -27,11 +27,13 @@ const fixture = `
   window.ryoni = { currentEnvironment: () => null, oniHelper: async (action, patch) => {
     if (action === "configure") Object.assign(preferences, patch, { configured: true });
     if (action === "exclusions") return { exclusions: { sites: ["online-bank.example"], apps: ["Passwords"] } };
+    if (action === "preferences") return { preferences: { ...preferences }, notice: "Oni Helper updated." };
     if (action === "integrations" || action === "repair") return {
       shortcut: { keys: "SUPER + ALT + Space", ready: action === "repair", available: true },
       browsers: [{ id: "zen", default: true, name: "Zen", registered: true, installed: true, gecko: true, state: "palette-only" },
         { id: "brave", name: "Brave", registered: false }, { id: "chromium", name: "Chromium", state: "ready", connected: true, registered: true, installed: true },
-        { id: "firefox", name: "Firefox", gecko: true, registered: true, signed: true }],
+        { id: "firefox", name: "Firefox", gecko: true, registered: true, signed: true, automatic: true },
+        { id: "librewolf", name: "LibreWolf", gecko: true, registered: true, signed: true }],
     };
     return { preferences: { ...preferences } };
   }};
@@ -95,6 +97,20 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const actions = row.querySelector(".oni-browser-actions").getBoundingClientRect();
         if (label.left - box.left > 70) throw Error("Browser name is not beside its icon");
         if (actions.top >= label.bottom) throw Error("Browser actions fell below the name");
+        // A browser the helper already sees is in the list the owner reads first,
+        // and a system Gecko registered without the add-on gets Connect, never a
+        // manual Open, because the root helper is what installs it.
+        const more = document.querySelector(".oni-more-browsers");
+        if (more?.textContent.includes("Zen")) throw Error("A browser the helper sees stayed under Connect a browser");
+        const system = [...document.querySelectorAll(".oni-browser")].find(el => el.textContent.startsWith("Firefox"));
+        if (!system?.querySelector('[aria-label="Connect Firefox"]') || system.querySelector('[aria-label^="Open Firefox"], [aria-label^="Disconnect Firefox"]'))
+          throw Error("A system Gecko row offered the wrong action");
+        if (!system.textContent.includes("no Ryoku extension")) throw Error("A system Gecko row did not say what is missing");
+        // One action per state, and no palette claim the read never made.
+        const seen = [...document.querySelectorAll(".oni-browser")].find(el => el.textContent.startsWith("Zen"));
+        if (seen.querySelectorAll("button").length !== 1) throw Error("A seen row has more than one action");
+        const wolf = [...document.querySelectorAll(".oni-browser")].find(el => el.textContent.startsWith("LibreWolf"));
+        if (wolf.textContent.includes("Palette only")) throw Error("A row was called palette only without a state");
         const repair = [...document.querySelectorAll("button")].find(el => el.textContent === "Repair");
         repair.click();
         await wait(60);
@@ -235,7 +251,7 @@ const installFixture = `
       if (action === "install") {
         window.__installs++;
         await new Promise(r => { release = r; });
-        if (window.__installs === 1) return { error: "Refusing to overwrite an unrecognized file" };
+        if (window.__installs === 1) return { error: "Oni Helper did not finish installing. Restart Ryoni and try again." };
         state = { preferences: prefs };
         return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + ALT + Space.", noticeRole: "attention" };
       }
@@ -301,6 +317,6 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
-  assert.match(errorText, /Refusing to overwrite/);
+  assert.match(errorText, /^Oni Helper did not finish installing\. Restart Ryoni and try again\.$/);
   assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
 });
