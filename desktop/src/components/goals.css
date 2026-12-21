@@ -62,6 +62,10 @@
 }
 .goal-empty strong { font-size: 13px; font-weight: 600; }
 .goal-empty p { color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 44ch; }
+.goal-recent { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 10px; }
+.goal-recent h3 { font-size: 12px; font-weight: 620; color: var(--muted); margin-bottom: 4px; }
+.goal-recent .goal-nav-item time { margin-inline-start: auto; flex: none; color: var(--subtle); font-size: 11px; }
+.goal-recent .goal-nav-item .bot-portrait { --portrait-size: 26px; }
 .goal-team-goals { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); margin-top: 8px; }
 .goal-overline { font-size: 12px; color: var(--signal); margin-bottom: 13px; font-weight: 580; flex-wrap: wrap; }
 .goal-overline > span { color: var(--muted); font-weight: 450; font-size: 11px; }

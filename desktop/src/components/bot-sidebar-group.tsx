@@ -1,5 +1,5 @@
 import {
-  CaretRightIcon as ChevronRight, HouseIcon as House, UsersThreeIcon,
+  ArrowRightIcon, CaretRightIcon as ChevronRight, HouseIcon as House, UsersThreeIcon,
   MagnifyingGlassIcon as Search, ChatTeardropTextIcon, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { useState, type ReactElement } from "react";
@@ -82,7 +82,7 @@ export function BotSidebarGroup({ workspace, working, approvals, thread, openTas
             </button></AddToChat>
             <span className="bot-sidebar-actions">
               {needsYou && task && <Button size="icon-xs" variant="ghost-muted" className="bot-sidebar-ask" title={`Open ${task.title}`}
-                aria-label={`Open ${task.title}`} onClick={() => openTask(task)}><ChevronRight /></Button>}
+                aria-label={`Open ${task.title}`} onClick={() => openTask(task)}><ArrowRightIcon /></Button>}
               <Button className="bot-sidebar-new" size="icon-xs" variant="ghost-muted" title="New bot conversation"
                 aria-label={`New chat with ${bot.name}`} onClick={() => newChat(bot)}><SquarePen /></Button>
               {chats.length > 1 && <Button className="bot-sidebar-fold" size="icon-xs" variant="ghost-muted" aria-expanded={all}

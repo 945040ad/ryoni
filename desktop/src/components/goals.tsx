@@ -8,6 +8,7 @@ import { TeamCountdown, TeamLifetime, TeamManagement } from "./team-management";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
+import { plain } from "../lib/task-view";
 import { dateTime, GoalForm } from "./goal-form";
 import { TeamEditor, TeamFace } from "./team-members";
 import { TeamChat, progressLabels } from "./team-chat";
@@ -173,6 +174,16 @@ export function Goals({ workspace, call, view, select, board, openWorker }: {
                 {!archive && <Button size="compact" onClick={() => select({ kind: "new", id: team.id })}>Set goal <ArrowRightIcon /></Button>}
               </div>}
             </div>}
+            {!!team.posts.length && <section className="goal-recent">
+              <h3>Latest from the team</h3>
+              {[...team.posts].reverse().slice(0, 3).map(post => {
+                const who = teamBot(bots, post.botId);
+                return <button key={post.id} className="goal-nav-item" onClick={() => showRoom(team.id)}>
+                  {who ? <TeamFace bot={who} /> : <ChatTeardropTextIcon size={16} />}
+                  <span>{who?.name ?? "Ryoni"}<small>{plain(post.text).slice(0, 120) || post.kind}</small></span>
+                  <time>{dateTime(post.at)}</time></button>;
+              })}
+            </section>}
           </div>}
         <TeamChat key={team.id} team={team} workspace={workspace} call={call} edit={() => setEditor({ edit: team.id })} openGoal={showGoal}
           archived={!!archive} openWorker={openWorker} />
