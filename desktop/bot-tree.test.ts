@@ -5,7 +5,7 @@ import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter
 import { initialWorkspace } from "./test-workspace";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { chatWords, routineWords, runResult, runNote } from "./src/lib/bot-runs";
+import { chatWords, routineWords, runResult, runNote, runWords } from "./src/lib/bot-runs";
 import { goalAccepted, goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -167,6 +167,23 @@ test("A paused bot says paused in the header, never a next run", () => {
   const paused = runNote(ws, { ...bot, paused: true });
   assert.equal(paused.note, "1 routine, paused");
   assert.ok(!paused.title.includes("next"), paused.title);
+});
+
+test("The controller line matches the controller kit: no shell, no web, no screen", () => {
+  for (const permission of ["full", "ask", "read-only"] as Permission[]) {
+    const kit = botKit(botRun(true, false, true, false), permission);
+    assert.equal(kit.shell, false, `controller shell ${permission}`);
+    assert.equal(kit.web, false, `controller web ${permission}`);
+    assert.equal(kit.screen, "off", `controller screen ${permission}`);
+    for (const run of ["chat", "routine"] as const) {
+      const said = runWords({ id: controllerBotId, permission } as Bot, run);
+      assert.match(said, /plans the steps/);
+      assert.ok(!/command|shell|web|screen/i.test(said), said);
+    }
+  }
+  const head = runNote({ ...initialWorkspace(), selectedBot: controllerBotId }, { id: controllerBotId, permission: "full" } as Bot);
+  assert.match(head.use, /plans the steps/);
+  assert.ok(!/commands|searches the web|screen/i.test(head.title), head.title);
 });
 
 test("Run words come from the kit's own grants, so a row never promises more than a turn can do", () => {
