@@ -17,20 +17,22 @@ export async function openChromium() {
   const output = child.stdio[4] as Readable;
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let sequence = 0, closed = false, rest = "";
-  let onClose = () => {};
+  let onClose = (_error: Error) => {};
+  let closeReason: Error | undefined;
   function finish(error: Error) {
     if (closed) return;
     closed = true;
     for (const request of pending.values()) { clearTimeout(request.timer); request.reject(error); }
     pending.clear();
-    onClose();
+    closeReason = error;
+    onClose(error);
   }
   child.on("error", () => finish(new OmpError("Visual Browser needs Chromium. Install Chromium or set RYONI_CHROMIUM to its executable.")));
   const exited = new Promise<void>(resolve => child.once("close", () => {
     finish(new OmpError("The visual browser closed. Open it again to continue."));
     void rm(folder, { recursive: true, force: true }).catch(() => undefined).then(resolve);
   }));
-  input.on("error", () => finish(new OmpError("The visual browser connection closed.")));
+  input.on("error", () => finish(new OmpError("The visual browser closed. Open it again to continue.")));
   output.setEncoding("utf8").on("data", (chunk: string) => {
     const frames = (rest + chunk).split("\0");
     rest = frames.pop() ?? "";
@@ -70,5 +72,5 @@ export async function openChromium() {
   }
   try { await call("Browser.getVersion"); }
   catch (error) { if (!closed) child.kill(); throw error; }
-  return { call, close, onClose: (listener: () => void) => { onClose = listener; if (closed) listener(); } };
+  return { call, close, onClose: (listener: (error: Error) => void) => { onClose = listener; if (closeReason) listener(closeReason); } };
 }

@@ -217,6 +217,13 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     const operation = typeof code === "string" ? /\b(?:computer|browser)\s*\.\s*(\w+)/.exec(code)?.[1] : input.action;
     activity.summary = summary(operation);
   }
+  if (name === "ryoni_browser") {
+    const step = record(meta.step), action = step.action ?? input.action;
+    const url = typeof input.url === "string" && input.url.trim();
+    const host = typeof step.host === "string" ? step.host : url && url !== "about:blank"
+      ? URL.parse(/^[\w+.-]+:\/\//u.test(url) ? url : `https://${url}`)?.hostname : undefined;
+    activity.summary = summary([action, host].filter(value => typeof value === "string").join(" · "));
+  }
   if (name === "ryoni_show") {
     activity.summary = summary(input.title);
     if (status === "complete" && isShownMedia(meta.shown)) activity.shown = meta.shown;
@@ -306,6 +313,7 @@ function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const status = complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
   const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined,
     status === "error" ? failureReason(result) : undefined);
+  if (frame.type === "tool_execution_start") activity.startedAt = Date.now();
   activity.visual ??= prior.find(row => row.id === id)?.visual;
   activity.images = toolImages(result.content, activity.visual, true);
   return activity;

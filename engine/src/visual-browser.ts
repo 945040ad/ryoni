@@ -1,7 +1,8 @@
 import { browserViewports, type VisualBrowserAction, type VisualBrowserPreferences, type VisualBrowserReply,
-  type VisualBrowserRequest, type VisualBrowserState, type VisualTab } from "../../desktop/src/visual-browser-api";
+  type VisualBrowserProblem, type VisualBrowserRequest, type VisualBrowserState, type VisualTab } from "../../desktop/src/visual-browser-api";
 import type { HostTool } from "./chat/host-tools";
 import { inspectBrowserElement } from "./browser-inspection";
+import { blockedPage, type PageSignals } from "./blocked-page";
 import { openChromium } from "./chromium-pipe";
 import { OmpError } from "./harness/omp/client";
 import { setTimeout as wait } from "node:timers/promises";
@@ -9,8 +10,22 @@ import { setTimeout as wait } from "node:timers/promises";
 type Owner = VisualBrowserState["control"];
 type Target = { targetId: string; type: string; title: string; url: string };
 type DevTools = Awaited<ReturnType<typeof openChromium>>;
-type Session = { cdp: DevTools; state: VisualBrowserState; pages: Map<string, string>; preferences: VisualBrowserPreferences; queue: Promise<unknown> };
+type Session = { cdp: DevTools; state: VisualBrowserState; pages: Map<string, string>; preferences: VisualBrowserPreferences; queue: Promise<unknown>; stopping?: boolean };
 const sessions = new Map<string, Promise<Session>>();
+const problems = new Map<string, VisualBrowserProblem>();
+const pending = new Map<string, NonNullable<VisualBrowserReply["pending"]>>();
+
+function noteProblem(scope: string, problem: VisualBrowserProblem) {
+  problems.delete(scope);
+  problems.set(scope, problem);
+  if (problems.size > 8) problems.delete(problems.keys().next().value!);
+}
+
+const activeTab = (session: Session) => session.state.tabs.find(tab => tab.id === session.state.active);
+const pageUrl = (session: Session) => {
+  const url = activeTab(session)?.url;
+  return url && /^https?:\/\//iu.test(url) ? url : undefined;
+};
 const viewports = Object.keys(browserViewports);
 const accessOff = "Agent access is off in Ryoni Settings › Browser and computer.";
 const agentActions = ["open", "new", "tabs", "select", "close", "snapshot", "screenshot", "click", "type", "key", "scroll", "back", "forward", "reload"];
@@ -67,19 +82,26 @@ async function applyViewport(session: Session, id: string) {
   await session.cdp.call("Emulation.setEmulatedMedia", { features: color === "system" ? [] : [{ name: "prefers-color-scheme", value: color }] }, id);
 }
 
-function sessionFor(scope: string, preferences: VisualBrowserPreferences) {
+function sessionFor(scope: string, preferences: VisualBrowserPreferences, url?: string) {
   let current = sessions.get(scope);
   if (!current) {
     if (sessions.size >= 8) throw new OmpError("Close an unused visual browser session to open another.");
     const opening = openChromium().then(async cdp => {
-      cdp.onClose(() => { if (sessions.get(scope) === opening) sessions.delete(scope); });
       const { width, height } = browserViewports[preferences.viewport];
       const session: Session = { cdp, preferences, pages: new Map(), queue: Promise.resolve(),
         state: { control: "agent", viewport: preferences.viewport, width, height, tabs: [], revision: 1 } };
+      cdp.onClose(error => {
+        if (sessions.get(scope) !== opening) return;
+        sessions.delete(scope);
+        if (!session.stopping) noteProblem(scope, { kind: "closed", reason: error.message, url: pageUrl(session) ?? url });
+      });
       try { await tabs(session); return session; }
-      catch (error) { await cdp.close(); throw error; }
+      catch (error) { session.stopping = true; await cdp.close(); throw error; }
     }).catch(error => {
       if (sessions.get(scope) === opening) sessions.delete(scope);
+      if (error instanceof Error && !problems.has(scope)) {
+        noteProblem(scope, { reason: error.message, url, kind: /needs Chromium/u.test(error.message) ? "missing" : undefined });
+      }
       throw error;
     });
     sessions.set(scope, opening);
@@ -167,7 +189,7 @@ async function act(session: Session, action: VisualBrowserAction, by: Owner) {
     changed(session, state.control === "user" ? "You took control" : "Control returned to the agent");
     return;
   }
-  if (action.action === "stop") { await cdp.close(); return; }
+  if (action.action === "stop") { session.stopping = true; await cdp.close(); return; }
   if (action.action === "viewport") {
     if (!viewports.includes(action.viewport)) throw new OmpError("Choose a viewport.");
     const viewport = browserViewports[action.viewport];
@@ -260,9 +282,15 @@ export async function visualBrowserRequest(request: VisualBrowserRequest, prefer
   if (!/^(omp|bot)-[a-z0-9:-]{1,90}$/i.test(request.scope)) throw new OmpError("Open a conversation to use the visual browser.");
   if (request.op === "visual-browser-action" && request.action === "release" && !preferences.agent) throw new OmpError(accessOff);
   const existing = sessions.get(request.scope);
-  if ((request.op === "visual-browser-state" || request.op === "visual-browser-inspect") && !existing) return {};
-  if (!existing && request.op === "visual-browser-action" && (request.action === "stop" || request.action === "viewport" || request.action === "pause")) return {};
-  const session = await (existing ?? sessionFor(request.scope, preferences));
+  if ((request.op === "visual-browser-state" || request.op === "visual-browser-inspect") && !existing) {
+    const problem = problems.get(request.scope);
+    return problem ? { problem } : {};
+  }
+  if (!existing && request.op === "visual-browser-action" && (request.action === "stop" || request.action === "viewport" || request.action === "pause")) {
+    if (request.action === "stop") problems.delete(request.scope);
+    return {};
+  }
+  const session = await (existing ?? sessionFor(request.scope, preferences, request.op === "visual-browser-action" && "url" in request ? address(request.url) : undefined));
   return serialize(session, async () => {
     if (request.op === "visual-browser-inspect") {
       if (request.tabId !== session.state.active) return {};
@@ -273,39 +301,45 @@ export async function visualBrowserRequest(request: VisualBrowserRequest, prefer
     if (request.op === "visual-browser-action" && request.action === "pause") return await pauseMedia(session);
     if (request.op === "visual-browser-action") {
       await act(session, request, "user");
+      if (request.action !== "viewport") problems.delete(request.scope);
       if (request.action === "stop") return {};
       if (request.action !== "release" && request.action !== "viewport") session.state.control = "user";
     }
     await tabs(session);
     // Return the first frame at the new size together with its coordinates.
     const withFrame = request.op === "visual-browser-state" ? request.frame : request.action === "viewport";
-    const frame = withFrame && session.state.active ? await screenshot(session) : undefined;
+    const frame = withFrame && pageUrl(session) ? await screenshot(session) : undefined;
     const visualBrowser = { ...session.state, frame };
-    return { visualBrowser };
+    return { visualBrowser, problem: problems.get(request.scope) };
   });
 }
 
-export function watchVisualBrowser(scope: string, send: (reply: { visualBrowser?: VisualBrowserState; error?: string }) => void) {
+export function watchVisualBrowser(scope: string, send: (reply: VisualBrowserReply & { error?: string }) => void) {
   let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let prior: VisualBrowserState | undefined;
+  let prior: VisualBrowserReply = {};
   let errors = 0;
   async function update() {
     try {
-      const session = await sessions.get(scope);
-      const frame = session ? await serialize(session, async () => {
+      // Navigation holds the CDP queue. Send progress with the last frame instead of waiting in it.
+      const step = pending.get(scope);
+      const session = step ? undefined : await sessions.get(scope);
+      const frame = step ? prior.visualBrowser : session ? await serialize(session, async () => {
         await tabs(session);
-        return { ...session.state, frame: session.state.active ? await screenshot(session) : undefined };
+        return { ...session.state, frame: pageUrl(session) ? await screenshot(session) : undefined };
       }) : undefined;
-      if (!closed && (errors || !frame || !prior || frame.frame !== prior.frame || frame.revision !== prior.revision ||
-        JSON.stringify(frame.tabs) !== JSON.stringify(prior.tabs))) send({ visualBrowser: frame });
-      prior = frame;
+      const problem = problems.get(scope), before = prior.visualBrowser;
+      if (!closed && (errors || step !== prior.pending || problem !== prior.problem ||
+        frame?.frame !== before?.frame || frame?.revision !== before?.revision ||
+        JSON.stringify(frame?.tabs) !== JSON.stringify(before?.tabs))) send({ visualBrowser: frame, problem, pending: step });
+      prior = { visualBrowser: frame, problem, pending: step };
       errors = 0;
     } catch (error) {
-      errors++;
-      if (errors >= 3 && !closed && sessions.has(scope)) send({ error: error instanceof OmpError ? error.message : "The live browser frame is unavailable." });
+      const problem = problems.get(scope);
+      if (!closed && problem) { send({ problem }); prior = { problem }; }
+      else if (++errors >= 3 && !closed) send({ error: error instanceof OmpError ? error.message : "The live browser frame is unavailable." });
     }
-    if (!closed) timer = setTimeout(() => void update(), prior ? 105 : 350);
+    if (!closed) timer = setTimeout(() => void update(), prior.visualBrowser || prior.pending ? 105 : 250);
   }
   void update();
   return () => { closed = true; clearTimeout(timer); };
@@ -321,25 +355,42 @@ export function visualBrowserTool(scope: () => string, preferences: () => Visual
       deltaX: { type: "number" }, deltaY: { type: "number" },
     } },
     async run(input, signal) {
-      if (!preferences().agent) throw new OmpError(accessOff);
       const { action, url, text, tabId, selector } = input;
       if (typeof action !== "string" || !agentActions.includes(action)) throw new OmpError("Choose a browser action.");
-      const session = await sessionFor(scope(), preferences());
-      return serialize(session, async () => {
+      const key = scope(), opening = action === "open" || action === "new";
+      if (opening && (typeof url !== "string" || !url.trim() || url.trim() === "about:blank")) {
+        throw new OmpError("Give the page address to open.");
+      }
+      const target = opening ? address(url) : undefined;
+      if (!preferences().agent) {
+        if (target) noteProblem(key, { reason: accessOff, url: target });
+        throw new OmpError(accessOff);
+      }
+      const existing = sessions.get(key);
+      if (!existing && !target) throw new OmpError("Open a page first.");
+      const step = target ? { action, url: target } : undefined;
+      if (step) { problems.delete(key); pending.set(key, step); }
+      try {
+        const session = await (existing ?? sessionFor(key, preferences(), target));
+        return await serialize(session, async () => {
         signal.throwIfAborted();
         if (!preferences().agent) throw new OmpError(accessOff);
+        await tabs(session);
+        if (!target && action !== "select" && action !== "close" && !pageUrl(session)) throw new OmpError("Open a page first.");
         if (session.state.control === "user") throw new OmpError("The user has browser control. Wait until they return it before using this tab.");
-        if (action === "tabs") return JSON.stringify(await tabs(session));
-        if (action === "snapshot") {
-          changed(session, "Read the page");
-          return (await snapshot(session)) || "No named accessibility nodes on this page.";
+        if (action === "tabs" || action === "snapshot" || action === "screenshot") {
+          const tab = activeTab(session), host = new URL(pageUrl(session)!).hostname;
+          const details = { step: { action, host, title: tab?.title } };
+          const result = action === "screenshot" ? {
+            content: [{ type: "text" as const, text: `Browser screenshot · ${session.state.width} × ${session.state.height}` },
+              { type: "image" as const, mimeType: "image/jpeg" as const, data: await screenshot(session) }], details,
+          } : { content: [{ type: "text" as const, text: action === "tabs" ? JSON.stringify(session.state.tabs)
+            : (await snapshot(session)) || "No named accessibility nodes on this page." }], details };
+          changed(session, action === "screenshot" ? "Captured a browser screenshot" : action === "snapshot" ? "Read the page" : "Listed tabs");
+          if (problems.get(key)?.kind !== "blocked") problems.delete(key);
+          return result;
         }
-        if (action === "screenshot") {
-          changed(session, "Captured a browser screenshot");
-          return { content: [{ type: "text", text: `Browser screenshot · ${session.state.width} × ${session.state.height}` },
-            { type: "image", mimeType: "image/jpeg", data: await screenshot(session) }] };
-        }
-        if (action === "open" || action === "new") await act(session, { action: action === "open" ? "navigate" : action, url: typeof url === "string" ? url : "about:blank" }, "agent");
+        if (target) await act(session, { action: action === "open" ? "navigate" : "new", url: target }, "agent");
         else if (action === "select" || action === "close") await act(session, { action, tabId: typeof tabId === "string" ? tabId : "" }, "agent");
         else if (action === "click") {
           const point = typeof selector === "string" ? await selectorPoint(session, selector)
@@ -351,13 +402,41 @@ export function visualBrowserTool(scope: () => string, preferences: () => Visual
           y: number(input.y, session.state.height / 2), deltaX: number(input.deltaX), deltaY: number(input.deltaY, 450) }, "agent");
         else if (action === "type" || action === "key") await act(session, { action, text: typeof text === "string" ? text : "" }, "agent");
         else if (action === "reload" || action === "back" || action === "forward") await act(session, { action }, "agent");
-        const tab = (await tabs(session)).find(tab => tab.id === session.state.active);
-        return `${session.state.action ?? "Browser ready"}${tab ? ` · ${tab.title || tab.id} · ${tab.url}` : ""}`;
-      });
+        await tabs(session);
+        const tab = activeTab(session), current = pageUrl(session);
+        const host = current && new URL(current).hostname;
+        if (host && (target || ["back", "forward", "reload"].includes(action))) {
+          const { result } = await session.cdp.call<{ result: { value?: PageSignals } }>("Runtime.evaluate", {
+            expression: `({title:document.title,url:location.href,text:document.body?.innerText.slice(0,1500),
+              frames:Array.from(document.querySelectorAll('iframe'), f=>f.src).slice(0,8)})`, returnByValue: true,
+          }, await page(session));
+          if (result.value && blockedPage(result.value)) {
+            const reason = `${host} blocked automated browsing.`;
+            noteProblem(key, { reason, kind: "blocked", url: target ?? current });
+            throw new OmpError(`${reason} Tell the owner and offer to let them take over; do not retry or try other sites for the same thing.`);
+          }
+        }
+        problems.delete(key);
+        return { content: [{ type: "text" as const, text: `${session.state.action ?? "Browser ready"}${host ? ` · ${tab?.title || host} · ${host}` : ""}` }],
+          details: { step: { action, host, title: tab?.title } } };
+        });
+      } catch (error) {
+        if (target && !problems.has(key) && !signal.aborted) {
+          noteProblem(key, { reason: error instanceof Error ? error.message : "Could not open that page.", url: target });
+        }
+        throw error;
+      } finally {
+        if (step && pending.get(key) === step) pending.delete(key);
+      }
     },
   };
 }
 
 export async function closeVisualBrowsers() {
-  await Promise.allSettled([...sessions.values()].map(async opening => (await opening).cdp.close()));
+  await Promise.allSettled([...sessions.values()].map(async opening => {
+    const session = await opening;
+    session.stopping = true;
+    await session.cdp.close();
+  }));
+  problems.clear();
 }

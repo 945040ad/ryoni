@@ -51,7 +51,15 @@ export type VisualBrowserRequest =
   | { op: "visual-browser-state"; scope: string; frame?: boolean }
   | ({ op: "visual-browser-action"; scope: string } & VisualBrowserAction);
 
-export interface VisualBrowserReply { visualBrowser?: VisualBrowserState; browserElement?: BrowserElement; annotationFrame?: string }
+export interface VisualBrowserProblem { reason: string; url?: string; kind?: "blocked" | "closed" | "missing" }
+
+export interface VisualBrowserReply {
+  visualBrowser?: VisualBrowserState;
+  browserElement?: BrowserElement;
+  annotationFrame?: string;
+  pending?: { action: string; url: string };
+  problem?: VisualBrowserProblem;
+}
 
 export interface BrowserElement {
   title: string;

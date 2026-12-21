@@ -11,7 +11,8 @@ webTestHome();
 const { applyTranscriptEvent } = await import("./src/chat/transcript");
 const { rememberSecret } = await import("./src/secret-mask");
 const { obscuraBinary, obscuraMarkdown, obscuraVersion } = await import("./src/harness/ryoni/obscura");
-const { blockedText, htmlToText, readTarget, untrusted, webReadTool } = await import("./src/harness/ryoni/read");
+const { blockedText } = await import("./src/blocked-page");
+const { htmlToText, readTarget, untrusted, webReadTool } = await import("./src/harness/ryoni/read");
 const { factsFor, PageRegistry } = await import("./src/harness/ryoni/web");
 
 /** A stand-in Obscura on a temporary PATH. It records every argument it was given, one per line. */
