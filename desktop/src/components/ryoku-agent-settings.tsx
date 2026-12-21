@@ -26,11 +26,11 @@ function ComputerModel({ call }: { call: EngineCall }) {
   }
   const [provider, id] = settings?.model ? settings.model.split(/\/(.*)/s) : [];
   const chosen = provider && id ? { harness: "ryoni" as const, provider, id } : undefined;
+  const automatic = settings?.automatic ? `Automatic: ${modelText(settings.automatic)}` : "Connect a provider in Models or use your Ryoku Ember account.";
   return <SettingsGroup>
     <div className="field settings-row" data-setting="computer-model">
       <span>Model for computer use
-        <small>{chosen ? modelText(chosen) : settings?.automatic ? `Automatic: ${modelText(settings.automatic)}`
-          : "Connect a provider in Models or use your Ryoku Ember account."}</small>
+        <small>{chosen ? modelText(chosen) : automatic}</small>
       </span>
       <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
         open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}
@@ -47,6 +47,7 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
   const refresh = useCallback(async () => {
     setLoading(true);
     try { setInfo((await call({ op: "ryoku-agent-info" }))?.ryokuAgentInfo); }
+    catch { setInfo(undefined); }
     finally { setLoading(false); }
   }, [call]);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -55,13 +56,15 @@ export function RyokuAgentSettings({ call, enabled, change }: { call: EngineCall
     void window.ryoni?.copyText(value).then(ok => setCopied(ok ? label : ""), () => setCopied(""));
   }
 
+  const available = info?.manifest.live === true;
+  const unavailable = loading ? "Checking desktop control…" : "Desktop control is unavailable on this machine.";
   return <>
     <SettingsGroup>
       <div className="field settings-row" data-setting="ryoku-desktop-control">
         <label htmlFor="ryoku-agent-desktop">Agent desktop control
-          <small>Chats know your look, displays and the app in front of them, and can use local commands. Disruptive changes ask for approval.</small>
+          <small>{available ? "Chats know your look, displays and the app you are using, and can use local commands." : unavailable}</small>
         </label>
-        <Switch id="ryoku-agent-desktop" checked={enabled} disabled={!enabled && !info?.manifest.live} onCheckedChange={change} />
+        <Switch id="ryoku-agent-desktop" checked={enabled && available} disabled={!available} onCheckedChange={change} />
       </div>
     </SettingsGroup>
     <ComputerModel call={call} />

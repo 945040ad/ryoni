@@ -211,7 +211,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{host.status.ryoport
             ? `Ryoport ${host.status.ryoport} · Show virtual machines, SSH servers and containers in the Ryoport panel and enable agent access.`
             : "Ryoport is unavailable on this machine."}</small></label>
-            <Switch id="ryoport-integration" checked={ryoku.machines} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
+            <Switch id="ryoport-integration" checked={ryoku.machines && !!host.status.ryoport} disabled={!host.status.ryoport} onCheckedChange={machines => setRyoku({ machines })} /></div>
           {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku.isoSource}>{ryoku.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
             <div className="row-actions">
               {ryoku.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}

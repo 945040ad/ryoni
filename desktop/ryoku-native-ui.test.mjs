@@ -25,16 +25,21 @@ const fixture = looks => `
   const [mode, stored] = location.search.slice(1).split(",");
   const engine = async request => {
     if (request.op === "ryoku-style-settings") window.openedHub = request.op;
-    return { ryokuNative: { shell: true, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
+    return { ryokuNative: { shell: true, ryoport: mode === "light" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
   };
-  const call = async request => request.op === "harnesses" ? { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] } : {};
+  const call = async request => {
+    if (request.op === "harnesses") return { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] };
+    if (request.op === "ryoku-agent-info" && mode === "light") return { ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
+    return {};
+  };
   window.ryoni = new Proxy({ engine }, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
-  const preferences = stored === "off" ? { native: false } : undefined;
+  const preferences = { native: stored !== "off", machines: true, agentDesktop: true };
   function Harness() {
     const host = useRyokuNative(preferences, "dark");
     return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
       <AppSettings workspace={{ preferences: { ryoku: preferences }, bots: [], theme: "dark" }}
-        close={() => {}} change={() => {}} call={call} welcome={() => {}} credentialsChanged={() => {}} />
+        close={() => {}} change={edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
+        call={call} welcome={() => {}} credentialsChanged={() => {}} />
     </TooltipProvider></RyokuHost.Provider>;
   }
   createRoot(document.getElementById("root")).render(<Harness />);
@@ -77,11 +82,19 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
             control: document.querySelector('#ryoku-agent-desktop')?.getAttribute('aria-checked') === 'true',
             ryoport: document.querySelector('#ryoport-integration')?.getAttribute('aria-checked') === 'true',
+            controlDisabled: document.querySelector('#ryoku-agent-desktop')?.disabled,
+            ryoportDisabled: document.querySelector('#ryoport-integration')?.disabled,
+            controlReason: document.querySelector('[data-setting="ryoku-desktop-control"] small')?.textContent,
+            ryoportReason: document.querySelector('[data-setting="ryoport"] small')?.textContent,
             hub: window.openedHub,
             look: document.documentElement.dataset.ryokuLook ?? null,
             corner: getComputedStyle(button).borderTopLeftRadius,
             moves: getComputedStyle(button).transitionDuration,
           };
+        });
+        results[name].saved = await read(() => {
+          document.querySelector('#ryoku-look')?.click();
+          return window.saved;
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
@@ -94,9 +107,22 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   // Material's button is a pill (capped at 20) and its corner moves on the style's press time
-  assert.deepEqual(results.dark, { section: "Ryoku", connected: true, follows: true, control: true, ryoport: true, hub: "ryoku-style-settings",
-    look: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+  const { section, connected, follows, hub, look: design, corner, moves } = results.dark;
+  assert.deepEqual({ section, connected, follows, hub, design, corner, moves }, { section: "Ryoku", connected: true, follows: true,
+    hub: "ryoku-style-settings", design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+  assert.equal(results.dark.control, false, "unavailable desktop control looks off");
+  assert.equal(results.dark.ryoport, false, "unavailable Ryoport looks off");
+  assert.equal(results.dark.controlDisabled, true);
+  assert.equal(results.dark.ryoportDisabled, true);
+  assert.match(results.dark.controlReason, /unavailable/);
+  assert.match(results.dark.ryoportReason, /unavailable/);
+  assert.equal(results.dark.saved.ryokuDefaults, 1);
+  assert.deepEqual(results.dark.saved.preferences.ryoku, { native: false, machines: true, agentDesktop: true });
   assert.equal(results.light.look, "material");
+  assert.equal(results.light.control, true);
+  assert.equal(results.light.ryoport, true);
+  assert.equal(results.light.controlDisabled, false);
+  assert.equal(results.light.ryoportDisabled, false);
   assert.equal(results["dark,off"].look, null);
   assert.equal(results["dark,off"].follows, false);
 });
