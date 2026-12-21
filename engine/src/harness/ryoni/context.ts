@@ -88,13 +88,12 @@ export function projectFiles(files: { path: string; content: string }[], window:
   }));
 }
 
-function desktopContext(messages: Message[], enabled: boolean) {
-  let keepNewest = enabled;
-  const clean = (text: string) => {
-    const latest = keepNewest ? Array.from(text.matchAll(desktopBlockPattern)).at(-1) : undefined;
-    if (latest) keepNewest = false;
-    return text.replace(desktopBlockPattern, (block, at: number) => at === latest?.index ? block : "");
-  };
+function desktopContext(messages: Message[], keep: boolean) {
+  // Each turn keeps the block it was sent with: every one of them was true at the time, and rewriting an
+  // earlier message makes a cached provider read the chat again from there to the end. They all go when
+  // the chat no longer has ryoni_ryoku, or when compaction writes its own summary.
+  if (keep) return messages;
+  const clean = (text: string) => text.replace(desktopBlockPattern, "");
   const result = messages.slice();
   for (let i = result.length - 1; i >= 0; i--) {
     const message = result[i];

@@ -1029,8 +1029,9 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   const moved = await sent("What app is in front now?");
   desktop = false;
   const disabled = await sent("Anything else?");
-  await t.test("the provider only sees the newest desktop line", () => {
-    assert.equal((JSON.stringify(moved.messages).match(/<ryoku-desktop>/g) ?? []).length, 1);
+  await t.test("each turn keeps the desktop line it was sent with", () => {
+    const lines = JSON.stringify(moved.messages).match(/in front: (zen|kitty)/g) ?? [];
+    assert.deepEqual(lines, ["in front: zen", "in front: kitty"], "an earlier turn is never rewritten, so the prompt cache holds");
     assert.match(turn(moved), /in front: kitty/);
   });
   await t.test("switching desktop control off hides every desktop line", () => {
