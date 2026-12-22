@@ -3,6 +3,8 @@ import { useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useHighlighter } from "../../lib/use-highlight";
 import { Overlay } from "../../ui/overlay";
 import { ReadingContext } from "../chat-reading";
+import { foundPath } from "../../lib/found-path";
+import { FileResultActions } from "./file-result-actions";
 
 export function CopyControl({ value, children, className, label, link, describedBy }: { value: string; link?: boolean; children?: ReactNode;
   className: string; label: string; describedBy?: string }) {
@@ -51,8 +53,10 @@ export function MessageCode({ text, language }: { text: string; language?: strin
     </div>
     <pre tabIndex={large ? 0 : undefined}>{html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{source}</code>}</pre>
   </div>;
+  const found = foundPath(source);
   return <>
     {block(false)}
+    {found && <FileResultActions path={found} />}
     {open && <Overlay open title="Code viewer" close={() => setOpen(false)}>{block(true)}</Overlay>}
   </>;
 }
