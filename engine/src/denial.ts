@@ -3,4 +3,10 @@
 export const DECLINED_ACTION = "The user declined this action.";
 export const DECLINED_CONVERSATION = "The user did not approve this conversation action. Do not retry it without a new user request.";
 
+// A Stop press or aborted turn is not the owner saying no, so it must not match isDenial.
+export const ABORTED_ACTION = "The turn was stopped before this action ran.";
+
+export const approvalBlock = (approval: string, aborted?: boolean) =>
+  approval === "deny" ? DECLINED_ACTION : aborted ? ABORTED_ACTION : undefined;
+
 export const isDenial = (text?: string) => text === DECLINED_ACTION || text === DECLINED_CONVERSATION;

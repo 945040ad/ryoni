@@ -10,7 +10,7 @@ import { harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
 import { shellEnvironment } from "../omp/environment";
 import { sessionEvents } from "../pi/events";
-import { DECLINED_ACTION } from "../../denial";
+import { approvalBlock } from "../../denial";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
@@ -229,7 +229,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
-      if (approval === "deny" || signal?.aborted) return { block: true, reason: DECLINED_ACTION };
+      const reason = approvalBlock(approval, signal?.aborted);
+      if (reason) return { block: true, reason };
     }
     return before?.(context, signal);
   };

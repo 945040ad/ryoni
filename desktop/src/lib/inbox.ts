@@ -39,3 +39,13 @@ export function inboxItems(workspace: Workspace, approvals: ConversationApproval
     ...newest(work.filter(item => item.kind === "question")), ...newest(work.filter(item => item.kind === "failed" || item.kind === "interrupted")),
     ...goals, ...newest(work.filter(item => item.kind === "review"))];
 }
+
+export type FocusAfter = { id: string; index: number };
+
+/** Remembers where focus goes when the row leaves, and forgets it if the answer did not land. */
+export async function answerWithFocus(slot: { current?: FocusAfter }, next: FocusAfter, send: () => Promise<unknown>) {
+  slot.current = next;
+  const ok = !!(await send());
+  if (!ok) slot.current = undefined;
+  return ok;
+}

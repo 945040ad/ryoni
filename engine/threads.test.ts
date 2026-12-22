@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { approvalBlock, DECLINED_ACTION, isDenial } from "./src/denial";
 import type { OmpActivity } from "../desktop/src/chat/transcript-api";
 import { shortTitle } from "./src/chat/saved-chats";
 import { titleFromPrompt } from "../desktop/src/model";
@@ -69,6 +70,17 @@ test("a chat's list title is short, at a word boundary, and short prompts stay a
   assert.equal(long, "Please review every file in the settings");
   assert.equal(shortTitle("x".repeat(90)).length, 40);
   assert.equal(shortTitle("First line here\nsecond line"), "First line here");
+});
+
+test("a Stop press while an approval waits is not shown as denied by the owner", () => {
+  assert.equal(approvalBlock("deny", false), DECLINED_ACTION);
+  assert.equal(approvalBlock("deny", true), DECLINED_ACTION);
+  assert.equal(approvalBlock("allow", false), undefined);
+  const stopped = approvalBlock("allow", true);
+  assert.ok(stopped && !isDenial(stopped));
+  const row = transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "s1", toolName: "bash",
+    isError: true, content: [{ type: "text", text: stopped }] } }, "t", 0)?.value as OmpActivity;
+  assert.deepEqual([row.state, row.denied], ["error", undefined]);
 });
 
 test("a command the owner denied is a denied step with no instruction text", () => {

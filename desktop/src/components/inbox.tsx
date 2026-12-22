@@ -3,7 +3,7 @@ import { ArrowClockwiseIcon, ChatCircleIcon, CheckIcon, FlagIcon, ShieldCheckIco
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
-import { inboxItems, type InboxItem } from "../lib/inbox";
+import { answerWithFocus, inboxItems, type InboxItem } from "../lib/inbox";
 import type { WaitingChat } from "../lib/use-waiting-chats";
 import { ago, clock } from "../lib/relative-time";
 import { plain } from "../lib/task-view";
@@ -94,9 +94,8 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
     // The answered row leaves, so focus goes to the row that takes its place instead of falling to the page.
     const rows = [...list.current?.querySelectorAll("li.inbox-row") ?? []];
     const index = rows.indexOf(event.currentTarget.closest("li.inbox-row")!);
-    focusAfter.current = { id: approval.id, index };
     setAnswering(approval.id);
-    if (await call({ op: "conversation-approval", approvalId: approval.id, allow })) allow ? approved(approval) : announce("Denied");
+    if (await answerWithFocus(focusAfter, { id: approval.id, index }, () => call({ op: "conversation-approval", approvalId: approval.id, allow }))) allow ? approved(approval) : announce("Denied");
     setAnswering("");
   }
   // The title the chat has now, since the one stored with the request may be from before a rename.
