@@ -1335,7 +1335,8 @@ async function check(capture) {
     await click('[aria-label="Choose a window or display"]');
     await find(".visual-desktop-stage video");
     await click('[aria-label="Side panel"]');
-    assert.equal(await read(() => window.fakeTrack.readyState), "ended");
+    // The panel stays for its exit move, then goes and takes the preview with it.
+    await until(() => window.fakeTrack.readyState === "ended");
     assert.equal(await read(() => window.actions.some(a => ["send", "omp-send"].includes(a.op))), false);
   }
 
