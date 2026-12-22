@@ -922,6 +922,7 @@ async function check(capture) {
     await click('.bot-starters [aria-label="Code reviewer"]');
     assert.equal(await read(() => document.querySelector('input[name="name"]').value), "Fern");
     assert.match(await read(() => document.querySelector('[aria-label="Include notes in prompts"]').textContent), /Direct chats only/);
+    assert.equal(await read(() => document.querySelector('[name="first"]').value), "", "a role does not write the first message for the owner");
     await picture("new-bot");
     await click('button[form="new-worker-form"]');
     await wait(500);
