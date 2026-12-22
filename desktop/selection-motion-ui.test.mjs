@@ -85,6 +85,23 @@ test("the moving selection stays inside the row it marks", async t => {
       await read(() => document.querySelector('.rail-action[aria-label="Chats"]').click());
       await wait(500);
       const far = await run(".activity-sections", ".rail-action[aria-current=page]", ".rail-action span", '.rail-action[aria-label="Schedule"]', 700);
+      // The chosen rail item keeps its fill under the pointer; a hover layer over it left black ink on nothing.
+      await read(() => {
+        const root = document.documentElement;
+        root.dataset.ryokuLook = "lithic";
+        root.style.setProperty("--lithic-paint-rail-on", "rgb(206, 94, 50)");
+        root.style.setProperty("--lithic-paint-rail-on-ink", "rgb(0, 0, 0)");
+      });
+      const centre = await read(() => {
+        const box = document.querySelector(".rail-action[aria-current=page]").getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      });
+      web.sendInputEvent({ type: "mouseMove", ...centre });
+      await wait(300);
+      const pointed = await read(() => {
+        const row = document.querySelector(".rail-action[aria-current=page]");
+        return { hover: row.matches(":hover"), fill: getComputedStyle(row).backgroundColor };
+      });
       // The Settings nav: Models -> Oni Helper crosses the group heading above it.
       const nav = await run(".settings-navigation-list", '[data-slot=tabs-trigger][data-state=active]', ".settings-navigation-group",
         '.settings-navigation-list [aria-label="Oni Helper"]', 700, true);
@@ -111,14 +128,15 @@ test("the moving selection stays inside the row it marks", async t => {
         return { hidden: track.querySelector(".selection-marker").hidden, travel: track.hasAttribute("data-travel"),
           row: track.querySelector('[data-slot=tabs-trigger][data-state=active]').getBoundingClientRect().height };
       });
-      console.log(JSON.stringify({ rail, far, nav, resized }));
+      console.log(JSON.stringify({ rail, far, nav, resized, pointed }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 90_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
-  const { rail, far, nav, resized } = JSON.parse(output.trim().split("\n").at(-1));
+  const { rail, far, nav, resized, pointed } = JSON.parse(output.trim().split("\n").at(-1));
+  assert.deepEqual(pointed, { hover: true, fill: "rgb(206, 94, 50)" }, "the chosen rail item stays filled while the pointer is on it");
   assert.equal(resized.row, 34, "the taller nav rows arrived with the resize");
   const overlap = (a, b) => a.top < b.bottom - 1 && b.top < a.bottom - 1 && a.left < b.right - 1 && b.left < a.right - 1;
 

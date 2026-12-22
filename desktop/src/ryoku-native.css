@@ -148,7 +148,7 @@
   }
   & .rail-action {
     border-radius: min(var(--lithic-corner-rail-item), 16px);
-    &:hover:not([aria-expanded="true"]) { background: linear-gradient(var(--state-hover) 0 0); }
+    &:hover:not([aria-expanded="true"], [aria-current="page"]) { background: linear-gradient(var(--state-hover) 0 0); }
     &[aria-current="page"] { background: var(--lithic-paint-rail-on); color: var(--lithic-paint-rail-on-ink); }
     &[aria-current="page"]::after { display: none; }
   }
