@@ -131,10 +131,6 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               </ChoiceSelect>
             </span></div>
         </SettingsGroup>
-        <h2 className="settings-subtitle">Schedules</h2>
-        <SettingsGroup title="Schedules">
-          <div className="field settings-row" data-setting="time-zone"><span>Time zone<small>Routines follow this computer’s clock: {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll("_", " ")}.</small></span></div>
-        </SettingsGroup>
         <h2 className="settings-subtitle">Privacy and access</h2>
         <SettingsGroup>
           <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Saved only on this computer, never in the cloud.</small></span></div>
@@ -150,6 +146,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>
         <h2 className="settings-subtitle">Background service</h2>
         <BackgroundSettings />
+        <h2 className="settings-subtitle">Schedules</h2>
+        <SettingsGroup title="Schedules">
+          <div className="field settings-row" data-setting="time-zone"><span>Time zone<small>Routines follow this computer’s clock: {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll("_", " ")}.</small></span></div>
+        </SettingsGroup>
       </TabsContent>
       <TabsContent value="chat" className="settings-fields">
         <ChatSettings reading={workspace.preferences.reading} change={patch => change(value => ({
