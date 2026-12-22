@@ -1552,6 +1552,14 @@ async function check(capture) {
     assert.equal(await read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Run now").disabled), false,
       "resuming puts Run now back");
     assert.equal(await read(() => !!document.querySelector(".routine-run-note")), false, "and the reason leaves with it");
+    // Run now starts the saved routine, so a form that differs from it holds the button.
+    const runNow = () => read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Run now").disabled);
+    const named = await read(() => document.querySelector("#routine-editor input[required]").value);
+    await fill("#routine-editor input[required]", named + " changed");
+    assert.equal(await runNow(), true, "unsaved changes turn Run now off");
+    assert.match(await read(() => document.querySelector(".overlay-footer").innerText), /Save to run these changes/);
+    await fill("#routine-editor input[required]", named);
+    assert.equal(await runNow(), false, "putting the form back turns it on again");
     await read(() => [...document.querySelectorAll(".overlay-footer button")].find(b => b.textContent.trim() === "Run now").click());
     await until(() => window.actions.some(a => a.op === "automation-run" && a.id === "nightly"));
     await picture("automation-run");

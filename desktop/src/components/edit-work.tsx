@@ -3,6 +3,7 @@ import { ArrowLeftIcon, PlayIcon } from "@phosphor-icons/react";
 import { cadences, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
 import { nextRoutineOccurrence, scheduleError } from "../lib/automation-timing";
 import { pausedRunWords } from "../lib/bot-runs";
+import { unsavedRoutine } from "../lib/bot-routines";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
@@ -23,7 +24,7 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
   routine: Routine; tasks: Task[]; owner?: Bot; owners?: Bot[]; initialPrompt?: string; existing: boolean; close: () => void;
   save: (routine: Routine, title?: string, prompt?: string) => Promise<boolean>; remove: () => void;
   /** Start this routine now. Only offered once the automation has a task of its own to run. */
-  run?: () => void; resume?: () => void;
+  run?: () => Promise<unknown> | void; resume?: () => void;
 }) {
   const [draft, setDraft] = useState(routine);
   const initialTitle = initialPrompt.trim().split("\n", 1)[0].slice(0, 80);
@@ -31,6 +32,7 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
   const [prompt, setPrompt] = useState(() => tasks.find(task => task.id === routine.taskId)?.detail ?? initialPrompt);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [starting, setStarting] = useState(false);
   const ownerTasks = owners ? tasks.filter(task => task.botId === draft.botId) : tasks;
   const selected = ownerTasks.find(task => task.id === draft.taskId);
   const assigned = owner ?? owners?.find(item => item.id === draft.botId);
@@ -39,6 +41,14 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
   const tooLong = editablePrompt && prompt.trim().length > 12000;
   const expression = draft.cadence === "Cron" || draft.cadence === "RRULE";
   const update = (patch: Partial<Routine>) => setDraft(value => ({ ...value, ...patch }));
+  // Run now starts the saved routine, so it waits for the form to match what is saved.
+  const savedTask = tasks.find(task => task.id === routine.taskId);
+  const unsaved = unsavedRoutine(routine, draft) || (editablePrompt && !!savedTask && (title !== savedTask.title || prompt !== savedTask.detail));
+  async function runNow() {
+    if (starting || unsaved) return;
+    setStarting(true);
+    try { await run?.(); } finally { setStarting(false); }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -61,7 +71,8 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
         {existing && selected && <>
           {assigned?.paused && <span className="routine-run-note">{pausedRunWords(assigned.name)}</span>}
           {assigned?.paused && resume && <Button variant="outline" size="sm" onClick={resume}><PlayIcon weight="fill" /> Resume</Button>}
-          <Button variant="outline" disabled={!!assigned?.paused} onClick={run}><PlayIcon weight="fill" /> Run now</Button>
+          {unsaved && !assigned?.paused && <span className="routine-run-note">Save to run these changes</span>}
+          <Button variant="outline" disabled={!!assigned?.paused || unsaved || starting} onClick={() => void runNow()}><PlayIcon weight="fill" /> {starting ? "Starting…" : "Run now"}</Button>
         </>}
         {existing && <Button variant="ghost-destructive" disabled={saving} onClick={remove}>Delete automation</Button>}
         <Button form="routine-editor" type="submit" disabled={saving || tooLong || !draft.botId || (editablePrompt && (!title.trim() || !prompt.trim()))}>{saving ? "Saving…" : "Save automation"}</Button>

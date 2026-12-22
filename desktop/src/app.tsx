@@ -813,7 +813,7 @@ export function App() {
         owner={workspace.bots.find(item => item.id === editor.routine.botId)} initialPrompt={editor.prompt}
         tasks={workspace.tasks.filter(task => !task.assignment && !task.flow && task.botId !== controllerBotId && (editor.chooseBot || task.botId === editor.routine.botId) && (task.action || task.detail.trim()))}
         existing={workspace.routines.some(item => item.id === editor.routine.id)} close={closeEditor} save={saveRoutine}
-        run={() => void runAutomation(editor.routine)}
+        run={() => runAutomation(editor.routine)}
         resume={(() => { const held = workspace.bots.find(item => item.id === editor.routine.botId && item.paused); return held ? () => pauseBot(held) : undefined; })()}
         remove={() => setConfirm({ title: "Delete this routine?", description: "Its task and past runs stay in the workspace.", accept: () => {
           setWorkspace(state => ({ ...state, routines: state.routines.filter(item => item.id !== editor.routine.id) }));

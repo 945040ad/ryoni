@@ -2,7 +2,7 @@
 import "./sidebar-dom-stub";
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { routineRowWords, workTasks } from "./src/lib/bot-routines";
+import { routineRowWords, unsavedRoutine, workTasks } from "./src/lib/bot-routines";
 import type { Routine, Run, Task } from "./src/model";
 
 const task = (id: string, title: string) => ({ id, title }) as Task;
@@ -20,4 +20,11 @@ test("the routine row carries its schedule and its newest run", () => {
   assert.doesNotMatch(routineRowWords(routine, []), /last run/);
   const words = routineRowWords(routine, [run("a", 1_000), run("b", 5_000_000, { failed: true }), run("c", 2_000, { routineId: "other" })]);
   assert.match(words, / · last run failed /);
+});
+
+test("the editor form counts as unsaved once any field differs from the saved routine", () => {
+  assert.equal(unsavedRoutine(routine, { ...routine }), false);
+  assert.equal(unsavedRoutine(routine, { ...routine, botId: "other" }), true, "a changed bot");
+  assert.equal(unsavedRoutine(routine, { ...routine, time: "10:00" }), true, "a changed time");
+  assert.equal(unsavedRoutine(routine, { ...routine, startsOn: "2026-12-30" }), true, "a field the saved routine did not have");
 });
