@@ -7,7 +7,7 @@ import {
 import { useState } from "react";
 import { botAccess, controllerBotId, permissionLabels, providerName, formatTime, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
 import { runResult } from "../lib/bot-runs";
-import { routineRowWords, workTasks } from "../lib/bot-routines";
+import { routineRowWords, routineState, workTasks } from "../lib/bot-routines";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPanelSection } from "../ui/bot-panel-section";
@@ -104,7 +104,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
             if (!task) return null;
             return <button key={routine.id} className="home-row home-run" onClick={() => openRoutine(routine)}>
               <CalendarClock size={13} /><span><b>{task.title}</b><small>{routineRowWords(routine, runs)}</small></span>
-              <small>{routine.completed ? "Complete" : routine.paused ? "Paused" : ""}</small>
+              <small>{routineState(routine, task)}</small>
             </button>;
           })}
           {!routines.length && !timer && <button className="home-row home-start" onClick={addAutomation}><CalendarClock size={14} /><span>Schedule a task</span><ChevronRight size={12} /></button>}

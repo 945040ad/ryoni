@@ -2,7 +2,7 @@
 import "./sidebar-dom-stub";
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { routineRowWords, unsavedRoutine, workTasks } from "./src/lib/bot-routines";
+import { routineRowWords, routineState, unsavedRoutine, workTasks } from "./src/lib/bot-routines";
 import type { Routine, Run, Task } from "./src/model";
 
 const task = (id: string, title: string) => ({ id, title }) as Task;
@@ -27,4 +27,12 @@ test("the editor form counts as unsaved once any field differs from the saved ro
   assert.equal(unsavedRoutine(routine, { ...routine, botId: "other" }), true, "a changed bot");
   assert.equal(unsavedRoutine(routine, { ...routine, time: "10:00" }), true, "a changed time");
   assert.equal(unsavedRoutine(routine, { ...routine, startsOn: "2026-12-30" }), true, "a field the saved routine did not have");
+});
+
+test("the routine row still says when its task needs the owner", () => {
+  const live = { ...routine, paused: false } as Routine;
+  assert.equal(routineState(live, { ...task("t1", "x"), status: "review" } as Task), "Needs you");
+  assert.equal(routineState(live, { ...task("t1", "x"), status: "done" } as Task), "");
+  assert.equal(routineState(routine, { ...task("t1", "x"), status: "review" } as Task), "Paused");
+  assert.equal(routineState({ ...live, completed: true } as Routine, { ...task("t1", "x"), status: "review" } as Task), "Complete");
 });

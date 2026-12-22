@@ -10,6 +10,11 @@ export function routineRowWords(routine: Routine, runs: Run[]) {
   return [routineLabel(routine), last && `${last.failed ? "last run failed" : "last run"} ${formatTime(last.at)}`].filter(Boolean).join(" · ");
 }
 
+/** The word on the right of a routine row. A task waiting on the owner is not hidden by the merge. */
+export function routineState(routine: Routine, task: Task) {
+  return routine.completed ? "Complete" : routine.paused ? "Paused" : task.status === "review" ? "Needs you" : "";
+}
+
 /** The editor's form against the routine the engine holds: Run now starts the held one. */
 export function unsavedRoutine(saved: Routine, draft: Routine) {
   return (Object.keys({ ...saved, ...draft }) as (keyof Routine)[]).some(key => saved[key] !== draft[key]);
