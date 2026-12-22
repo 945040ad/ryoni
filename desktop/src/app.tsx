@@ -246,6 +246,10 @@ export function App() {
         setEditor({ type: "search" });
         setNavOpen(false);
       }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === "," && !event.repeat && editor?.type !== "settings") {
+        event.preventDefault();
+        setEditor({ type: "settings" });
+      }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b" && !event.repeat && activity === "chats" && !editor
         && !(event.target as HTMLElement | null)?.closest?.(".terminal-panel")) {
         event.preventDefault();

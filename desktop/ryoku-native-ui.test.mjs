@@ -132,7 +132,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       // With the desktop's look followed, the search names the row that is on the page and lands on it.
       await win.loadFile(__dirname + "/index.html", { search: "dark" });
       await wait(500);
-      await read(() => document.querySelector('input[aria-label="Search settings"]').focus());
+      results.inputRing = await read(() => { const input = document.querySelector('input[aria-label="Search settings"]'); input.focus();
+        const css = getComputedStyle(input.closest('.settings-search-field')); return { style: css.outlineStyle, width: css.outlineWidth }; });
       web.insertText("dark mode");
       await wait(150);
       results.follow = { result: await read(() => document.querySelector(".settings-search-results [data-found]")?.textContent) };
@@ -180,7 +181,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         if (!card) return { missing: document.body.innerText.slice(0, 200) };
         const summary = card.querySelector("details summary");
         summary?.focus();
-        return { line: card.querySelector(".companion-offer-line")?.textContent, px: Math.round(card.getBoundingClientRect().height),
+        return { ring: summary && getComputedStyle(summary).outlineStyle, line: card.querySelector(".companion-offer-line")?.textContent, px: Math.round(card.getBoundingClientRect().height),
           folded: card.innerText.includes("Full access"), focused: document.activeElement === summary };
       });
       await read(() => document.querySelector('[aria-label="Connect chats to Ryoku"] details summary')?.click());
@@ -261,6 +262,9 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.ok(results.offer.px <= 34, `the offer stays one line, it measures ${results.offer.px}px`);
   assert.equal(results.offer.folded, false, "the explanation is folded away until the reader asks");
   assert.equal(results.offer.focused, true, "the disclosure takes keyboard focus");
+  // One ring everywhere: the browser's own "auto" outline on a summary or a text field is not ours.
+  assert.equal(results.offer.ring, "solid", "a focused summary draws the ring");
+  assert.equal(results.inputRing.style, "solid", "a focused search field draws the ring");
   assert.deepEqual(results.offerOpened, { open: true, shown: true }, "opening it reads what a chat may look at");
   // The search promised a picker that the followed desktop hides. It now names the row and lands on it.
   assert.equal(results.follow.result, "Color mode: follows your desktop");

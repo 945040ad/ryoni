@@ -788,6 +788,13 @@ async function check(capture) {
     assert.equal(await read(() => !!document.querySelector(".ry-welcome")), false);
   }
 
+  async function settingsShortcut() {
+    await load("note");
+    assert.equal(await read(() => !!document.querySelector(".settings-modal-popup")), false);
+    await key(",", true);
+    await find(".settings-modal-popup");
+  }
+
   async function noteFromAnotherChat() {
     await load("note");
     await find('.activity-rail [aria-label^="Inbox"]');
@@ -2379,6 +2386,7 @@ async function check(capture) {
   await botBrowser();
   await oniSelection();
   await noteFromAnotherChat();
+  await settingsShortcut();
   await personalMemory();
   await reuseInBot();
   await createBot();

@@ -67,11 +67,14 @@
       color: var(--lithic-paint-button-tonal-ink);
     }
   }
-  & :is([data-slot="button"], [data-slot="switch"], .choice-select, .rail-action, .nav-item, [data-slot="sidebar-menu-button"], [data-slot="tabs-trigger"]):focus-visible {
+  & :is([data-slot="button"], [data-slot="switch"], .choice-select, .rail-action, .nav-item, [data-slot="sidebar-menu-button"], [data-slot="tabs-trigger"], summary):focus-visible {
     outline: var(--lithic-size-focus-ring-width) solid var(--lithic-paint-focus);
     outline-offset: var(--lithic-size-focus-ring-gap);
     box-shadow: none;
   }
+
+  /* A panel takes focus so a reader can scroll it. It is not a control, so it draws no ring. */
+  & :is([role="tabpanel"], [data-slot="tabs-content"]):focus-visible { outline: none; }
 
   & [data-slot="switch"]:not(.h-3\.5) {
     width: var(--lithic-size-toggle-width);

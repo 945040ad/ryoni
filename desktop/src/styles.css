@@ -127,6 +127,9 @@ html, body, #root { height: 100%; margin: 0; }
 body { color: var(--ink); background: var(--paper); overflow: hidden; font-size: 14px; }
 button:not(:disabled) { cursor: pointer; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Low weight on purpose: a field inside a box that rings itself keeps its own "outline: none". */
+:where(summary, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[role="tabpanel"]:focus-visible { outline: none; }
 ::selection { background: color-mix(in srgb, var(--action) 40%, transparent); }
 
 .app-shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
