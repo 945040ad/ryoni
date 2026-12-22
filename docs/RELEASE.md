@@ -4,7 +4,7 @@ The desktop and its local engine ship together from this repository. The first p
 
 ## What reaches a machine
 
-- Bundle the Electron app, Node runtime, engine with the built-in Ryoni harness, Ryoku appearance adapter, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Claude Code, Codex, OpenCode, the standalone Pi CLI and little-coder stay out of the package: **Settings → Harnesses** installs them with npm into `~/.local` when the user asks. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
+- Bundle the Electron app, Node runtime, engine with the built-in Ryoni harness, Prowl, RTK OSS, OMP from its official binary installer, the optional user service, icons, notices and the starter skills. Claude Code, Codex, OpenCode, the standalone Pi CLI and little-coder stay out of the package: **Settings → Harnesses** installs them with npm into `~/.local` when the user asks. Git, FFmpeg, the system desktop libraries and file handlers are host dependencies. Browser control, provider accounts and third-party connectors need their own configuration.
 - A new workspace starts with Controller, no assigned work, no scheduled runs and no saved credentials. Offer a short tour and a choice of manual or automatic OMP updates. Only an explicit connection should enable a provider. Preserve existing profiles on upgrade.
 - Include only the reviewed [starter preset](../skills/preset) and the separate [built-in Ryoni preset](../engine/skills-native/preset). Never copy a developer home, OMP sessions, memories, account state, personal skills, project history, local builds or credentials. Generate example images from isolated sample data. Real dashboards reflect local usage.
 - Ryoku Settings uses a versioned Arch package and SHA-256 sidecar from the latest release through Installed apps → Ryoku apps. Pacman owns the launcher, icon and binaries. Updates and removal use the same package path. The Hyperion integration has a separate delivery cycle.
@@ -116,7 +116,7 @@ bash release/arch.sh
 bash release/smoke-arch.sh
 ```
 
-The desktop journeys use Xvfb and the local Electron build. They exercise the renderer with disposable profiles, including compact windows and the four native styles in light and dark modes. Set `RYONI_CHROMIUM=/usr/bin/chromium` for either package smoke test to check browser keyboard control with a real browser on a local page.
+The desktop journeys use Xvfb and the local Electron build. They exercise the renderer with disposable profiles, including compact windows and both color palettes in light and dark modes. Set `RYONI_CHROMIUM=/usr/bin/chromium` for either package smoke test to check browser keyboard control with a real browser on a local page.
 
 Run the per-user installer tests in a clean Linux environment without an existing Hub installation of Ryoni. On a Ryoku workstation the installer deliberately directs updates to Hub. A clean environment also keeps desktop-only workers such as Doctor out of the initial workspace fixture.
 
