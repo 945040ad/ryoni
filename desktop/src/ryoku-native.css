@@ -215,6 +215,11 @@
 /* Material lays 10 % over a focused or pressed part, over its fill if it is chosen. It replaces
    the hover layer, so only the strongest state is drawn. */
 :root[data-ryoku-look="material"] {
+  /* material/components.md: the rail marks the chosen item with a 56 x 32 pill behind the icon. */
+  & .activity-rail .rail-action[aria-current="page"] {
+    background: linear-gradient(var(--chosen) 0 0) center 0 / 56px 32px no-repeat;
+    &::before { content: none; }
+  }
   & [data-slot="button"]:focus-visible,
   & :is([data-slot="sidebar-menu-button"], .nav-item, .settings-navigation-list [data-slot="tabs-trigger"], .rail-action):is(:focus-visible, :active) {
     background-image: linear-gradient(var(--state-press) 0 0);

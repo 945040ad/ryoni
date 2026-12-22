@@ -34,7 +34,9 @@ export function SelectionMotion({ selector }: { selector: string }) {
       to.bottom < bounds.top || to.top > bounds.bottom) return;
 
     const edge = style === "fluent";
-    const bar = (box: DOMRect) => edge ? Math.min(19, box.height) : box.height;
+    // Material's rail marks the chosen item with a 56 x 32 pill, so the travel carries one too.
+    const pill = style === "material" && next.matches(".activity-rail .rail-action");
+    const bar = (box: DOMRect) => edge ? Math.min(19, box.height) : pill ? Math.min(32, box.height) : box.height;
     const top = (box: DOMRect) => box.top + (box.height - bar(box)) / 2;
     const delta = top(from) - top(to);
     if (Math.abs(delta) < 1) return;
@@ -42,10 +44,10 @@ export function SelectionMotion({ selector }: { selector: string }) {
     const target = getComputedStyle(next);
     const fill = edge ? "var(--signal)" : next.matches(".rail-action, [data-slot=tabs-trigger]") ? "var(--chosen, var(--selection))" : "var(--selection)";
     Object.assign(marker.style, {
-      left: `${to.left - bounds.left + parent.scrollLeft - parent.clientLeft + (edge ? 1 : 0)}px`,
+      left: `${to.left - bounds.left + parent.scrollLeft - parent.clientLeft + (edge ? 1 : pill ? (to.width - 56) / 2 : 0)}px`,
       top: `${top(to) - bounds.top + parent.scrollTop - parent.clientTop}px`,
-      width: edge ? "3px" : `${to.width}px`, height: `${height}px`,
-      background: fill, borderRadius: edge ? "4px" : target.borderRadius, clipPath: edge ? "none" : target.clipPath,
+      width: edge ? "3px" : pill ? "56px" : `${to.width}px`, height: `${height}px`,
+      background: fill, borderRadius: edge ? "4px" : pill ? "16px" : target.borderRadius, clipPath: edge ? "none" : target.clipPath,
     });
     parent.dataset.travel = edge ? "bar" : "fill";
     marker.hidden = false;
