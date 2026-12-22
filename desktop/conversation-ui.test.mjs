@@ -1584,6 +1584,27 @@ async function check(capture) {
     await picture("task-run-ready");
   }
 
+  // An open animation plays once. Typing in the sheet and opening a list do not replay it, and nothing is still
+  // running 1.5s later (getComputedStyle keeps naming a finished animation, which is not the same as running one).
+  async function openPlaysOnce() {
+    win.setContentSize(1260, 840);
+    await load("calendar,lithic-dark");
+    await click('.activity-rail [aria-label="Schedule"]');
+    await read(() => { window.__starts = []; document.addEventListener("animationstart", e => window.__starts.push(e.animationName + ":" + e.target.className), true); });
+    await click(".calendar-toolbar-actions > button:last-child");
+    await find("#routine-editor");
+    await wait(1500);
+    await fill("#routine-editor input[maxlength='100']", "Morning review");
+    await fill("#routine-editor textarea", "List the next three priorities.");
+    await click('#routine-editor [aria-label="Repeat"]');
+    await wait(300);
+    await key("Escape");
+    await wait(1500);
+    const seen = await read(() => ({ starts: window.__starts.filter(name => !name.startsWith("ryoni-reveal")), running: document.getAnimations().filter(a => a.playState === "running").map(a => a.animationName) }));
+    assert.deepEqual(seen.starts.map(name => name.split(":")[0]).sort(), ["appear", "routine-sheet-in"], "each open animation starts once: " + JSON.stringify(seen));
+    assert.deepEqual(seen.running, [], "nothing is still animating: " + JSON.stringify(seen));
+  }
+
   // A drop-down list is a solid surface above the form, from its first frame.
   async function solidMenu() {
     win.setContentSize(1260, 840);
@@ -2317,6 +2338,7 @@ async function check(capture) {
   await pausedRun();
   await calendarChips();
   await solidMenu();
+  await openPlaysOnce();
   await scheduleMarker();
   await actionChip();
   await agentFailure();
