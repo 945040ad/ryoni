@@ -71,6 +71,16 @@ test("a chat's list title is short, at a word boundary, and short prompts stay a
   assert.equal(shortTitle("First line here\nsecond line"), "First line here");
 });
 
+test("a command the owner denied is a denied step with no instruction text", () => {
+  const saved = (text: string) => transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "d1", toolName: "bash",
+    isError: true, content: [{ type: "text", text }] } }, "t", 0)?.value as OmpActivity;
+  for (const text of ["The user declined this action.", "The user did not approve this conversation action. Do not retry it without a new user request."]) {
+    const row = saved(text);
+    assert.deepEqual([row.state, row.denied, row.error], ["complete", true, undefined], text);
+  }
+  assert.equal(saved("command not found").state, "error");
+});
+
 test("conversation titles keep the first question intact and truncate gracefully", () => {
   assert.equal(titleFromPrompt("Which heading do I prefer for my weekly report? Give just the heading."), "Which heading do I prefer for my weekly report?");
   assert.equal(titleFromPrompt("Review Menu.tsx and preserve focus on Escape.\nThen check the shortcut."), "Review Menu.tsx and preserve focus on Escape.");

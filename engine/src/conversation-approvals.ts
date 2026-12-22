@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { OmpError } from "./harness/omp/client";
+import { DECLINED_CONVERSATION } from "./denial";
 import { maskSecrets, secretLike } from "./secret-mask";
 
 type Decision = { allow: boolean; note?: string };
@@ -37,7 +38,7 @@ export async function approveConversationAction(request: Omit<ConversationApprov
       ["assign", "hire", "configure", "team"].includes(request.action)) return;
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
       !["answer", "remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
-  if (!await askOwner(request, signal)) throw new OmpError("The user did not approve this conversation action. Do not retry it without a new user request.");
+  if (!await askOwner(request, signal)) throw new OmpError(DECLINED_CONVERSATION);
   signal.throwIfAborted();
 }
 

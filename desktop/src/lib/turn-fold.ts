@@ -50,7 +50,10 @@ function browserLabel(rows: readonly OmpActivity[]) {
   return `${sites ? `Visited ${sites} ${sites === 1 ? "site" : "sites"}` : "Used the browser"}${blocked ? ` · ${blocked} blocked` : ""}`;
 }
 
-export function labelsForActivity(items: readonly OmpActivity[], failed = 0) {
+export function labelsForActivity(all: readonly OmpActivity[], failed = 0) {
+  const denied = all.filter(item => item.denied).length;
+  const items = denied ? all.filter(item => !item.denied) : all;
+  const tail = [failed && `${failed} failed`, denied && `${denied} denied`].filter(Boolean).join(", ");
   if (items.length === 1 && !failed) {
     const item = items[0];
     if (item.name === "todo") return "Updated tasks";
@@ -77,7 +80,7 @@ export function labelsForActivity(items: readonly OmpActivity[], failed = 0) {
   }
   if (other) visible.push(numbered(visible.length ? "% other action" : "% tool action", other));
   const line = visible.join(" · ");
-  return failed ? `${line}${line ? ", " : ""}${failed} failed` : line;
+  return tail ? `${line}${line ? ", " : ""}${tail}` : line;
 }
 
 /** A step whose summary is the action it took can be counted as that action. */

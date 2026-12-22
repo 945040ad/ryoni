@@ -21,6 +21,13 @@ test("live progress keeps failures, subagents, answers and the current operation
     [["a", "b", "c"], "d", ["e"], "f", "g", "parent", "source", "h"]);
 });
 
+test("a denied step is counted as denied, never as failed", () => {
+  const denied = { ...tool("no"), denied: true as const };
+  assert.equal(labelsForActivity([tool("ran"), denied]), "Ran 1 command, 1 denied");
+  assert.equal(labelsForActivity([denied]), "1 denied");
+  assert.equal(labelsForActivity([tool("ran"), denied, tool("bad", "error")], 1), "Ran 2 commands, 1 failed, 1 denied");
+});
+
 test("activity counts distinct files without hiding other calls", () => {
   const file = (id: string, summary: string, name = "read") => ({ ...tool(id, "complete", name), summary });
   const reads = [file("1", "Menu.tsx"), file("2", "./Menu.tsx")];

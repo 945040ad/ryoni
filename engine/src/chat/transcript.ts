@@ -6,6 +6,7 @@ import { prowlReferences } from "../prowl-references";
 import { cacheChatImage, chatImageBlock, chatImageReference, isChatImageReference, maxToolImageBytes } from "../chat-images";
 import { restoreVideoPaths, stripDesktopBlocks } from "../attachment-context";
 import { sentReferences } from "../composer-mentions";
+import { isDenial } from "../denial";
 import { isShownMedia } from "../shown-media";
 
 const activityLimit = 20;
@@ -231,7 +232,9 @@ function projection(id: string, name: string, status: OmpActivityState, details:
   const activity: OmpActivity = { id, name, kind: "tool", state: status };
   const meta = record(details);
   const input = record(args);
-  if (status === "error" && reason) activity.error = reason;
+  // A no from the owner is not a failure, and the words meant for the model stay off the row.
+  if (status === "error" && isDenial(reason)) { activity.state = "complete"; activity.denied = true; }
+  else if (status === "error" && reason) activity.error = reason;
   activity.visual = visualActivity(name, input);
   if (name === "ryoni_ryoport") {
     const action = input.action === "guest-exec" ? "Guest shell" : input.action;
@@ -331,7 +334,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   const next = rows.slice();
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
-    summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
+    summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error, denied: value.denied ?? current.denied,
     exit: value.exit ?? current.exit,
     picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile, touched: value.touched ?? current.touched, gallery: value.gallery ?? current.gallery,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,

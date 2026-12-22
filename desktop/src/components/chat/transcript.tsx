@@ -1,7 +1,7 @@
 import {
   BracketsCurlyIcon as Braces, CheckIcon as Check, CaretRightIcon as ChevronRight,
   WarningCircleIcon as CircleAlert, StopCircleIcon as CircleStop,
-  FileCodeIcon as FileCode, BrowserIcon, MonitorIcon, HardDrivesIcon, DesktopTowerIcon,
+  FileCodeIcon as FileCode, ProhibitIcon as Prohibit, BrowserIcon, MonitorIcon, HardDrivesIcon, DesktopTowerIcon,
   GlobeHemisphereWestIcon as Globe2, ListChecksIcon as ListChecks, SpinnerGapIcon as LoaderCircle,
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
@@ -279,14 +279,15 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const surface = row.name === "ryoni_browser" ? "browser" : row.visual === "computer" ? "computer" : undefined;
   const Icon = row.name === "ryoni_ryoport" ? HardDrivesIcon : row.name === "ryoni_ryoku" ? DesktopTowerIcon
     : row.visual === "browser" ? BrowserIcon : row.visual === "computer" ? MonitorIcon : row.name === "task" ? Users : row.name === "web_search" ? Globe2 : row.kind === "reasoning" ? Braces : row.name === "bash" ? Terminal : Wrench;
-  const Status = row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : Check;
+  const Status = row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : row.denied ? Prohibit : Check;
+  const statusText = row.denied ? "Denied by you" : statusLabels[row.state];
   const label = name(row), count = row.sources?.length ?? 0, step = target(row);
   const cards = row.name === "web_search" ? listingSources(row.sources) : [];
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
   const exit = commandExit(row.name, row.state, row.exit);
   const expanded = !!(count || row.error || row.children?.length || (row.summary && row.summary.length > 72));
-  const needsStatusText = row.state === "error" || row.state === "cancelled";
+  const needsStatusText = row.state === "error" || row.state === "cancelled" || !!row.denied;
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
@@ -298,8 +299,8 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     </span>}
     {metadata && <small className="omp-activity-count">{metadata}</small>}
     {needsStatusText
-      ? <small className="omp-activity-status omp-activity-status-text"><Status size={13} aria-hidden="true" />{statusLabels[row.state]}</small>
-      : <Status size={13} className="omp-activity-status" aria-label={statusLabels[row.state]} role="img" />}
+      ? <small className="omp-activity-status omp-activity-status-text"><Status size={13} aria-hidden="true" />{statusText}</small>
+      : <Status size={13} className="omp-activity-status" aria-label={statusText} role="img" />}
     {expanded && <ChevronRight size={12} className="omp-activity-chevron" />}
   </>;
   return <li className="omp-activity-item" data-state={row.state}>
