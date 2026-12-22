@@ -63,13 +63,13 @@ test("about:blank has no viewable address, even with a frame payload", () => {
 const read = (id: string, address: string, extra: Partial<OmpActivity> = {}): OmpActivity => ({ id, kind: "tool", name: "web_read", state: "complete", summary: address,
   page: { url: address, title: `Title of ${id}`, site: new URL(address).hostname }, ...extra });
 
-test("the pages and picture searches of a turn are listed in order, whatever row they sit in", () => {
+test("the pages of a turn are listed in order, whatever row they sit in", () => {
   const rows: OmpActivity[] = [read("one", "https://mozilla.org/firefox/notes"),
     { id: "search", kind: "tool", name: "web_search", state: "complete" },
     { id: "task", kind: "subagent", name: "task", state: "complete", children: [read("two", "https://example.com/two")] },
     { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game", gallery: [{ title: "a", page: "https://example.com/p", thumb: { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never }] }];
-  assert.deepEqual(agentReads(rows).map(row => row.id), ["one", "two", "pics"], "searching alone is not a page read");
-  assert.equal(opensForReading(rows)?.id, "pics");
+  assert.deepEqual(agentReads(rows).map(row => row.id), ["one", "two"], "searching alone is not a page read, and pictures are drawn in the chat");
+  assert.equal(opensForReading(rows)?.id, "two");
   assert.equal(opensForReading([]), undefined);
   assert.equal(readAddress(rows[0]), "https://mozilla.org/firefox/notes");
   const step = (summary: string): OmpActivity => ({ id: summary, kind: "tool", name: "web_browse", state: "complete", summary });
@@ -106,11 +106,12 @@ test("a panel the owner opened shows no read from an earlier turn, and a live tu
   assert.deepEqual(panelReads([read("now", "https://example.com/now")], old, true).map(row => row.id), ["now"], "this turn's reads always show");
 });
 
-test("a picture search draws its grid in the reading view", () => {
+test("a picture search stays in the chat: it opens no panel and draws no second grid", () => {
   const thumb = { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never;
   const pics: OmpActivity = { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game",
     gallery: [{ title: "Cover art", page: "https://example.com/p", thumb }] };
-  const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads: [pics] }));
-  assert.match(html, /Read by the agent/u);
-  assert.match(html, /Cover art/u, "the picture is in the panel, not only the chat");
+  assert.equal(opensForReading([pics]), undefined);
+  assert.deepEqual(agentReads([{ ...pics, state: "running", gallery: undefined }]), [], "a search that found nothing opens nothing");
+  const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads: agentReads([pics]) }));
+  assert.doesNotMatch(html, /Cover art/u);
 });

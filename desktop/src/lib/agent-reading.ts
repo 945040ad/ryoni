@@ -1,6 +1,7 @@
 import type { OmpActivity } from "../chat/transcript-api";
 
-const readers = new Set(["web_read", "web_images", "web_browse"]);
+// Picture searches are not here: their grid is drawn in the chat, and a panel opened for them is empty when none came back.
+const readers = new Set(["web_read", "web_browse"]);
 const opening = new Set(["open", "goto", "navigate"]);
 
 /** The address a browse step opened, or nothing for a click, a key or any other step. */
@@ -10,13 +11,12 @@ function browsed(row: OmpActivity) {
 }
 
 /**
- * The pages and picture searches the agent read in this turn, oldest first. A quick read never goes
+ * The pages the agent read in this turn, oldest first. A quick read never goes
  * through the visible browser, so the panel is told about it from the rows the chat already has.
  */
 export function agentReads(rows: readonly OmpActivity[] | undefined): OmpActivity[] {
   return (rows ?? []).flatMap(row => [
-    ...(readers.has(row.name) && (row.name === "web_images" ? row.gallery?.length || row.state !== "complete"
-      : row.name === "web_browse" ? browsed(row) : true) ? [row] : []),
+    ...(readers.has(row.name) && (row.name === "web_browse" ? browsed(row) : true) ? [row] : []),
     ...agentReads(row.children),
   ]);
 }

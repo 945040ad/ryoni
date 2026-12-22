@@ -1,22 +1,19 @@
 import { useState } from "react";
 import type { OmpActivity } from "../chat/transcript-api";
 import { readAddress } from "../lib/agent-reading";
-import { ImageGallery } from "./chat/image-gallery";
 import { PageCard } from "./chat/page-card";
 
 const host = (address?: string) => (address && URL.canParse(address) ? new URL(address).hostname : "");
 
 function label(row: OmpActivity) {
-  if (row.name === "web_images") return row.summary ? `Pictures of ${row.summary}` : "Pictures";
   return row.page?.title || host(readAddress(row)) || "A page";
 }
 
 function Shown({ row }: { row: OmpActivity }) {
   const address = readAddress(row), site = host(address);
   if (row.state === "error") return <p className="visual-reading-line" role="alert">{row.error || `Ryoni could not read ${site || "that page"}.`}</p>;
-  if (row.name === "web_images" && row.gallery?.length) return <ImageGallery row={row} />;
   if (row.state === "running" || !address && !row.page) return <p className="visual-reading-line" role="status">
-    {row.name === "web_images" ? "Finding pictures…" : `Reading ${site || "a page"}…`}</p>;
+    Reading {site || "a page"}…</p>;
   // A browse step carries no read of its own, so the card is built from the address it opened.
   const page = row.page ?? { url: address!, title: site, site };
   return <ul className="omp-activity-list"><PageCard row={{ ...row, page }} /></ul>;
