@@ -366,13 +366,10 @@ if (!app.requestSingleInstanceLock()) {
   let oniUpdate: Promise<OniReply> | undefined;
   ipcMain.handle("ryoni:oni-helper", async (event, action: unknown, patch: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent) throw new Error("Oni Helper request denied.");
-    const updated = await oniUpdate;
-    const reply = await oniHelper(action, patch);
-    if (action !== "preferences" || !updated) return reply;
-    // The update's own sentence already says what failed; the tool's stderr does
-    // not go on screen.
-    return { ...reply, notice: updated.error ?? updated.notice ?? reply.notice,
-      noticeRole: updated.error ? "error" : reply.noticeRole, needsUpdate: updated.needsUpdate };
+    // The start-up update answers for itself: its sentence and the newer-helper flag
+    // ride on every read until a later install or update ends them.
+    await oniUpdate;
+    return oniHelper(action, patch);
   });
   ipcMain.on("ryoni:watch-oni-question", (event, request: unknown, key: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || typeof key !== "number" || !Number.isSafeInteger(key)) return;

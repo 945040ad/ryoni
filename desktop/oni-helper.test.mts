@@ -279,6 +279,42 @@ test("a failed start update leaves the button that finishes it", async () => {
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt); }
 });
 
+// The start-up update used to be remembered and re-attached to every read, so the
+// row and its failure came back after a manual update that worked.
+test("a finished update clears the newer-helper row and the failure with it", async () => {
+  const bundle = join(home, "bundle-clear");
+  const share = join(home, ".local/share/oni-helper");
+  const receipt = join(share, ".install.json");
+  const revision = "e".repeat(40);
+  await mkdir(bundle);
+  await mkdir(share, { recursive: true });
+  await writeFile(join(bundle, "REVISION"), revision + "\n");
+  await writeFile(receipt, JSON.stringify({ revision: "b".repeat(40) }));
+  await writeFile(helper, `#!${process.execPath}
+if (process.argv.length !== 3) process.exit(1);
+console.log('{"enabled":true,"browser":false,"configured":true,"harness":"ryoni","provider":"pool","model":"auto"}');
+`, { mode: 0o700 });
+  await writeFile(join(bundle, "install.sh"), `#!/bin/sh\necho "Oni Helper could not run systemctl --user. Try again." >&2\nexit 1\n`);
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    const failed = await updateOniOnStart();
+    assert.equal(failed.needsUpdate, true);
+    let read = await oniHelper("preferences");
+    assert.equal(read.needsUpdate, true);
+    assert.equal(read.notice, failed.error);
+    assert.equal(read.noticeRole, "error");
+    // Press Update Helper. The same installer now works, and the receipt moves.
+    await writeFile(join(bundle, "install.sh"), `#!/bin/sh\nprintf '%s' '{"revision":"${revision}"}' > '${receipt}'\n`);
+    const reply = await oniHelper("install");
+    assert.equal(reply.preferences?.model, "auto");
+    assert.equal(reply.needsUpdate, undefined, "the row stayed after the update finished");
+    assert.equal(reply.notice, undefined, "the old failure is still shown");
+    read = await oniHelper("preferences");
+    assert.equal(read.needsUpdate, undefined, "the row came back on the next read");
+    assert.equal(read.notice, undefined, "the start-up failure came back on the next read");
+  } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt, { force: true }); }
+});
+
 test("a policy the uninstaller left behind is named, one browser at a time", async () => {
   const bundle = join(home, "bundle-left");
   await mkdir(bundle);

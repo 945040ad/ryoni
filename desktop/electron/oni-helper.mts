@@ -176,33 +176,56 @@ function setup(action: OniSetup): Promise<OniReply> {
   const first = action === "install" && !existsSync(oniReceipt());
   const run: [string, string[]] = action === "install" || action === "update" ? ["/bin/sh", [installer!, ...(first ? ["--shortcuts"] : [])]]
     : action === "remove" ? ["/bin/sh", [uninstaller!]] : ["systemctl", ["--user", "enable", "--now", "oni-helper.service"]];
-  return new Promise(resolve => execFile(run[0], run[1], { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) =>
+  return new Promise(resolve => execFile(run[0], run[1], { timeout: 120_000, maxBuffer: 1 << 20 }, (error, _stdout, stderr) => {
+    // A run that finished is the end of the start-up failure, whatever it says next.
+    if (!error && (action === "install" || action === "update")) oniStart = {};
     resolve(error ? { error: oniSetupFailure(action, stderr) || (action === "remove" ? oniFailures.remove : oniFailures.start) }
       : stderr.trim() ? { notice: action === "remove" ? oniLines(stderr) || stderr.trim().split("\n").at(-1)?.slice(0, 300)
           : stderr.trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300),
-        left: action === "remove" ? oniLeftovers(stderr) : undefined, noticeRole: "attention" } : {})));
+        left: action === "remove" ? oniLeftovers(stderr) : undefined, noticeRole: "attention" } : {});
+  }));
 }
 
-export async function updateOniOnStart(): Promise<OniReply> {
+// What this account installed and what Ryoni carries. Asked again on every read, so a
+// finished Update Helper takes the row away instead of waiting for a restart.
+async function oniRevisions() {
   const installer = bundled();
-  if (!installer) return {};
   const receipt = oniReceipt();
+  if (!installer) return undefined;
   const info = await lstat(receipt).catch(() => undefined);
-  if (!info?.isFile() || info.size > 1 << 20) return {};
+  if (!info?.isFile() || info.size > 1 << 20) return undefined;
   const folder = dirname(installer);
   const revision = (await readFile(join(folder, "REVISION"), "utf8").catch(async () => {
     if (!existsSync(join(folder, ".git"))) return "";
     return promisify(execFile)("git", ["-C", folder, "rev-parse", "HEAD"], { timeout: 4000 }).then(result => result.stdout, () => "");
   })).trim();
-  if (!/^[a-f0-9]{40}$/.test(revision)) return {};
   try {
     const saved = JSON.parse(await readFile(receipt, "utf8"));
-    if (!saved || typeof saved !== "object" || Array.isArray(saved) || saved.revision === revision) return {};
-  } catch { return { error: "Could not read the Oni Helper install record." }; }
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return { saved: "", bundled: "", broken: true };
+    return { saved: typeof saved.revision === "string" ? saved.revision : "", bundled: revision, broken: false };
+  } catch { return { saved: "", bundled: "", broken: true }; }
+}
+
+export async function oniNeedsUpdate(): Promise<boolean> {
+  const pair = await oniRevisions();
+  return !!pair && !pair.broken && /^[a-f0-9]{40}$/.test(pair.bundled) && pair.saved !== pair.bundled;
+}
+
+// The start-up update's own sentence. A later install or update that works ends it,
+// so Settings cannot keep showing a failure the person already fixed.
+let oniStart: { error?: string; notice?: string } = {};
+
+export async function updateOniOnStart(): Promise<OniReply> {
+  const pair = await oniRevisions();
+  if (!pair) return {};
+  if (pair.broken) return { error: "Could not read the Oni Helper install record." };
+  if (!/^[a-f0-9]{40}$/.test(pair.bundled) || pair.saved === pair.bundled) return {};
   const result = await setup("update");
+  if (!result.error) return { notice: "Oni Helper updated." };
   // The receipt and Ryoni's copy differ and the update did not finish: say so, so
   // Settings can offer the button instead of a place to look for one.
-  return result.error ? { ...result, needsUpdate: true } : { notice: "Oni Helper updated." };
+  oniStart = { error: result.error };
+  return { ...result, needsUpdate: true };
 }
 
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";
@@ -414,7 +437,14 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
         action: action === "ember-sign-in" || action === "ember-plan" || action === "ember-account" ? action : undefined,
       };
     }
-    return { preferences };
+    const reply: OniReply = { preferences };
+    if (await oniNeedsUpdate()) {
+      reply.needsUpdate = true;
+      if (oniStart.error) { reply.notice = oniStart.error; reply.noticeRole = "error"; }
+    } else if (oniStart.notice) {
+      reply.notice = oniStart.notice;
+    }
+    return reply;
   }
   return { error: "This Oni Helper is older than Ryoni.", outdated: true };
 }
