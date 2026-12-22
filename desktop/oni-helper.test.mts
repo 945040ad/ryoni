@@ -631,12 +631,33 @@ test("Start Oni Helper says plainly when the service does not come up", async ()
   } finally { await rm(join(home, "systemctl")); await rm(helper); }
 });
 
+test("Start Oni Helper waits for a service that takes a few seconds to open", async () => {
+  const count = join(home, "reads");
+  await writeFile(count, "0");
+  await writeFile(helper, `#!${process.execPath}
+const fs = require("node:fs");
+const n = Number(fs.readFileSync(${JSON.stringify(count)}, "utf8")) + 1;
+fs.writeFileSync(${JSON.stringify(count)}, String(n));
+if (n < 6) { console.error("oni-helper: start oni-helper.service first"); process.exit(1); }
+console.log(JSON.stringify({ enabled: true, browser: true, configured: false, harness: "ryoni", provider: "ember", model: "ember" }));
+`, { mode: 0o700 });
+  await writeFile(join(home, "systemctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  try {
+    const reply = await oniHelper("start");
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.stopped, undefined);
+  } finally { await rm(join(home, "systemctl")); await rm(helper); await rm(count); }
+});
+
 test("the page polls only while something waits", () => {
   const row = { id: "chromium", name: "Chromium", gecko: false, default: true, registered: true, installed: true, connected: true,
     pending: false, signed: false };
   assert.equal(oniNeedsPoll([{ ...row, state: "awaiting-selection" }]), true);
   assert.equal(oniNeedsPoll([{ ...row, pending: true }]), true);
   assert.equal(oniNeedsPoll([{ ...row, state: "ready" }]), false);
+  // palette-only and never-opened rows change only when the owner acts, so they do not poll
+  assert.equal(oniNeedsPoll([{ ...row, state: "palette-only" }]), false);
+  assert.equal(oniNeedsPoll([{ ...row, state: undefined }]), false);
   assert.equal(oniNeedsPoll([{ ...row, registered: false, installed: false }]), false);
   assert.equal(oniNeedsPoll([]), false);
 });
@@ -645,13 +666,15 @@ test("a selection the helper dropped for its focus is said on the browser row", 
   await writeFile(helper, `#!${process.execPath}
 const args = process.argv.slice(2).join(" ");
 if (args.startsWith("shortcuts ")) console.log(JSON.stringify({ available: true, ready: true, keys: "SUPER + ALT + Space" }));
-else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, states: { chromium: "awaiting-selection" },
-  focus: "Oni could not read which window is focused, so it dropped a selection from the browser.", preferences: { enabled: true, browser: true } }));
-else if (args === "browser list") console.log(JSON.stringify({ browsers: [{ id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true }] }));
+else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true, firefox: true }, states: { chromium: "awaiting-selection", firefox: "awaiting-selection" },
+  focus: { firefox: "Oni could not read which window is focused, so it dropped a selection from the browser." }, preferences: { enabled: true, browser: true } }));
+else if (args === "browser list") console.log(JSON.stringify({ browsers: [{ id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true }, { id: "firefox", name: "Firefox", family: "firefox", registered: true, installed: true, available: true }] }));
 else process.exit(1);
 `, { mode: 0o700 });
-  const row = (await oniHelper("integrations")).browsers?.[0];
-  assert.ok(row);
-  assert.match(oniBrowserInstruction(row), /^Oni could not read which window is focused/);
-  assert.match(oniBrowserInstruction({ ...row, focus: undefined }), /^Waiting for a selection/);
+  const rows = (await oniHelper("integrations")).browsers ?? [];
+  const [chromium, firefox] = rows;
+  assert.ok(chromium && firefox);
+  assert.match(oniBrowserInstruction(firefox), /^Oni could not read which window is focused/);
+  assert.match(oniBrowserInstruction(chromium), /^Waiting for a selection/);
+  assert.match(oniBrowserInstruction({ ...firefox, focus: undefined }), /^Waiting for a selection/);
 });

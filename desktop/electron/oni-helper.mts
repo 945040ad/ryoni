@@ -252,8 +252,8 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
   const features = status.data?.features as Record<string, unknown> | undefined;
   const prefs = status.data?.preferences as Record<string, unknown> | undefined;
   const write = status.data?.write as Record<string, unknown> | undefined;
-  // The helper's reason for dropping the last selection, when it could not read the focused window.
-  const focus = typeof status.data?.focus === "string" && status.data.focus ? status.data.focus.slice(0, 200) : undefined;
+  // Per browser: why its last selection was dropped when the focused window could not be read.
+  const focusNotes = status.data?.focus as Record<string, unknown> | undefined;
   const rows: OniBrowser[] = [];
   if (Array.isArray(list.data?.browsers)) for (const row of list.data.browsers) {
     if (!row || row.available !== true || !browsers.includes(row.id) || typeof row.name !== "string") continue;
@@ -264,7 +264,7 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
       registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
       reason: typeof row.reason === "string" && row.reason ? row.reason.slice(0, 300) : undefined,
       automatic: row.automatic === true, unknown: row.unknown === true, update: write?.[row.id] === "update needed" || undefined,
-      focus: connected?.[row.id] === true ? focus : undefined,
+      focus: connected?.[row.id] === true && typeof focusNotes?.[row.id] === "string" && focusNotes[row.id] ? (focusNotes[row.id] as string).slice(0, 200) : undefined,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }
@@ -394,9 +394,9 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
     }
     let reply = await oniHelper("preferences");
     // enable --now returns before the service opens its socket, and a service that
-    // crashes on start leaves no error here, so look a few times and then say so.
-    for (let tries = 0; action === "start" && reply.stopped && tries < 3; tries++) {
-      await new Promise(resolve => setTimeout(resolve, 400));
+    // crashes on start leaves no error here, so look for about five seconds and then say so.
+    for (let tries = 0; action === "start" && reply.stopped && tries < 10; tries++) {
+      await new Promise(resolve => setTimeout(resolve, 500));
       reply = await oniHelper("preferences");
     }
     if (action === "start" && reply.stopped) return { ...reply, error: oniFailures.start };

@@ -70,5 +70,6 @@ export function oniDefaultHint(rows: OniBrowser[]): string | undefined {
 
 // A connected browser that has not sent a selection yet, or is waiting for a restart,
 // is the only row whose state changes without the owner pressing anything here.
+// Palette-only and never-opened rows change when the owner acts, and the page reads again on focus.
 export const oniNeedsPoll = (rows: OniBrowser[]) =>
-  rows.some(row => row.registered && !row.reason && !row.unknown && row.state !== "ready" && row.state !== "helper-off");
+  rows.some(row => row.registered && !row.reason && !row.unknown && (row.pending || row.state === "awaiting-selection"));

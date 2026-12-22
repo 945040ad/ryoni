@@ -90,10 +90,13 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const waiting = oniNeedsPoll(integration?.browsers ?? []);
   useEffect(() => {
     if (remote || setup !== "stopped" && !(prefs && waiting)) return;
+    // Three minutes of looking is enough; coming back to the window reads the page again.
+    let ticks = 0;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
+      if (++ticks > 36) { clearInterval(timer); return; }
       if (prefs) { if (!checking) void check("integrations", undefined, true); return; }
-      void window.ryoni?.oniHelper("preferences").then(reply => { if (reply?.preferences) setRefresh(value => value + 1); }, () => undefined);
+      void window.ryoni?.oniHelper("preferences").then(reply => { if (reply?.preferences) { setError(""); setRefresh(value => value + 1); } }, () => undefined);
     }, 5000);
     return () => clearInterval(timer);
   }, [remote, setup, prefs, waiting, checking, check]);
