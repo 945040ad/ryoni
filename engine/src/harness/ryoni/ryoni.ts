@@ -20,6 +20,7 @@ import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, load
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
+import { pickWatch } from "./derived-picks";
 import { showPicksTool } from "./picks";
 import { showImageTool, webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
@@ -186,6 +187,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     session.setActiveToolsByName([...initial, ...web, ...(web.has(name) ? [] : [name]), ...(panelRequested ? [panelTool] : [])]);
   }));
 
+  const watch = pickWatch();
+  customTools.forEach((tool, at) => { customTools[at] = watch.watch(tool); });
+
   const sessions = join(agentDir, "sessions");
   if (!options.ephemeral) await mkdir(sessions, { mode: 0o700, recursive: true });
   const path = options.resume && sdk.SessionManager.findById(cwd, options.resume, sessions);
@@ -291,11 +295,23 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       observe(record(parseMasked(JSON.stringify(event))));
     else observe(event);
   });
+  // A shopping or place turn that read the web and drew no cards gets them from what it read.
+  async function drawOwedPicks(ownerText: string) {
+    const items = watch.items(ownerText), tool = writable.get("show_picks");
+    if (items.length < 2 || !tool || stopWrites.signal.aborted) return;
+    const id = "ryoni-derived-picks", args = { title: "From the pages I read", items };
+    events.toolStart({ id, name: "show_picks", args });
+    const signal = AbortSignal.any([AbortSignal.timeout(writeRun), stopWrites.signal]);
+    const result = await tool.execute(id, args as never, signal, undefined, undefined as never).catch(() => undefined);
+    events.toolEnd(id, result ? { content: result.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],
+      details: record(parseMasked(JSON.stringify(result.details ?? {}))), isError: false } : { content: text("No cards this time."), details: {}, isError: true });
+  }
   const stale = () => revision !== providerRevision() || harnessOff("ryoni");
   async function turn(message: string, images: ChatImageBlock[], ownerText: string) {
     if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
     if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
     pages.named(ownerText);
+    watch.reset();
     pace.turn();
     earlier.clear();
     if (hasPanel) {
@@ -318,6 +334,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
         "The calls you wrote ran. Answer the owner from these results, and do not write another call as text.\n\n" +
         limitToolText(content, model.contextWindow) }, { triggerTurn: true }).catch(failed);
     }
+    await drawOwedPicks(ownerText);
     // A weak free route plans the files in its reasoning and still answers with steps. Ask it once,
     // on the owner's own words only, and send the next tool turn elsewhere with a call required.
     if (!full || options.persona || options.ephemeral || !asksToBuild(ownerText)) return;

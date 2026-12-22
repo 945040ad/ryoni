@@ -406,6 +406,58 @@ test("a text-only Ryoni model is told to use snapshot instead of calling the hos
   } finally { await client.close(); }
 });
 
+// Lena asked for headphones under 200 euros and the free model answered in prose without calling show_picks.
+const shopSearch = (t: TestContext, pages: string[]) => {
+  const local = globalThis.fetch;
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith("https://html.duckduckgo.com/")) return Promise.resolve(new Response(pages.map((page, n) =>
+      `<div class="result"><a class="result__a" href="${page}">Headphones ${n + 1}</a><a class="result__snippet">Noise cancelling model ${n + 1} for the money.</a></div>`).join("")));
+    return url.startsWith("http://127.0.0.1") ? local(input, init)
+      : Promise.resolve(new Response("<html><head><title>Headphones</title></head><body>Shop</body></html>", { headers: { "content-type": "text/html" } }));
+  };
+  t.after(() => { globalThis.fetch = local; });
+};
+const ask = async (t: TestContext, id: string, question: string) => {
+  const { model } = await localModel(t, [{ name: "web_search", args: { query: "headphones" } }, "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Be brief.",
+    chat: { id, cwd: root, path: join(root, `${id}.jsonl`) }, models: () => [model], remember() {} });
+  const frames: OmpFrame[] = [];
+  client.subscribe(frame => frames.push(frame));
+  try { await client.prompt(question); } finally { await client.close(); }
+  return frames.filter(frame => frame.type === "tool_execution_end").map(frame => ({ name: frame.toolName,
+    picks: (frame.result as { details?: { picks?: { name: string; url: string; price?: number }[] } })?.details?.picks }));
+};
+
+test("a shopping answer that skipped show_picks still gets cards from the results it read", { timeout: 30_000 }, async t => {
+  shopSearch(t, ["https://93.184.216.34/a", "https://93.184.216.35/b", "https://93.184.216.36/c"]);
+  const ended = await ask(t, "skipped-picks", "Best headphones under 200 euros in Germany");
+  const cards = ended.find(row => row.name === "show_picks")?.picks;
+  assert.deepEqual(cards?.map(card => card.url), ["https://93.184.216.34/a", "https://93.184.216.35/b", "https://93.184.216.36/c"],
+    `cards from the search results: ${JSON.stringify(ended.map(row => row.name))}`);
+  assert.ok(cards!.every(card => card.price === undefined), "no price unless the pick's own page listed one");
+});
+
+test("a turn where the model drew its own cards owes none, and one result alone is not a list", async () => {
+  const { pickWatch } = await import("./src/harness/ryoni/derived-picks");
+  const tool = (name: string, details: object) => ({ name, label: name, description: "", parameters: {}, execute: async () => ({ content: [], details }) }) as never;
+  const sources = [{ url: "https://93.184.216.34/a", title: "A", snippet: "A good one." }, { url: "https://93.184.216.35/b", title: "B", snippet: "Another good one." }];
+  const watch = pickWatch();
+  await (watch.watch(tool("web_search", { response: { sources } })) as { execute: (...a: unknown[]) => Promise<unknown> }).execute("1", {});
+  assert.equal(watch.items("headphones under 200 euros").length, 2);
+  await (watch.watch(tool("show_picks", {})) as { execute: (...a: unknown[]) => Promise<unknown> }).execute("2", {});
+  assert.equal(watch.items("headphones under 200 euros").length, 0, "the model's own cards are the only ones");
+  watch.reset();
+  await (watch.watch(tool("web_search", { response: { sources: sources.slice(0, 1) } })) as { execute: (...a: unknown[]) => Promise<unknown> }).execute("3", {});
+  assert.equal(watch.items("headphones under 200 euros").length, 1, "the harness itself refuses a list of one");
+});
+
+test("an answer that is not shopping gets no derived cards", { timeout: 30_000 }, async t => {
+  shopSearch(t, ["https://93.184.216.34/a", "https://93.184.216.35/b"]);
+  const ended = await ask(t, "no-picks", "What changed in the latest Firefox release?");
+  assert.ok(!ended.some(row => row.name === "show_picks"), "a facts question stays a plain answer");
+});
+
 test("a tool call the model wrote as text runs for real and stays out of the answer", { timeout: 20_000 }, async t => {
   const body = "One second, let me search that.\n\n\u003ctool_call\u003e\n\u003cname\u003eweb_search\u003c/name\u003e\n\u003cparameter=query\u003efirefox release notes\u003c/parameter\u003e\n\u003c/tool_call\u003e\n\nFirefox 145 shipped the reader mode change.";
   const { model } = await localModel(t, [{ text: body }, "answer"]);
