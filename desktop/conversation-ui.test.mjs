@@ -788,6 +788,17 @@ async function check(capture) {
     assert.equal(await read(() => !!document.querySelector(".ry-welcome")), false);
   }
 
+  // The Inbox card in every look, light and dark, for the screenshots in RYONI_CAPTURE.
+  async function approvalLooks() {
+    for (const look of ["lithic", "material", "fluent", "adwaita"]) for (const mode of ["light", "dark"]) {
+      await load("note," + look + "-" + mode);
+      await click('.activity-rail [aria-label^="Inbox"]');
+      await find(".inbox-row .inbox-actions button");
+      assert.match(await read(() => document.querySelector(".inbox").innerText), /Run this command\?/);
+      await picture("approval-inbox-" + look + "-" + mode);
+    }
+  }
+
   async function settingsShortcut() {
     await load("note");
     assert.equal(await read(() => !!document.querySelector(".settings-modal-popup")), false);
@@ -2387,6 +2398,7 @@ async function check(capture) {
   await oniSelection();
   await noteFromAnotherChat();
   await settingsShortcut();
+  await approvalLooks();
   await personalMemory();
   await reuseInBot();
   await createBot();
