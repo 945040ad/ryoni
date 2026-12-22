@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, pastes, pressesFocus, risk, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, cardNumber, pastes, pressesFocus, risk, rowOf, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -185,11 +185,12 @@ interface Run {
   moved?: boolean;
   windows?: string[];
   seen?: Look;
-  words?: Promise<Control[]>;
+  words?: Promise<Control[] | undefined>;
   read?: string[];
   focused?: Control;
   typed?: string;
   clip?: string;
+  digits?: string[];
   // the step waiting for the owner's yes
   answer?: (said: string) => void;
 }
@@ -325,7 +326,7 @@ const windowId = (run: Run, name: string) => run.windows?.[Number(/^w(\d+)$/.exe
 // words are read meanwhile, so a click on bare pixels can still be checked.
 async function takeLook(run: Run, options: Parameters<ComputerHands["look"]>[0], signal?: AbortSignal): Promise<Look> {
   const look = await run.hands.look(options, signal);
-  adopt(run, look, options, signal);
+  adopt(run, look, signal);
   return look;
 }
 
@@ -335,12 +336,12 @@ const focusOf = (look: Look) => {
   return all.find(c => textual(c.role) && !page(c)) ?? all.find(c => !page(c)) ?? all[0];
 };
 
-function adopt(run: Run, look: Look, options: { zoom?: number[] } = {}, signal?: AbortSignal) {
+function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
   run.look = look;
   run.moved = false;
-  run.words = look.picture && !look.controls.length && !options.zoom ? run.hands.words?.(signal).catch(() => []) : undefined;
-  if (look.controls.length) run.focused = focusOf(look);
+  run.words = look.picture && !look.controls.length ? run.hands.words?.(signal).catch(() => undefined) : undefined;
+  run.focused = focusOf(look);
 }
 
 // a reading as a message to the model, and the one its next refs mean
@@ -382,14 +383,19 @@ async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Tar
   }
   if (run.look?.controls.length) return [target, controlAt(run.look.controls, target.at)];
   // the word on a button is smaller than the button
-  const words = await Promise.race([run.words, sleep(1500)]) || [];
+  const words = await pictureWords(run) ?? [];
   return [target, controlAt(words.map(w => w.box ? { ...w, box: [w.box[0] - 24, w.box[1] - 12, w.box[2] + 48, w.box[3] + 24] } : w), target.at)];
 }
+
+// Nothing, once OCR failed or took too long: that is not the same as no words.
+const pictureWords = async (run: Run) => run.words && Promise.race([run.words, sleep(4000).then(() => undefined)]);
 
 // The owner's answer to whether one step may run. The model waits; nothing is
 // remembered, so the next such step asks again.
 async function askOwner(run: Run, question: string): Promise<string> {
   const { task } = run;
+  // a stop or a cancel may have come while the step was judged
+  if (task.state !== "working") throw new Error("The task is paused.");
   task.state = "paused";
   task.question = question;
   task.approve = true;
@@ -446,26 +452,37 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
       control = found;
     }
     const label = "target" in step && "at" in step.target ? step.target.label : undefined;
-    return risk(step, { look: run.look!, focused: run.focused, typed: run.typed, clip: run.clip }, control, label);
+    const words = run.look!.controls.length || /^(scroll|wait|window|open|hover)$/.test(step.do) ? [] : await pictureWords(run);
+    const look = words?.length ? { ...run.look!, controls: words } : run.look!;
+    const danger = risk(step, { look, unread: !words, focused: run.focused, typed: run.typed, clip: run.clip, digits: run.digits }, control, label);
+    const about = keys ? run.focused : control;
+    return { danger, about, row: about && rowOf(look.controls, about), window: look.window, title: look.windows.find(w => w.id === look.window)?.title?.replace(/[\d:()•*●+]+/g, "").trim() };
   };
-  const danger = await judge();
+  const first = await judge(), { danger } = first;
+  // The yes is for this step on this screen. A clock or a count in the title may
+  // change; of several with one name it has to be the one in the same place.
+  const agreed = async () => {
+    await afterYes(run, first.window, signal);
+    const now = await judge(), far = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
+    if (now.danger?.act !== danger!.act || now.window !== first.window || now.title !== first.title || now.about?.name !== first.about?.name || now.about?.role !== first.about?.role
+      || now.row?.count !== first.row?.count || String(now.row?.texts) !== String(first.row?.texts) || (first.row?.count ?? 0) > 1 && far)
+      throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again.");
+  };
   if (danger) {
-    // the yes is for this step on this screen; an unread count in the title may change
-    const what = (d?: Risk) => [d?.ask?.replace(/\(\d+\+?\)/g, ""), run.look!.window, keys && run.focused?.role, keys && run.focused?.name].join("\n");
-    const window = run.look!.window, before = what(danger);
     await permitted(run, danger, "target" in step ? step.target : undefined);
-    await afterYes(run, window, signal);
-    if (what(await judge()) !== before) throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again.");
+    await agreed();
   }
   if (task.state !== "working") throw new Error("The task is paused.");
   const words = stepLabel(step, step.do === "type" ? run.focused : control);
   (task.trail ??= []).push(words);
   if (task.trail.length > 60) task.trail.shift();
   void publish(task, words);
-  try { await run.hands.act(step, signal); }
+  for (let tries = 0; ; tries++) try { await run.hands.act(step, signal); break; }
   catch (error) {
     if (!(error instanceof HandsHeld)) throw error;
     await heldBack(run, error, hold, signal);
+    // a nudge of the mouse must not waste their yes
+    if (danger && tries < 3 && (step.do === "click" && !step.count || step.do === "key") && !/cut short/.test(error.message)) { await agreed(); continue; }
     throw new Error("The owner used the mouse or keyboard just now, so this was not run. Check what they changed.");
   }
   // what was typed can be a code or an address: the saved task keeps only how much
@@ -475,8 +492,10 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (step.do === "type") run.typed = `${run.typed ?? ""}${step.text}`;
   if (step.do === "key" && pastes(step.keys)) run.typed = `${run.typed ?? ""}${run.clip ?? "what was on the clipboard"}`;
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
+  if ("text" in step) run.digits = /^[\d\s-]+$/.test(step.text) ? [...run.digits ?? [], ...step.text.trim().split("\t")].slice(-4) : undefined;
+  if (step.do === "key" && !/tab/i.test(step.keys)) run.digits = undefined;
   if (danger || step.do === "key" && /enter|return/i.test(step.keys)) run.typed = undefined;
-  if (step.do === "key" && /tab/i.test(step.keys)) run.focused = undefined;
+  if (step.do === "key" && /tab/i.test(step.keys) || step.do === "type" && step.text.includes("\t")) run.focused = undefined;
   run.moved = true;
   if (step.do === "window" || step.do === "open") run.look = run.focused = undefined;
 }
@@ -589,7 +608,9 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
     execute: async (id: string, params: any, signal?: AbortSignal, update?: any) => {
       await run.queue;
       // a window's ID means nothing to the owner; its title does
-      const question = run.look?.windows.reduce((text, w) => text?.replaceAll(w.id, `“${w.title || w.app || "a window"}”`), asks?.(params)) ?? asks?.(params);
+      const title = (id: unknown) => { const w = run.look?.windows.find(w => w.id === id); return w ? `“${w.title || w.app || "a window"}”` : id; };
+      const question = asks?.(/window/.test(String(params?.operation)) && Array.isArray(params.args) ? { ...params, args: params.args.map(title) } : params);
+      if (tool.name === "clipboard" && cardNumber(String(params?.text ?? ""))) throw new Error("Card numbers are the owner's to type. Call ask so they fill it in.");
       if (question) await permitted(run, { ask: question });
       try {
         const result = await tool.execute(id, params, signal, update);
@@ -877,7 +898,12 @@ function checkedRun(expected: Options["expected"]) {
 // "show me how to crop this" wants pointing at, not doing; "show me my photos" does not
 const wantsShowing = /\b(show me (how|where)|teach me|guide me|walk me through)\b/i;
 
-const stops = /^(?:please )?(?:stop|pause|hold on|wait)(?: (?:it|that|now|there|please|stop))*[.! ]*$/i;
+// words that only stop it, in any order: "ok stop that now, please"
+const stops = (text: string) => {
+  const words = text.toLowerCase().replace(/[^\p{L} ]+/gu, " ").trim().split(/\s+/);
+  return words.length < 8 && words.some((word, i) => /^(stop|pause|cancel|abort|halt|wait)$/.test(word) || word === "hold" && words[i + 1] === "on")
+    && words.every(word => /^(stop|pause|cancel|abort|halt|wait|hold|on|it|that|this|now|please|right|there|everything|the|task|just|ok|okay|no|hey|ryoni|a|moment|second|sec|minute)$/.test(word));
+};
 
 // Start a job, or hand the owner's words to the one in progress.
 export async function computerTask(text: string, options: Options & { wait?: number } = {}): Promise<ComputerResult> {
@@ -886,13 +912,13 @@ export async function computerTask(text: string, options: Options & { wait?: num
   if (running) {
     const task = running.task;
     // to stop is not one more thing to work on
-    if (stops.test(text.trim())) {
+    if (stops(text)) {
       pauseRun(running, "Paused. Say continue when you want me to carry on.");
       return view(task, { steered: true });
     }
     task.heard.push(text);
     if (running.answer) {
-      answerStep(running, yesOrNo(text) ?? text);
+      answerStep(running, yesOrNo(text, task.question) ?? text);
       await publish(task, "Got it");
       await waitFor(running, options.wait ?? 0);
       return view(task, { steered: true });

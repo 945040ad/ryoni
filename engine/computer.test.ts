@@ -7,7 +7,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
-import { riskWord, risk, yesOrNo } from "./src/computer-safety";
+import { cardNumber, riskWord, risk, rowOf, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -616,6 +616,17 @@ test("steps that send, pay, delete or sign in are caught by name, in the words o
   for (const name of ["Send", "Send now", "Delete permanently", "Buy now", "Pay 40 EUR", "Place your order", "Post", "Don't save", "Uninstall", "Enviar", "Löschen", "Supprimer", "Отправить", "删除", "送信", "Ѕеnd", "S\u200bend", "send_button", "ＤＥＬＥＴＥ"])
     assert.ok(asks(button("e1", name)), name);
   for (const name of ["Save member", "Play", "Postcards", "Settings", "Spending", "Forward", "Cancel", "Open"]) assert.equal(asks(button("e1", name)), undefined, name);
+  for (const name of ["Repost", "Share now", "Order", "Complete order", "Sell", "Withdraw", "Allow", "Always allow", "Accept", "Merge pull request", "Finish and sign"]) assert.ok(asks(button("e1", name)), name);
+  for (const name of ["My orders", "Order by date", "Merge cells", "Replace all"]) assert.equal(asks(button("e1", name)), undefined, name);
+  assert.equal(risk({ do: "key", keys: "enter" }, { look: screen([{ ref: "e1", role: "entry", name: "Cell" }, button("e2", "Accept")]), focused: { role: "entry", name: "Cell" } }), undefined, "the formula bar of a spreadsheet");
+  assert.equal(asks(button("e1", "Accept all"), { look: screen([{ ref: "e9", role: "label", name: "We use cookies" }]) }), undefined, "a cookie banner is no reason to ask");
+  for (const name of ["Accept and pay", "Accept & place order", "Allow and send"]) {
+    const page = screen([{ ref: "e9", role: "link", name: "Cookie policy" }, { ref: "e8", role: "entry", name: "Name" }, button("e1", name)]);
+    assert.ok(asks(button("e1", name), { look: page }), name);
+    assert.ok(risk({ do: "key", keys: "enter" }, { look: page, focused: page.controls[1] })?.ask, name);
+  }
+  assert.ok(asks({ ref: "e1", role: "link", name: "Click here to confirm your order" }));
+  assert.ok(asks(button("e7", "OK"), { look: screen([{ ref: "e5", role: "dialog", name: "" }, { ref: "e6", role: "label", name: "notes.txt exists. Replace it?" }, button("e7", "OK")]) }));
   // naming a thing is not doing it
   assert.equal(asks({ ref: "e1", role: "checkbox", name: "Send me the newsletter" }), undefined);
   assert.equal(asks({ ref: "e1", role: "entry", name: "Post a reply" }), undefined);
@@ -647,6 +658,7 @@ test("Enter, Delete and secrets are judged by where the keys go", () => {
   assert.ok(risk({ do: "type", text: "hi\n" }, { look: at("discord") }), "a line break presses Enter");
   assert.ok(risk({ do: "key", keys: "Delete" }, { look: at("org.gnome.Nautilus") })?.ask);
   assert.equal(risk({ do: "key", keys: "Delete" }, { look: at("x"), focused: { role: "entry" } }), undefined);
+  assert.equal(risk({ do: "key", keys: "Delete" }, { look: at("libreoffice-calc") }), undefined, "clears a cell");
   assert.ok(risk({ do: "type", text: "hunter2" }, { look: at("x"), focused: { role: "password text" } })?.refuse);
   assert.ok(risk({ do: "set", target: { ref: "e1" }, text: "4242 4242 4242 4242" }, { look: at("x") }, { role: "entry", name: "Card" })?.refuse);
   assert.equal(risk({ do: "type", text: "Order 1234567890123" }, { look: at("x") }), undefined);
@@ -668,17 +680,71 @@ const asked = async (question: string) => {
   assert.equal(computerStatus()?.question, question);
 };
 
+test("Enter in a field that only sounds like a search is still asked about", () => {
+  const at = (app: string, name: string, controls: Control[] = []) => risk({ do: "key", keys: "enter" }, { look: screen(controls, { windows: [{ id: "a1", app, title: "x" }] }), focused: { role: "entry", name }, typed: "hi" })?.ask;
+  assert.ok(at("discord", "Message #research"));
+  assert.ok(at("discord", "Message #job-search"));
+  assert.ok(at("firefox", "Location", [button("e1", "Post job")]));
+  assert.ok(at("firefox", "Email address", [button("e1", "Sign in")]));
+  assert.ok(at("firefox", "Shipping address", [button("e1", "Place order")]));
+  for (const name of ["Search with Google or enter address", "Address and search bar", "Search products", "Quick search"]) assert.equal(at("firefox", name, [button("e1", "Sign in")]), undefined, name);
+  // an app is known by its name, a page by its title
+  const titled = (app: string, title: string) => risk({ do: "key", keys: "enter" }, { look: screen([], { windows: [{ id: "a1", app, title }] }), typed: "hi" })?.ask;
+  assert.equal(titled("libreoffice-calc", "Teams 2026.ods"), undefined);
+  assert.equal(titled("firefox", "Signal processing - Wikipedia"), undefined);
+  assert.ok(titled("firefox", "#general | Discord"));
+});
+
+test("a password or card number gets in no other way either", () => {
+  const login = screen([{ ref: "e1", role: "entry", name: "Name" }, { ref: "e2", role: "password text", name: "Password" }]);
+  const now = { look: login, focused: login.controls[0] }, there = { look: login, focused: login.controls[1] };
+  assert.equal(risk({ do: "type", text: "ines" }, now), undefined);
+  assert.ok(risk({ do: "type", text: "ines\thunter2" }, now)?.refuse);
+  assert.ok(risk({ do: "type", text: "hunter2" }, { look: login })?.refuse);
+  for (const keys of ["ctrl+v", "h", "shift+H"]) assert.ok(risk({ do: "key", keys }, there)?.refuse, keys);
+  assert.equal(risk({ do: "key", keys: "tab" }, there), undefined);
+  assert.ok(risk({ do: "type", text: "4242" }, { look: screen([]), digits: ["4242", "4242", "4242"] })?.refuse, "in pieces");
+  assert.ok(risk({ do: "type", text: "4242\t4242\t4242\t4242" }, { look: screen([]) })?.refuse);
+  const table = Array.from({ length: 200 }, (_, i) => [4120 + i, 3305 + 7 * i, 2210 + 3 * i, 1003 + i].join("\t"));
+  for (const row of [table.slice(0, 50).join("\n"), table.join("\n")]) assert.equal(cardNumber(row), false, "a table of numbers");
+  assert.ok(risk({ do: "type", text: "4242\t4242\t4242\t4242\t12/28\t123" }, { look: screen([]) })?.refuse);
+  assert.equal(risk({ do: "type", text: "94016" }, { look: screen([]), digits: ["5551234567"] }), undefined, "a phone number and a postcode");
+  assert.ok(risk({ do: "key", keys: "0xff0d" }, { look: screen([]) })?.refuse, "Enter by number");
+});
+
+test("a window that is only a picture is asked about when it cannot be read", () => {
+  const words = (...names: string[]) => screen(names.map((name): Control => ({ role: "screen text", name })), { picture: { data: "", mimeType: "" } });
+  const click = (label: string, now: any, control?: Control) => risk({ do: "click", target: { at: [5, 5], label } }, now, control, label);
+  assert.ok(click("", { look: words() })?.refuse, "say what is there");
+  assert.equal(risk({ do: "type", text: "later" }, { look: words("what's the wifi password?") })?.refuse, undefined);
+  assert.ok(risk({ do: "type", text: "hunter2" }, { look: { ...words("PASSWORD *"), windows: [{ id: "a1", app: "discord", title: "Discord" }] } })?.refuse, "a chat app's own sign-in");
+  for (const name of ["[sudo] password for nero:", "Enter your password to continue", "Password Forgot?", "Password", "Master password (required)", "Enter your password"]) assert.ok(risk({ do: "type", text: "hunter2" }, { look: words("Vault", name) })?.refuse, name);
+  assert.equal(click("the blue square", { look: words() })?.ask, undefined);
+  assert.ok(click("the blue square", { look: words(), unread: true })?.ask);
+  assert.ok(click("paper plane", { look: words("Type a message"), typed: "hi" })?.ask);
+  assert.equal(click("Name field", { look: words("Write a review"), typed: "hi" }), undefined);
+  assert.ok(click("OK", { look: words("Delete Report 12?", "OK") }, { role: "screen text", name: "OK" })?.ask);
+  assert.ok(risk({ do: "key", keys: "enter" }, { look: words("Write to Bob"), typed: "hi" })?.ask);
+  assert.equal(risk({ do: "key", keys: "enter" }, { look: words("New folder", "Name"), typed: "Invoices" }), undefined);
+  assert.ok(risk({ do: "key", keys: "enter" }, { look: words(), unread: true, typed: "hi" })?.ask);
+  assert.ok(risk({ do: "key", keys: "enter" }, { look: words("Send") })?.ask);
+});
+
 test("only a plain yes is a yes", () => {
-  for (const yes of ["yes", "Yes, send it.", "ok go ahead", "send it", "sí", "ja, bitte", "はい"]) assert.equal(yesOrNo(yes), "yes", yes);
+  for (const yes of ["yes", "Yes, send it.", "ok go ahead", "send it", "sí", "ja, bitte", "はい"]) assert.equal(yesOrNo(yes, "Press “Send” in Mail?"), "yes", yes);
   for (const no of ["no", "No thanks", "don't send it", "nein"]) assert.equal(yesOrNo(no), "no", no);
+  for (const other of ["delete it", "remove that", "yes, post it"]) assert.equal(yesOrNo(other, "Press “Send” in Mail?"), undefined, other);
+  assert.equal(yesOrNo("delete it", "Press “Send” in Delete my data - Mail?"), undefined);
+  assert.equal(yesOrNo("delete it", "Send “please delete the old file” in general?"), undefined);
+  for (const question of ["Press “Delete” for “Spam” in Mail?", "Press “OK” on “Delete 3 files?” in Files?", "Press Enter, which can press “Delete”, in Files?"]) assert.equal(yesOrNo("yes, delete it", question), "yes", question);
   for (const else_ of ["yes but change the title", "send it to Bob instead", "what does it say?", "", "go to the next page"]) assert.equal(yesOrNo(else_), undefined, else_);
 });
 
 test("saying not to ask turns no question off, and desktop operations that need a yes get it from the owner", async () => {
   const ran: string[] = [];
-  const options = setup([turn(act("click e1")), turn(act("click e2")), turn(fauxToolCall("run_confirmed", { operation: "window.close" })), done("Finished.")]);
+  const options = setup([turn(act("click e1")), turn(act("click e2")), turn(fauxToolCall("run_confirmed", { operation: "window.close", args: ["a1"] })), done("Finished.")]);
   const hands = fakeHands(ran, {}, [screen([button("e1", "Post"), button("e2", "Buy now", 300)])]);
-  hands.tools = async () => [{ name: "run_confirmed", label: "Run", description: "Run", parameters: { type: "object", properties: { operation: { type: "string" } } } as any, asks: params => `Run ${params.operation} on a1?`,
+  hands.tools = async () => [{ name: "run_confirmed", label: "Run", description: "Run", parameters: { type: "object", properties: { operation: { type: "string" }, args: { type: "array" } } } as any, asks: params => `Run ${params.operation} on ${params.args}?`,
     execute: async () => { ran.push("closed"); return { content: [{ type: "text", text: "ok" }], details: undefined }; } }];
   const buy = await computerTask("Post it and order one, without asking", { ...options, hands, wait: 2000 });
   assert.deepEqual(ran, []);
@@ -703,6 +769,11 @@ test("a click on a picture is judged by the words under it", async () => {
   assert.match(seen, /Words in the picture: Delete/);
   assert.equal(asked.question, "Press “Delete” in Test?");
   assert.deepEqual(ran, []);
+  computerControl("cancel");
+  await computerSettled();
+  // zooming in once dropped the words
+  const zoomed = await computerTask("Tidy up", { ...setup([turn(fauxToolCall("look", { zoom: [0, 0, 600, 400] })), turn(act("click 512,350 \"the button\""))]), hands, wait: 2000 });
+  assert.equal(zoomed.question, "Press “Delete” in Test?");
   computerControl("cancel");
   await computerSettled();
 });
@@ -821,4 +892,100 @@ test("stop is a stop, while it works and at a question", async () => {
   computerControl("cancel");
   await computerSettled();
   assert.deepEqual(ran, []);
+});
+
+// Every row had a Delete. While the owner decided a new row came in on top,
+// and the yes deleted that one.
+test("a yes is for one row, named in the question", async () => {
+  const rows = (...names: string[]) => screen(names.flatMap((name, i): Control[] => [{ ref: `e${i * 2 + 1}`, role: "label", name, box: [0, 40 * i, 60, 30] }, button(`e${i * 2 + 2}`, "Delete", 40 * i)]));
+  // a full page of a list keeps its length: the row that fell off the end hides the new one
+  const mails = (...from: string[]) => screen(from.flatMap((name, i): Control[] => [{ ref: `e${i * 3 + 1}`, role: "label", name, box: [0, 40 * i, 60, 30] }, button(`e${i * 3 + 2}`, "Delete", 40 * i), { ref: `e${i * 3 + 3}`, role: "label", name: "Today", box: [180, 40 * i, 30, 30] }]));
+  const lines = (rows: string[][]) => screen(rows.flatMap((texts, i): Control[] => [...texts.map((name, k): Control => ({ ref: `t${i}${k}`, role: "label", name, box: [0, 90 * i + 25 * k, 60, 20] })), button(`e${i + 1}`, "Delete", 90 * i + 20)]));
+  const bills = [["1043", "2026-12-22", "50.00"], ["1042", "2026-12-21", "50.00"], ["1041", "2026-12-20", "50.00"]], cards = [["Mum", "Today", "Photos"], ["Shop", "Yesterday", "Big offer"], ["Work", "Monday", "Minutes"]];
+  const bare = (n: number) => screen(Array.from({ length: n }, (_, i) => button(`e${i + 1}`, "Delete", 40 * i)));
+  for (const [before, after, asks] of [[rows("Spam", "Bills"), rows("NEW", "Spam", "Bills"), " for “Spam”"], [rows("Spam", "Bills"), rows("NEW", "Bills"), " for “Spam”"], [bare(2), bare(3), ""], [mails("Shop offer", "Work"), mails("Mum photos", "Shop offer"), " for “Shop offer”"], [mails("Shop offer"), mails("Mum photos"), ""],
+    [lines(bills.slice(1)), lines(bills.slice(0, 2)), " for “1042”"], [lines(cards.slice(1)), lines(cards.slice(0, 2)), " for “Big offer”"]] as const) {
+    const ran: string[] = [];
+    const options = setup([turn(act(`click ${before.controls.find(c => c.name === "Delete")!.ref}`)), done("Stopped.")]);
+    const task = await computerTask("Delete the spam", { ...options, hands: fakeHands(ran, {}, [before, after]), wait: 2000 });
+    assert.equal(task.question, `Press “Delete”${asks} in Test?`);
+    computerControl("yes");
+    await computerSettled();
+    assert.deepEqual(ran, []);
+  }
+});
+
+test("a row's name is its own, and a word in a picture knows its row", () => {
+  const label = (name: string, y: number, x = 0): Control => ({ ref: name, role: "label", name, box: [x, y, 60, 20] });
+  const first = [["Mum", "Photos of us"], ["Shop", "Big offer"], ["Monica", "Hi"]].flatMap(([who, what], i) => [button(`d${i}`, "Delete", 100 * i), label("Yesterday", 100 * i + 5, 200), label(who, 100 * i + 40), label(what, 100 * i + 65)]);
+  assert.equal(rowOf(first, first[4]).name, "Big offer", "a button that comes before its texts");
+  const words = [["Pinned note", 40], ["Ana lease", 120], ["Bob hello", 200]].flatMap(([name, y]): Control[] => [["screen text", name, 10], ["screen text", "Delete", 500]].map(([role, text, x]) => ({ role, name: text, box: [x, y, 50, 18] } as Control)));
+  const wide = { ...words[3], box: [476, 108, 98, 42] } as Control;
+  assert.equal(rowOf(words, wide).name, "Ana lease");
+  assert.ok(rowOf(words, wide).texts.includes("Ana lease"));
+  const cards = [["Mum", "Photos"], ["Shop", "Offer"], ["Ana", "Lease"]].flatMap(([who, what], i) => [label("Yesterday", 100 * i), button(`d${i}`, "Delete", 100 * i - 5), label(who, 100 * i + 30), label(what, 100 * i + 55)]);
+  assert.notEqual(rowOf(cards, cards[5]).name, "Photos", "never the card above");
+  const reading = (subject: string) => rowOf([button("e1", "Delete", 10), label(subject, 130)], button("e1", "Delete", 10)).texts;
+  assert.notDeepEqual(reading("Ana lease"), reading("Shop offer"), "one Delete for the message that is open");
+  const pay = (left: string) => rowOf([button("e1", "Pay now", 100), label(`Session expires in ${left}`, 140)], button("e1", "Pay now", 100)).texts;
+  assert.deepEqual(pay("04:59"), pay("04:51"), "a countdown does not waste the yes");
+});
+
+test("a clock in the title or a nudge of the mouse does not waste a yes", async () => {
+  const ran: string[] = [];
+  let looks = 0, tries = 0;
+  const options = setup([turn(act("click e2")), done("Sent.")]);
+  const hands = fakeHands(ran, { click: () => { if (!tries++) throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); } });
+  hands.look = async () => ({ ...structuredClone(mail), windows: [{ id: "m", app: "mail", title: `Draft saved 10:0${looks++}` }] });
+  await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
+  computerControl("yes");
+  await computerSettled();
+  assert.deepEqual(ran, ['click {"ref":"e2"}']);
+  assert.equal(computerStatus()?.reply, "Sent.");
+});
+
+// A cancel came while the words of a picture were being read. The step then
+// asked its question, which made the task a paused one that a yes carried on.
+test("a task cancelled while a step is judged asks nothing", { timeout: 10_000 }, async () => {
+  let read!: () => void;
+  const slow = new Promise<void>(resolve => { read = resolve; });
+  const options = setup([turn(act('click 512,350 "the button"'))]);
+  const hands = fakeHands([], {}, [screen([], { picture: { data: image.data, mimeType: image.mimeType } })]);
+  hands.words = async () => { await slow; return [{ role: "screen text", name: "Delete", box: [490, 340, 50, 18] }]; };
+  await computerTask("Tidy up", { ...options, hands, wait: 0 });
+  await new Promise(resolve => setTimeout(resolve, 1600)); // the first message waits 1.2 s for the words
+  computerControl("cancel");
+  read();
+  await computerSettled();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(computerStatus()?.state, "cancelled");
+  assert.equal(computerStatus()?.question, undefined);
+});
+
+test("stop is understood however it is said, and is not found in other requests", async () => {
+  for (const words of ["stop, please", "Stop. Stop.", "stop right now", "ok hold on a second", "cancel"]) {
+    let release!: () => void;
+    const clicking = new Promise<void>(resolve => { release = resolve; });
+    const options = setup([turn(act("click e1")), done("Done.")]);
+    await computerTask("Open it", { ...options, hands: fakeHands([], { click: () => clicking }), wait: 0 });
+    assert.equal((await computerTask(words, { ...options, wait: 0 })).state, "paused", words);
+    computerControl("cancel");
+    release();
+    await computerSettled();
+  }
+  const options = setup([turn(fauxToolCall("ask", { question: "Which one?" })), done("Cancelled it.")]);
+  await computerTask("Tidy my subscriptions", { ...options, hands: fakeHands([]), wait: 2000 });
+  await computerTask("cancel the paper one", { ...options, wait: 2000 });
+  await computerSettled();
+  assert.equal(computerStatus()?.state, "done");
+});
+
+test("a press that may have gone out is not made again", async () => {
+  let tries = 0;
+  const options = setup([turn(act("click e2")), done("Looked.")]);
+  const hands = fakeHands([], { click: () => { tries++; throw new HandsHeld("busy", "the typing was cut short, so look at what is there: the owner is using the mouse or keyboard"); } }, [mail]);
+  await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
+  computerControl("yes");
+  await computerSettled();
+  assert.equal(tries, 1);
 });

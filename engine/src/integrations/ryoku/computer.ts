@@ -113,7 +113,7 @@ export function ryokuHands(): ComputerHands {
       name: tool.name, label: tool.title ?? tool.name, description: tool.description ?? tool.name,
       parameters: { ...tool.inputSchema, type: "object", properties: tool.inputSchema.properties ?? {} } as any,
       execute: async (_id, params: any, signal) => ({ content: await call(tool.name, params, signal) as any, details: undefined }),
-      ...(tool.name === "run_confirmed" ? { asks: (params: any) => `Run ${[params?.operation, ...(params?.args ?? [])].join(" ").slice(0, 120)}?` } : {}),
+      ...(tool.name === "run_confirmed" ? { asks: (params: any) => `Run ${[params?.operation, ...(params?.args ?? [])].join(" ").slice(0, 400)}?` } : {}),
     })),
     // The pill and the shared task file follow every change; neither is needed
     // for the task to work, so a missing shell is quiet.
