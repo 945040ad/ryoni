@@ -28,7 +28,7 @@ export function citedSources(rows: readonly OmpActivity[]): OmpSource[] {
   for (const row of rows) {
     if (row.state === "error") continue;
     for (const source of row.sources ?? []) add(source);
-    if (row.page && !row.page.blocked) add({ url: row.page.url, title: row.page.title, readAt: row.page.readAt, opened: true });
+    if (row.page && !row.page.blocked) add({ url: row.page.url, title: row.page.title, readAt: row.page.readAt, pageDate: row.page.pageDate, opened: true });
     for (const pick of row.picks ?? []) if (pick.url) add({ url: pick.url, title: pick.name });
   }
   return [...found.values()];

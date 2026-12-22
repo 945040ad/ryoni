@@ -22,6 +22,8 @@ export interface ListedPick {
   priceSource?: string;
   /** When that page was read, ISO 8601. A price goes stale, so the card says how old it is. */
   readAt?: string;
+  /** The date the price's page states for itself, YYYY-MM or YYYY-MM-DD. Not when we looked. */
+  pageDate?: string;
   currency?: string;
   rating?: number;
   /** The page behind this card prices a product, so a missing price is worth saying. */
@@ -62,6 +64,7 @@ function takePrice(pick: ListedPick, facts: PageFact) {
   pick.price = facts.price;
   pick.priceSource = facts.host;
   if (facts.readAt) pick.readAt = facts.readAt;
+  if (facts.pageDate) pick.pageDate = facts.pageDate;
   const currency = currencyCode(facts.currency);
   if (currency) pick.currency = currency; else delete pick.currency;
 }
@@ -141,7 +144,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           if (!page || !("html" in page)) return;
           const facts = pageFacts(page.html);
           // A price read off the page is the one to show. The model's is a memory of one.
-          const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(),
+          const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(), ...(facts.pageDate && { pageDate: facts.pageDate }),
             ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) };
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           if (usePage(pick, known)) {

@@ -57,6 +57,11 @@ function readWhen(value: unknown) {
   return typeof value === "string" && Date.parse(value) ? new Date(value).toISOString() : undefined;
 }
 
+/** The date a page states for itself. Anything else is not a date worth showing. */
+function pageDate(value: unknown) {
+  return typeof value === "string" && /^\d{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?$/u.test(value) ? value : undefined;
+}
+
 function currency(value: unknown) {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
   return /^[A-Z]{3}$/u.test(code) ? code : undefined;
@@ -84,6 +89,8 @@ function sources(response: Record<string, unknown>) {
     if (cost !== undefined) { source.price = cost; if (money) source.currency = money; }
     if (cost !== undefined && costFrom) source.priceUrl = costFrom;
     if (seen) source.readAt = seen;
+    const dated = pageDate(row.pageDate);
+    if (dated) source.pageDate = dated;
     if (score !== undefined) source.rating = score;
     if (row.listing === true) source.listing = true;
     unique.set(url, source);
@@ -109,6 +116,8 @@ function picks(value: unknown) {
     if (cost !== undefined) { pick.price = cost; if (money) pick.currency = money; if (from) pick.priceSource = from; }
     // The same provenance a page card carries: when the engine read the price it shows.
     if (seen) pick.readAt = seen;
+    const dated = pageDate(row.pageDate);
+    if (dated) pick.pageDate = dated;
     // The card reads “4.6 of 5”, so a score above that scale is not one.
     if (score !== undefined && score <= 5) pick.rating = score;
     found.push(pick);
@@ -149,6 +158,8 @@ function pageRead(value: unknown): OmpPage | undefined {
   if (favicon) page.favicon = favicon;
   if (cost !== undefined) { page.price = cost; if (money) page.currency = money; }
   if (readAt) page.readAt = readAt;
+  const dated = pageDate(row.pageDate);
+  if (dated) page.pageDate = dated;
   return page;
 }
 

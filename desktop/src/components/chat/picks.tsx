@@ -1,6 +1,6 @@
 import { GlobeHemisphereWestIcon as Globe2, StarIcon as Star } from "@phosphor-icons/react";
 import { useId } from "react";
-import { readWhen } from "../../lib/relative-time";
+import { pageDated, readWhen } from "../../lib/relative-time";
 import { SourceLink } from "./message-link";
 import { hostOf, money, sourceLetter, SourceMark, useLocalPicture } from "./transcript";
 import type { OmpActivity, OmpPick } from "../../chat/transcript-api";
@@ -16,7 +16,7 @@ function PickCard({ pick, well, modelNote }: { pick: OmpPick; well: boolean; mod
   const host = pick.url ? hostOf(pick.url) : "";
   const badge = pick.badge && <b className="omp-pick-badge">{pick.badge}</b>;
   const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
-  const since = readWhen(pick.readAt);
+  const dated = pageDated(pick.pageDate), since = dated ? `Page updated ${dated}` : readWhen(pick.readAt);
   const listed = [checked, since].filter(Boolean).join(" · ");
   const describedBy = [`${id}-facts`, remembered && modelNote, listed && `${id}-listed`, `${id}-why`].filter(Boolean).join(" ");
   const site = host && <><SourceMark image={pick.favicon} letter={sourceLetter(host)} /><small>{host}</small></>;

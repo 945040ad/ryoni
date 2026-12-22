@@ -18,6 +18,8 @@ export interface OmpSource {
   rating?: number;
   /** When the engine last read this page, ISO 8601. */
   readAt?: string;
+  /** The date the page states for itself, YYYY-MM or YYYY-MM-DD. readAt is only when we looked. */
+  pageDate?: string;
   /** The agent opened this page with web_read. readAt alone also marks the engine's own search prefetch. */
   opened?: boolean;
   /** The page a price was read off, when it is not the address the search returned. */
@@ -40,6 +42,8 @@ export interface OmpPick {
   priceSource?: string;
   /** When the engine read that price, ISO 8601. The same provenance a page card carries. */
   readAt?: string;
+  /** The date the price's page states for itself. */
+  pageDate?: string;
   currency?: string;
   rating?: number;
   badge?: string;
@@ -62,6 +66,7 @@ export interface OmpPage {
   favicon?: ChatImageRef;
   /** When the engine read this page, ISO 8601. */
   readAt?: string;
+  pageDate?: string;
   /** The site refused automated reading, so the card offers to open it in the browser. */
   blocked?: boolean;
   blockedReason?: string;

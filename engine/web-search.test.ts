@@ -470,3 +470,12 @@ test("a result page says whether it sells anything", async t => {
   assert.equal(kept[0].listing, true, "the listing flag survives the transcript projection");
   assert.equal(kept[1].listing, undefined, "and a plain page stays unflagged");
 });
+
+test("a page's own date is kept apart from when it was read", () => {
+  const page = (head: string, body = "") => `<html><head><title>x</title>${head}</head><body>${body}</body></html>`;
+  assert.equal(pageFacts(page('<meta property="article:modified_time" content="2024-12-05T10:00:00Z">')).pageDate, "2024-12-05");
+  assert.equal(pageFacts(page('<script type="application/ld+json">{"dateModified":"2025-03-01"}</script>')).pageDate, "2025-03-01");
+  assert.equal(pageFacts(page("", "<p>Last updated: Dec 2024</p>")).pageDate, "2024-12", "the words a page prints count too");
+  assert.equal(pageFacts(page("", "<p>Updated on December 12, 2024</p>")).pageDate, "2024-12-12");
+  assert.equal(pageFacts(page("", "<p>Prices change often.</p>")).pageDate, undefined, "no date stated, none invented");
+});

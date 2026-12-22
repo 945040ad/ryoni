@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { ago, readWhen } from "../../lib/relative-time";
+import { ago, pageDated, readWhen } from "../../lib/relative-time";
 import type { OmpSource } from "../../chat/transcript-api";
 import "./source-facts.css";
 
@@ -17,7 +17,10 @@ const when = (at: number) => {
 export function SourceSeen({ source }: { source: OmpSource }) {
   if (source.price !== undefined) {
     const seen = source.readAt ? Date.parse(source.readAt) : NaN, from = host(source.priceUrl ?? source.url);
-    return Number.isFinite(seen) && from ? <small className="omp-source-seen">Price seen on {from} · {when(seen)}</small> : null;
+    if (!Number.isFinite(seen) || !from) return null;
+    // readAt is when we looked, which says nothing about how old an article's price is.
+    const dated = pageDated(source.pageDate);
+    return <small className="omp-source-seen">{dated ? `Price on ${from}, page updated ${dated}` : `Price on ${from}, page not dated, read ${when(seen)}`}</small>;
   }
   // Only a page that sells something owes the owner a missing price. A release note gets its date.
   if (source.listing) return <small className="omp-source-seen">No price listed</small>;

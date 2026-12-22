@@ -34,6 +34,8 @@ export interface WebSource {
   rating?: number;
   /** When this page was last read, ISO 8601. Prices go stale, so the card says when it was checked. */
   readAt?: string;
+  /** The date the page states for itself, YYYY-MM or YYYY-MM-DD. */
+  pageDate?: string;
   /** The page prices a product, so its card may talk about a price. Release notes do not. */
   listing?: boolean;
   /** The page a price was read off, which is not always the address the search returned. */
@@ -371,14 +373,33 @@ export function productFacts(html: string) {
 const genericImage = /(?:^|[/_.-])(?:stock|placeholder|default|dummy|logo|banner|sprite|blank)(?:[/_.-]|$)/iu;
 
 /** Everything one page read can add to a result: the listing facts and where its pictures are. */
+const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const isoDate = /^(\d{4})-(\d{2})(?:-(\d{2}))?/u;
+
+/** A date a page states in its own markup or text, as YYYY-MM or YYYY-MM-DD. A price is only as old as this. */
+export function pageDate(html: string) {
+  const meta = metaContent(html, ["article:modified_time", "og:updated_time", "article:published_time", "datemodified", "datepublished", "date", "pubdate"]);
+  const ld = /"dateModified"\s*:\s*"([^"]+)"/u.exec(html)?.[1] ?? /"datePublished"\s*:\s*"([^"]+)"/u.exec(html)?.[1];
+  const stamp = isoDate.exec(meta ?? ld ?? "");
+  if (stamp && +stamp[2] >= 1 && +stamp[2] <= 12) return stamp[3] ? stamp[0] : `${stamp[1]}-${stamp[2]}`;
+  // Read the raw markup, not plainText: a 200 KB page of unclosed tags must stay quick.
+  const gap = "(?:\\s|:|on|<[^>]{0,200}>)*";
+  const said = new RegExp(`\\b(?:updated|modified)${gap}(?:(\\d{1,2})\\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?(?:\\s+(\\d{1,2})(?:st|nd|rd|th)?,?)?\\s+(\\d{4})\\b`, "iu").exec(html.slice(0, 300_000));
+  if (!said) return undefined;
+  const month = String(months.indexOf(said[2].toLowerCase()) + 1).padStart(2, "0"), day = said[1] ?? said[3];
+  return day ? `${said[4]}-${month}-${day.padStart(2, "0")}` : `${said[4]}-${month}`;
+}
+
 export function pageFacts(html: string) {
-  const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
+  const facts: { pageDate?: string; price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
   const price = amount(metaContent(html, ["product:price:amount", "og:price:amount"]));
   if (price !== undefined) {
     facts.price = price;
     facts.currency = currencyCode(metaContent(html, ["product:price:currency", "og:price:currency"]));
   }
   const site = plainText(metaContent(html, ["og:site_name", "application-name"]) ?? "", 60);
+  const dated = pageDate(html);
+  if (dated) facts.pageDate = dated;
   const image = metaContent(html, ["og:image:secure_url", "og:image", "twitter:image"]);
   const icon = iconLink(html);
   if (site) facts.site = site;
@@ -427,6 +448,8 @@ export interface PageFact {
   /** The host of the page a price was read off. */
   host?: string;
   readAt?: string;
+  /** The date the page itself states, YYYY-MM or YYYY-MM-DD. readAt is only when we looked. */
+  pageDate?: string;
   /** How many products the page prices, and what the first one is called. */
   products?: number;
   product?: string;
@@ -522,6 +545,7 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (!page || !("html" in page)) return;
       const host = page.url.hostname, facts = pageFacts(page.html);
       source.readAt = new Date().toISOString();
+      if (facts.pageDate) source.pageDate = facts.pageDate;
       // Only a page that offers something to buy has any business showing a price line.
       if ((facts.products ?? 0) > 0 || facts.price !== undefined) source.listing = true;
       if (facts.site) source.site = facts.site;
@@ -529,7 +553,7 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (facts.currency) source.currency = facts.currency;
       if (facts.rating !== undefined) source.rating = facts.rating;
       // Whatever the search learned is what a pick card may use without reading the page a second time.
-      const known: PageFact = { readAt: source.readAt, host, ...(facts.products !== undefined && { products: facts.products }),
+      const known: PageFact = { readAt: source.readAt, host, ...(facts.pageDate && { pageDate: facts.pageDate }), ...(facts.products !== undefined && { products: facts.products }),
         ...(facts.product && { product: facts.product }) };
       if (source.price !== undefined) { known.price = source.price; if (source.currency) known.currency = source.currency; }
       await Promise.all([

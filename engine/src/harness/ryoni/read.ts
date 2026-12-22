@@ -89,6 +89,8 @@ export interface PageRead {
   image?: ChatImageRef;
   favicon?: ChatImageRef;
   readAt?: string;
+  /** The date the page states for itself, YYYY-MM or YYYY-MM-DD. */
+  pageDate?: string;
   engine: "obscura" | "http";
   chars?: number;
   blocked?: boolean;
@@ -100,7 +102,7 @@ const titleOf = (html: string) => plainText(metaContent(html, ["og:title", "twit
 const describe = (html: string) => plainText(metaContent(html, ["og:description", "description", "twitter:description"]) ?? "", 220) || undefined;
 const heading = (markdown: string) => plainText(/^#\s+(.+)$/mu.exec(markdown)?.[1] ?? "", 160) || undefined;
 
-interface CardFacts { url: string; html: string; /** The status a site answered a plain read with, when it answered nothing else. */ refused?: number; title?: string; description?: string; site?: string; price?: number; currency?: string; image?: ChatImageRef; favicon?: ChatImageRef }
+interface CardFacts { url: string; html: string; /** The status a site answered a plain read with, when it answered nothing else. */ refused?: number; title?: string; description?: string; site?: string; pageDate?: string; price?: number; currency?: string; image?: ChatImageRef; favicon?: ChatImageRef }
 
 /** One plain HTTP read for the card. A page that refuses leaves the card bare; it never fails the read. */
 async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, seen: ReadFacts): Promise<CardFacts | undefined> {
@@ -116,11 +118,11 @@ async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, 
         : siteIcon(request, facts.icon, found.url, `Site icon for ${host}`, budget).catch(() => undefined),
     ]);
     // Whatever this read found is what a pick card in this chat may use without fetching again.
-    rememberRead(seen, href, { host, readAt: new Date().toISOString(), ...(image && { image }), ...(favicon && { favicon }),
+    rememberRead(seen, href, { host, readAt: new Date().toISOString(), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(image && { image }), ...(favicon && { favicon }),
       ...(facts.price !== undefined && { price: facts.price, ...(facts.currency && { currency: facts.currency }) }),
       ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) });
     return { url: found.url.href, html: found.html, title: titleOf(found.html), description: describe(found.html),
-      ...(facts.site && { site: facts.site }), ...(facts.price !== undefined && { price: facts.price }),
+      ...(facts.site && { site: facts.site }), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(facts.price !== undefined && { price: facts.price }),
       ...(facts.currency && { currency: facts.currency }), ...(image && { image }), ...(favicon && { favicon }) };
   } catch { return undefined; }
 }
@@ -183,7 +185,7 @@ export function webReadTool(options: {
         const title = card?.title ?? heading(markdown) ?? host;
         const read = `Title: ${title}\n${markdown}`;
         const note = read.length > modelChars ? `Cut short: the page held ${chars} characters. Search again or read another page for the rest.\n` : "";
-        const page: PageRead = { url: card?.url ?? target.href, title, readAt, engine, chars,
+        const page: PageRead = { url: card?.url ?? target.href, title, readAt, engine, chars, ...(card?.pageDate && { pageDate: card.pageDate }),
           ...(card?.site && { site: card.site }), ...(card?.description && { description: card.description }),
           ...(card?.price !== undefined && { price: card.price, ...(card.currency && { currency: card.currency }) }),
           ...(card?.image && { image: card.image }), ...(card?.favicon && { favicon: card.favicon }) };

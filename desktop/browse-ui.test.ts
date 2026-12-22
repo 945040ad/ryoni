@@ -295,7 +295,11 @@ test("a card shows a price line only when its page sells something", () => {
   const priced = renderToStaticMarkup(createElement(SourceSeen, {
     source: { url: "https://www.billiger.de/baseproducts/80037-sony", title: "Sennheiser Momentum 4", listing: true, price: 169.9, currency: "EUR", priceUrl: "https://www.billiger.de/baseproducts/80037-sony", readAt: ago },
   }));
-  assert.match(priced, /Price seen on billiger\.de/u, "and a price names where it was seen");
+  assert.match(priced, /Price on billiger\.de, page not dated, read 13m ago/u, "an undated page says so instead of passing the read time off as the price's age");
+  const dated = renderToStaticMarkup(createElement(SourceSeen, {
+    source: { url: "https://www.xda.example/best", title: "Best keyboards", price: 50, pageDate: "2024-12", readAt: new Date().toISOString() } }));
+  assert.match(dated, /Price on xda\.example, page updated Dec 2024/u);
+  assert.doesNotMatch(dated, /just now/u, "a 2024 price never reads as fresh");
   assert.doesNotMatch(renderToStaticMarkup(createElement(SourceSeen, { source: { url: "https://example.com/x", title: "x" } })), /omp-source-seen/u,
     "a page with nothing to say about it carries no line at all");
 });

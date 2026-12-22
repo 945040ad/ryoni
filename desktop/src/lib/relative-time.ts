@@ -21,3 +21,11 @@ export function readWhen(at?: string, now = Date.now()) {
   const since = ago(when, now);
   return since === "Now" ? "Just read" : now - when < week ? `Read ${since} ago` : `Read ${since}`;
 }
+
+/** A date a page states for itself ("2024-12" or "2024-12-05") as "Dec 2024" or "Dec 5, 2024". */
+export function pageDated(value?: string) {
+  const hit = value && /^(\d{4})-(\d{2})(?:-(\d{2}))?$/u.exec(value);
+  if (!hit) return "";
+  const at = new Date(Date.UTC(+hit[1], +hit[2] - 1, +(hit[3] ?? 1)));
+  return new Intl.DateTimeFormat("en", { timeZone: "UTC", year: "numeric", month: "short", ...(hit[3] && { day: "numeric" }) }).format(at);
+}
