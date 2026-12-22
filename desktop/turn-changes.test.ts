@@ -24,3 +24,13 @@ test("only the last turn counts for the card, every turn for the header", () => 
 test("a turn that wrote nothing claims nothing", () => {
   assert.equal(changesBy(project, [{ role: "user" }, { role: "bot", activity: [{ name: "bash" }] }], cwd, "last"), undefined);
 });
+
+test("a path only claims the file it names, not one that ends the same way deeper in the tree", () => {
+  const deep = { count: 2, added: 2, removed: 0, files: [{ path: "src/b/a/index.ts", added: 1, removed: 0 }, { path: "a/index.ts", added: 1, removed: 0 }] };
+  assert.deepEqual(changesBy(deep, [{ role: "user" }, wrote("a/index.ts")], cwd, "all")?.files.map(file => file.path), ["a/index.ts"]);
+  assert.deepEqual(changesBy(deep, [{ role: "user" }, wrote(`${cwd}/src/b/a/index.ts`)], cwd, "all")?.files.map(file => file.path), ["src/b/a/index.ts"]);
+});
+
+test("a chat that wrote nothing through write or edit claims none of the project's diff", () => {
+  assert.equal(changesBy(project, [{ role: "user" }, { role: "bot", activity: [{ name: "bash" }] }], cwd, "all"), undefined);
+});

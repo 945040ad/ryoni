@@ -1226,10 +1226,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   });
   const tracked = workspaceStatus?.git?.changes;
   const changes = tracked?.count ? tracked : undefined;
-  // The card after a turn counts that turn's files. The header keeps the project's whole diff
-  // until this chat has written something, then it counts what the chat wrote.
+  // The card after a turn counts that turn's files, the header every file this chat wrote.
+  // The rest of the project's diff is the owner's and stays out of both.
   const turnChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "last") : undefined;
-  const chatChanges = (changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined) ?? changes;
+  const chatChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined;
   // An opened but empty chat offers a way in instead of a blank page.
   const emptyStarters = [
     activeProject ? "Explain how this project is organized, where it starts, and how to run its tests." : "",

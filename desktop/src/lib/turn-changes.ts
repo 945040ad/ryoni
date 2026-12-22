@@ -14,12 +14,12 @@ export function changesBy(changes: Changes, messages: readonly Turn[], cwd: stri
   const touched = new Set<string>();
   const walk = (steps: readonly Step[] = []) => steps.forEach(step => {
     if ((step.name === "write" || step.name === "edit") && step.resultFile) {
-      touched.add((step.resultFile.startsWith(base) ? step.resultFile.slice(base.length) : step.resultFile).replace(/^\.\//, ""));
+      touched.add(step.resultFile.startsWith("/") ? step.resultFile : base + step.resultFile.replace(/^\.\//, ""));
     }
     walk(step.children);
   });
   messages.slice(start).forEach(message => walk(message.activity));
-  const files = changes.files.filter(file => [...touched].some(path => file.path === path || file.path.endsWith("/" + path)));
+  const files = changes.files.filter(file => [...touched].some(path => path.endsWith("/" + file.path) && base.startsWith(path.slice(0, -file.path.length))));
   if (!files.length) return;
   return { count: files.length, added: files.reduce((sum, file) => sum + file.added, 0),
     removed: files.reduce((sum, file) => sum + file.removed, 0), files };
