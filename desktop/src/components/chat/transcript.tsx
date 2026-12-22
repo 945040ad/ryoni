@@ -395,6 +395,11 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
 /** Set inside an opened Worked for fold, whose own summary already says what the steps were. */
 const InsideFold = createContext(false);
 
+/** The provider line belongs to the turn's answer, so the steps inside a fold leave it out. */
+export function OutsideFold({ children }: { children: ReactNode }) {
+  return useContext(InsideFold) ? null : <>{children}</>;
+}
+
 /** The steps of a finished turn, behind one row. */
 export function WorkedFor({ ms, items, failed = 0, children }: { ms: number; items: readonly OmpActivity[]; failed?: number; children: ReactNode }) {
   const { activity } = useContext(ReadingContext);

@@ -21,6 +21,15 @@ test("live progress keeps failures, subagents, answers and the current operation
     [["a", "b", "c"], "d", ["e"], "f", "g", "parent", "source", "h"]);
 });
 
+test("a file the turn wrote folds into its step group and is counted with it", () => {
+  const wrote = { ...tool("w", "complete", "write"), summary: "notes.md", resultFile: "/work/notes.md" };
+  const rows = foldTurns([row("ask", "user", 0), row("step", "bot", 1000, { activity: [tool("r"), wrote] }), row("answer", "bot", 5000)]);
+  const group = rows.find(item => "worked" in item);
+  assert.ok(group && "worked" in group);
+  assert.ok(!rows.some(item => "activity" in item && item.activity.some(step => step.id === "w")), "the write does not sit after the group");
+  assert.match(labelsForActivity(group.worked.flatMap(item => "message" in item ? item.message.activity ?? [] : [])), /Changed 1 file/);
+});
+
 test("a denied step is counted as denied, never as failed", () => {
   const denied = { ...tool("no"), denied: true as const };
   assert.equal(labelsForActivity([tool("ran"), denied]), "Ran 1 command, 1 denied");

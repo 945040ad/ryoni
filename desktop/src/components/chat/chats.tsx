@@ -37,7 +37,7 @@ import { chatMatchesProject, OmpProjectSidebar, visibleProjects } from "../proje
 import { OmpProjectMenu, type ProjectScope } from "../projects/project-menu";
 import { defaultAutoSettleDays, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../../chat/thread-state";
 import { Tooltip } from "../../ui/tooltip";
-import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor } from "./transcript";
+import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor, OutsideFold } from "./transcript";
 import { folderReplies, foldTurns } from "../../lib/turn-fold";
 import { changesBy } from "../../lib/turn-changes";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
@@ -1386,8 +1386,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                       {message.at > 0 && <time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>}
                       {revealFolder && wroteHere.has(row.key) && <Button type="button" size="icon-xs" variant="ghost-muted" title="Open the chat folder"
                         aria-label="Open the chat folder" onClick={revealFolder}><FolderOpen /></Button>}
-                      {message.model && <span className="reply-model" title={isHarness(message.model.provider) ? harnessNames[message.model.provider] : providerName(message.model.provider)}>
-                        {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}<RouteLabel provider={message.model.provider} id={message.model.id} /></span>}
+                      {message.model && <OutsideFold><span className="reply-model" title={isHarness(message.model.provider) ? harnessNames[message.model.provider] : providerName(message.model.provider)}>
+                        {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}<RouteLabel provider={message.model.provider} id={message.model.id} /></span></OutsideFold>}
                     </ReplyActions>}</div>
                 </article>;
               })}
