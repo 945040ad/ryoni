@@ -370,7 +370,7 @@ export function productFacts(html: string) {
   return facts;
 }
 
-const genericImage = /(?:^|[/_.-])(?:stock|placeholder|default|dummy|logo|banner|sprite|blank)(?:[/_.-]|$)/iu;
+const genericImage = /(?:^|[/_.-])(?:stock|placeholder|default|dummy|logo|mascot|brand|avatar|favicon|banner|sprite|blank)(?:[/_.-]|$)/iu;
 
 /** Everything one page read can add to a result: the listing facts and where its pictures are. */
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

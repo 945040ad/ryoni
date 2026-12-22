@@ -13,7 +13,7 @@ import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
 import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
 import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
 import { LiveTurnStatus } from "./src/components/live-turn-status";
-import { OmpAnswerBody } from "./src/components/chat/transcript";
+import { OmpAnswerBody, SourceList } from "./src/components/chat/transcript";
 import { ShownContext } from "./src/components/shown-media";
 import type { OmpActivity, OmpPage, OmpSource } from "./src/chat/transcript-api";
 
@@ -346,4 +346,12 @@ test("an answer naming outlets it never opened closes with the page it read and 
   assert.match(row, /omp-citation[^>]*title="Daily digest/u, "the page it read is in the row");
   assert.match(row, /Named, not opened: Reuters, BBC, CNN/u);
   assert.doesNotMatch(row, /<a |<button[^>]*>(?:Reuters|BBC|CNN)/u, "the unread outlets carry no link");
+});
+
+test("a long source list shows three and counts the rest", () => {
+  const many = Array.from({ length: 8 }, (_, n) => ({ url: `https://93.184.216.${n + 1}/p`, title: `Source ${n}` }));
+  const html = renderToStaticMarkup(createElement(SourceList, { sources: many, cards: [], label: "Search" }));
+  assert.equal([...html.matchAll(/class="source-actions omp-source-row"/gu)].length, 3);
+  assert.match(html, /and 5 more/u);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(SourceList, { sources: many.slice(0, 3), cards: [], label: "Search" })), /more/u, "three fit");
 });

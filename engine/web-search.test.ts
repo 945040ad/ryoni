@@ -479,3 +479,10 @@ test("a page's own date is kept apart from when it was read", () => {
   assert.equal(pageFacts(page("", "<p>Updated on December 12, 2024</p>")).pageDate, "2024-12-12");
   assert.equal(pageFacts(page("", "<p>Prices change often.</p>")).pageDate, undefined, "no date stated, none invented");
 });
+
+test("a site mascot or logo is never the hero picture of a page", () => {
+  const og = (src: string) => `<html><head><meta property="og:image" content="${src}"></head></html>`;
+  assert.equal(pageFacts(og("https://93.184.216.34/img/site-mascot.png")).image, undefined);
+  assert.equal(pageFacts(og("https://93.184.216.34/brand/cat.png")).image, undefined);
+  assert.equal(pageFacts(og("https://93.184.216.34/img/story-photo.jpg")).image, "https://93.184.216.34/img/story-photo.jpg");
+});

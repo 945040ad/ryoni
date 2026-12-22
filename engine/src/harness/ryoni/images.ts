@@ -69,8 +69,11 @@ const terms = (value: string) => value.normalize("NFKC").toLowerCase().match(/[\
 // Bing can return an ordinary results page for a different query. Check the named subject before
 // downloading any picture, rather than filling the gallery with unrelated but valid images.
 function forSubject(query: string, pictures: BingPicture[]) {
-  const wanted = [...new Set(terms(query).filter(word => !queryFiller.has(word)))];
-  const minimum = Math.min(wanted.length, 2);
+  const named = [...new Set(terms(query).filter(word => !queryFiller.has(word)))];
+  // A year is rarely in a picture's title, so it never rules one out when the name has other words.
+  const wanted = named.filter(word => !/^(?:19|20)\d\d$/u.test(word)).length ? named.filter(word => !/^(?:19|20)\d\d$/u.test(word)) : named;
+  // "Resident Evil" alone matched a film and old game art for a new title, so a short name must be whole.
+  const minimum = wanted.length <= 3 ? wanted.length : Math.ceil(wanted.length * 0.75);
   return pictures.filter(picture => {
     if (!minimum) return true;
     const clues = [picture.title, ...[picture.page, picture.original].map(href => {

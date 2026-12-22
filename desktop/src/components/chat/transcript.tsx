@@ -258,18 +258,19 @@ const listingSources = (sources?: readonly OmpSource[]) => {
   return rich.length > 1 ? uniqueShots(rich.slice(0, 6)) : [];
 };
 
-function SourceList({ sources, cards, label }: { sources: readonly OmpSource[]; cards: readonly OmpSource[]; label: string }) {
+export function SourceList({ sources, cards, label }: { sources: readonly OmpSource[]; cards: readonly OmpSource[]; label: string }) {
   const [all, setAll] = useState(false);
   const rows = cards.length ? sources.filter(source => !cards.includes(source)) : [...sources];
-  const visible = all ? rows : rows.slice(0, 5);
-  const hidden = rows.length - visible.length;
+  // Eight cards and rows would push the answer off the screen, so three show and the rest sit behind a count.
+  const shownCards = all ? cards : cards.slice(0, 3), shownRows = all ? rows : rows.slice(0, Math.max(0, 3 - shownCards.length));
+  const hidden = cards.length + rows.length - shownCards.length - shownRows.length;
   return <>
-    {!!cards.length && <ul className="omp-source-grid" aria-label={`${label} listings`}>
-      {cards.map(source => <SourceCard key={source.url} source={source} />)}</ul>}
-    {!!visible.length && <ul className="omp-activity-sources" aria-label={`${label} sources`}>
-      {visible.map(source => <SourceRow key={source.url} source={source} />)}</ul>}
+    {!!shownCards.length && <ul className="omp-source-grid" aria-label={`${label} listings`}>
+      {shownCards.map(source => <SourceCard key={source.url} source={source} />)}</ul>}
+    {!!shownRows.length && <ul className="omp-activity-sources" aria-label={`${label} sources`}>
+      {shownRows.map(source => <SourceRow key={source.url} source={source} />)}</ul>}
     {hidden > 0 && <button type="button" className="omp-source-more" onClick={() => setAll(true)}>
-      Show {hidden} more</button>}
+      and {hidden} more</button>}
   </>;
 }
 

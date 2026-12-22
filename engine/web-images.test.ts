@@ -267,3 +267,10 @@ test("a local or private address is refused, with the reason, and never fetched"
     new AbortController().signal, undefined, undefined as never) as Promise<unknown>, /local|private|not a public/iu);
   assert.equal(asked, 0, "the rule is followed, so no socket was opened for it");
 });
+
+test("a picture whose title lacks the asked name is dropped, even when it shares part of it", async () => {
+  const { request } = fixture(row(81, { t: "Resident Evil 4 remake concept art" }) + row(82, { t: "Resident Evil film poster" })
+    + row(83, { t: "Resident Evil Requiem screenshot" }));
+  const result = await run(webImagesTool(request), { query: "Resident Evil Requiem 2026 game screenshots" });
+  assert.deepEqual(result.details.images.map(pic => pic.page), [source(83)], "only the named game stays, and the year need not be in a title");
+});
