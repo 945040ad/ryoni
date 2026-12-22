@@ -6,14 +6,15 @@ import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
 import { ryokuPages, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
+import { announce } from "../../lib/notice";
 import { Button } from "../../ui/button";
 import { useState } from "react";
 import type { RyokuPage } from "../../integrations/ryoku/ryoku-native-api";
 
-export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
+export function RyokuSettingsButton({ page, children }: { page: RyokuPage; children?: ReactNode }) {
   const host = useRyokuHost();
-  const [state, setState] = useState<"idle" | "opening" | "failed">("idle");
-  const name = ryokuPages[page];
+  const [state, setState] = useState<"idle" | "opening">("idle");
+  const name = ryokuPages[page], label = typeof children === "string" && children.trim() ? children : `Open ${name}`;
   // A desktop this machine does not run used to drop the button out of the answer in silence.
   if (!window.ryoni || !host.status) return null;
   if (!host.status.shell) return <span className="answer-action-note" role="note">{name} is a Ryoku desktop page, and this device is not running Ryoku.</span>;
@@ -21,9 +22,12 @@ export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
     <Button type="button" size="xs" variant="outline" className="answer-action" disabled={state === "opening"} onClick={() => {
       setState("opening");
       void window.ryoni!.engine({ op: "ryoku-settings", page }).then(
-        () => setState("idle"), () => setState("failed"));
-    }}>{state === "opening" ? `Opening ${name}…` : `Open ${name}`}</Button>
-    {state === "failed" && <span className="answer-action-note" role="alert"> Ryoku did not open {name}. Check that the desktop is running, then try again.</span>}
+        () => setState("idle"), () => {
+          // The sentence belongs in the toast: inside the paragraph it split the answer's own words.
+          setState("idle");
+          announce(`Ryoku did not open ${name}. Check that the desktop is running, then try again.`);
+        });
+    }}>{state === "opening" ? `Opening ${name}…` : label}</Button>
   </>;
 }
 
@@ -32,11 +36,14 @@ export function SourceLink({ url, title, children, describedBy }: { url: string;
   const host = new URL(url).hostname;
   const label = title ? `Copy source link for ${title}` : `Copy link ${host}`;
   const className = title ? "omp-source-button" : "omp-inline-source";
-  if (!browse) return <CopyControl value={url} label={label} className={className} describedBy={describedBy}>{children}</CopyControl>;
+  // A bare address has no spaces to wrap at, so it may break after each slash and, failing that, anywhere.
+  const shown = typeof children === "string" && /^https?:\/\//iu.test(children) ? children.split(/(?<=[^/]\/)(?!\/)/u).flatMap((part, at) => at ? [<wbr key={at} />, part] : [part]) : children;
+  const bare = shown !== children || undefined;
+  if (!browse) return <CopyControl value={url} label={label} className={className} describedBy={describedBy}>{shown}</CopyControl>;
   return <>
-    <button type="button" className={className} aria-label={`Open ${title ?? (typeof children === "string" ? children : "link")} in browser at ${host}`}
+    <button type="button" className={className} data-url={bare} aria-label={`Open ${title ?? (typeof children === "string" ? children : "link")} in browser at ${host}`}
       aria-describedby={describedBy} title={`Open in this chat’s browser · ${url}`} onClick={() => browse(url)}>
-      {children}
+      {shown}
     </button>
     <CopyControl value={url} label={label} className={title ? "message-copy" : "inline-link-copy"} />
   </>;
@@ -45,7 +52,7 @@ export function SourceLink({ url, title, children, describedBy }: { url: string;
 export function MessageLink({ href, children }: { href?: string; children?: ReactNode }) {
   const project = useContext(ShownContext)?.project;
   const page = ryokuSettingsLink(href);
-  if (page) return <RyokuSettingsButton page={page} />;
+  if (page) return <RyokuSettingsButton page={page}>{children}</RyokuSettingsButton>;
   const thread = href && parseRyoniChatLink(href);
   if (thread) return <button type="button" className="omp-inline-source" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: thread }))}>{children}</button>;
   const url = chatBrowserUrl(href);

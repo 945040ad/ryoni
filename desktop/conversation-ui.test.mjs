@@ -1712,8 +1712,10 @@ async function check(capture) {
     await click(".answer-action");
     assert.match(await read(() => document.querySelector(".answer-action").textContent), /Opening Style/, "the chip answers the click at once");
     assert.equal(await read(() => document.querySelector(".answer-action").disabled), true, "and will not take the click twice");
-    await find('.answer-action-note[role="alert"]');
-    const note = await read(() => document.querySelector(".answer-action-note").innerText);
+    await until(() => [...document.querySelectorAll("[role=status]")].some(el => el.textContent.includes("did not open")));
+    assert.equal(await read(() => document.querySelector(".answer-action").textContent), "Open Style", "the link text stays, and the button can be tried again");
+    assert.equal(await read(() => !!document.querySelector(".answer-action-note")), false, "no sentence is pushed into the paragraph");
+    const note = await read(() => [...document.querySelectorAll("[role=status]")].map(el => el.textContent).join(" "));
     assert.match(note, /Ryoku did not open Style\./, "the failure is said in plain words");
     assert.match(note, /then try again/, "with one next step");
     assert.doesNotMatch(note, /unavailable here|Error|ENOENT/, "and no raw engine text");

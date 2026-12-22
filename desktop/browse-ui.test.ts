@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -334,8 +335,8 @@ const shownWith = (text: string, sources: OmpSource[]) => renderToStaticMarkup(c
 test("a bare address from a searched page is a link, and one nobody saw stays text", () => {
   const sources = citedSources(found);
   const html = shownWith(`Read ${sources[0].url} and https://example.net/unread today.`, sources);
-  assert.match(html, /<button[^>]*class="omp-inline-source"[^>]*>https:\/\/mozilla\.org\/25/u, "the searched page is a button");
-  assert.doesNotMatch(html, /<button[^>]*>https:\/\/example\.net/u, "the unseen one is not");
+  assert.match(html, /<button[^>]*class="omp-inline-source"[^>]*>https:\/\/(?:<wbr\/>)?mozilla\.org\/(?:<wbr\/>)?25/u, "the searched page is a button");
+  assert.doesNotMatch(html, /<button[^>]*>https:\/\/(?:<wbr\/>)?example\.net/u, "the unseen one is not");
   assert.match(html, /example\.net\/unread/u, "but its words stay");
 });
 
@@ -354,4 +355,12 @@ test("a long source list shows three and counts the rest", () => {
   assert.equal([...html.matchAll(/class="source-actions omp-source-row"/gu)].length, 3);
   assert.match(html, /and 5 more/u);
   assert.doesNotMatch(renderToStaticMarkup(createElement(SourceList, { sources: many.slice(0, 3), cards: [], label: "Search" })), /more/u, "three fit");
+});
+
+test("a long address breaks after slashes and may wrap anywhere, only as a link", () => {
+  const long = "https://93.184.216.34/" + "section/".repeat(15) + "page";
+  const html = shownWith(`Read ${long} now.`, [{ url: long, title: "Long" }]);
+  assert.match(html, /data-url="true"[^>]*>https:\/\/93\.184\.216\.34\/<wbr\/>section\/<wbr\/>section/u, "break points follow each slash");
+  assert.match(readFileSync("src/components/chat/transcript.css", "utf8"), /\.omp-inline-source\[data-url\]\s*\{[^}]*overflow-wrap: anywhere/u);
+  assert.doesNotMatch(shownWith("See [the notes](https://93.184.216.34/notes).", [{ url: "https://93.184.216.34/notes", title: "Notes" }]), /data-url/u, "named links wrap as before");
 });

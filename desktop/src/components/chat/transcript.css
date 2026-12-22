@@ -205,6 +205,7 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
 .watch-action:is(:hover, :focus-visible) { background: var(--selection); color: var(--ink); }
 .watch-action svg { width: 15px; height: 15px; }
 
+.omp-inline-source[data-url] { overflow-wrap: anywhere; max-width: 100%; text-align: start; }
 .omp-inline-source svg { display: inline-block; margin-inline-start: 4px; vertical-align: -.08em; }
 .omp-inline-source svg:first-child { margin-inline: 0 4px; }
 .omp-inline-source:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
