@@ -14,6 +14,7 @@ import { ComputerTask } from "./computer-task";
 import { MachineWorkspace } from "./machine-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
+import { agentReads, opensForReading } from "../lib/agent-reading";
 import { nextPanelOpen, opensPanel, visualRows } from "../lib/visual-open";
 import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./visual-agent-state";
 import type { RightPanelControls } from "./right-panel";
@@ -50,6 +51,13 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
     function check() {
       const now = Date.now();
       const newest = opensPanel(live, now);
+      // A quick read opens the panel too, since it shows the page there.
+      const reading = !newest && opensForReading(live);
+      if (reading && !seen.current.calls.has(reading.id)) {
+        if (seen.current.calls.size > 100) seen.current.calls.clear();
+        seen.current.calls.add(reading.id);
+        if (!open || !browser) show("browser", { ref: agentBrowserTab, focus: !open });
+      }
       if (newest?.visual && !seen.current.calls.has(newest.id)) {
         if (seen.current.calls.size > 100) seen.current.calls.clear();
         seen.current.calls.add(newest.id);
@@ -71,8 +79,8 @@ function pauseMedia(scope: string) {
   void window.ryoni?.engine({ op: "visual-browser-action", scope, action: "pause" }).catch(() => { /* No session, nothing playing. */ });
 }
 
-function BrowserView({ scope, agent, userOpened, close, attach, mini, resizing, browserLock }: {
-  scope: string; agent?: OmpActivity; userOpened: boolean; close: () => void;
+function BrowserView({ scope, agent, reads, busy, userOpened, close, attach, mini, resizing, browserLock }: {
+  scope: string; agent?: OmpActivity; reads?: readonly OmpActivity[]; busy?: boolean; userOpened: boolean; close: () => void;
   browserLock?: string; attach?: AttachCapture; mini: boolean; resizing: boolean;
 }) {
   const [state, setState] = useState<VisualBrowserState>();
@@ -284,7 +292,7 @@ function BrowserView({ scope, agent, userOpened, close, attach, mini, resizing, 
           <CursorIcon weight="fill" size={16} /><small>{state.pointer.by === "agent" ? "Agent" : "You"}</small>
         </span>}
       </div>}
-        <AgentBrowserState agent={agent} work={work} problem={problem} framed={!!frame} blank={!!activeTab && !currentAddress && (userOpened || userControl)}
+        <AgentBrowserState agent={agent} reads={reads} busy={busy} work={work} problem={problem} framed={!!frame} blank={!!activeTab && !currentAddress && (userOpened || userControl)}
           starting={starting} waitingForFrame={!!currentAddress} locked={!!browserLock} userOpened={userOpened} close={close}
           retry={url => void act({ action: "navigate", url })} takeControl={() => void act({ action: "take" })} />
       </>}
@@ -399,13 +407,15 @@ export function VisualSurface({ scope, chatId, surface, initialMachine, openBrow
   const { machines } = useRyokuHost();
   const machine = selection?.initial === initialMachine ? selection?.name ?? initialMachine : initialMachine;
   const ongoing = visualRows(live ?? []).filter(row => row.visual === surface).at(-1);
+  // This turn's reads while it runs, then the last answer's, so the panel keeps what the agent looked at.
+  const reads = agentReads(live?.length ? live : messages?.filter(message => message.activity?.length).at(-1)?.activity);
   const captures = new Map<string, ChatImageRef>();
   for (const row of [...(messages ?? []).flatMap(message => visualRows(message.activity ?? [])), ...visualRows(live ?? [])]) {
     if (row.visual === surface) for (const image of row.images ?? []) captures.set(image.id, image);
   }
   const images = [...captures.values()].slice(-12).reverse();
   return <>
-    {surface === "browser" ? <BrowserView scope={scope} agent={ongoing} userOpened={userOpened} close={close}
+    {surface === "browser" ? <BrowserView scope={scope} agent={ongoing} reads={reads} busy={!!live?.length} userOpened={userOpened} close={close}
       browserLock={browserLock} attach={attach} mini={mini} resizing={resizing} /> : surface === "computer" ? <DesktopView addResult={addResult} recent={ongoing} stopAgent={stopAgent} attach={attach} />
       : !machines ? <p className="visual-desktop-status p-4">Enable Ryoport in Settings → Ryoku to access this panel.</p>
       : <MachineWorkspace selection={machine} select={name => setSelection({ initial: initialMachine, name })} browse={async port => {

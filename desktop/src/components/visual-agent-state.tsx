@@ -3,6 +3,7 @@ import type { OmpActivity } from "../chat/transcript-api";
 import { actionHost, actionPhrase } from "../lib/tool-phrase";
 import { isBrowserOpening } from "../lib/visual-open";
 import { Button } from "../ui/button";
+import { AgentReading } from "./agent-reading";
 import type { VisualBrowserReply, VisualBrowserState } from "../visual-browser-api";
 
 type Work = { label: string; host?: string };
@@ -31,8 +32,8 @@ export function AgentBrowserProgress({ work }: { work?: Work }) {
   return work && <div className="visual-agent-progress" role="progressbar" aria-label={work.label}><i /><i /><i /></div>;
 }
 
-export function AgentBrowserState({ agent, work, problem, userOpened, framed, blank, starting, waitingForFrame, locked, retry, takeControl, close }: {
-  agent?: OmpActivity; work?: Work; problem?: VisualBrowserReply["problem"]; userOpened?: boolean; framed?: boolean;
+export function AgentBrowserState({ agent, work, problem, userOpened, framed, blank, starting, waitingForFrame, locked, reads, busy, retry, takeControl, close }: {
+  agent?: OmpActivity; reads?: readonly OmpActivity[]; busy?: boolean; work?: Work; problem?: VisualBrowserReply["problem"]; userOpened?: boolean; framed?: boolean;
   blank?: boolean; starting?: boolean; waitingForFrame?: boolean; locked?: boolean;
   retry: (url: string) => void; takeControl: () => void; close: () => void;
 }) {
@@ -57,10 +58,12 @@ export function AgentBrowserState({ agent, work, problem, userOpened, framed, bl
     </div>;
   }
   if (framed) return null;
-  const invite = userOpened && !agent && !blank && !starting && !waitingForFrame;
+  if (reads?.length && !blank && !starting && !waitingForFrame) return <AgentReading reads={reads} />;
+  const invite = userOpened && !agent && !blank && !starting && !waitingForFrame && !busy;
   const label = starting ? "Opening browser…" : blank ? "New tab. Enter an address above."
-    : waitingForFrame || agent?.state === "complete" ? "Waiting for the page…" : invite && !locked ? "Browse with your agent" : "Open a page";
+    : waitingForFrame || agent?.state === "complete" ? "Waiting for the page…" : busy && !agent ? "The agent is working" : invite && !locked ? "Browse with your agent" : "Open a page";
   return <div className="visual-idle" role="status"><BrowserIcon size={27} weight="duotone" aria-hidden="true" /><strong>{label}</strong>
+    {busy && !agent && !blank && !starting && !waitingForFrame && <span>Pages it reads show here.</span>}
     {invite && <span>{locked ? "Enter an address to browse, annotate an element or add a screenshot to your draft."
       : "Open a page here or ask in chat. Take control to interact, annotate an element or add a screenshot to your draft."}</span>}
   </div>;

@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./src/components/visual-agent-state";
 import type { OmpActivity } from "./src/chat/transcript-api";
+import { agentReads, opensForReading, readAddress } from "./src/lib/agent-reading";
 import type { VisualBrowserReply, VisualBrowserState } from "./src/visual-browser-api";
 
 const url = "https://steamdb.info/app/367520/screenshots/";
@@ -57,4 +58,43 @@ test("about:blank has no viewable address, even with a frame payload", () => {
   const html = render({ blank: true, userOpened: true });
   assert.match(html, /<strong>New tab\. Enter an address above\.<\/strong>/u);
   assert.doesNotMatch(html, /<img|Browse with your agent/u);
+});
+
+const read = (id: string, address: string, extra: Partial<OmpActivity> = {}): OmpActivity => ({ id, kind: "tool", name: "web_read", state: "complete", summary: address,
+  page: { url: address, title: `Title of ${id}`, site: new URL(address).hostname }, ...extra });
+
+test("the pages and picture searches of a turn are listed in order, whatever row they sit in", () => {
+  const rows: OmpActivity[] = [read("one", "https://mozilla.org/firefox/notes"),
+    { id: "search", kind: "tool", name: "web_search", state: "complete" },
+    { id: "task", kind: "subagent", name: "task", state: "complete", children: [read("two", "https://example.com/two")] },
+    { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game", gallery: [{ title: "a", page: "https://example.com/p", thumb: { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never }] }];
+  assert.deepEqual(agentReads(rows).map(row => row.id), ["one", "two", "pics"], "searching alone is not a page read");
+  assert.equal(opensForReading(rows)?.id, "pics");
+  assert.equal(opensForReading([]), undefined);
+  assert.equal(readAddress(rows[0]), "https://mozilla.org/firefox/notes");
+  const step = (summary: string): OmpActivity => ({ id: summary, kind: "tool", name: "web_browse", state: "complete", summary });
+  assert.deepEqual(agentReads([step("open · https://example.com/x"), step("click · e3")]).map(row => row.id), ["open · https://example.com/x"], "only a step that opened a page");
+});
+
+test("the panel shows the page the agent read, marks it, and keeps the turn's pages to step back through", () => {
+  const reads = [read("one", "https://mozilla.org/firefox/notes"), read("two", "https://example.com/two")];
+  const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads }));
+  assert.doesNotMatch(html, /Browse with your agent|Open a page here/u, "the empty invitation does not show while pages were read");
+  assert.match(html, /Read by the agent/u);
+  assert.match(html, /Title of two/u, "the newest page is in front");
+  assert.match(html, /aria-label="Pages the agent read"/u);
+  assert.match(html, /Title of one/u, "and the first is one step back");
+});
+
+test("a read that failed says why in one line, and a running one says it is reading", () => {
+  const failed = read("bad", "https://example.com/bad", { state: "error", page: undefined, error: "example.com answered 403." });
+  assert.match(renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads: [failed] })), /example\.com answered 403\./u);
+  const going = read("go", "https://example.com/go", { state: "running", page: undefined });
+  assert.match(renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads: [going] })), /Reading example\.com/u);
+});
+
+test("while the agent works with nothing read yet, the panel does not invite the owner to browse", () => {
+  const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, userOpened: true, busy: true }));
+  assert.doesNotMatch(html, /Browse with your agent|Open a page here/u);
+  assert.match(html, /The agent is working/u);
 });
