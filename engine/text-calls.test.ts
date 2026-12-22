@@ -113,3 +113,10 @@ test("prose that mentions a bare tag outside code keeps the tag", async () => {
   assert.equal(parsed.text, html);
   assert.deepEqual(parsed.broken, [], "nothing was a call");
 });
+
+test("a tool_call wrapper holding one JSON object runs and shows no JSON", async () => {
+  const json = "Looking.\n\u003ctool_call\u003e\n{\"name\":\"web_search\",\"arguments\":{\"query\":\"x\"}}\n\u003c/tool_call\u003e\nDone.";
+  const parsed = parseCalls(json, offered);
+  assert.deepEqual(parsed.calls, [{ name: "web_search", args: { query: "x" } }]);
+  assert.equal(parsed.text, "Looking.\n\nDone.");
+});

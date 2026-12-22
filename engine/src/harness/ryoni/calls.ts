@@ -100,7 +100,25 @@ function readCall(text: string, at: number, tools: ReadonlySet<string>) {
       if (!value.closed) break;
       continue;
     }
-    if (tag === "tool_call") continue;
+    if (tag === "tool_call") {
+      // The wrapper may hold one JSON object, or name the tool as plain text before its parameters.
+      const next = spaces(text, pos);
+      if (text[next] === "{") {
+        const close = text.indexOf("\u003c/tool_call\u003e", next);
+        const stop = close < 0 ? text.length : close;
+        const end = text.lastIndexOf("}", stop);
+        const row = end > next ? record(safeJson(text.slice(next, end + 1))) : undefined;
+        const named = row && typeof row.name === "string" ? row.name.toLowerCase() : "";
+        if (row && named) {
+          const inner = record(row.arguments ?? row.args ?? row.parameters);
+          const rest = Object.fromEntries(Object.entries(row).filter(([key]) => !["name", "arguments", "args", "parameters"].includes(key)));
+          const call = { name: named, args: Object.keys(inner).length ? inner : rest };
+          const done = close < 0 ? text.length : close + "\u003c/tool_call\u003e".length;
+          return tools.has(named) ? { call, broken: undefined, end: done } : { call: undefined, broken: text.slice(at, done).trim(), end: done };
+        }
+      }
+      continue;
+    }
     if (tag === "name") {
       const stop = text.indexOf("\u003c/name\u003e", body);
       if (stop < 0) break;
