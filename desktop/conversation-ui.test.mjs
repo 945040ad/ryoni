@@ -1957,6 +1957,21 @@ async function check(capture) {
     }
   }
 
+  // A short chat starts just under the header, and the next question follows its reply closely.
+  async function turnSpacing() {
+    win.setContentSize(1260, 840);
+    await load("omp,lithic-dark");
+    const seen = await read(() => {
+      const top = selector => document.querySelector(selector).getBoundingClientRect();
+      const thread = document.querySelector(".reading-thread");
+      const next = [...thread.children].find((el, i, all) => el.classList.contains("user-message") && all[i - 1]?.classList.contains("bot-message"));
+      return { start: thread.firstElementChild.getBoundingClientRect().top - top(".reading-thread").top,
+        turn: next ? next.querySelector(".user-bubble").getBoundingClientRect().top - next.previousElementSibling.getBoundingClientRect().bottom : null };
+    });
+    assert.ok(seen.start <= 20, "the first message starts under the header: " + JSON.stringify(seen));
+    assert.ok(seen.turn !== null && seen.turn <= 16, "a question follows its reply closely: " + JSON.stringify(seen));
+  }
+
   // Who answered and when stays on the page under a reply; only its buttons wait for the pointer.
   async function replyAttribution() {
     win.setContentSize(1260, 840);
@@ -2276,6 +2291,7 @@ async function check(capture) {
   await welcomeRoom();
   await chosenRow();
   await replyAttribution();
+  await turnSpacing();
   await nativeStyles();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();

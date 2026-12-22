@@ -136,9 +136,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .app-shell { --chat-text: 15px; --chat-spacing: 20px; }
 [data-chat-size=compact] { --chat-text: 14px; --chat-spacing: 12px; }
 [data-chat-size=large] { --chat-text: 17px; --chat-spacing: 24px; }
-.reading-thread { min-height: 100%; padding-block: 28px 16px; display: flex; flex-direction: column; gap: var(--chat-spacing, 20px); }
+.reading-thread { min-height: 100%; padding-block: calc(var(--lithic-size-pane-body-gap, 8px) * 2) 16px; display: flex; flex-direction: column; gap: var(--chat-spacing, 20px); }
 .reading-thread > * { flex-shrink: 0; min-width: 0; }
 .reading-thread > .user-message + :is(.bot-message, .turn-fold, .omp-activity-between) { margin-top: calc(var(--chat-spacing, 20px) * -.55); }
+/* The next question follows its reply by one pane-body gap, so a long chat reads as one column. */
+.reading-thread > .bot-message + .user-message { margin-top: calc(var(--lithic-size-pane-body-gap, 8px) * -1); }
 .reading-thread > :is(.turn-fold, .omp-activity-between) + .bot-message { margin-top: calc(var(--chat-spacing, 20px) * -.65); }
 .reading-thread .message-content, .reading-thread .user-bubble { font-size: var(--chat-text, 15px); line-height: 1.64; }
 .reading-thread .message-content > :is(p, ul, ol, blockquote) { max-width: 78ch; text-wrap: pretty; }
