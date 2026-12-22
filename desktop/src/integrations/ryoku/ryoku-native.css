@@ -8,6 +8,12 @@
   corner-shape: bevel;
 }
 :root[data-ryoku-look] :is(.visual-panel-header, .workspace-bar, .workspace-status-strip, .settings-navigation, .settings-page-bar) { border-color: var(--native-pane-stroke); }
+/* How long a panel, the sidebar or a dialog takes, from each style's motion.md: Lithic's mark curve, Material's
+   emphasized-decelerate, Fluent's settle (the navigation pane is 250), Adwaita's ease-out-cubic revealer (250). */
+:root[data-ryoku-look="lithic"] { --layout-move: 180ms; --layout-curve: var(--lithic-motion-curve-mark, cubic-bezier(.18, .8, .25, 1)); --dialog-from: .985; }
+:root[data-ryoku-look="material"] { --layout-move: 300ms; --layout-curve: cubic-bezier(.05, .7, .1, 1); --dialog-from: .94; }
+:root[data-ryoku-look="fluent"] { --layout-move: 250ms; --layout-curve: cubic-bezier(.1, .9, .2, 1); --dialog-from: 1.04; }
+:root[data-ryoku-look="adwaita"] { --layout-move: 250ms; --layout-curve: cubic-bezier(.215, .61, .355, 1); --dialog-from: .96; }
 :root[data-ryoku-reduced-motion] *, :root[data-ryoku-reduced-motion] *::before, :root[data-ryoku-reduced-motion] *::after {
   animation-duration: .01ms !important;
   transition-duration: .01ms !important;

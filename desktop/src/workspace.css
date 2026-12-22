@@ -28,6 +28,13 @@
   position: relative; display: flex; flex: 0 0 var(--sidebar-width, 272px); flex-direction: column; min-height: 0;
   min-width: 0; background: var(--sidebar); border-inline-end: 1px solid var(--line);
 }
+/* Closing slides the column shut in the style's own time. The rows keep their width, so nothing reflows on the way. */
+@media (min-width: 761px) {
+  .sidebar { overflow: clip; transition: flex-basis var(--layout-move) var(--layout-curve), border-width var(--layout-move) var(--layout-curve), visibility 0s; }
+  .sidebar > :not(.sidebar-resizer) { min-width: calc(var(--sidebar-width, 272px) - 1px); }
+  :root[data-sidebar=closed] .sidebar { flex-basis: 0; border-inline-end-width: 0; visibility: hidden; pointer-events: none;
+    transition: flex-basis var(--layout-move) var(--layout-curve), border-width var(--layout-move) var(--layout-curve), visibility 0s linear var(--layout-move); }
+}
 .sidebar-heading, .workspace-bar {
   min-height: var(--bar-height); display: flex; align-items: center; gap: 8px;
   justify-content: space-between; padding: 0 12px;
@@ -59,11 +66,10 @@
 }
 .nav-item:hover { background: var(--nav-hover); color: var(--ink); }
 .open-nav, .nav-scrim { display: none; }
-.sidebar-resizer { position: absolute; z-index: 6; inset: 0 -4px 0 auto; width: 8px; cursor: col-resize; touch-action: none; outline: none; }
+.sidebar-resizer { position: absolute; z-index: 6; inset: 0 0 0 auto; width: 8px; cursor: col-resize; touch-action: none; outline: none; }
 .sidebar-resizer::after { content: ""; position: absolute; inset: 0 auto 0 3px; width: 2px; opacity: 0; background: var(--signal); transition: opacity 120ms; }
 .sidebar-resizer:is(:hover, :active, :focus-visible)::after { opacity: 1; }
 @media (min-width: 761px) {
-  :root[data-sidebar=closed] .sidebar { display: none; }
   :root[data-sidebar=closed] .open-nav { display: inline-flex; }
 }
 .avatar { display: inline-grid; place-items: center; width: 26px; height: 26px; color: var(--muted); flex: none; }

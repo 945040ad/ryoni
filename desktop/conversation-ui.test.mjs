@@ -2226,6 +2226,55 @@ async function check(capture) {
     assert.ok(tabs <= 5, "reached the message box in " + tabs + " Tab presses");
   }
 
+  // Panels, the sidebar and the settings dialog move in the style's own time, and not at all with reduced motion.
+  async function layoutMotion() {
+    const looks = await read(() => Object.keys(window.looks));
+    const times = {};
+    for (const name of looks) {
+      win.setContentSize(1380, 900);
+      await load("omp," + name);
+      times[name] = await read(() => getComputedStyle(document.documentElement).getPropertyValue("--layout-move").trim());
+      const reduced = name.endsWith("light");
+      const sample = (selector, trigger, frames = 50) => read(async (selector, trigger, frames) => {
+        const seen = new Set();
+        document.querySelector(trigger).click();
+        for (let i = 0; i < frames; i++) {
+          await new Promise(requestAnimationFrame);
+          const el = document.querySelector(selector);
+          if (el) seen.add(Math.round(el.getBoundingClientRect().left) + ":" + Math.round(el.getBoundingClientRect().width));
+        }
+        return seen.size;
+      }, selector, trigger, frames);
+      const label = name + (reduced ? " reduced" : "");
+      for (const [what, selector, trigger] of [["side panel open", ".composer-group", '[aria-label="Side panel"]'],
+        ["side panel close", ".composer-group", '[aria-label="Side panel"]'],
+        ["sidebar close", ".composer-group", '[aria-label="Close sidebar"]'],
+        ["sidebar open", ".composer-group", ".open-nav"]]) {
+        await find(trigger);
+        const states = await sample(selector, trigger);
+        if (reduced) assert.ok(states <= 2, label + " " + what + " is one step, saw " + states);
+        else assert.ok(states > 2, label + " " + what + " moves over frames, saw " + states);
+        await wait(500);
+      }
+      await key(",", true);
+      const fade = await read(async () => {
+        const seen = new Set();
+        for (let i = 0; i < 40; i++) {
+          await new Promise(requestAnimationFrame);
+          const el = document.querySelector(".settings-modal-popup");
+          if (el) seen.add(Number(getComputedStyle(el).opacity).toFixed(2));
+        }
+        return [...seen].filter(value => value !== "0.00" && value !== "1.00").length;
+      });
+      if (reduced) assert.equal(fade, 0, label + " dialog appears at once");
+      else assert.ok(fade > 0, label + " dialog fades in");
+      await press("Escape");
+      await wait(400);
+    }
+    assert.ok(Object.values(times).every(Boolean), "each style names its layout move " + JSON.stringify(times));
+    assert.ok(new Set(Object.values(times)).size >= 3, "styles do not share one duration " + JSON.stringify(times));
+  }
+
   // Deleting a chat has to be reachable from the row itself, and reversible.
   async function deleteChats(look) {
     win.setContentSize(1440, 900);
@@ -2453,6 +2502,7 @@ async function check(capture) {
   await turnSpacing();
   await nativeStyles();
   await composerReach();
+  await layoutMotion();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();
   await companionOffer();

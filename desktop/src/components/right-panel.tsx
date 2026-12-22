@@ -107,8 +107,8 @@ function Launcher({ choices, launch }: { choices: PanelChoice[]; launch: (kind: 
   </div>;
 }
 
-export function RightPanel({ panel, choices, launch = panel.show, title, render, closed, waiting, onDockChange }: {
-  onDockChange?: (docked: boolean) => void;
+export function RightPanel({ panel, choices, launch = panel.show, title, render, closed, waiting, onDockChange, leaving }: {
+  onDockChange?: (docked: boolean) => void; leaving?: boolean;
   panel: RightPanelControls; choices: PanelChoice[]; waiting?: boolean; launch?: (kind: PanelKind) => void;
   title?: (tab: PanelTab) => string | undefined; closed?: (tab: PanelTab) => void;
   render: (tab: PanelTab, view: { mini: boolean; resizing: boolean; active: boolean }) => ReactNode;
@@ -134,7 +134,7 @@ export function RightPanel({ panel, choices, launch = panel.show, title, render,
   // Text-heavy tabs stay mounted, so a half-read diff or an unsent question survives a switch.
   const kept = state.tabs.filter(item => item.id === active || ["diff", "files", "side"].includes(item.kind));
   return <aside ref={floating.panel} className="visual-workspace right-panel" data-floating={mini || undefined} data-surface={tab?.kind}
-    data-resizing={split.dragging || undefined} data-expanded={expanded || undefined} aria-label="Side panel" id="visual-workspace"
+    data-resizing={split.dragging || undefined} data-expanded={expanded || undefined} data-leaving={leaving || undefined} aria-label="Side panel" id="visual-workspace"
     style={mini ? floating.style : { flexBasis: split.basis }}>
     {!mini && !expanded && split.divider}
     <header className="visual-panel-header right-panel-strip">
