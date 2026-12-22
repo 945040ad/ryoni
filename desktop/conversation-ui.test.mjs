@@ -1940,6 +1940,41 @@ async function check(capture) {
     }
   }
 
+  // Who answered and when stays on the page under a reply; only its buttons wait for the pointer.
+  async function replyAttribution() {
+    win.setContentSize(1260, 840);
+    // The virtual display has no pointer, which reads as hover: none and shows every button. Give it a mouse.
+    web.debugger.attach("1.3");
+    await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "hover" }, { name: "pointer", value: "fine" }] });
+    for (const name of ["lithic-dark", "material-light"]) {
+      await load("omp," + name);
+      // The virtual pointer starts mid-screen, which may be over the reply. Park it in the corner.
+      web.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
+      await wait(200);
+      const seen = await read(() => {
+        const meta = document.querySelector(".bot-message .reply-meta");
+        const quiet = document.createElement("i"); quiet.style.color = "var(--subtle)"; document.body.append(quiet);
+        const at = el => ({ opacity: getComputedStyle(el).opacity, color: getComputedStyle(el).color });
+        const shown = el => el.checkVisibility({ opacityProperty: true, checkOpacity: true });
+        const result = { shown: shown(meta.querySelector("time")) && (!meta.querySelector(".reply-model") || shown(meta.querySelector(".reply-model"))), hovered: !!document.querySelector(".bot-message:hover"), hoverNone: matchMedia("(hover: none)").matches, kids: [...meta.children].map(c => c.tagName + "." + c.className + ":" + getComputedStyle(c).opacity).join(" | "), line: meta.innerText.replace(/\s+/g, " ").trim(), time: at(meta.querySelector("time")), model: meta.querySelector(".reply-model") && at(meta.querySelector(".reply-model")),
+          button: meta.querySelector("button").checkVisibility({ opacityProperty: true, checkOpacity: true }), quiet: getComputedStyle(quiet).color,
+          modelFirst: !!meta.querySelector(".reply-model") && meta.querySelector(".reply-model").getBoundingClientRect().left < meta.querySelector("time").getBoundingClientRect().left };
+        quiet.remove();
+        meta.querySelector("button").focus();
+        return result;
+      });
+      assert.equal(seen.shown, true, name + " the time and model show at rest " + JSON.stringify(seen));
+      assert.equal(seen.model?.opacity, "1", name + " the model shows at rest");
+      assert.equal(seen.modelFirst, true, name + " the model leads the line");
+      assert.match(seen.line, /Ryoni Auto|scripted|auto/i, name + " the line names the model: " + seen.line);
+      assert.equal(seen.time.color, seen.quiet, name + " the line is in the quiet ink");
+      assert.equal(seen.button, false, name + " the buttons wait for the pointer " + JSON.stringify(seen));
+      await wait(300);
+      assert.equal(await read(() => document.querySelector(".bot-message .reply-meta button").checkVisibility({ opacityProperty: true, checkOpacity: true })), true, name + " and a focused one shows");
+    }
+    web.debugger.detach();
+  }
+
   // The chosen rail tile and chat row wear each style's own selection, never the solid accent slab.
   async function chosenRow() {
     for (const name of await read(() => Object.keys(window.looks))) {
@@ -2222,6 +2257,7 @@ async function check(capture) {
   await helperSettings();
   await longCode();
   await chosenRow();
+  await replyAttribution();
   await nativeStyles();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();

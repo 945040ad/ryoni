@@ -180,9 +180,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 }
 .user-meta { justify-content: flex-end; padding-inline-end: 2px; opacity: 0; transition: opacity 120ms; }
 .user-meta time { margin-inline-end: 4px; }
-.reply-meta { margin-block-start: 6px; opacity: 0; transition: opacity 120ms; }
-.bot-message:is(:hover, :focus-within) .reply-meta { opacity: 1; }
-.reply-meta time { margin-inline: 6px; white-space: nowrap; }
+/* Who answered and when is always there, in the quiet ink. Only the buttons wait for the pointer. */
+.reply-meta { margin-block-start: 6px; color: var(--subtle); }
+.reply-meta > :not(time, .reply-model) { opacity: 0; transition: opacity 120ms; }
+.bot-message:is(:hover, :focus-within) .reply-meta > :not(time, .reply-model) { opacity: 1; }
+.reply-meta > .reply-model { order: -2; }
+.reply-meta > time { order: -1; margin-inline-end: 6px; white-space: nowrap; }
+.reply-meta:has(> .reply-model) > time::before { content: "·"; margin-inline-end: 6px; }
 .reply-model { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .reply-model svg { flex: none; }
 /* A narrow reply line shortens the model name and keeps what the answer cost. */
@@ -197,7 +201,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .user-message:is(:hover,:focus-within) .user-meta { opacity: 1; }
 .user-message[data-prompt-target] .user-bubble { border-color: var(--focus); }
 @media (pointer: coarse) { .user-meta, .reply-meta { gap: 8px; } .message-copy { width: 32px; height: 32px; } }
-@media (hover: none) { .user-meta, .reply-meta { opacity: 1; } }
+@media (hover: none) { .user-meta, .reply-meta > * { opacity: 1; } }
 .message-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 6px; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; max-width: 480px; }
 .message-task-icon { color: var(--subtle); margin-top: 2px; }
 .text-link { text-align: start; font-weight: 610; font-size: 13px; overflow-wrap: anywhere; }
