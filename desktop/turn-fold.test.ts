@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
 import { actionPhrase, commandExit, commandPhrase, toolPhrase } from "./src/lib/tool-phrase";
@@ -164,6 +165,24 @@ test("a running step reads in the present tense and a finished one in the past",
   assert.equal(actionPhrase("click", false), "clicked");
   assert.equal(actionPhrase("reload", false), "reloaded");
   assert.equal(actionPhrase("src/app.tsx", false), "");
+});
+
+test("every tool the engine registers has a phrase, and an unknown one still reads as words", () => {
+  const dir = "../engine/src/";
+  const names = new Set<string>();
+  const walk = (folder: string) => { for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.isDirectory()) walk(folder + entry.name + "/");
+    else if (entry.name.endsWith(".ts")) for (const [, name] of readFileSync(folder + entry.name, "utf8").matchAll(/(?:\bname: |\btool\()"(ryoni_[a-z_]+)"/g)) names.add(name);
+  } };
+  walk(dir);
+  assert.ok(names.size > 10, "found the engine's tools");
+  for (const name of names) {
+    assert.doesNotMatch(toolPhrase(name, undefined, true), /^Tool ·/, name);
+    assert.doesNotMatch(toolPhrase(name, undefined, false), /^Tool ·/, name);
+  }
+  assert.equal(toolPhrase("fixture_thing", undefined, true), "Using fixture thing");
+  assert.equal(toolPhrase("fixture_thing", undefined, false), "Used fixture thing");
+  assert.equal(toolPhrase("ryoni_workspace", undefined, false), "Looked at your workspace");
 });
 
 // m5: "Ran a comma..." cut the command, which is the half the owner reads for.

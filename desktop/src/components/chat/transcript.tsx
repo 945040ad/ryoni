@@ -442,7 +442,8 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
   const grouped = agents.length > 4;
   const visible = grouped ? foreground.filter(row => row.kind !== "subagent") : foreground;
   return <>
-    {!!complete.length && <details className="omp-activity-group">
+    {complete.length === 1 && <OmpTranscriptActivity items={complete} chatId={chatId} />}
+    {complete.length > 1 && <details className="omp-activity-group">
       <summary><ChevronRight size={13} /><ListChecks size={13} /><span>{labelsForActivity(complete)}</span></summary>
       <div className="omp-activity-group-body"><OmpTranscriptActivity items={complete} chatId={chatId} nested /></div>
     </details>}

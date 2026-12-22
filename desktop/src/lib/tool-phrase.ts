@@ -5,7 +5,9 @@ type Phrase = [live: string, done: string];
 const tools: Record<string, Phrase> = {
   ryoni_ask_owner: ["Asking for your input", "Asked for your input"], ryoni_tasks: ["Checking assignments", "Checked assignments"],
   ryoni_bots: ["Managing bots", "Managed bots"], ryoni_automations: ["Managing bot automations", "Managed bot automations"],
-  ryoni_workspace: ["Checking Ryoni", "Checked Ryoni"], ryoni_ryoport: ["Using Ryoport", "Used Ryoport"],
+  ryoni_workspace: ["Looking at your workspace", "Looked at your workspace"],
+  ryoni_teams: ["Managing teams", "Managed teams"], ryoni_memory: ["Checking memory", "Checked memory"],
+  ryoni_github_open: ["Opening GitHub", "Opened GitHub"], ryoni_connector_access: ["Changing connector access", "Changed connector access"], ryoni_ryoport: ["Using Ryoport", "Used Ryoport"],
   ryoni_ryoku: ["Using Ryoku desktop controls", "Used Ryoku desktop controls"], ryoni_prowl: ["Searching the code", "Searched the code"],
   ryoni_show: ["Showing a result", "Showed a result"], ryoni_secret: ["Asking for a secret", "Asked for a secret"],
   ryoni_doctor: ["Checking Ryoku", "Checked Ryoku"], ryoni_inspect_conversation: ["Reading another chat", "Read another chat"],
@@ -78,5 +80,5 @@ export function commandExit(name: string, state: OmpActivityState, exit?: number
 export function toolPhrase(name: string, visual?: string, live = true) {
   const step = live ? 0 : 1;
   if (visual && surfaces[visual]) return surfaces[visual][step];
-  return tools[name]?.[step] ?? `Tool · ${name.replaceAll("_", " ")}`;
+  return tools[name]?.[step] ?? `${live ? "Using" : "Used"} ${name.replaceAll("_", " ")}`;
 }
