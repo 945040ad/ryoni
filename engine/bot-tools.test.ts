@@ -399,6 +399,13 @@ test("a denied tool request is not asked again in the same run", timeout, async 
   ask("other", "ls");
   await waitFor(() => pendingConversationApprovals().length === 1);
   assert.equal(pendingConversationApprovals().length, 1, "a different command is still asked");
+  answerConversationApproval(pendingConversationApprovals()[0].id, false);
+  await waitFor(() => sent.length === 3);
+  // The owner widened the bot's access after the denial, so the same command is theirs to answer again.
+  bot.permission = "read-only";
+  ask("widened", "rm -rf build");
+  await waitFor(() => pendingConversationApprovals().length === 1 || sent.length === 4);
+  assert.equal(pendingConversationApprovals().length, 1, "a changed permission asks again");
   stopWatching();
   stop.abort();
 });

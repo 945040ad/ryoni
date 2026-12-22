@@ -5,7 +5,7 @@ import { approveOwnTool } from "./chat/host-tools";
 
 export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal, memory = false) {
   const pending = new Map<string, AbortController>();
-  // A denied call comes back denied for the rest of this run, so a bot that retries it does not ask the owner again.
+  // A denied call comes back denied while the bot keeps the same access, so a retry does not ask the owner again.
   const denied = new Set<string>();
   const stop = client.subscribe((frame: OmpFrame) => {
     if (frame.type !== "extension_ui_request" || approveOwnTool(client, frame, memory)) return;
@@ -23,14 +23,15 @@ export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Threa
     pending.set(id, abort);
     const decision = AbortSignal.any([signal, abort.signal]);
     const detail = [frame.title, frame.message].filter((value): value is string => typeof value === "string").join("\n").slice(0, 8000);
-    if (denied.has(detail) && options.includes("Deny")) { pending.delete(id); client.send({ id, type: "extension_ui_response", value: "Deny" }); return; }
+    const remembered = `${bot.permission}\n${detail}`;
+    if (denied.has(remembered) && options.includes("Deny")) { pending.delete(id); client.send({ id, type: "extension_ui_response", value: "Deny" }); return; }
     void (async () => {
       let approved = false;
       try {
         await approveConversationAction({ action: "tool", target: bot.name, detail,
           origin: { id: thread.id, kind: "bot", fullAccess: bot.permission === "full", title: `${bot.name} › ${thread.title}` } }, decision);
         approved = true;
-      } catch { if (!decision.aborted) denied.add(detail); /* Denying or dismissing the request cancels this tool call. */ }
+      } catch { if (!decision.aborted) denied.add(remembered); /* Denying or dismissing the request cancels this tool call. */ }
       finally { pending.delete(id); }
       if (!decision.aborted) client.send({ id, type: "extension_ui_response",
         ...(approved ? { value: allow } : options.includes("Deny") ? { value: "Deny" } : { cancelled: true }) });
