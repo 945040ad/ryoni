@@ -25,3 +25,13 @@ export const readAddress = (row: OmpActivity) => row.page?.url ?? (row.name === 
 
 /** The newest read, for the panel to open on when the owner lets the agent open it. */
 export const opensForReading = (live: readonly OmpActivity[] | undefined) => agentReads(live).at(-1);
+
+/**
+ * The reads the panel shows: this turn's while it runs, then the last answer's so the panel keeps what
+ * the agent looked at. A panel the owner opened to browse shows no past turn, or it would look as if the
+ * agent were reading now.
+ */
+export function panelReads(live: readonly OmpActivity[] | undefined, messages: readonly { activity?: readonly OmpActivity[] }[] | undefined, userOpened: boolean) {
+  if (live?.length) return agentReads(live);
+  return userOpened ? [] : agentReads(messages?.filter(message => message.activity?.length).at(-1)?.activity);
+}

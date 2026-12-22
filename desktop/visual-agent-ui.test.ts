@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./src/components/visual-agent-state";
 import type { OmpActivity } from "./src/chat/transcript-api";
-import { agentReads, opensForReading, readAddress } from "./src/lib/agent-reading";
+import { agentReads, opensForReading, panelReads, readAddress } from "./src/lib/agent-reading";
 import type { VisualBrowserReply, VisualBrowserState } from "./src/visual-browser-api";
 
 const url = "https://steamdb.info/app/367520/screenshots/";
@@ -97,4 +97,20 @@ test("while the agent works with nothing read yet, the panel does not invite the
   const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, userOpened: true, busy: true }));
   assert.doesNotMatch(html, /Browse with your agent|Open a page here/u);
   assert.match(html, /The agent is working/u);
+});
+
+test("a panel the owner opened shows no read from an earlier turn, and a live turn still shows its own", () => {
+  const old = [{ activity: [read("old", "https://mozilla.org/firefox/notes")] }];
+  assert.deepEqual(panelReads(undefined, old, true), [], "the owner browses, so the invitation shows");
+  assert.deepEqual(panelReads([], old, false).map(row => row.id), ["old"], "an agent-opened panel keeps the last answer's pages");
+  assert.deepEqual(panelReads([read("now", "https://example.com/now")], old, true).map(row => row.id), ["now"], "this turn's reads always show");
+});
+
+test("a picture search draws its grid in the reading view", () => {
+  const thumb = { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never;
+  const pics: OmpActivity = { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game",
+    gallery: [{ title: "Cover art", page: "https://example.com/p", thumb }] };
+  const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads: [pics] }));
+  assert.match(html, /Read by the agent/u);
+  assert.match(html, /Cover art/u, "the picture is in the panel, not only the chat");
 });

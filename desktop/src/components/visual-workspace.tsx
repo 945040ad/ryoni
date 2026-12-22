@@ -14,7 +14,7 @@ import { ComputerTask } from "./computer-task";
 import { MachineWorkspace } from "./machine-workspace";
 import { useRyokuHost } from "../use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
-import { agentReads, opensForReading } from "../lib/agent-reading";
+import { opensForReading, panelReads } from "../lib/agent-reading";
 import { nextPanelOpen, opensPanel, visualRows } from "../lib/visual-open";
 import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./visual-agent-state";
 import type { RightPanelControls } from "./right-panel";
@@ -407,8 +407,7 @@ export function VisualSurface({ scope, chatId, surface, initialMachine, openBrow
   const { machines } = useRyokuHost();
   const machine = selection?.initial === initialMachine ? selection?.name ?? initialMachine : initialMachine;
   const ongoing = visualRows(live ?? []).filter(row => row.visual === surface).at(-1);
-  // This turn's reads while it runs, then the last answer's, so the panel keeps what the agent looked at.
-  const reads = agentReads(live?.length ? live : messages?.filter(message => message.activity?.length).at(-1)?.activity);
+  const reads = panelReads(live, messages, userOpened);
   const captures = new Map<string, ChatImageRef>();
   for (const row of [...(messages ?? []).flatMap(message => visualRows(message.activity ?? [])), ...visualRows(live ?? [])]) {
     if (row.visual === surface) for (const image of row.images ?? []) captures.set(image.id, image);
