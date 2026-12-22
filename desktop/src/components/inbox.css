@@ -15,6 +15,7 @@
 .inbox-copy strong { font-size: 14px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-copy small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .inbox-copy > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.inbox-copy > span.inbox-ask, .inbox-copy .inbox-ask { white-space: pre-line; overflow-wrap: break-word; }
 .inbox-actions { flex: none; display: flex; align-items: center; gap: 6px; }
 .inbox-failed { order: -1; color: var(--danger); }
 .inbox-working { margin-inline-end: 4px; }

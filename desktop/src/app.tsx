@@ -26,6 +26,7 @@ import type { ConversationApproval } from "./conversation-tools-api";
 import { Inbox } from "./components/inbox";
 import { TaskDetail } from "./components/task-detail";
 import { inboxItems } from "./lib/inbox";
+import { useWaitingChats } from "./lib/use-waiting-chats";
 import { runNote } from "./lib/bot-runs";
 import { useNotifications } from "./use-notifications";
 import { RoutineEditor } from "./components/edit-work";
@@ -595,8 +596,9 @@ export function App() {
   // A conversation asks its own questions above its composer. Everything else waits in the Inbox, never as a card over another chat.
   const askedHere = showingChat ? conversationApprovals.filter(item => item.origin.kind === "bot" && item.origin.id === thread?.id)
     : activity === "tasks" || showingBots ? conversationApprovals.filter(item => showingBots && item.origin.kind === "bot" || workspace.tasks.some(task => task.running?.threadId === item.origin.id))
-    : activity === "omp" ? conversationApprovals.filter(item => item.secret && item.origin.kind === "project" && item.origin.id === ompChat) : [];
-  const waiting = inboxItems(workspace, conversationApprovals).length;
+    : activity === "omp" ? conversationApprovals.filter(item => item.origin.kind === "project" && item.origin.id === ompChat) : [];
+  const waitingChats = useWaitingChats(call);
+  const waiting = inboxItems(workspace, conversationApprovals, waitingChats).length;
   const openBotThread = (id: string, message?: string) => {
     setEditor(undefined);
     setCompactHome(false);
@@ -683,7 +685,7 @@ export function App() {
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
         : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={selectOmpChat} desktopWelcome={desktopWelcome} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
         newChat={chatWanted} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
-        secretsAsked={askedHere} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
+        asked={askedHere} onApproved={onApproved} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
         waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
         onSettings={section => setEditor({ type: "settings", section })} /></Suspense>
         : <div className="workspace">
@@ -753,7 +755,7 @@ export function App() {
                   credentials={() => setEditor({ type: "settings", section: "credentials" })} harnesses={() => setEditor({ type: "settings", section: "harnesses" })}
                   onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
                     profile.id === bot.id ? { ...profile, harness: model?.harness === "omp" ? undefined : model?.harness, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}
-              {activity === "inbox" && <Inbox workspace={workspace} active={active} approvals={conversationApprovals} call={call} approved={onApproved}
+              {activity === "inbox" && <Inbox workspace={workspace} active={active} approvals={conversationApprovals} chats={waitingChats} call={call} approved={onApproved}
                 openTask={openTask} openGoal={openGoal} openThread={selectThread} start={task => void startTask(task)} finish={task => { if (task.flow) void call({ op: "task-seen", taskId: task.id }); else changeTask(task.id, { status: "done" }); }}
                 dismiss={run => setWorkspace(state => ({ ...state, runs: state.runs.map(item => item.id === run.id ? { ...item, seen: true } : item) }))} />}
               {activity === "goals" && <Goals workspace={workspace} call={call} view={goalView} select={setGoalView}

@@ -1,9 +1,10 @@
 // The inbox follows Paperclip's, MIT. See licenses/paperclip-MIT.txt.
-import { ArrowClockwiseIcon, CheckIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ArrowClockwiseIcon, ChatCircleIcon, CheckIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { inboxItems, type InboxItem } from "../lib/inbox";
+import type { WaitingChat } from "../lib/use-waiting-chats";
 import { ago, clock } from "../lib/relative-time";
 import { plain } from "../lib/task-view";
 import type { Bot, Run, Task, Workspace } from "../model";
@@ -12,12 +13,13 @@ import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { announce } from "../lib/notice";
+import { displayOmpTitle } from "../chat/chat-api";
 import { approvalTitle, ConversationApprovalNotice, toolAsk, useSettled } from "./conversation-approval";
 import { SecretCard } from "./secret-card";
 import "./inbox.css";
 
 const groups = [
-  { title: "Waiting for your answer", kinds: ["approval", "question"] },
+  { title: "Waiting for your answer", kinds: ["approval", "chat", "question"] },
   { title: "Needs attention", kinds: ["failed", "interrupted", "goal"] },
   { title: "New results", kinds: ["review"] },
 ] as const;
@@ -27,7 +29,12 @@ function lastReply(workspace: Workspace, run?: Run) {
   return message && plain(message.text).slice(0, 260);
 }
 
-function Row({ icon, title, meta, detail, open, children }: { icon: ReactNode; title: string; meta: string; detail?: string; open?: () => void; children: ReactNode }) {
+/** Lets a long path break after a slash, never inside a folder name. */
+function Breakable({ text }: { text: string }) {
+  return text.split("/").map((part, index, all) => <span key={index}>{part}{index < all.length - 1 && <>/<wbr /></>}</span>);
+}
+
+function Row({ icon, title, meta, detail, open, children }: { icon: ReactNode; title: string; meta: string; detail?: ReactNode; open?: () => void; children: ReactNode }) {
   return <li className="inbox-row">
     <button type="button" className="inbox-open" disabled={!open} onClick={open}>
       <span className="inbox-icon">{icon}</span>
@@ -37,14 +44,26 @@ function Row({ icon, title, meta, detail, open, children }: { icon: ReactNode; t
   </li>;
 }
 
-export function Inbox({ workspace, active, approvals, call, approved, openTask, openGoal, openThread, start, finish, dismiss }: {
-  workspace: Workspace; active: string[]; approvals: ConversationApproval[]; call: EngineCall; approved: (approval: ConversationApproval) => void;
+export function Inbox({ workspace, active, approvals, chats, call, approved, openTask, openGoal, openThread, start, finish, dismiss }: {
+  workspace: Workspace; active: string[]; approvals: ConversationApproval[]; chats: WaitingChat[]; call: EngineCall; approved: (approval: ConversationApproval) => void;
   openTask: (task: Task) => void; openGoal: (id: string) => void; openThread: (id: string, message?: string) => void;
   start: (task: Task) => void; finish: (task: Task) => void; dismiss: (run: Run) => void;
 }) {
   const [now, setNow] = useState(Date.now);
   const [answering, setAnswering] = useState("");
-  const items = inboxItems(workspace, approvals);
+  const items = inboxItems(workspace, approvals, chats);
+  const list = useRef<HTMLElement>(null);
+  const focusAfter = useRef<{ id: string; index: number }>(undefined);
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const asking = approvals.filter(item => item.origin.kind === "project").length;
+  useEffect(() => {
+    if (!asking) return;
+    let live = true;
+    void call({ op: "omp-chats" }).then(reply => {
+      if (live && reply?.ompChats) setTitles(Object.fromEntries(reply.ompChats.map(chat => [chat.id, displayOmpTitle(chat.title)])));
+    });
+    return () => { live = false; };
+  }, [call, asking]);
   const bot = (id: string) => workspace.bots.find(row => row.id === id);
   const face = (owner?: Bot, working = false) => owner && <BotPortrait character={characterOf(owner)} working={working} />;
   const running = [
@@ -60,13 +79,30 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
     return () => window.clearInterval(timer);
   }, [running.length]);
 
+  const itemIds = items.map(item => item.id).join();
+  useEffect(() => {
+    const gone = focusAfter.current;
+    if (!gone || items.some(item => item.id === gone.id)) return;
+    focusAfter.current = undefined;
+    const left = [...list.current?.querySelectorAll<HTMLElement>("li.inbox-row") ?? []];
+    (left[Math.min(gone.index, left.length - 1)]?.querySelector<HTMLElement>("button:not(:disabled)") ?? list.current)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemIds]);
   const settled = useSettled(approvals.map(item => item.id).join());
-  async function answer(approval: ConversationApproval, allow: boolean, event: { detail: number }) {
+  async function answer(approval: ConversationApproval, allow: boolean, event: MouseEvent<HTMLElement>) {
     if (!settled(event)) return;
+    // The answered row leaves, so focus goes to the row that takes its place instead of falling to the page.
+    const rows = [...list.current?.querySelectorAll("li.inbox-row") ?? []];
+    const index = rows.indexOf(event.currentTarget.closest("li.inbox-row")!);
+    focusAfter.current = { id: approval.id, index };
     setAnswering(approval.id);
     if (await call({ op: "conversation-approval", approvalId: approval.id, allow })) allow ? approved(approval) : announce("Denied");
     setAnswering("");
   }
+  // The title the chat has now, since the one stored with the request may be from before a rename.
+  const askedBy = (approval: ConversationApproval) => approval.origin.kind === "bot"
+    ? workspace.threads.find(thread => thread.id === approval.origin.id)?.title ?? approval.origin.title
+    : titles[approval.origin.id] ?? approval.origin.title;
 
   function row(item: InboxItem) {
     if (item.kind === "approval") {
@@ -75,12 +111,17 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
         <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
       </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
-      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${approval.origin.title}`} detail={toolAsk(approval)?.fields.map(([, value]) => value).join(" · ") || approval.detail || approval.projectTool?.command}
+      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${askedBy(approval)}`}
+        detail={<span className="inbox-ask"><Breakable text={toolAsk(approval)?.fields.map(([, value]) => value).join("\n") || approval.detail || approval.projectTool?.command || ""} /></span>}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>
         <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={event => void answer(approval, false, event)}>Deny</Button>
         <Button size="compact" disabled={!!answering} onClick={event => void answer(approval, true, event)}>Allow once</Button>
       </Row>;
     }
+    if (item.kind === "chat") return <Row key={item.id} icon={<ChatCircleIcon size={18} />} title={item.title} meta="Waiting for your answer in this chat"
+      open={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: item.id } }))}>
+      <Button size="compact" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: item.id } }))}>Open chat</Button>
+    </Row>;
     if (item.kind === "goal") return <Row key={item.id} icon={<FlagIcon size={18} />} title={item.goal.title} meta="Goal paused" detail={item.goal.reason} open={() => openGoal(item.goal.id)}>
       <Button size="compact" variant="outline" onClick={() => openGoal(item.goal.id)}>Open goal</Button>
     </Row>;
@@ -112,7 +153,7 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
     </Row>;
   }
 
-  return <section className="inbox" aria-label="Inbox"><div>
+  return <section className="inbox" aria-label="Inbox" tabIndex={-1} ref={list}><div>
     {!!running.length && <section aria-label="Running now">
       <h2>Running now <span>{running.length}</span></h2>
       <ul>{running.map(item => <Row key={item.id} icon={face(item.owner, true)} title={item.title} open={item.open}

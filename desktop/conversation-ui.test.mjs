@@ -213,10 +213,14 @@ const fixture = String.raw`
   }, {
     id: "ask-2", action: "tool", origin: { kind: "bot", id: "lena-thread", title: "Lena › Shoes" },
     target: "Lena", detail: "Allow tool: bash\nArguments: npm run check",
+  }] : view === "project-ask" ? [{
+    // A project chat's own ask, and a second chat that waits on a shell approval.
+    id: "pa-1", action: "tool", origin: { kind: "project", id: chat.id, title: "Old title" },
+    target: "Lena", detail: 'Allow tool: ryoni_tasks\nArguments: {"action":"create","goal":"Check the build"}',
   }] : [];
   const nextChat = { ...chat, id: "next-chat", title: "New conversation", updated: now - 500 };
   const shown = () => view === "empty-goal" && !window.created ? []
-    : (view === "delete" && mode !== "delete-solo" ? [chat, nextChat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
+    : (view === "delete" && mode !== "delete-solo" ? [chat, nextChat, settled] : view === "project-ask" ? [chat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
   const engine = async request => {
     if (request.op === "conversation-approval" && request.approvalId === requests[0]?.id) {
       if (window.conflict) {
@@ -239,6 +243,7 @@ const fixture = String.raw`
       ompChats: shown(), ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (request.op === "omp-prompt-history") return { ...result, ompPromptHistory: messages.map(row => ({ ...row, promptId: request.prompt })) };
+    if (request.op === "omp-chat-activity" && view === "project-ask") return { ...result, ompChatActivity: { [settled.id]: { attention: true } } };
     if (request.op === "omp-chat-activity" && view === "delete") return { ...result, ompChatActivity: window.chatActivity ?? {} };
     if (request.op === "omp-chats" && request.refresh && window.slowCatalog) await new Promise(resolve => setTimeout(resolve, 1200));
     if (request.op === "omp-chat-organize" && view === "delete") {
@@ -799,6 +804,31 @@ async function check(capture) {
       assert.match(await read(() => document.querySelector(".inbox").innerText), /Run this command\?/);
       await picture("approval-inbox-" + look + "-" + mode);
     }
+  }
+
+  // One card in the chat that asked, the same ask in the Inbox, a chat waiting on a shell approval counted, and focus kept after Deny.
+  async function projectAsk() {
+    win.setContentSize(1380, 900);
+    await load("project-ask,lithic-dark");
+    await find(".omp-active-dialog .conversation-approval");
+    assert.equal(await read(() => document.querySelectorAll(".conversation-approval").length), 1, "one card in the chat that asked");
+    const card = await read(() => document.querySelector(".conversation-approval").innerText);
+    assert.match(card, /Allow this action\?/);
+    assert.match(card, /Check the build/);
+    assert.doesNotMatch(card, /Arguments:|\{"action"/, "the card shows fields, not a JSON blob");
+    await until(() => !!document.querySelector('.activity-rail [aria-label="Inbox, 2 waiting"]'));
+    await click('.activity-rail [aria-label^="Inbox"]');
+    await find(".inbox-row");
+    const rows = await read(() => [...document.querySelectorAll(".inbox-row")].map(row => row.innerText.replace(/\s+/g, " ")));
+    assert.equal(rows.length, 2, "the ask and the waiting chat: " + JSON.stringify(rows));
+    assert.match(rows[0], /Allow this action\?/);
+    assert.match(rows[0], /asked by Keyboard navigation/, "the chat's current title, not the one stored with the ask");
+    assert.match(rows[1], /Old notes[\s\S]*Waiting for your answer/);
+    await wait(600);
+    await click(".inbox-row .inbox-actions button:first-child");
+    await until(() => document.querySelectorAll(".inbox-row").length === 1);
+    await wait(100);
+    assert.equal(await read(() => document.activeElement?.closest(".inbox-row") !== null), true, "focus lands on the next row after Deny");
   }
 
   async function settingsShortcut() {
@@ -2306,8 +2336,10 @@ async function check(capture) {
       await wait(300);
       const labelled = await read(() => {
         const pill = document.querySelector(".omp-jump-latest").getBoundingClientRect();
-        const rows = [...document.querySelectorAll(".reading-thread > *")].map(el => el.getBoundingClientRect());
-        return { pill: [pill.top, pill.bottom], overlaps: rows.some(row => row.height && pill.bottom > row.top && pill.top < row.bottom && pill.right > row.left && pill.left < row.right) };
+        // Only what the scroller shows counts: the rest of a row lies below its edge.
+        const edge = document.querySelector(".conversation-scroll").getBoundingClientRect().bottom;
+        const rows = [...document.querySelectorAll(".reading-thread > *")].map(el => el.getBoundingClientRect()).filter(row => row.top < edge);
+        return { pill: [pill.top, pill.bottom], edge, overlaps: rows.some(row => row.height && pill.bottom > row.top && pill.top < Math.min(row.bottom, edge) && pill.right > row.left && pill.left < row.right) };
       });
       assert.equal(labelled.overlaps, false, "the labelled pill covers no message at " + width + ": " + JSON.stringify(labelled));
     }
@@ -2538,6 +2570,7 @@ async function check(capture) {
   await noteFromAnotherChat();
   await settingsShortcut();
   await approvalLooks();
+  await projectAsk();
   await personalMemory();
   await reuseInBot();
   await createBot();

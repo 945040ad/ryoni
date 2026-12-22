@@ -47,7 +47,7 @@ import { OmpForkOrigin } from "./fork-origin";
 import { desktopCommands, draftCommands, matchCommands, OmpCommands } from "./commands";
 import { copyableMessages, OmpCopyPanel } from "./command-panels";
 import { OmpDialogView } from "./dialog";
-import { SecretCard } from "../secret-card";
+import { ConversationApprovalNotice } from "../conversation-approval";
 import { ShownContext } from "../shown-media";
 import { AgentContext, agentLabel } from "./agent-context";
 import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
@@ -109,9 +109,9 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, secretsAsked, approvedGuestView, companionCard, desktopWelcome }: {
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, asked, onApproved, approvedGuestView, companionCard, desktopWelcome }: {
   call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; desktopWelcome?: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
-  schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; secretsAsked: ConversationApproval[];
+  schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; asked: ConversationApproval[]; onApproved: (approval: ConversationApproval) => void;
   approvedGuestView?: ConversationApproval;
   companionCard?: ReactNode;
 }) {
@@ -1199,7 +1199,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
 
   const activeDialog = detail?.dialogs?.[0];
   const [environment] = useState(() => window.ryoni?.currentEnvironment());
-  const waiting = secretsAsked.length ? "input" : waitingForApproval || activeDialog?.approval ? "approval" : activeDialog ? "input" : undefined;
+  const waiting = asked.some(item => item.secret) ? "input" : waitingForApproval || activeDialog?.approval ? "approval" : activeDialog ? "input" : undefined;
   const origin = current?.forkedFrom;
   const sourceChat = origin && chats?.find(chat => chat.id === origin.id);
   const shownIn = useMemo(() => ({ call, chatId: selected, browse: browseUrl, showPanel: panel.show,
@@ -1443,7 +1443,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               if (response?.ompChat) setDetail(response.ompChat);
               return !!response;
             }} openLink={async () => !!(await window.ryoni?.openOmpLink(selected, activeDialog.id))} /></div>}
-          {secretsAsked[0] && <div className="omp-active-dialog"><SecretCard key={secretsAsked[0].id} approval={secretsAsked[0]} count={secretsAsked.length} placement="chat" call={call} /></div>}
+          {asked[0] && <div className="omp-active-dialog"><ConversationApprovalNotice key={asked[0].id} approval={asked[0]} count={asked.length} inline call={call} onApproved={onApproved} /></div>}
           <ChatToast notice={toast} close={closeToast} returnFocus={() => chatFocus()?.focus()} />
           {(current || composing) && <form className="composer composer-footer omp-composer" ref={composerForm} onSubmit={send}>
 

@@ -4,9 +4,11 @@ import type { FlowTask } from "../task-flow-api";
 import { flowFailed, isFlow } from "../task-flow-api";
 import type { TeamGoal } from "../team-api";
 import { taskAt } from "./task-view";
+import type { WaitingChat } from "./use-waiting-chats";
 
 export type InboxItem =
   | { kind: "approval"; id: string; at: number; approval: ConversationApproval }
+  | { kind: "chat"; id: string; at: number; title: string }
   | { kind: "failed"; id: string; at: number; task: Task; run: Run }
   | { kind: "question"; id: string; at: number; task: FlowTask }
   | { kind: "interrupted"; id: string; at: number; task: FlowTask }
@@ -14,7 +16,7 @@ export type InboxItem =
   | { kind: "goal"; id: string; at: number; goal: TeamGoal };
 
 /** Everything that waits for the owner, most urgent first. Team assignments are reviewed by Controller, so they stay out. */
-export function inboxItems(workspace: Workspace, approvals: ConversationApproval[]): InboxItem[] {
+export function inboxItems(workspace: Workspace, approvals: ConversationApproval[], chats: WaitingChat[] = []): InboxItem[] {
   const latest = new Map<string, Run>();
   for (const run of workspace.runs) if (run.at > (latest.get(run.taskId)?.at ?? -1)) latest.set(run.taskId, run);
   const work = workspace.tasks.flatMap((task): InboxItem[] => {
@@ -29,8 +31,11 @@ export function inboxItems(workspace: Workspace, approvals: ConversationApproval
   });
   const goals = (workspace.goals ?? []).flatMap((goal): InboxItem[] =>
     goal.status === "paused" && goal.reason && goal.reason !== "Paused by owner" ? [{ kind: "goal", id: goal.id, at: 0, goal }] : []);
+  // A chat stopped on a shell approval has no conversation approval of its own; one that has is already a row.
+  const stopped = chats.filter(chat => !approvals.some(approval => approval.origin.id === chat.id))
+    .map((chat): InboxItem => ({ kind: "chat", id: chat.id, at: Date.now(), title: chat.title }));
   const newest = (items: InboxItem[]) => items.sort((a, b) => b.at - a.at);
-  return [...approvals.map((approval): InboxItem => ({ kind: "approval", id: approval.id, at: Date.now(), approval })),
+  return [...approvals.map((approval): InboxItem => ({ kind: "approval", id: approval.id, at: Date.now(), approval })), ...stopped,
     ...newest(work.filter(item => item.kind === "question")), ...newest(work.filter(item => item.kind === "failed" || item.kind === "interrupted")),
     ...goals, ...newest(work.filter(item => item.kind === "review"))];
 }

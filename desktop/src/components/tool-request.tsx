@@ -1,3 +1,4 @@
+import { toolPhrase } from "../lib/tool-phrase";
 const actions = new Map(Object.entries({
   open: "Open this page in the chat browser?", new: "Open a new browser tab?",
   click: "Click in the current browser tab?", scroll: "Scroll the current page?",
@@ -35,6 +36,19 @@ function fileRequest(title: string, input: string): RequestSummary | undefined {
     scope: "Allow all file edits in this chat", fields, touch: FILES, undo: UNDO_FILE, changes: edits };
 }
 
+/** A Ryoni tool without a card of its own: its plain name and each plain parameter, never a JSON blob. */
+function hostRequest(tool: string, input: string): RequestSummary | undefined {
+  const params = JSON.parse(input);
+  if (!params || typeof params !== "object" || Array.isArray(params)) return;
+  const fields: [string, string][] = [["Tool", toolPhrase(tool)]];
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    const text = typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value);
+    fields.push([key.replace(/([A-Z])/g, letter => " " + letter.toLowerCase()).replace(/^./, letter => letter.toUpperCase()), text.length > 240 ? text.slice(0, 240) + "…" : text]);
+  }
+  return { title: "Allow this action?", scope: "Allow this action in this chat", fields };
+}
+
 // Only translate complete requests with a known shape. Keep every parameter and the original request available.
 export function toolRequest(title?: string, text?: string): RequestSummary | undefined {
   if (!text?.startsWith("Arguments: ")) return;
@@ -45,6 +59,7 @@ export function toolRequest(title?: string, text?: string): RequestSummary | und
   }
   try {
     if (title === "Allow tool: edit" || title === "Allow tool: write") return fileRequest(title, input);
+    if (title?.startsWith("Allow tool: ryoni_") && title !== "Allow tool: ryoni_browser") return hostRequest(title.slice("Allow tool: ".length), input);
     if (title !== "Allow tool: ryoni_browser") return;
     const { action, ...params } = JSON.parse(input);
     const question = actions.get(action);
