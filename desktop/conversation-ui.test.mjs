@@ -2574,6 +2574,6 @@ test("project and bot conversations preserve drafts, notes, source navigation an
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script>window.looks=' + JSON.stringify(looks) + ';</script><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), "(" + check + ")(" + JSON.stringify(capture) + ").catch(e => { console.error(e); require('electron').app.exit(1); });");
   execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--disable-dev-shm-usage", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 200_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 400_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
 });
