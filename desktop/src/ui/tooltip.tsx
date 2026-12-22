@@ -1,5 +1,5 @@
 import { Tooltip as Primitive } from "@base-ui/react/tooltip";
-import { useId, useState, type ReactElement } from "react";
+import { useEffect, useId, useState, type ReactElement } from "react";
 import { usePopupContainer } from "./popup-container";
 import "./tooltip.css";
 
@@ -16,7 +16,14 @@ export function Tooltip({ label, target, side = "top", shortcut, disabled, class
   const { anchor, container } = usePopupContainer();
   const id = useId();
   const [visible, setVisible] = useState(false);
-  return <Primitive.Root disabled={disabled} onOpenChange={setVisible}>
+  // A key press ends a tooltip, even when a dialog takes the key first (Ctrl+, then Esc left one on screen).
+  useEffect(() => {
+    if (!visible) return;
+    const close = () => setVisible(false);
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [visible]);
+  return <Primitive.Root disabled={disabled} open={visible} onOpenChange={setVisible}>
     <Primitive.Trigger ref={anchor} render={target} aria-describedby={visible ? id : undefined} />
     <Primitive.Portal container={container}>
       <Primitive.Positioner className={className ? `app-tooltip-positioner ${className}` : "app-tooltip-positioner"}

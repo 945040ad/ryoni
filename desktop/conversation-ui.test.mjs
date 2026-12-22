@@ -2275,6 +2275,22 @@ async function check(capture) {
     assert.ok(new Set(Object.values(times)).size >= 3, "styles do not share one duration " + JSON.stringify(times));
   }
 
+  // A tooltip does not outlive the key that dismisses it.
+  async function tooltipEscape() {
+    win.setContentSize(1380, 900);
+    web.focus();
+    await load("delete,lithic-dark");
+    const at = await read(() => { const r = document.querySelector(".omp-project-chat").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });
+    web.sendInputEvent({ type: "mouseMove", x: at.x - 4, y: at.y });
+    web.sendInputEvent({ type: "mouseMove", ...at });
+    await until(() => !!document.querySelector(".app-tooltip"));
+    await key(",", true);
+    await find(".settings-modal-popup");
+    await press("Escape");
+    await wait(500);
+    assert.equal(await read(() => document.querySelectorAll(".app-tooltip").length), 0, "no tooltip is left on screen after Esc");
+  }
+
   // Deleting a chat has to be reachable from the row itself, and reversible.
   async function deleteChats(look) {
     win.setContentSize(1440, 900);
@@ -2504,6 +2520,7 @@ async function check(capture) {
   await composerReach();
   await layoutMotion();
   await jumpPill();
+  await tooltipEscape();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();
   await companionOffer();
