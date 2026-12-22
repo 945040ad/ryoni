@@ -4,7 +4,7 @@
 // mouse, and pick it up again later. This file, the steps and the safety rules
 // are the same on every desktop; integrations/ holds what one desktop needs.
 import { randomUUID } from "node:crypto";
-import { appendFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, chmod, rename, writeFile } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { ownerSaidGo, risk, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, pastes, pressesFocus, risk, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -106,7 +106,7 @@ act does the work. Its lines run one by one while you write them, and it answers
 click e12            press a control (also: double, right, hover)
 click "Export"       by name, for something an earlier line opens, such as a menu item
 click 640,360 "Send button"   a point of the picture, always with what is there
-set e4 Ada Lovelace  replace a field's text (\\n for a new line)
+set e4 Ada Lovelace  replace a field's text (\\n for a new line; needs no Enter after it)
 type hello           type at the caret
 key ctrl+s           a key or shortcut; "key tab 3" repeats
 scroll down 5        also up, left, right
@@ -189,9 +189,9 @@ interface Run {
   read?: string[];
   focused?: Control;
   typed?: string;
-  // the step waiting for the owner's yes, and a yes given to a question before its step came
+  clip?: string;
+  // the step waiting for the owner's yes
   answer?: (said: string) => void;
-  pass?: string;
 }
 
 const taskFile = () => join(engineHome, "computer-task.json");
@@ -325,13 +325,22 @@ const windowId = (run: Run, name: string) => run.windows?.[Number(/^w(\d+)$/.exe
 // words are read meanwhile, so a click on bare pixels can still be checked.
 async function takeLook(run: Run, options: Parameters<ComputerHands["look"]>[0], signal?: AbortSignal): Promise<Look> {
   const look = await run.hands.look(options, signal);
+  adopt(run, look, options, signal);
+  return look;
+}
+
+// what the keys go to: a field before a button, and the page around it last
+const focusOf = (look: Look) => {
+  const all = look.controls.filter(c => c.states?.includes("focused")), page = (c: Control) => c.role === "document web";
+  return all.find(c => textual(c.role) && !page(c)) ?? all.find(c => !page(c)) ?? all[0];
+};
+
+function adopt(run: Run, look: Look, options: { zoom?: number[] } = {}, signal?: AbortSignal) {
   nameWindows(run, look);
   run.look = look;
   run.moved = false;
   run.words = look.picture && !look.controls.length && !options.zoom ? run.hands.words?.(signal).catch(() => []) : undefined;
-  const focused = look.controls.find(c => c.states?.includes("focused") && textual(c.role));
-  if (focused || look.controls.length) run.focused = focused;
-  return look;
+  if (look.controls.length) run.focused = focusOf(look);
 }
 
 // a reading as a message to the model, and the one its next refs mean
@@ -398,13 +407,8 @@ function answerStep(run: Run, said: string) {
   answer?.(said);
 }
 
-async function permitted(run: Run, danger: Risk | undefined, target?: Target) {
-  if (!danger) return;
+async function permitted(run: Run, danger: Risk, target?: Target) {
   if (danger.refuse) throw new Error(danger.refuse);
-  // a yes the owner gave to a question about this very thing counts once
-  const pass = run.pass?.toLowerCase();
-  if (pass && (run.pass === danger.ask || pass.includes(danger.word))) { run.pass = undefined; return; }
-  if (!danger.spends && ownerSaidGo([run.task.goal, ...run.task.heard])) return;
   if (target) void run.hands.point?.(target).catch(() => undefined);
   const said = await askOwner(run, danger.ask!);
   if (said === "yes") return;
@@ -425,18 +429,36 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     if (!id) throw new Error(`There is no window ${step.id}.`);
     step = { do: "window", id };
   }
-  // a window that just came up, or Enter after other steps: see what it would press
-  if (!run.look || run.moved && step.do === "key" && /enter|return|del|space/i.test(step.keys)) await takeLook(run, { settle: true }, signal);
-  if ("target" in step) {
-    const label = "at" in step.target ? step.target.label : undefined;
-    const [target, found] = await aim(run, step.target, signal);
-    step = { ...step, target: "at" in target ? { ...target, label: label ?? target.label } : target };
-    control = found;
+  // Keys go to the window in front and to what has the focus there, and a point
+  // is whatever lies under it by now. None of these is judged on an old reading.
+  const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
+  const front = run.look?.windows.find(w => w.focused)?.id;
+  if (!run.look || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
+    || run.moved && (places || step.do === "key" && pastes(step.keys) || step.do === "type" && (!run.focused || breaks.test(step.text))))
+    await takeLook(run, { settle: !!run.moved }, signal);
+  const asked = step;
+  const judge = async () => {
+    step = asked;
+    if ("target" in step) {
+      const label = "at" in step.target ? step.target.label : undefined;
+      const [target, found] = await aim(run, step.target, signal);
+      step = { ...step, target: "at" in target ? { ...target, label: label ?? target.label } : target };
+      control = found;
+    }
+    const label = "target" in step && "at" in step.target ? step.target.label : undefined;
+    return risk(step, { look: run.look!, focused: run.focused, typed: run.typed, clip: run.clip }, control, label);
+  };
+  const danger = await judge();
+  if (danger) {
+    // the yes is for this step on this screen; an unread count in the title may change
+    const what = (d?: Risk) => [d?.ask?.replace(/\(\d+\+?\)/g, ""), run.look!.window, keys && run.focused?.role, keys && run.focused?.name].join("\n");
+    const window = run.look!.window, before = what(danger);
+    await permitted(run, danger, "target" in step ? step.target : undefined);
+    await afterYes(run, window, signal);
+    if (what(await judge()) !== before) throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again.");
   }
-  const label = "target" in step && "at" in step.target ? step.target.label : undefined;
-  await permitted(run, run.look && risk(step, { look: run.look, focused: run.focused, typed: run.typed }, control, label), "target" in step ? step.target : undefined);
   if (task.state !== "working") throw new Error("The task is paused.");
-  const words = stepLabel(step, control);
+  const words = stepLabel(step, step.do === "type" ? run.focused : control);
   (task.trail ??= []).push(words);
   if (task.trail.length > 60) task.trail.shift();
   void publish(task, words);
@@ -446,14 +468,31 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     await heldBack(run, error, hold, signal);
     throw new Error("The owner used the mouse or keyboard just now, so this was not run. Check what they changed.");
   }
-  said(task, line.slice(0, 160));
+  // what was typed can be a code or an address: the saved task keeps only how much
+  said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.slice(0, 160));
   if (step.do === "click" || step.do === "focus") run.focused = control && textual(control.role) ? control : undefined;
   if (step.do === "set") { run.focused = control; run.typed = step.text; }
   if (step.do === "type") run.typed = `${run.typed ?? ""}${step.text}`;
-  if (step.do === "key" && /enter|return/i.test(step.keys)) run.typed = undefined;
+  if (step.do === "key" && pastes(step.keys)) run.typed = `${run.typed ?? ""}${run.clip ?? "what was on the clipboard"}`;
+  if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
+  if (danger || step.do === "key" && /enter|return/i.test(step.keys)) run.typed = undefined;
   if (step.do === "key" && /tab/i.test(step.keys)) run.focused = undefined;
   run.moved = true;
-  if (step.do === "window" || step.do === "open") run.look = run.focused = run.typed = undefined;
+  if (step.do === "window" || step.do === "open") run.look = run.focused = undefined;
+}
+
+// Yes is often a click, which leaves the owner's hand on the mouse and Ryoni in
+// front. Wait for the one and go back to the window the question was about.
+async function afterYes(run: Run, window: string | undefined, signal?: AbortSignal) {
+  let look = await takeLook(run, {}, signal);
+  while (look.ownerBusy && run.task.state === "working" && !signal?.aborted) {
+    await sleep(200, signal);
+    look = await takeLook(run, {}, signal);
+  }
+  if (run.task.state !== "working") throw new Error("The task is paused.");
+  if (!window || look.window === window) return;
+  await run.hands.act({ do: "window", id: window }, signal);
+  await takeLook(run, { settle: true }, signal);
 }
 
 // The owner's hands come first: wait until they stop. Their stop pauses the task.
@@ -549,11 +588,13 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
     ...tool, ...desktopParameters(tool.parameters),
     execute: async (id: string, params: any, signal?: AbortSignal, update?: any) => {
       await run.queue;
-      const question = asks?.(params);
-      if (question) await permitted(run, { ask: question, word: question.toLowerCase(), spends: true });
+      // a window's ID means nothing to the owner; its title does
+      const question = run.look?.windows.reduce((text, w) => text?.replaceAll(w.id, `“${w.title || w.app || "a window"}”`), asks?.(params)) ?? asks?.(params);
+      if (question) await permitted(run, { ask: question });
       try {
         const result = await tool.execute(id, params, signal, update);
-        said(run.task, `${tool.name} ${JSON.stringify(params).slice(0, 120)}`);
+        if (tool.name === "clipboard") run.clip = typeof params.text === "string" ? params.text : undefined;
+        said(run.task, tool.name === "clipboard" ? "clipboard" : `${tool.name} ${JSON.stringify(params).slice(0, 120)}`);
         if (!/^run/.test(tool.name)) return result;
         const look = await takeLook(run, { settle: true }, signal).catch(() => undefined);
         return look ? { ...result, content: [...result.content, ...await shown(run, look)] } : result;
@@ -654,7 +695,7 @@ export function addUsage(task: Pick<Task, "usage" | "state">, messages: any[]) {
   return reply;
 }
 
-type Options = { expected?: ComputerTarget | null; reviewedModels?: string[]; models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; usageLog?: boolean; hold?: number;
+type Options = { expected?: ComputerTarget | null; question?: string; reviewedModels?: string[]; models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; usageLog?: boolean; hold?: number;
   select?: (choice: { provider: string; id: string }) => Promise<{ modelRuntime: Models; model: Model<any> }>; connected?: string[]; mode?: "show" };
 
 // Runs sessions until the task is done, failed, cancelled or paused; a pause
@@ -700,7 +741,7 @@ async function drive(run: Run, options: Options) {
       run.session = {};
       run.batches = new Map();
       run.halted = run.unseen = false;
-      run.seen = run.read = run.focused = run.typed = undefined;
+      run.seen = run.read = undefined;
       const tools = await hands.tools();
       if (task.state !== "working") continue;
       await publish(task, "Thinking");
@@ -723,7 +764,8 @@ async function drive(run: Run, options: Options) {
         const part = event.type === "message_update" ? event.assistantMessageEvent : undefined;
         if (part?.type === "toolcall_delta" || part?.type === "toolcall_end") {
           const call = part.partial.content[part.contentIndex];
-          if (call?.type === "toolCall" && call.name === "act" && call.id && typeof call.arguments?.lines === "string")
+          // lines run as they are written only when no other tool of the message comes first
+          if (!part.partial.content.slice(0, part.contentIndex).some((c: any) => c.type === "toolCall") && call?.type === "toolCall" && call.name === "act" && call.id && typeof call.arguments?.lines === "string")
             feed(run, batchFor(run, call.id), call.arguments.lines, false, hold, agent.signal);
         }
         const label = event.type === "tool_execution_start" && task.state === "working" ? toolLabels[event.toolName] : undefined;
@@ -743,11 +785,7 @@ async function drive(run: Run, options: Options) {
       // with computer use off the desktop's own operations still work
       if (look instanceof Error) await agent.prompt(`${prompt}\n\nYou cannot read or use the screen: ${look.message}`);
       else {
-        nameWindows(run, look);
-        run.look = look;
-        run.moved = false;
-        run.words = look.picture ? hands.words?.().catch(() => []) : undefined;
-        run.focused = look.controls.find(c => c.states?.includes("focused") && textual(c.role));
+        adopt(run, look);
         const [text, ...pictures] = await shown(run, look);
         await agent.prompt(`${prompt}\n\nThe screen now:\n${(text as { text: string }).text}`, pictures);
       }
@@ -799,7 +837,11 @@ async function drive(run: Run, options: Options) {
   if (!task.reviewedModels) {
     earlier = [...earlier, { goal: task.goal.slice(0, 200), reply: task.reply?.slice(0, 200), state: task.state, at: Date.now() }].slice(-3);
   }
-  if (options.usageLog !== false) await appendFile(join(engineHome, "computer-usage.jsonl"), JSON.stringify({ at: task.started, ...view(task, { jev: await run.hands.spent?.(task.started) }), reply: undefined, plan: undefined }) + "\n").catch(() => undefined);
+  if (options.usageLog !== false) {
+    const log = join(engineHome, "computer-usage.jsonl");
+    await appendFile(log, JSON.stringify({ at: task.started, ...view(task, { jev: await run.hands.spent?.(task.started) }), reply: undefined, plan: undefined, trail: undefined }) + "\n", { mode: 0o600 }).catch(() => undefined);
+    await chmod(log, 0o600).catch(() => undefined); // older ones were readable by everyone
+  }
 }
 
 function live(run?: Run) { return run && (run.task.state === "working" || run.task.state === "paused") ? run : undefined; }
@@ -835,12 +877,19 @@ function checkedRun(expected: Options["expected"]) {
 // "show me how to crop this" wants pointing at, not doing; "show me my photos" does not
 const wantsShowing = /\b(show me (how|where)|teach me|guide me|walk me through)\b/i;
 
+const stops = /^(?:please )?(?:stop|pause|hold on|wait)(?: (?:it|that|now|there|please|stop))*[.! ]*$/i;
+
 // Start a job, or hand the owner's words to the one in progress.
 export async function computerTask(text: string, options: Options & { wait?: number } = {}): Promise<ComputerResult> {
   if (!options.hands && !await desktop()) throw new Error("Computer use needs a Ryoku desktop.");
   const running = checkedRun(options.expected);
   if (running) {
     const task = running.task;
+    // to stop is not one more thing to work on
+    if (stops.test(text.trim())) {
+      pauseRun(running, "Paused. Say continue when you want me to carry on.");
+      return view(task, { steered: true });
+    }
     task.heard.push(text);
     if (running.answer) {
       answerStep(running, yesOrNo(text) ?? text);
@@ -848,7 +897,6 @@ export async function computerTask(text: string, options: Options & { wait?: num
       await waitFor(running, options.wait ?? 0);
       return view(task, { steered: true });
     }
-    if (task.question && yesOrNo(text) === "yes") running.pass = task.question;
     if (task.state === "working" && running.agent) {
       running.agent.steer({ role: "user", content: [{ type: "text", text: `The owner says: ${text}` }], timestamp: Date.now() });
     } else {
@@ -885,10 +933,12 @@ export function computerControl(action: "pause" | "resume" | "cancel" | "yes" | 
   if (!run) return current && view(current.task);
   const task = run.task;
   if (action === "pause") pauseRun(run, "Paused. Say continue when you want me to carry on.");
+  // a late yes to one question must not answer the next
+  if ((action === "yes" || action === "no") && options.question !== undefined && options.question !== task.question)
+    throw new Error("That question is no longer waiting.");
   if ((action === "yes" || action === "no") && task.question) {
     if (run.answer) answerStep(run, action);
     else {
-      if (action === "yes") run.pass = task.question;
       run.feedback = `You asked: ${task.question}\nThe owner says: ${action}`;
       carryOn(run, options);
     }

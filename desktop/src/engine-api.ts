@@ -60,7 +60,7 @@ export type EngineRequest =
   | { op: "voice-ask"; text: string }
   // wait: ms to wait for the job to end before answering with its state
   | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[]; mode?: "show" }
-  | { op: "computer-control"; action: "pause" | "resume" | "cancel" | "yes" | "no"; expected?: ComputerTarget }
+  | { op: "computer-control"; action: "pause" | "resume" | "cancel" | "yes" | "no"; expected?: ComputerTarget; question?: string }
   | { op: "computer-status" }
   // What agents use to read a page. Obscura's version when it is installed, else nothing.
   | { op: "agent-browser" }

@@ -2,7 +2,7 @@
 // the shell's own pointer and pill. Nothing outside this folder knows them.
 import { execFile } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { statSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { McpClient } from "@earendil-works/pi-mcp";
 import { sdkModule } from "../../harness/ryoni/sdk";
@@ -55,7 +55,7 @@ export function ryokuHands(): ComputerHands {
   };
   const call = async (name: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Content> => {
     const { toLlmContent } = await sdkModule("pi-mcp");
-    const result = await (await open()).callTool(name, params, { signal });
+    const result = await (await open()).callTool(name, params, { signal, timeoutMs: /^run/.test(name) ? 15 * 60_000 : 150_000 });
     const content = toLlmContent(result) as Content;
     if (result.isError) {
       const message = content.map(c => c.text ?? "").join(" ") || `${name} failed`;
@@ -128,7 +128,7 @@ export function ryokuHands(): ComputerHands {
     },
     point: async target => "ref" in target ? call("ui_act", { ref: target.ref, do: "show" }) : undefined,
     spent: jevSince,
-    resume: () => new Promise(resolve => { execFile("ryoku", ["agent", "resume"], () => resolve(undefined)); }),
+    resume: () => { if (process.env.XDG_RUNTIME_DIR) rmSync(join(process.env.XDG_RUNTIME_DIR, "ryoku-agent", "stopped"), { force: true }); },
   };
   return hands;
 }

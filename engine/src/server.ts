@@ -804,7 +804,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "computer-control": {
       if (!["pause", "resume", "cancel", "yes", "no"].includes(request.action)) throw new Error("Invalid action.");
-      return result({ computerTask: computerControl(request.action, { expected: request.expected }) ?? null });
+      return result({ computerTask: computerControl(request.action, { expected: request.expected, question: request.question }) ?? null });
     }
     case "computer-status": return result({ computerTask: computerStatus() ?? null });
     case "agent-browser": return result({ agentBrowser: { obscura: await obscuraVersion() } });

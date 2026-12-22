@@ -60,8 +60,8 @@ export interface ComputerHands {
   point?(target: Target): Promise<unknown>;
   /** What the desktop's own model calls used since then, for the usage log. */
   spent?(since: number): Promise<{ calls: number; inputTokens: number }>;
-  /** The owner said carry on: lift a stop they put on the mouse and keyboard. */
-  resume?(): Promise<unknown>;
+  /** The owner said carry on: lift a stop they put on the mouse and keyboard. At once, so a stop pressed after it holds. */
+  resume?(): void;
 }
 
 const buttons: Record<string, Pick<Extract<Step, { do: "click" }>, "button" | "count">> = {
@@ -216,7 +216,7 @@ export function stepLabel(step: Step, control?: Control): string {
     case "hover": return name ? `Pointing at ${quote(name, 40)}` : "Pointing";
     case "focus": return name ? `Going to ${quote(name, 40)}` : "Going to a field";
     case "set": return name ? `Filling in ${quote(name, 40)}` : "Filling in a field";
-    case "type": return `Typing ${quote(step.text, 32)}`;
+    case "type": return name ? `Typing in ${quote(name, 40)}` : "Typing"; // never the words: they can be a code
     case "key": return `Pressing ${step.keys}`;
     case "scroll": return `Scrolling ${step.direction}`;
     case "drag": return "Dragging";
