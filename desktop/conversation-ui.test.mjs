@@ -1940,6 +1940,31 @@ async function check(capture) {
     }
   }
 
+  // The chosen rail tile and chat row wear each style's own selection, never the solid accent slab.
+  async function chosenRow() {
+    for (const name of await read(() => Object.keys(window.looks))) {
+      win.setContentSize(1260, 840);
+      await load("chats," + name);
+      const seen = await read(() => {
+        const paint = value => { const probe = document.createElement("i"); probe.style.background = value; document.body.append(probe);
+          const result = getComputedStyle(probe).backgroundColor; probe.remove(); return result; };
+        const alpha = color => color.startsWith("rgba") ? Number(color.split(",")[3].replace(")", "")) : 1;
+        const rail = getComputedStyle(document.querySelector('.activity-sections [aria-current="page"]'));
+        const row = document.querySelector(".omp-thread-row[data-current]");
+        return { rail: rail.backgroundColor, row: row && getComputedStyle(row).backgroundColor, selection: paint("var(--selection)"),
+          accent: paint("var(--lithic-paint-nav-on)"), railAlpha: alpha(rail.backgroundColor), ink: rail.color, pageInk: paint("var(--ink)") };
+      });
+      assert.equal(seen.rail, seen.selection, name + " rail tile takes the style's selection " + JSON.stringify(seen));
+      if (seen.row) assert.equal(seen.row, seen.selection, name + " chat row takes the same selection");
+      if (name.startsWith("lithic")) {
+        assert.notEqual(seen.rail, seen.accent, name + " is a wash, not the solid accent slab");
+        assert.ok(seen.railAlpha < 0.5, name + " wash is translucent " + seen.railAlpha);
+        assert.equal(seen.ink, seen.pageInk, name + " keeps the page ink on a chosen tile");
+      }
+      if (/^(adwaita|fluent)/.test(name)) assert.ok(seen.railAlpha <= 0.2, name + " chosen row is a quiet tint " + seen.railAlpha);
+    }
+  }
+
   async function nativeStyles() {
     for (const [i, name] of (await read(() => Object.keys(window.looks))).entries()) {
       const compact = i % 2 === 1;
@@ -2196,6 +2221,7 @@ async function check(capture) {
   await discussReply();
   await helperSettings();
   await longCode();
+  await chosenRow();
   await nativeStyles();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();

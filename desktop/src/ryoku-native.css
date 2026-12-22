@@ -23,6 +23,11 @@
    part it is like from that style's file. */
 :root[data-ryoku-look] {
   --edge-focus: var(--focus);
+  /* The chosen navigation item, rail tile and tab take each style's own paint. Lithic's is a wash of the
+     accent in the ink, not the solid slab, so it names its own. */
+  --chosen: var(--lithic-paint-nav-on);
+  --chosen-ink: var(--lithic-paint-nav-on-ink);
+  --chosen-label: var(--lithic-paint-rail-on-label);
   --code-keyword: var(--signal);
   &:not(.dark) :is(.reading-thread, .omp-code-block[data-expanded]) {
     --code-keyword: color-mix(in srgb, var(--signal) 52%, var(--ink));
@@ -148,14 +153,14 @@
     border-radius: min(var(--lithic-corner-nav), 23px);
     &:hover { background: linear-gradient(var(--state-hover) 0 0); }
     &:is([data-active="true"], [data-state="active"], [aria-current="page"]) {
-      background: var(--lithic-paint-nav-on);
-      color: var(--lithic-paint-nav-on-ink);
+      background: var(--chosen);
+      color: var(--chosen-ink);
     }
   }
   & .rail-action {
     border-radius: min(var(--lithic-corner-rail-item), 16px);
     &:hover:not([aria-expanded="true"], [aria-current="page"]) { background: linear-gradient(var(--state-hover) 0 0); }
-    &[aria-current="page"] { background: var(--lithic-paint-rail-on); color: var(--lithic-paint-rail-on-ink); }
+    &[aria-current="page"] { background: var(--chosen); color: var(--chosen-label); & > svg { color: var(--chosen-ink); } }
     &[aria-current="page"]::after { display: none; }
   }
   & .rail-mark { border-radius: min(var(--lithic-corner-icon-button), 17px); }
@@ -205,6 +210,8 @@
   --bubble: var(--field);
   & .composer-group[data-slot="input-group"] { background: var(--hover); }
 }
+/* lithic/components.md: the rail's current tile and a chosen row take the selected-row wash. */
+:root[data-ryoku-look="lithic"] { --chosen: var(--selection); --chosen-ink: var(--ink); --chosen-label: var(--ink); }
 /* Material lays 10 % over a focused or pressed part, over its fill if it is chosen. It replaces
    the hover layer, so only the strongest state is drawn. */
 :root[data-ryoku-look="material"] {

@@ -61,10 +61,16 @@ func encodeLook(encoder *json.Encoder, desktop palette.Desktop) error {
 	if style.Look.Layer {
 		edge = roles.Vein
 	}
+	// a chosen row takes the style's own navigation paint; Lithic's is the solid sun, so its
+	// rows take the selected-row wash instead (lithic/components.md, RowList and Rail)
+	selection := roles.Container
+	if on := style.Paint.NavOn; on != "sel" {
+		selection = roles.Paint(on)
+	}
 	pal := map[string]color.NRGBA{
 		"paper": planes.Pane, "rail": roles.Ground, "sidebar": planes.Side, "surface": planes.Card,
 		"raised": roles.Stone3, "field": roles.Field, "hover": roles.Stone4, "nav-hover": roles.Stone4,
-		"selection": roles.Container, "ink": roles.Fg, "muted": roles.Fg2, "subtle": roles.Fg3,
+		"selection": selection, "ink": roles.Fg, "muted": roles.Fg2, "subtle": roles.Fg3,
 		"line": roles.Vein, "edge": edge, "action": roles.Sel, "on-action": roles.OnSel,
 		"focus": roles.Sel, "signal": roles.Sel, "signal-wash": roles.Container, "signal-quiet": roles.Fg3,
 		"success": roles.Jade, "danger": roles.Jasper, "danger-fill": roles.Jasper, "warning": roles.Amber, "scrim": roles.Scrim,

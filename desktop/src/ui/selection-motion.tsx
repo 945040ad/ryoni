@@ -40,8 +40,7 @@ export function SelectionMotion({ selector }: { selector: string }) {
     if (Math.abs(delta) < 1) return;
     const height = bar(to);
     const target = getComputedStyle(next);
-    const fill = edge ? "var(--signal)" : next.matches(".rail-action") ? "var(--lithic-paint-rail-on, var(--selection))"
-      : next.matches("[data-slot=tabs-trigger]") ? "var(--lithic-paint-nav-on, var(--selection))" : "var(--selection)";
+    const fill = edge ? "var(--signal)" : next.matches(".rail-action, [data-slot=tabs-trigger]") ? "var(--chosen, var(--selection))" : "var(--selection)";
     Object.assign(marker.style, {
       left: `${to.left - bounds.left + parent.scrollLeft - parent.clientLeft + (edge ? 1 : 0)}px`,
       top: `${top(to) - bounds.top + parent.scrollTop - parent.clientTop}px`,
