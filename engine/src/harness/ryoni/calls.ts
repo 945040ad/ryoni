@@ -120,7 +120,8 @@ function readCall(text: string, at: number, tools: ReadonlySet<string>) {
   }
   const block = text.slice(at, pos);
   // No parameter and no wrapper name: only a JSON body can still make this a call.
-  if (!params && !name) return { call: undefined, broken: undefined, end: pos };
+  // A tag with no parameter that never closed is prose about markup, so it stays in the answer.
+  if (!params && (!name || !closed)) return { call: undefined, broken: undefined, end: at };
   if (!name) {
     const start = block.indexOf("{"), stop = block.lastIndexOf("}");
     const row = start >= 0 && stop > start ? record(safeJson(block.slice(start, stop + 1))) : undefined;

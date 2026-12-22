@@ -104,3 +104,12 @@ test("the call Lena wrote gives the transcript its pick cards", async () => {
   assert.equal(row.picks?.length, 4, `four cards, got ${JSON.stringify(row.picks)?.slice(0, 200)}`);
   assert.equal((row.picks as OmpPick[])[0].name, "Sennheiser Momentum 4 Wireless (Over-Ear)");
 });
+
+test("prose that mentions a bare tag outside code keeps the tag", async () => {
+  const prose = "Use the \u003cname\u003e field and the \u003cfunction\u003e keyword in your config.";
+  assert.equal(parseCalls(prose, offered).text, prose);
+  const html = "In HTML, a \u003cparameter\u003e is not a thing. Also \u003cweb_search\u003e is a tool.";
+  const parsed = parseCalls(html, offered);
+  assert.equal(parsed.text, html);
+  assert.deepEqual(parsed.broken, [], "nothing was a call");
+});
