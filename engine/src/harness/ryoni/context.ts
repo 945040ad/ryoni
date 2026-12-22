@@ -120,12 +120,16 @@ function desktopContext(messages: Message[], keep: boolean) {
   return result;
 }
 
-export function setupContext(session: AgentSession, window: number, desktop = false) {
+export function setupContext(session: AgentSession, window: number, desktop = false, pace?: () => string) {
   // Compaction sends its own prompt, so clean at the stream boundary rather than the turn converter.
+  // The pace line rides on one request only and is never saved in the chat.
   const stream = session.agent.streamFunction;
-  session.agent.streamFunction = (model, context, options) => stream(model, {
-    ...context, messages: desktopContext(context.messages, desktop && !session.isCompacting),
-  }, options);
+  session.agent.streamFunction = (model, context, options) => {
+    const line = session.isCompacting ? "" : pace?.() ?? "";
+    const messages = desktopContext(context.messages, desktop && !session.isCompacting);
+    return stream(model, { ...context, messages: line
+      ? [...messages, { role: "user", content: [{ type: "text", text: line }], timestamp: Date.now() }] : messages }, options);
+  };
   if (window > 32768) return;
   const convert = session.agent.convertToLlm;
   session.agent.convertToLlm = async messages => compactTools(await convert(messages), window);

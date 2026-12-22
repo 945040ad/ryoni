@@ -674,10 +674,12 @@ test("8K Ryoni sessions load skills and large host tools on demand, bound output
     assert.ok(names(2).includes("ryoni_example") && !names(2).includes("ryoni_extra"));
     const calls = requests[5].messages.filter(m => m.role === "tool").map(m => String(m.content));
     assert.ok(calls.includes("Host result"));
-    assert.match(calls.at(-2)!, /superseded/i);
-    const sample = calls.at(-1)!;
+    // The second read of the same range is not run again: it returns the first one with a note.
+    assert.match(calls.at(-1)!, /Nothing ran again/);
+    const sample = calls.at(-2)!;
     assert.ok(Buffer.byteLength(sample) <= 4096 && sample.includes("START of sample") && sample.includes("END of sample"));
     assert.doesNotMatch(sample, /�/);
+    assert.ok(calls.at(-1)!.includes("START of sample"));
     assert.deepEqual(frames.filter(f => f.approval).map(f => f.title), ["Allow tool: ryoni_example"]);
     const saved = await readFile(chat.path, "utf8");
     assert.equal(saved.match(/START of sample/g)?.length, 2, "history keeps the earlier result");
@@ -900,7 +902,7 @@ test("small models receive a bounded handover and project rules with a path back
   try {
     await client.prompt("Continue the investigation.");
     const messages = JSON.stringify(requests[0].messages);
-    assert.ok(messages.length < 14000, "Too much initial context: " + messages.length);
+    assert.ok(messages.length < 14200, "Too much initial context: " + messages.length);
     for (const item of ["Step 0 ", "Step 79 ", "Continue the investigation.", "Project start", "Project end", "AGENTS.md", "ryoni_inspect_conversation", "Keep the instructions.", "Keep this too.", "ryoni_memory"])
       assert.ok(messages.includes(item), item);
     assert.ok((await readFile(path, "utf8")).includes("Step 45 "));
@@ -1884,4 +1886,113 @@ test("the desktop settings line is silent unless a setting is in the way", async
   assert.match(ryokuSettingsContext, /Mention Ryoku settings or buttons only when one really blocks/u,
     "a shopping answer must not close with a remark that no setting blocks it");
   assert.match(ryokuSettingsContext, /never say that none does/iu, "and it does not report the absence either");
+});
+
+const toolTexts = (request: { messages: { role: string; content: unknown }[] }) => request.messages.filter(m => m.role === "tool").map(m => JSON.stringify(m.content));
+const lastUser = (request: { messages: { role: string; content: unknown }[] }) => request.messages.at(-1)!;
+
+test("a turn that keeps probing is asked once to answer with what it has, and nothing is cut", { timeout: 40_000 }, async t => {
+  const { paceLine } = await import("./src/harness/ryoni/pace");
+  const probes = Array.from({ length: 14 }, (_, i) => ({ name: "bash", args: { command: `test -e probe-${i}` } }));
+  const { model, requests } = await localModel(t, [...probes, "answer"]);
+  const chat = { id: "pace", cwd: root, path: join(root, "pace.jsonl") };
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat, model, instructions: "Check.", access: "full", models: () => [model], remember() {} });
+  try {
+    assert.equal(await client.prompt("Which bar styles do I have?"), "Turn complete.");
+    assert.equal(requests.length, 15, "every probe ran and the turn still ended with an answer");
+    const carries = requests.map(request => JSON.stringify(lastUser(request).content).includes(paceLine));
+    assert.deepEqual(carries.indexOf(true), 12, "the 13th model call is the first to carry it");
+    assert.equal(carries.filter(Boolean).length, 1, "it is said once");
+    assert.ok(!(await readFile(chat.path, "utf8")).includes(paceLine), "and it is not kept in the chat");
+    const sent = requests.length;
+    await client.prompt("And the themes?");
+    assert.ok(!JSON.stringify(lastUser(requests[sent]).content).includes(paceLine), "a new owner message starts a new count");
+  } finally { await client.close(); }
+});
+
+test("a bot on assigned work gets a wider budget than a chat", async () => {
+  const { createPace, paceLine } = await import("./src/harness/ryoni/pace");
+  let at = 0;
+  for (const [assigned, calls, quiet] of [[false, 12, ""], [true, 12, "x"], [true, 40, ""]] as const) {
+    const pace = createPace(assigned, () => at);
+    for (let i = 0; i < calls; i++) pace.step();
+    assert.equal(pace.line() === paceLine, quiet === "", `${assigned} ${calls}`);
+  }
+  const slow = createPace(false, () => at);
+  slow.step(); at = 121_000;
+  assert.equal(slow.line(), paceLine, "two minutes with calls and no reply");
+  assert.equal(slow.line(), "", "once");
+  const idle = createPace(false, () => at);
+  at += 300_000;
+  assert.equal(idle.line(), "", "a slow first model call alone is not a probing turn");
+});
+
+test("the same command or read twice in a turn comes back as the first answer, a change runs again", { timeout: 30_000 }, async t => {
+  const same = { name: "bash", args: { command: "test -e flag" } };
+  const { model, requests } = await localModel(t, [same, same, { name: "bash", args: { command: ": > flag" } }, same, "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Check.", access: "full",
+    chat: { id: "repeat", cwd: root, path: join(root, "repeat.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await rm(join(root, "flag"), { force: true });
+    await client.prompt("Is it there?");
+    const seen = toolTexts(requests[4]);
+    assert.match(seen[0], /exit/i, "the first run reports its exit code");
+    assert.match(seen[1], /Nothing ran again/, "the repeat is the earlier answer with a note");
+    assert.doesNotMatch(seen[3], /Nothing ran again/, "after a change the check runs for real");
+    assert.match(seen[3], /Command exited|\(no output\)|^"?$/, "and answers fresh");
+    assert.equal((await stat(join(root, "flag"))).isFile(), true);
+  } finally { await client.close(); }
+});
+
+test("only a command that looks is repeated from memory", async () => {
+  const { readOnlyCommand } = await import("./src/harness/ryoni/pace");
+  for (const ok of ["ls -la ~/.config", "cat a | head -5", "ryoku-shell bar list --json", "grep -rn x . && wc -l a", "systemctl status ryoku-shell"])
+    assert.ok(readOnlyCommand(ok), ok);
+  for (const no of ["echo hi > f", "ryoku-shell bar set lithic", "rm -rf x", "find . -delete", "ls $(rm x)", "pacman -Syu", "ls; touch x", "systemctl restart x"])
+    assert.ok(!readOnlyCommand(no), no);
+});
+
+test("the Ryoni prompt says to use the given facts first and to take the quiet path", async () => {
+  const { instructions } = await import("./src/harness/ryoni/prompt");
+  const prompt = instructions(true, true, false, false, true, true);
+  assert.match(prompt, /Use the facts you were given before you probe/);
+  assert.match(prompt, /say a first guess, then check it, and never repeat a command/);
+  assert.match(prompt, /quiet path first.*never the screen or ryoni_browser/);
+  const { ryokuAgentContext } = await import("./src/ryoku-agent");
+  assert.match(ryokuAgentContext, /never starts screen control/);
+});
+
+test("Doctor reads its findings and says a first guess before it checks that guess", { timeout: 20_000 }, async t => {
+  const { newDoctor } = await import("../desktop/src/doctor-bot");
+  const { model, requests } = await localModel(t, ["answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: newDoctor().systemPrompt, persona: true, builtins: "none",
+    chat: { id: "doctor-order", cwd: root, path: join(root, "doctor-order.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.prompt("My bar disappeared after an update.");
+    const system = String(requests[0].messages[0].content);
+    const order = ["ryoni_doctor findings", "first guess in one line", "then check that guess", "If a finding has status todo", "Never install part of a system upgrade"].map(part => system.indexOf(part));
+    assert.ok(order.every(at => at >= 0), JSON.stringify(order));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  } finally { await client.close(); }
+});
+
+test("turn on dark mode takes the Ryoku control, not the screen", { timeout: 30_000 }, async t => {
+  const calls: string[] = [];
+  const { model, requests } = await localModel(t, [{ name: "ryoni_ryoku", args: { action: "run", id: "appearance.theme", args: { mode: "dark" } } }, "answer"]);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Help.",
+    chat: { id: "dark", cwd: root, path: join(root, "dark.jsonl") }, models: () => [model], remember() {} });
+  client.subscribe(frame => {
+    if (frame.type === "host_tool_call") {
+      calls.push(String(frame.toolName));
+      client.send({ type: "host_tool_result", id: frame.id, result: { content: [{ type: "text", text: "Dark mode is on." }] } });
+    }
+  });
+  try {
+    const tool = (name: string) => ({ name, label: name, description: name, parameters: { type: "object", properties: {} } });
+    await client.request("set_host_tools", { tools: ["ryoni_ryoku", "ryoni_browser"].map(tool) });
+    await client.prompt("Turn on dark mode");
+    assert.deepEqual(calls, ["ryoni_ryoku"]);
+    assert.match(String(requests[0].messages[0].content), /never starts screen control/);
+    assert.ok(!requests[0].tools!.some(row => row.function.name === "ryoni_browser"), "the visible browser is not even offered");
+  } finally { await client.close(); }
 });

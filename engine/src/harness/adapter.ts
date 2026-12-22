@@ -23,6 +23,8 @@ export interface HarnessStart {
   builtins: "all" | "web" | "none";
   /** Replaces the program's own system prompt. Bots have one of their own. */
   persona?: boolean;
+  /** A bot on assigned work nobody watches: Ryoni gives it a wider step budget before it asks to answer. */
+  assigned?: boolean;
   tools: { url: string; token: string; owner?: ToolOwner };
   ephemeral?: boolean;
   /** Oni Helper's one-off turn: refuse to start rather than save it or load the user's own setup,

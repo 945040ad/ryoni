@@ -62,7 +62,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     cwd, directory, flags, permission: bot.permission, builtins: kit.builtins, access: kit.access, approvalUi: kit.approvalUi, web: kit.web }, !!visual?.keep, async () => {
     live?.phase(`Connecting to ${harnessNames[harness]}`);
     if (harness === "omp") return { client: await openOmp(cwd, flags, kit.approvalUi ? "bot-tools" : "restricted", kit.web) };
-    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins, ownerText: () => owner.text });
+    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins, ownerText: () => owner.text, assigned: run === "unattended" || run === "team" || run === "asked" });
     return { client: other.client, other, owner };
   });
   const { client, other } = warm;

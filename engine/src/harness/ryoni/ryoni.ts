@@ -13,6 +13,7 @@ import { OmpError } from "../omp/client";
 import { shellEnvironment } from "../omp/environment";
 import { sessionEvents } from "../pi/events";
 import { rewriteShell, rtkEnabled } from "./tooling";
+import { createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
 import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool, today } from "./prompt";
@@ -145,6 +146,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   }));
   // Read-only and keyless, so any chat or bot that may use tools can search without asking first.
   // A page the model picks is fetched only by the full tools: a search-only bot searches and nothing more.
+  const pace = createPace(!!options.assigned);
+  const earlier = new Map<string, Awaited<ReturnType<ToolDefinition["execute"]>>>();
   const listings: ReadFacts = new Map();
   const pages = new PageRegistry();
   let browse: BrowseHandle | undefined;
@@ -169,8 +172,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   if (full) {
     if (small) customTools.push(skillTool(skills.skills));
     if (subagents) customTools.push(subagents.tool);
-    customTools.push(sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
-      spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) }) as ToolDefinition);
+    customTools.push(...repeatsOnce([sdk.createReadToolDefinition(cwd) as ToolDefinition,
+      sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
+        spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) }) as ToolDefinition], earlier, cwd));
     if (!options.persona) customTools.push(...interactiveTools(events));
   }
 
@@ -188,7 +192,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   if (options.resume && !path) throw new OmpError("Ryoni could not resume this session.");
   const sessionManager = options.ephemeral ? sdk.SessionManager.inMemory(cwd)
     : path ? sdk.SessionManager.open(path, sessions) : sdk.SessionManager.create(cwd, sessions);
-  const tools = [...(full ? ["read", "edit", "write", "ls"] : []), ...customTools.map(tool => tool.name)];
+  const tools = [...(full ? ["edit", "write", "ls"] : []), ...customTools.map(tool => tool.name)];
   const initial = tools.filter(name => name !== panelTool && !deferred.includes(name));
   const { session } = await sdk.createAgentSession({
     cwd, agentDir, modelRuntime, model, sessionManager, resourceLoader: resources,
@@ -197,7 +201,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   });
 
   if (deferred.length || hasPanel) session.setActiveToolsByName(initial);
-  setupContext(session, model.contextWindow, desktop);
+  setupContext(session, model.contextWindow, desktop, pace.line);
   const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {
@@ -211,6 +215,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       part => part.type === "toolCall" && part.name === "ryoni_ask_owner",
     )) return { block: true, reason: "Wait for the owner’s answer before doing more work." };
     if (name === "bash") rewriteShell(args);
+    // A call that may change something makes every earlier answer in this turn suspect.
+    if (!repeatKey(name, record(args), cwd)) earlier.clear();
+    pace.step();
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
@@ -286,6 +293,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
     if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
     pages.named(ownerText);
+    pace.turn();
+    earlier.clear();
     if (hasPanel) {
       panelRequested = asksForPanel(ownerText);
       const active = session.getActiveToolNames().filter(name => name !== panelTool);

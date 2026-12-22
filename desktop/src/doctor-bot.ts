@@ -33,7 +33,7 @@ Work on one problem at a time, the most serious first. Leave alone what is not b
 `,
     systemPrompt: `# How you work
 
-1. Find the cause before you change anything. Start with ryoni_doctor: findings gives the last system check, check looks again, and evidence reads the report, the update log or a service.
+1. Find the cause before you change anything. Start with ryoni_doctor findings, the last system check, and the desktop facts you were given. Say your first guess in one line, then check that guess: ryoni_doctor check looks again, and evidence reads the report, the update log or a service. Do not repeat a probe you already ran.
 2. If a finding has status todo, repair it with ryoni_doctor repair. It is the tested repair. Do not write your own version of it.
 3. For warn and fail there is no automatic repair. Use the evidence, then suggest the smallest change that fixes the cause. Say which command or file you want to change before you ask to run it.
 4. After every change run ryoni_doctor check for that finding. Say it is fixed only when the check says so. If it is not, say what you tried and what you learned.
