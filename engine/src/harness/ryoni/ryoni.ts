@@ -15,7 +15,7 @@ import { sessionEvents } from "../pi/events";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
-import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool } from "./prompt";
+import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool, today } from "./prompt";
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
@@ -102,11 +102,19 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const desktopSummary = desktop ? await ryokuAgentSummary()
     : !options.ephemeral && await installed("ryoku-shell")
       ? "Ryoku desktop control is not part of this chat unless a message says otherwise. Never describe a desktop action, shortcut or helper as something you can do." : undefined;
-  const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb),
+  // The day is the one live thing in the head section: a chat that runs past midnight should search for the
+  // year it is in now, so the prompt is rebuilt when the date changes and not before.
+  const head = (day: string) => [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
+    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && codingRules,
     options.builtins !== "none" && !lazyWeb && imageResearch, desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
+  let clock = "", prompt = "";
+  const system = () => {
+    const day = today();
+    if (day !== clock) { clock = day; prompt = head(day); }
+    return prompt;
+  };
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.
@@ -114,7 +122,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     getExtensions: () => ({ extensions: [], errors: [], runtime: sdk.createExtensionRuntime() }),
     getSkills: () => catalog, getPrompts: () => ({ prompts: [], diagnostics: [] }), getThemes: () => ({ themes: [], diagnostics: [] }),
     getAgentsFiles: () => ({ agentsFiles }),
-    getSystemPrompt: () => prompt,
+    getSystemPrompt: () => system(),
     getAppendSystemPrompt: () => options.persona ? [] : [small ? projectNotes(options.instructions, model.contextWindow) : options.instructions,
       ...new Set(host.flatMap(tool => tool.instructions ?? []))],
     getSystemPromptSource: () => undefined, getAppendSystemPromptSources: () => [],

@@ -14,7 +14,7 @@ const { ompSourceUrl } = await import("../desktop/src/chat/transcript-api");
 const { applyTranscriptEvent } = await import("./src/chat/transcript");
 const { trimImageCache } = await import("./src/chat-images");
 const { engineHome } = await import("./src/paths");
-const { pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool } = await import("./src/harness/ryoni/web");
+const { locale, pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool } = await import("./src/harness/ryoni/web");
 assert.equal(engineHome, home, "engine modules resolve their home after the test sets it");
 
 // A real DuckDuckGo HTML answer: one ad, one direct link and one wrapped in the uddg redirect.
@@ -372,4 +372,61 @@ test("the transcript keeps what a listing needs, up to twelve sources", () => {
     result: { content: [], details: { response: { provider: "exa", searchQueries: ["long"], sources: [{ url: "https://93.184.216.36/x", title: "T", snippet: long }] } } } });
   const snippet = detail.streamActivity![1].sources![0].snippet!;
   assert.ok(snippet.length <= 220 && snippet.endsWith("…"), `a snippet is cut to 220 characters, got ${snippet.length}`);
+});
+
+test("the region code fills the half the model left out and refuses a guess", () => {
+  assert.equal(locale("DE", "de"), "de-de", "Germany in German");
+  assert.equal(locale("de"), "de-de", "a country alone takes its own language");
+  assert.equal(locale(undefined, "fr"), "fr-fr", "a language alone goes to the country that speaks it");
+  assert.equal(locale("us"), "us-en");
+  assert.equal(locale("gb", "en"), "uk-en", "DuckDuckGo spells the United Kingdom uk");
+  assert.equal(locale("zz"), undefined, "an unknown country is no region at all");
+  assert.equal(locale("de", "qq"), "de-de", "an unknown language falls back to the country's own");
+});
+
+test("the region code fills the half the model left out and refuses a guess", () => {
+  assert.equal(locale("DE", "de"), "de-de", "Germany in German");
+  assert.equal(locale("de"), "de-de", "a country alone takes its own language");
+  assert.equal(locale(undefined, "fr"), "fr-fr", "a language alone goes to the country that speaks it");
+  assert.equal(locale("us"), "us-en");
+  assert.equal(locale("gb", "en"), "uk-en", "DuckDuckGo spells the United Kingdom uk");
+  assert.equal(locale("zz"), undefined, "an unknown country is no region at all");
+  assert.equal(locale("de", "qq"), "de-de", "an unknown language falls back to the country's own");
+});
+
+test("a search sends the region to DuckDuckGo and the market to Exa", async t => {
+  const bodies: { url: string; body: string }[] = [];
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const route = (html: (url: string) => Response) => {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      bodies.push({ url, body: String(init?.body ?? "") });
+      return html(url);
+    }) as typeof fetch;
+  };
+  // DuckDuckGo answers, so only it is asked, and it is asked for the German market.
+  route(url => new Response(url.startsWith("https://html.duckduckgo.com/") ? ddgPage : "", { status: url.startsWith("https://html") ? 200 : 404,
+    headers: { "content-type": "text/html" } }));
+  await run({ query: "best headphones under 200 euros", region: "DE", language: "de" }, new AbortController().signal);
+  assert.match(bodies[0].body, /kl=de-de/u, "DuckDuckGo is asked for the German market");
+  assert.match(bodies[0].body, /q=best\+headphones/u, "and for the words the model chose");
+
+  // A DuckDuckGo challenge falls through to Exa, which has no region option but does take an objective.
+  bodies.length = 0;
+  route(url => url.startsWith("https://mcp.exa.ai/")
+    ? new Response('data: {"result":{"content":[{"type":"text","text":"Title: Kopfhorer\\nURL: https://93.184.216.34/test\\n"}]}}',
+      { status: 200, headers: { "content-type": "text/event-stream" } })
+    : new Response('<div class="anomaly-modal__box">prove you are human</div>', { status: 200, headers: { "content-type": "text/html" } }));
+  const fell = await run({ query: "beste kopfhorer unter 200 euro", region: "DE" }, new AbortController().signal);
+  const exa = bodies.find(row => row.url.startsWith("https://mcp.exa.ai/"));
+  assert.ok(exa, "the search fell through to Exa");
+  assert.match(String(JSON.parse(exa!.body).params.arguments.objective), /German/u, "Exa is told which market should rank first");
+  assert.match(answer(fell).response.sources[0].url, /93\.184\.216\.34/u, "and its results still come back");
+
+  // Nobody named a market, so nothing extra goes out.
+  bodies.length = 0;
+  route(() => new Response(ddgPage, { status: 200, headers: { "content-type": "text/html" } }));
+  await run({ query: "best headphones" }, new AbortController().signal);
+  assert.ok(!bodies[0].body.includes("kl="), `a plain search sends no region: ${bodies[0].body}`);
 });

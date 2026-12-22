@@ -523,9 +523,33 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
   }));
 }
 
-async function searchDuckDuckGo(query: string, limit: number, signal: AbortSignal) {
+/**
+ * DuckDuckGo's `kl` is a country-language pair (de-de, us-en, fr-fr), and it is the only region knob its
+ * HTML endpoint has. Fill the half the model left out from the other, and send nothing for a market this
+ * table does not know: an unknown code reads as a plain worldwide search, which beats a wrong market.
+ */
+const byCountry: Record<string, string> = { de: "de", at: "de", ch: "de", be: "nl", nl: "nl", fr: "fr", lu: "fr",
+  it: "it", es: "es", pt: "pt", ie: "en", gb: "en", uk: "en", us: "en", ca: "en", au: "en", nz: "en", in: "en",
+  se: "sv", no: "nb", dk: "da", fi: "fi", pl: "pl", cz: "cs", sk: "sk", hu: "hu", ro: "ro", bg: "bg", gr: "el",
+  tr: "tr", ru: "ru", ua: "uk", jp: "ja", kr: "ko", cn: "zh", tw: "zh", hk: "zh", mx: "es", ar: "es", br: "pt" };
+const byLanguage: Record<string, string> = { de: "de", nl: "nl", fr: "fr", it: "it", es: "es", pt: "pt", en: "us",
+  sv: "se", no: "no", nb: "no", da: "dk", fi: "fi", pl: "pl", cs: "cz", sk: "sk", hu: "hu", ro: "ro", bg: "bg",
+  el: "gr", tr: "tr", ru: "ru", uk: "ua", ja: "jp", ko: "kr", zh: "cn" };
+
+export function locale(region?: unknown, language?: unknown) {
+  const code = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+  const cc = code(region) === "gb" ? "uk" : code(region);
+  const lang = code(language);
+  const known = (value: string, table: Record<string, string>) => /^[a-z]{2}$/u.test(value) && Object.hasOwn(table, value) ? value : undefined;
+  const country = known(cc, byCountry), spoken = known(lang, byLanguage);
+  // A language the country does not use is a mistake, so the country's own language wins.
+  if (country) return `${country}-${byCountry[country]}`;
+  return spoken ? `${byLanguage[spoken]}-${spoken}` : undefined;
+}
+
+async function searchDuckDuckGo(query: string, limit: number, signal: AbortSignal, region?: string) {
   const response = await fetch(duckDuckGo, {
-    method: "POST", redirect: "error", body: new URLSearchParams({ q: query }),
+    method: "POST", redirect: "error", body: new URLSearchParams({ q: query, ...(region && { kl: region }) }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(searchTimeout)]),
     headers: { accept: "text/html", "accept-language": "en", "content-type": "application/x-www-form-urlencoded", "user-agent": agent },
   });
@@ -550,10 +574,11 @@ function exaPayload(body: string) {
   return undefined;
 }
 
-async function searchExa(query: string, limit: number, signal: AbortSignal) {
+async function searchExa(query: string, limit: number, signal: AbortSignal, market?: string) {
   const response = await fetch(exaEndpoint, {
     method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(searchTimeout)]),
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "web_search_exa", arguments: { query, numResults: limit } } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "web_search_exa",
+      arguments: { query, numResults: limit, ...(market && { objective: market }) } } }),
     headers: { accept: "application/json, text/event-stream", "content-type": "application/json", "user-agent": agent },
   });
   if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new Error(`Exa answered ${response.status}.`); }
@@ -563,17 +588,36 @@ async function searchExa(query: string, limit: number, signal: AbortSignal) {
   return parseExa(payload, limit);
 }
 
-async function search(query: string, limit: number, signal: AbortSignal) {
+/** The market in words, for the one search backend that takes a sentence instead of a code. */
+function marketName(region?: unknown, language?: unknown) {
+  const cc = typeof region === "string" ? region.trim().toLowerCase() : "";
+  const lang = typeof language === "string" ? language.trim().toLowerCase() : "";
+  const country = { de: "Germany", at: "Austria", ch: "Switzerland", be: "Belgium", nl: "Netherlands", fr: "France",
+    lu: "Luxembourg", it: "Italy", es: "Spain", pt: "Portugal", ie: "Ireland", gb: "the United Kingdom", uk: "the United Kingdom",
+    us: "the United States", ca: "Canada", au: "Australia", nz: "New Zealand", in: "India", se: "Sweden", no: "Norway",
+    dk: "Denmark", fi: "Finland", pl: "Poland", cz: "Czechia", sk: "Slovakia", hu: "Hungary", ro: "Romania", bg: "Bulgaria",
+    gr: "Greece", tr: "Turkey", ru: "Russia", ua: "Ukraine", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan",
+    hk: "Hong Kong", mx: "Mexico", ar: "Argentina", br: "Brazil" }[cc === "gb" ? "uk" : cc];
+  const spoken = { de: "German", nl: "Dutch", fr: "French", it: "Italian", es: "Spanish", pt: "Portuguese", en: "English",
+    sv: "Swedish", no: "Norwegian", nb: "Norwegian", da: "Danish", fi: "Finnish", pl: "Polish", cs: "Czech", sk: "Slovak",
+    hu: "Hungarian", ro: "Romanian", bg: "Bulgarian", el: "Greek", tr: "Turkish", ru: "Russian", uk: "Ukrainian", ja: "Japanese",
+    ko: "Korean", zh: "Chinese" }[lang];
+  if (!country && !spoken) return undefined;
+  return [country && `Rank pages written for ${country} first.`, spoken && `Write in ${spoken}.`,
+    "Drop pages about other countries, currencies or markets."].filter(Boolean).join(" ");
+}
+
+async function search(query: string, limit: number, signal: AbortSignal, region?: string, market?: string) {
   let first = "";
   try {
-    const results = await searchDuckDuckGo(query, limit, signal);
+    const results = await searchDuckDuckGo(query, limit, signal, region);
     if (results.length) return { provider: "duckduckgo" as const, results };
   } catch (error) {
     if (signal.aborted) throw new Error("The search was interrupted.");
     first = error instanceof Error ? error.message : String(error);
   }
   try {
-    return { provider: "exa" as const, results: await searchExa(query, limit, signal) };
+    return { provider: "exa" as const, results: await searchExa(query, limit, signal, market) };
   } catch (error) {
     if (signal.aborted) throw new Error("The search was interrupted.");
     const second = error instanceof Error ? error.message : String(error);
@@ -598,14 +642,19 @@ export function webSearchTool(request = requestPage, seen: ReadFacts = new Map()
     parameters: { type: "object", required: ["query"], properties: {
       query: { type: "string", minLength: 2, maxLength: 240, description: "What to look for, in words a search engine understands." },
       max: { type: "integer", minimum: 1, maximum: 10, description: "How many results to return. Defaults to 8." },
+      region: { type: "string", pattern: "^[A-Za-z]{2}$", description: "Two-letter country the offer must be for, e.g. DE, FR, US. Set it when the question names a country, a currency or a shipping place." },
+      language: { type: "string", pattern: "^[A-Za-z]{2}$", description: "Two-letter language to search in, e.g. de, en. Set it when the question names one, or a currency that fixes one." },
     } },
     async execute(_id, input, signal) {
-      const { query, max } = record(input);
+      const { query, max, region, language } = record(input);
       const words = searchWords(query);
       const stop = signal ?? new AbortController().signal;
       stop.throwIfAborted();
       const limit = Math.min(mostResults, Math.max(1, Math.trunc(Number(max) || 8)));
-      const { provider, results } = await search(words, limit, stop);
+      // Exa has no region, so the market goes to it as its one ranking option.
+      const market = locale(region, language);
+      const where = marketName(region, language);
+      const { provider, results } = await search(words, limit, stop, market, where);
       const response = { provider, searchQueries: [words], sources: results };
       // Whatever the model is shown here is the only thing show_picks may go on and read.
       pages.listed(results.map(source => source.url));

@@ -724,7 +724,26 @@ test("the research instruction puts a link on every claim the owner would check"
   assert.match(prompt, /never to a page you did not open/u, "so no link is invented");
   assert.match(prompt, /say where and when you saw it, as a card does/u, "a price in prose names its source and its age");
   // An 8K lane has no room for the sentence; the renderer's chips carry that answer instead.
-  assert.doesNotMatch(instructions(false, false, true, false, false, false), /put the link on the words themselves/u);
+    assert.doesNotMatch(instructions(false, false, true, false, false, false), /put the link on the words themselves/u);
+});
+
+test("the prompt gives the model today's date and tells it to search the asked market", async t => {
+  const { instructions, today } = await import("./src/harness/ryoni/prompt");
+  assert.match(today(), /^\d{4}-\d{2}-\d{2}$/u, "a local ISO day, so the year is the one on the owner's clock");
+  const prompt = instructions(true, true, false, false, true, true, "2026-12-21");
+  assert.match(prompt, /Today is 2026-12-21\./u, "the answer cannot be built from a 2024 roundup it did not notice");
+  assert.match(prompt, /give web_search its region and language/u, "a question naming Germany and euros searches Germany");
+  assert.doesNotMatch(instructions(false, false, true, false, false, false, "2026-12-21"), /Today is/u,
+    "the bounded 8K prompt keeps no room for it");
+
+  const { model, requests } = await localModel(t, ["answer"], 128_000);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Be brief.",
+    chat: { id: "clock", cwd: root, path: join(root, "clock.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.prompt("Find me headphones under 200 EUR in Germany.");
+    const system = requests[0].messages.filter(message => message.role === "system").map(message => message.content).join("\n");
+    assert.ok(system.includes(`Today is ${today()}.`), "the live prompt carries the real day");
+  } finally { await client.close(); }
 });
 
 test("only an ask that names what to produce reads as a build ask", async () => {
