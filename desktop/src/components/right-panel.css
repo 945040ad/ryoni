@@ -141,6 +141,4 @@ button.diff-number:is(:hover, :focus-visible) { color: var(--ink); text-decorati
 [data-live], .text-live { color: var(--muted); }
 
 .right-panel .omp-child-panel { position: static; width: auto; border: 0; box-shadow: none; animation: none; }
-:root[data-ryoku-look] .panel-tab, :root[data-ryoku-look] .tree-row { border-radius: min(var(--lithic-corner-nav), 12px); }
-:root[data-ryoku-look] .side-chat > .side-composer { border-radius: min(var(--native-panel-radius), 18px); }
 .panel-toolbar .omp-workspace-counts { font-size: 12px; }

@@ -1,11 +1,12 @@
 import { botCharacters, characterIds, characterOf, nextCharacters } from "../../desktop/src/bot-characters";
-import type { BotAutomationRequest } from "../../desktop/src/bot-automation-api";
+import { startNoticeText, type BotAutomationRequest } from "../../desktop/src/bot-automation-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
 import { harnessIds } from "../../desktop/src/harness/harness-api";
 import { dayKey } from "../../desktop/src/lib/calendar";
 import { scheduleError } from "../../desktop/src/lib/automation-timing";
 import { ryoniChatLink } from "../../desktop/src/chat-links-api";
+import { startNotice, startWithSchedules } from "./background-runtime";
 import { openBotHome } from "./bot-home";
 import { botHarness } from "./harness/registry";
 import { readBotTimer, setBotTimer } from "./bot-timer";
@@ -33,7 +34,7 @@ export async function saveAutomation(store: Store, request: Save, sourceChatId?:
     throw new OmpError("Choose a bot and a valid schedule.");
   }
   const title = text(request.title, 100), prompt = text(request.prompt, 12000);
-  return store.write(({ workspace }) => {
+  const id = await store.write(({ workspace }) => {
     const bot = workspace.bots.find(row => row.id === automation.botId);
     if (!bot) throw new OmpError("This bot is no longer available.");
     if (bot.id === controllerBotId) throw new OmpError("Choose a worker for this automation. Controller only manages the team.");
@@ -64,11 +65,17 @@ export async function saveAutomation(store: Store, request: Save, sourceChatId?:
     const next = { ...workspace, tasks: replaceById(workspace.tasks, task), routines: replaceById(workspace.routines, updated) };
     return { workspace: { ...next, routines: syncSchedule(next, workspace) }, result: updated.id };
   });
+  await keepRunning(store, id);
+  return id;
+}
+
+async function keepRunning(store: Store, id: string) {
+  if (store.read().workspace.routines.some(row => row.id === id && row.nextAt)) await startWithSchedules();
 }
 
 export async function toggleAutomation(store: Store, id: string, paused: boolean) {
   if (!validId.test(id) || typeof paused !== "boolean") throw new OmpError("Choose an automation.");
-  return store.write(({ workspace }) => {
+  await store.write(({ workspace }) => {
     const routine = workspace.routines.find(item => item.id === id);
     if (!routine) throw new OmpError("This automation no longer exists.");
     if (routine.goalId) throw new OmpError("Manage scheduled assignments from Goals.");
@@ -79,6 +86,7 @@ export async function toggleAutomation(store: Store, id: string, paused: boolean
     const next = { ...workspace, routines: replaceById(workspace.routines, { ...routine, paused }) };
     return { workspace: { ...next, routines: syncSchedule(next, workspace) }, result: undefined };
   });
+  await keepRunning(store, id);
 }
 
 function botHome(workspace: Workspace, bot: Bot, catalog?: WorkerModels) {
@@ -154,6 +162,8 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
     const { id, kind, title, fullAccess } = getOrigin();
     return approveConversationAction({ action, target: bot.name, detail, origin: { id, kind, title, fullAccess } }, signal);
   };
+  // The window shows this line with its buttons. The bot gets it too, for a chat read elsewhere.
+  const startLine = () => { const notice = startNotice(); return notice && { startAtSignIn: startNoticeText(notice) }; };
   const respond = (id: string, data: unknown) => {
     if (id !== controllerBotId) onWorker?.(id);
     return JSON.stringify(data);
@@ -283,7 +293,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
         const label = automation.expression || [automation.cadence, automation.day, automation.time].filter(Boolean).join(" ");
         await approve("schedule", bot, `${title}\n${label}\n\n${prompt}`, signal);
         const id = await saveAutomation(store, { op: "automation-save", automation, title, prompt }, origin.kind === "project" ? origin.id : undefined);
-        return respond(bot.id, { status: "scheduled", ...state().routines.find(row => row.id === id), bot: botHome(state(), bot) });
+        return respond(bot.id, { status: "scheduled", ...state().routines.find(row => row.id === id), bot: botHome(state(), bot), ...startLine() });
       }
       if (input.action !== "pause" && input.action !== "resume") throw new OmpError("Choose an automation action.");
       const paused = input.action === "pause";
@@ -296,7 +306,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       }
       await approve("schedule", bot, `${paused ? "Pause" : "Resume"} ${workspace.tasks.find(task => task.id === routine.taskId)?.title ?? "automation"}`, signal);
       await toggleAutomation(store, routine.id, paused);
-      return respond(bot.id, { status: paused ? "paused" : "enabled", id: routine.id });
+      return respond(bot.id, { status: paused ? "paused" : "enabled", id: routine.id, ...(!paused && startLine()) });
     },
   }];
   const origin = getOrigin();

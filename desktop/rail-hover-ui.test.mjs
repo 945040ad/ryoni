@@ -1,6 +1,6 @@
 // Run with node --test rail-hover-ui.test.mjs in an isolated virtual display.
-// The chosen rail item keeps its fill under the pointer. The Lithic hover layer used to replace it,
-// which left black ink on nothing: the Inbox then showed only its count badge.
+// The chosen rail item keeps its fill under the pointer. A hover layer once replaced it, which left
+// black ink on nothing: the Inbox then showed only its count badge.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -16,8 +16,7 @@ const fixture = `
   import { TooltipProvider } from "./src/ui/tooltip";
   import "./src/styles.css";
   const root = document.documentElement;
-  root.dataset.ryokuLook = "lithic";
-  // The values the native look hands the app; the test needs only these three. Lithic's chosen row paints --selection.
+  // Loud values, so a fill that goes missing cannot pass for the page behind it.
   root.style.setProperty("--selection", "rgb(206, 94, 50)");
   root.style.setProperty("--ink", "rgb(0, 0, 0)");
   root.style.setProperty("--state-hover", "rgba(255, 255, 255, 0.1)");

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { initialWorkspace, loadLegacyWorkspace } from "./fixtures";
 import type { EngineRequest, EngineResponse } from "./engine-api";
+import type { StartNotice } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 import type { Workspace } from "./model";
 import type { TaskLive } from "./task-flow-api";
@@ -15,6 +16,7 @@ export function useWorkspace() {
   const [engineChatAlerts, setEngineChatAlerts] = useState(false);
   const [error, setError] = useState("");
   const [conversationApprovals, setConversationApprovals] = useState<ConversationApproval[]>([]);
+  const [startNotice, setStartNotice] = useState<StartNotice>();
   const [live, setLive] = useState<Record<string, TaskLive>>({});
   const backend = useMemo(() => {
     let confirmed: EngineResponse | undefined;
@@ -38,6 +40,7 @@ export function useWorkspace() {
     function receive(response: EngineResponse) {
       if (!confirmed || response.revision >= confirmed.revision) confirmed = response;
       setConversationApprovals(response.conversationApprovals ?? []);
+      setStartNotice(response.startNotice);
       render();
       setError("");
       return response;
@@ -116,5 +119,5 @@ export function useWorkspace() {
     return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
   }, [backend]);
 
-  return { workspace, live, active, error, engineChatAlerts, conversationApprovals, setWorkspace: backend.edit, call: backend.call };
+  return { workspace, live, active, error, engineChatAlerts, conversationApprovals, startNotice, setWorkspace: backend.edit, call: backend.call };
 }

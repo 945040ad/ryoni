@@ -110,6 +110,8 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
         agentDesktop: state.preferences?.ryoku?.agentDesktop === true,
         isoSource: typeof state.preferences?.ryoku?.isoSource === "string" && state.preferences.ryoku.isoSource.startsWith("/") &&
           state.preferences.ryoku.isoSource.length <= 4096 ? state.preferences.ryoku.isoSource : undefined },
+      // Dark was only ever the default. Light, or turning Ryoku's look off, was a choice to keep.
+      systemTheme: state.preferences?.systemTheme ?? (state.theme === "dark" && followsDesktop(state.preferences?.ryoku)),
       visualBrowser: {
         agent: state.preferences?.visualBrowser?.agent !== false,
         openPanel: state.preferences?.visualBrowser?.openPanel !== false,

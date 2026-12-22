@@ -27,7 +27,7 @@ import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
 import { playBoth } from "../lib/alert-sounds";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
-import { RyokuSettings } from "../integrations/ryoku/ryoku-settings";
+import { RyokuColoursRow, RyokuSettings } from "../integrations/ryoku/ryoku-settings";
 import { RecentlyDeleted } from "./recently-deleted";
 
 const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));
@@ -77,9 +77,9 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const ryoku = workspace.preferences.ryoku;
   const follow = followsDesktop(ryoku);
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));
-  const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.look, ryoport: host.status?.ryoport };
+  const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.colours, ryoport: host.status?.ryoport };
   const destinations = settingsPages(machine);
-  const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
+  const { theme, preferences: { sharedModel, ompAutoSettleDays, systemTheme } } = workspace;
 
   return (
     <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}
@@ -88,21 +88,18 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         setRtk={preferRtk => change(value => ({ ...value, preferences: { ...value.preferences, preferRtk } }))} /></TabsContent>
       <TabsContent value="general" className="settings-fields">
         <h2 className="settings-subtitle">Appearance</h2>
-        {hidesColorMode(machine) ? <SettingsGroup>
-          <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku
-            <small>Ryoni uses your desktop’s light or dark. Turn off Follow to pick one here.</small></span>
-            <Button size="sm" variant="secondary" onClick={() => setRyoku({ native: false })}>Pick light or dark</Button></div>
-        </SettingsGroup> : <SettingsGroup>
-          <label className="field settings-row" data-setting="color-mode">
+        <SettingsGroup>
+          {host.status?.shell && <RyokuColoursRow ryoku={ryoku} change={setRyoku} />}
+          {!hidesColorMode(machine) && <label className="field settings-row" data-setting="color-mode">
             <span>Color mode<small>Applies to this device.</small></span>
-            <ChoiceSelect aria-label="Color mode" value={theme} onValueChange={selectedValue => {
-              const nextTheme = selectedValue === "light" ? "light" : "dark";
-              change(value => ({ ...value, theme: nextTheme }));
-            }}>
-              <option value="dark">Dark</option><option value="light">Light</option>
+            <ChoiceSelect aria-label="Color mode" value={systemTheme ? "system" : theme} onValueChange={picked => change(value => ({ ...value,
+              theme: picked === "system" ? value.theme : picked === "light" ? "light" : "dark",
+              preferences: { ...value.preferences, systemTheme: picked === "system" },
+            }))}>
+              <option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>
             </ChoiceSelect>
-          </label>
-        </SettingsGroup>}
+          </label>}
+        </SettingsGroup>
         <h2 className="settings-subtitle">Notifications</h2>
         <SettingsGroup title="Notifications">
           <div className="field settings-row" data-setting="chat-alerts"><span>When a chat finishes or needs you<small>Receive alerts while you’re in another chat or app.</small></span>

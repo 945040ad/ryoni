@@ -1,11 +1,16 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { followsDesktop, nativePollMs, type RyokuNativeStatus, type RyokuPreferences } from "./ryoku-native-api";
 import "./ryoku-native.css";
 
 export const RyokuHost = createContext<{ status?: RyokuNativeStatus; machines: boolean }>({ machines: false });
 export const useRyokuHost = () => useContext(RyokuHost);
 
-export function useRyokuNative(preferences: RyokuPreferences | undefined, theme: "light" | "dark") {
+const systemDark = () => matchMedia("(prefers-color-scheme: dark)");
+const onSystem = (changed: () => void) => { const query = systemDark(); query.addEventListener("change", changed); return () => query.removeEventListener("change", changed); };
+
+/** Light or dark and the colours: the desktop's on Ryoku, else the person's pick or the system's. */
+export function useRyokuNative(preferences: RyokuPreferences | undefined, theme: "light" | "dark" | "system") {
+  const system = useSyncExternalStore(onSystem, () => systemDark().matches);
   const [status, setStatus] = useState<RyokuNativeStatus>();
   const [ready, setReady] = useState(false);
   const follow = followsDesktop(preferences);
@@ -47,24 +52,27 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
     return () => { canceled = true; unwatch?.(); window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [follow]);
 
-  const look = follow && status?.shell ? status.look : undefined;
-  useEffect(() => {
+  const colours = follow && status?.shell ? status.colours : undefined;
+  const dark = colours?.dark ?? (theme === "system" ? system : theme === "dark");
+  useLayoutEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
+  const { surface, accent, reduceMotion } = colours ?? {};
+  useLayoutEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle("dark", look?.dark ?? theme === "dark");
-    if (!look) return;
-    root.dataset.ryokuLook = look.design;
-    if (look.reduceMotion) root.dataset.ryokuReducedMotion = "true";
-    const applied: string[] = [];
-    for (const [key, value] of Object.entries(look.variables)) {
-      if (!/^--[a-z0-9-]+$/.test(key) || !/^(#[0-9a-f]{8}|[0-9.]+(px|%|ms)|cubic-bezier\((-?[0-9.]+, ){3}-?[0-9.]+\))$/.test(value)) continue;
-      root.style.setProperty(key, value);
-      applied.push(key);
-    }
+    // The engine may be on another computer, so only plain colours get into the page's style.
+    if (![surface, accent].every(colour => /^#[0-9a-f]{6}$/.test(colour ?? ""))) return;
+    root.dataset.ryokuColours = "";
+    root.style.setProperty("--ryoku-surface", surface!);
+    root.style.setProperty("--ryoku-accent", accent!);
     return () => {
-      for (const key of applied) root.style.removeProperty(key);
-      delete root.dataset.ryokuLook;
-      delete root.dataset.ryokuReducedMotion;
+      delete root.dataset.ryokuColours;
+      root.style.removeProperty("--ryoku-surface");
+      root.style.removeProperty("--ryoku-accent");
     };
-  }, [look, theme]);
+  }, [surface, accent]);
+  useLayoutEffect(() => {
+    if (!reduceMotion) return;
+    document.documentElement.dataset.ryokuReducedMotion = "true";
+    return () => { delete document.documentElement.dataset.ryokuReducedMotion; };
+  }, [reduceMotion]);
   return { status, ready, machines: !!(preferences?.machines && status?.shell && status.ryoport) };
 }

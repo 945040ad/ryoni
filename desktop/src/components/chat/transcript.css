@@ -169,7 +169,7 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
 .omp-native-response :is(ul, ol) { padding-inline-start: 1.5em; }
 .omp-native-response .contains-task-list { padding-inline-start: 0; list-style: none; }
 .omp-native-response .contains-task-list input { margin-inline-end: 5px; accent-color: var(--focus); }
-.omp-markdown-table { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--native-panel-radius, var(--radius-xl)); }
+.omp-markdown-table { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-xl); }
 .omp-markdown-table table { width: 100%; border-collapse: collapse; font-size: .93em; font-variant-numeric: tabular-nums; }
 .omp-markdown-table :is(th, td) { padding: 8px 14px; text-align: start; vertical-align: top; min-width: 8ch; overflow-wrap: break-word; }
 .omp-markdown-table th { background: var(--raised); font-weight: 600; }
@@ -208,7 +208,7 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
 .omp-inline-source svg:first-child { margin-inline: 0 4px; }
 .omp-inline-source:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
 .omp-code-block {
-  border: 1px solid var(--edge); border-radius: var(--native-panel-radius, var(--radius-xl));
+  border: 1px solid var(--edge); border-radius: var(--radius-xl);
   min-width: 0; max-width: 100%; background: var(--surface); overflow: clip;
 }
 .omp-code-header {

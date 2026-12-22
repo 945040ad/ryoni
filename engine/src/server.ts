@@ -67,6 +67,7 @@ import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
 import { setRtkPreference } from "./harness/ryoni/tooling";
 import { handleProwl, prowlAvailable, prowlTool, stopProwlJobs } from "./prowl";
+import { dismissStartNotice, setStartAtSignIn, startNotice } from "./background-runtime";
 import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
 import { readBotTimer, setBotTimer } from "./bot-timer";
 import { cancelBotLive, startBotLive, stopBotLive, watchBotLive } from "./bot-live";
@@ -134,7 +135,7 @@ if (engineChatAlerts) {
 
 function result(fields: Partial<EngineResponse> = {}): EngineResponse {
   const { revision, workspace } = store.read();
-  return { revision, workspace, engineChatAlerts, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), ...fields };
+  return { revision, workspace, engineChatAlerts, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), startNotice: startNotice(), ...fields };
 }
 
 async function writeNativeDraft(chatId: string, text: string, refuseOverwrite = false, expected?: string) {
@@ -901,6 +902,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "automation-save": return result({ automationId: await saveAutomation(store, request) });
     case "automation-toggle": await toggleAutomation(store, request.id, request.paused); return result();
+    case "start-at-sign-in": {
+      if (request.on === undefined) dismissStartNotice();
+      else await setStartAtSignIn(request.on === true).catch(error => { throw new OmpError(error.message); });
+      return result();
+    }
     case "automation-run": {
       const routine = store.read().workspace.routines.find(item => item.id === request.id);
       if (!routine) throw new OmpError("This automation no longer exists.");
@@ -1079,7 +1085,7 @@ const server = createServer(async (request, response) => {
     response.on("drain", flush);
     function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
     if (pulse) { response.once("close", watchPulse(send)); return; }
-    if (liveLook) { response.once("close", ryoku!.watchLook(send)); return; }
+    if (liveLook) { response.once("close", ryoku!.watch(send)); return; }
     if (path === "/computer-live") { response.once("close", watchComputer(send)); return; }
     if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
     if (liveMachine) { response.once("close", ryoku!.watchMachine(liveMachine[1], ryokuSwitches, send)); return; }

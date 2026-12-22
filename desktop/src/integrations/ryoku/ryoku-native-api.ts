@@ -9,7 +9,7 @@ export const ryokuDesktopConsent = "Chats see your look, displays, workspace num
 export const ryoportConsent = "Chats can read your saved SSH servers (names and ports), virtual machines and containers when they need them.";
 export const ryokuChangeConsent = "Every change asks first, unless the chat has Full access.";
 export const defaultRyokuPreferences: RyokuPreferences = { native: true, machines: true, agentDesktop: true };
-// Ryoku's style and colours are the base look of every Ryoku app, so only a stored "off" stops it.
+// On Ryoku Ryoni wears the desktop's colours unless the person chose its own.
 export const followsDesktop = (preferences?: Partial<RyokuPreferences>) => preferences?.native !== false;
 
 type RyokuChoices = { preferences: { ryoku?: RyokuPreferences }; ryokuDefaults?: number; ryokuInvite?: number };
@@ -31,17 +31,20 @@ export function ryokuCompanionOffer(state: RyokuChoices, host: { shell?: boolean
 
 export const nativePollMs = 18_000;
 
-export interface RyokuLook {
-  design: "lithic" | "material" | "adwaita" | "fluent";
+/** The desktop's light or dark, and the two colours Ryoni tints its own look with. */
+export interface RyokuColours {
+  /** The desktop's style by name, so a chat can say which one is on. Ryoni does not dress in it. */
+  design: string;
   dark: boolean;
   reduceMotion: boolean;
-  variables: Record<string, string>;
+  surface: string;
+  accent: string;
 }
 
 export interface RyokuNativeStatus {
   shell: boolean;
   ryoport?: string;
-  look?: RyokuLook;
+  colours?: RyokuColours;
 }
 
 export interface RyoportMachine {

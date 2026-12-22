@@ -101,7 +101,6 @@ button.desk-job:hover { text-decoration: underline; text-underline-offset: 3px; 
 [data-view=list] .canvas-desk { position: relative; }
 [data-view=list] .canvas-desk[data-size=open] { min-height: 128px; }
 [data-view=list] .canvas-desk[data-size=ask] { min-height: 156px; }
-:root[data-ryoku-look] :is(.canvas-desk, .canvas-controller, .canvas-float, .desk-tools) { border-radius: min(var(--native-panel-radius), 14px); }
 @container (max-width: 700px) {
   .canvas-dock { bottom: 58px; }
   .canvas-count { display: none; }

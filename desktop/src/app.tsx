@@ -1,6 +1,6 @@
 import {
   ArrowLeftIcon, CaretRightIcon as ChevronRight, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight,
-  PlusIcon as Plus, MagnifyingGlassIcon as Search, NotePencilIcon as SquarePen,
+  PlusIcon as Plus, XIcon as X, MagnifyingGlassIcon as Search, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { RemoteFolderPicker } from "./components/remote-folder-picker";
@@ -20,7 +20,7 @@ import type { ComposerMentionRef } from "./composer-mentions-api";
 import type { OmpImage } from "./chat-images-api";
 import type { EngineRequest } from "./engine-api";
 import { ryoniChatLink, type RyoniLaunchTarget } from "./chat-links-api";
-import type { UserTimer } from "./bot-automation-api";
+import { startNoticeText, type UserTimer } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 
 import { Inbox } from "./components/inbox";
@@ -67,9 +67,9 @@ type Editor = BotEditor
   | { type: "choose-chat"; reply?: string; exclude?: string; sourceChat?: string; project?: string };
 
 export function App() {
-  const { workspace, live, setWorkspace, active, error, engineChatAlerts, conversationApprovals, call } = useWorkspace();
+  const { workspace, live, setWorkspace, active, error, engineChatAlerts, conversationApprovals, startNotice, call } = useWorkspace();
   const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
-  const host = useRyokuNative(workspace.preferences.ryoku, workspace.theme);
+  const host = useRyokuNative(workspace.preferences.ryoku, workspace.preferences.systemTheme ? "system" : workspace.theme);
   const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
   const [environment] = useState(() => window.ryoni?.currentEnvironment());
   const [goalView, setGoalView] = useState<GoalView>();
@@ -793,7 +793,11 @@ export function App() {
       <RemoteFolderPicker />
       <ContextDragGhost />
       <RecentChats />
-      <div role="status" aria-live="polite" className="status-announcement">{(error || notice) && <div>{error || notice}</div>}</div>
+      <div role="status" aria-live="polite" className="status-announcement">{(error || notice) && <div>{error || notice}</div>}
+        {startNotice && <div className="start-notice"><span>{startNoticeText(startNotice, !!environment)}</span>
+          {startNotice !== "unavailable" && <Button size="xs" variant="outline" onClick={() => void call({ op: "start-at-sign-in", on: startNotice === "off" })}>{startNotice === "on" ? "Undo" : "Start at sign-in"}</Button>}
+          <Button size="icon-xs" variant="ghost-muted" aria-label="Dismiss" onClick={() => void call({ op: "start-at-sign-in" })}><X /></Button></div>}
+      </div>
       {editor?.type === "search" && <SearchWorkspace workspace={workspace} call={call} close={closeEditor} selectBot={inspectBot} selectThread={selectThread}
         selectChat={id => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id } }))}
         newChat={() => { selectActivity("omp"); setChatWanted(true); }} newBotChat={chooseChat} newBot={createBot} newGoal={newGoal}

@@ -146,11 +146,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .app-shell { --chat-text: 15px; --chat-spacing: 20px; }
 [data-chat-size=compact] { --chat-text: 14px; --chat-spacing: 12px; }
 [data-chat-size=large] { --chat-text: 17px; --chat-spacing: 24px; }
-.reading-thread { min-height: 100%; padding-block: calc(var(--lithic-size-pane-body-gap, 8px) * 2) 16px; display: flex; flex-direction: column; gap: var(--chat-spacing, 20px); }
+.reading-thread { min-height: 100%; padding-block: calc(8px * 2) 16px; display: flex; flex-direction: column; gap: var(--chat-spacing, 20px); }
 .reading-thread > * { flex-shrink: 0; min-width: 0; }
 .reading-thread > .user-message + :is(.bot-message, .turn-fold, .omp-activity-between) { margin-top: calc(var(--chat-spacing, 20px) * -.55); }
 /* The next question follows its reply by one pane-body gap, so a long chat reads as one column. */
-.reading-thread > .bot-message + .user-message { margin-top: calc(var(--lithic-size-pane-body-gap, 8px) * -1); }
+.reading-thread > .bot-message + .user-message { margin-top: calc(8px * -1); }
 .reading-thread > :is(.turn-fold, .omp-activity-between) + .bot-message { margin-top: calc(var(--chat-spacing, 20px) * -.65); }
 .reading-thread .message-content, .reading-thread .user-bubble { font-size: var(--chat-text, 15px); line-height: 1.64; }
 .reading-thread .message-content > :is(p, ul, ol, blockquote) { max-width: 78ch; text-wrap: pretty; }
@@ -182,7 +182,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .user-message { align-self: flex-end; max-width: min(86%, 640px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .user-bubble {
   min-width: 0; max-width: 100%; padding: 10px 16px; border: 1px solid var(--edge);
-  border-radius: var(--native-panel-radius, var(--radius-2xl)); border-end-end-radius: var(--control-radius);
+  border-radius: var(--radius-2xl); border-end-end-radius: var(--control-radius);
   background: var(--bubble);
 }
 .user-message, .bot-message { position: relative; }
@@ -256,7 +256,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .empty-workspace { display: grid; place-items: center; height: 100%; }
 .provider-initial { display: inline-grid; flex: none; place-items: center; line-height: 1; font-weight: 650; border: 1px solid var(--edge); border-radius: 3px; }
 
-.overlay-scrim { position: fixed; inset: 0; z-index: 30; background: var(--lithic-paint-scrim, var(--scrim)); }
+.overlay-scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); }
 .overlay-content {
   position: fixed; z-index: 31; isolation: isolate; top: 50%; left: 50%; transform: translate(-50%, -50%);
   max-height: calc(100dvh - 36px); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column;
@@ -275,7 +275,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .overlay-content[data-side][data-state=closed] { animation: drawer-out 140ms ease-in; }
 .overlay-heading, .overlay-body, .overlay-footer { padding: 14px 16px; }
 /* A drawer sits on the window's edge, so its actions get the dialog's own inset instead of hugging that edge. */
-.overlay-content[data-side] :is(.overlay-heading, .overlay-body, .overlay-footer) { padding-inline: min(var(--lithic-size-dialog-padding, 24px), 24px); }
+.overlay-content[data-side] :is(.overlay-heading, .overlay-body, .overlay-footer) { padding-inline: min(24px, 24px); }
 .overlay-content[data-side] > .overlay-footer { padding-block: 16px 20px; }
 .overlay-content[data-side] > .overlay-body { flex: 1; }
 .overlay-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -286,8 +286,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .overlay-footer { border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
 .overlay-footer [data-slot="button"]:focus-visible {
   box-shadow: none;
-  outline: var(--lithic-size-focus-ring-width, 2px) solid var(--lithic-paint-focus, var(--focus));
-  outline-offset: var(--lithic-size-focus-ring-gap, 2px);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .settings-fields { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 12px; }
 .settings-fields[hidden] { display: none; }
@@ -350,7 +350,11 @@ input[type=checkbox] { accent-color: var(--focus); width: 14px; height: 14px; }
 .chat-bot-choice strong { font-weight: 620; font-size: 13px; }
 .chat-bot-choice small, .chat-bot-list > p { color: var(--muted); font-size: 12px; line-height: 1.5; }
 
-.status-announcement { position: fixed; inset: auto 16px 16px auto; z-index: 26; pointer-events: none; }
+.status-announcement { position: fixed; inset: auto 16px 16px auto; z-index: 26; display: grid; justify-items: end; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
+.status-announcement > .start-notice { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+/* This one stays until it is answered, so the page ends above it and Send is never underneath. */
+.app-shell:has(.start-notice) { padding-bottom: 56px; }
+.app-shell:has(.start-notice) > .status-announcement { bottom: 7px; }
 .status-announcement > div { padding: 8px 11px; border: 1px solid var(--edge); background: var(--surface); border-radius: 7px; color: var(--ink); font-size: 12px; box-shadow: 0 5px 16px #0002; animation: arrive 160ms ease-out; }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes disappear { to { opacity: 0; } }

@@ -21,7 +21,7 @@ export interface SettingsDestination {
 /** A result the owner can press: a page, and the row on it when the search named one. */
 export type SearchResult = { id: string; label?: string; row?: string };
 
-/** What this machine can show right now. `desktop` is the look the shell reports. */
+/** What this machine can show right now. `desktop` is true once the shell reported its colours. */
 export interface SettingsMachine {
   follow: boolean;
   shell: boolean;
@@ -32,7 +32,7 @@ export interface SettingsMachine {
 export const settingsSections: SettingsDestination[] = [
   { id: "general", label: "General", icon: SlidersHorizontal, group: "Ryoni", heading: "General",
     keywords: "theme dark light color mode daemon background startup autostart notifications notify sound privacy keys security access permissions agent",
-    rows: [["color-mode", "Color mode", "theme dark light appearance"], ["chat-alerts", "Chat alerts", "notifications notify sound finish needs you"],
+    rows: [["color-mode", "Color mode", "theme dark light system appearance"], ["ryoku-colors", "Colors", "theme accent palette appearance ryoku desktop look style light dark mode"], ["chat-alerts", "Chat alerts", "notifications notify sound finish needs you"],
       ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"],
       ["privacy-keys", "Your model keys", "provider key token secret sign in stored file folder keyring permissions"],
       ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
@@ -53,7 +53,7 @@ export const settingsSections: SettingsDestination[] = [
     rows: [["ryoni-auto", "Ryoni Auto", "model pool fallback free paid default cost price money spend charge usage"], ["provider-add", "Add a provider", "API key free plan paid subscription custom server local ollama"]] },
   { id: "ryoku", label: "Desktop", icon: DesktopTowerIcon, group: "Desktop", heading: "Ryoku desktop",
     keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness",
-    rows: [["ryoku-look", "Follow Ryoku appearance", "style design colors motion theme look"], ["ryoport", "Ryoport integration", "machines SSH servers containers"],
+    rows: [["ryoport", "Ryoport integration", "machines SSH servers containers"],
       ["ryoku-desktop-control", "Agent desktop control", "approval permission local commands"], ["computer-model", "Model for computer use", "voice tasks automatic model"]] },
   { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop",
     description: "Ask about selected text without leaving the app you’re using.",
@@ -80,7 +80,7 @@ export const settingsSections: SettingsDestination[] = [
   { id: "about", label: "About", icon: InfoIcon, group: "Advanced", keywords: "version update RTK token savings shell release welcome credits licenses sponsor GitHub neur0map" },
 ];
 
-/** General shows the desktop's own colours instead of a picker of its own. */
+/** Ryoku's colours come with the desktop's light or dark, so there is no mode to pick. */
 export const hidesColorMode = (machine: SettingsMachine) => machine.follow && machine.shell && machine.desktop;
 
 /** The Ryoku page's Ember row: what is off, what turning it on gives, and the action that exists. */
@@ -90,18 +90,15 @@ export function emberLine(state: "unknown" | "on" | "off") {
   return { about: "Off. Turn it on and Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Turn it on in Models" };
 }
 
-/** A row the page cannot show is a row the search must not name, so it says what is there instead. */
-const relabel = (page: SettingsDestination, key: string, label: string, words: string): SettingsDestination => ({
-  ...page,
-  rows: (page.rows ?? []).map(([row, title, keywords]) => row === key ? [row, label, `${keywords} ${words}`] as const : [row, title, keywords] as const),
-});
+/** A row the page cannot show is a row the search must not name. */
 const without = (page: SettingsDestination, key: string): SettingsDestination => ({ ...page, rows: (page.rows ?? []).filter(([row]) => row !== key) });
 
 /** The pages this machine has: no Ryoku page without a shell, and the Desktop group wears the shell's name. */
 export function settingsPages(machine: SettingsMachine): SettingsDestination[] {
   const page = (section: SettingsDestination): SettingsDestination => {
     let next = section;
-    if (section.id === "general" && hidesColorMode(machine)) next = relabel(next, "color-mode", "Color mode: follows your desktop", "follows desktop ryoku");
+    if (section.id === "general" && !machine.shell) next = without(next, "ryoku-colors");
+    if (section.id === "general" && hidesColorMode(machine)) next = without(next, "color-mode");
     // A switch with no app behind it is not something to set here, and not something to search for.
     if (section.id === "ryoku" && !machine.ryoport) next = without(next, "ryoport");
     return machine.shell && next.group === "Desktop" ? { ...next, group: "Ryoku" } : next;

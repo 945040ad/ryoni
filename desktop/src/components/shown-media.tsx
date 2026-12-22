@@ -43,7 +43,7 @@ function PageFrame({ media, large, missing, close }: { media: ShownMedia; large?
   const linked = useRef(0), loads = useRef(0);
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(pageTheme()));
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-ryoku-look"] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-ryoku-colours"] });
     return () => observer.disconnect();
   }, []);
   useEffect(() => { frame.current?.contentWindow?.postMessage({ ryoniTheme: theme }, "*"); }, [theme]);

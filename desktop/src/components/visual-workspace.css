@@ -47,17 +47,10 @@
 .visual-agent-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; }
 .visual-frame[data-agent-working] { opacity: .45; }
 .visual-agent-progress {
-  display: flex; align-items: stretch; gap: 8px; block-size: 2px; overflow: hidden; background: var(--line);
+  display: flex; align-items: stretch; block-size: 2px; border-radius: 1px; overflow: hidden; background: var(--line);
 }
-.visual-agent-progress > i { flex: 0 0 4px; background: var(--ink); }
-:root:is([data-ryoku-look=material], [data-ryoku-look=adwaita], [data-ryoku-look=fluent]) .visual-agent-progress {
-  border-radius: var(--radius-sm);
-}
-:root[data-ryoku-look=material] .visual-agent-progress { block-size: 4px; }
-:root[data-ryoku-look=adwaita] .visual-agent-progress { block-size: 6px; }
-:root:is([data-ryoku-look=material], [data-ryoku-look=adwaita], [data-ryoku-look=fluent]) .visual-agent-progress > i { display: none; }
-:root:is([data-ryoku-look=material], [data-ryoku-look=adwaita], [data-ryoku-look=fluent]) .visual-agent-progress::before {
-  content: ""; flex: 0 0 28%; border-radius: inherit; background: var(--ink);
+.visual-agent-progress::before {
+  content: ""; flex: 0 0 28%; border-radius: inherit; background: var(--signal);
   animation: visual-agent-slide 1.5s var(--ease-move, ease-in-out) infinite;
 }
 @keyframes visual-agent-slide { from { translate: -100%; } to { translate: 360%; } }

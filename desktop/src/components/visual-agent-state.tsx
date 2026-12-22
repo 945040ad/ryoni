@@ -29,7 +29,7 @@ export function agentBrowserWork(agent: OmpActivity | undefined, pending: Visual
 }
 
 export function AgentBrowserProgress({ work }: { work?: Work }) {
-  return work && <div className="visual-agent-progress" role="progressbar" aria-label={work.label}><i /><i /><i /></div>;
+  return work && <div className="visual-agent-progress" role="progressbar" aria-label={work.label} />;
 }
 
 export function AgentBrowserState({ agent, work, problem, userOpened, framed, blank, starting, waitingForFrame, locked, reads, busy, retry, takeControl, close }: {

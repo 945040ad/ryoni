@@ -8,13 +8,14 @@ const pages = (over: Partial<SettingsMachine> = {}) => settingsPages(machine(ove
 const hit = (query: string, over: Partial<SettingsMachine> = {}) => searchPages(pages(over), query).matches;
 const row = (query: string, over: Partial<SettingsMachine> = {}) => hit(query, over).find(item => item.row);
 
-test("search names the colour row General actually shows", () => {
-  assert.equal(hidesColorMode(machine()), true, "following the desktop hides the picker");
+test("search names the colour rows General actually shows", () => {
+  assert.equal(hidesColorMode(machine()), true, "the desktop's colours bring its light or dark");
   assert.equal(hidesColorMode({ follow: false, shell: true, desktop: true }), false);
   assert.equal(hidesColorMode({ follow: true, shell: false, desktop: true }), false, "no shell, so the picker is General's own");
-  assert.equal(row("dark mode")?.label, "Color mode: follows your desktop", "a followed desktop has no picker to open");
-  assert.equal(row("dark mode")?.row, "color-mode", "the result still lands on the row that is there");
-  assert.equal(row("color", { follow: true })?.label, "Color mode: follows your desktop");
+  assert.equal(row("color")?.row, "ryoku-colors");
+  assert.equal(row("dark mode")?.row, "ryoku-colors", "no mode to pick, so the search lands on the row that decides it");
+  assert.equal(row("accent", { follow: false })?.row, "ryoku-colors", "the way back to Ryoku's colours");
+  assert.equal(row("color", { shell: false })?.row, "color-mode", "without Ryoku the only colour row is the mode");
   assert.equal(row("dark mode", { follow: false })?.label, "Color mode", "with the picker on screen the search says Color mode");
   assert.equal(row("dark mode", { follow: true, shell: false })?.label, "Color mode");
 });

@@ -131,7 +131,6 @@ export function BotCanvas({ workspace: ws, active, live, approvals, call, timers
   const hidden = (desk: Desk) => !!search && ![desk.bot.name, desk.bot.jobTitle, desk.bot.purpose, desk.job?.title].some(text => text?.toLocaleLowerCase().includes(search));
   const states = [...desks.values()];
   const waiting = states.filter(desk => desk.size === "ask"), working = states.filter(desk => desk.state === "Working").length;
-  const cut = document.documentElement.dataset.ryokuLook === "lithic";
   const holderNow = (task: FlowTask) => partsOf(ws, task.id).length ? controllerBotId : taskHolder(task, live[task.id]);
   const teamOf = (botId: string) => teams.find(team => team.botIds.includes(botId));
   const busyTeams = new Set(plan.filter(task => task.running).map(task => teamOf(task.botId)?.id));
@@ -225,7 +224,7 @@ export function BotCanvas({ workspace: ws, active, live, approvals, call, timers
       <Button size="sm" variant="secondary" onClick={createWorker}><PlusIcon /> New bot</Button>
     </div>
     <div className={list ? "canvas-list" : "canvas-world"} ref={world}>
-      {!list && <svg className="canvas-lines" aria-hidden="true">{teams.map(team => <path key={team.id} d={routePath(layout.teams[team.id].route, 10, cut)} data-busy={busyTeams.has(team.id) || undefined} />)}</svg>}
+      {!list && <svg className="canvas-lines" aria-hidden="true">{teams.map(team => <path key={team.id} d={routePath(layout.teams[team.id].route)} data-busy={busyTeams.has(team.id) || undefined} />)}</svg>}
       {controller}
       {teams.map(team => {
         const box = layout.teams[team.id];

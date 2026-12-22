@@ -4,7 +4,7 @@
 .bot-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-bottom: 3px; }
 .bot-starters > button {
   display: flex; align-items: center; gap: 12px; min-width: 0; padding: 17px 12px;
-  color: var(--ink); text-align: start; border: 1px solid var(--line); border-radius: var(--native-panel-radius, var(--radius-lg)); background: var(--surface);
+  color: var(--ink); text-align: start; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface);
 }
 .bot-starters > button:is(:hover, :focus-visible) { border-color: var(--signal); background: var(--hover); }
 .bot-starters .bot-portrait { --portrait-size: 56px; }
@@ -12,7 +12,7 @@
 .bot-starters strong { font-weight: 620; font-size: 15px; }
 .bot-starters small { font-size: 13px; line-height: 1.45; color: var(--muted); margin-top: 4px; }
 .bot-starters > button > svg { flex: none; margin-inline-start: auto; color: var(--muted); }
-.bot-description { display: flex; align-items: end; gap: 12px; padding: 11px; margin-bottom: 18px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--native-panel-radius, var(--radius-lg)); }
+.bot-description { display: flex; align-items: end; gap: 12px; padding: 11px; margin-bottom: 18px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .bot-description:focus-within { border-color: var(--signal); }
 .bot-description textarea { flex: 1; background: transparent; font: inherit; font-size: 14px; line-height: 1.5; min-width: 0; padding: 3px; border: none; outline: none; resize: none; field-sizing: content; min-height: 48px; max-height: 145px; }
 .overlay-content:has(.create-bot-form) { width: min(590px, calc(100vw - 20px)); }

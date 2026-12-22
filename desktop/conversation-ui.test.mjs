@@ -301,9 +301,8 @@ const fixture = String.raw`
     if (view === "offer" && request.op === "ryoku-agent-info") return { ...result, ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
     if (request.op === "ryoku-native" && style) {
       const look = window.looks[style];
-      // Keep the fallback distinct so the dialog test fails if it stops using the style's paint.
-      const variables = view === "delete" ? { ...look.variables, "--scrim": "#0c22388c" } : look.variables;
-      return { ...result, ryokuNative: { shell: true, look: { ...look, variables } } };
+      if (!look) throw new Error("No palette " + style);
+      return { ...result, ryokuNative: { shell: true, colours: look } };
     }
     if (request.op === "omp-settings") return { ...result, ompSettings: {
       settings: ["browser.enabled", "browser.headless", "computer.enabled"].map(key => ({ key, value: true, editable: true })) } };
@@ -463,7 +462,7 @@ async function check(capture) {
 
   async function longCode() {
     win.setContentSize(510, 740);
-    await load("long,lithic-dark");
+    await load("long,ryoku-dark");
     await find(".omp-markdown-table");
     await read(() => document.querySelector(".user-bubble").scrollIntoView());
     await picture("long-prompt");
@@ -790,9 +789,9 @@ async function check(capture) {
     assert.equal(await read(() => !!document.querySelector(".ry-welcome")), false);
   }
 
-  // The Inbox card in every look, light and dark, for the screenshots in RYONI_CAPTURE.
+  // The Inbox card in both palettes, light and dark, for the screenshots in RYONI_CAPTURE.
   async function approvalLooks() {
-    for (const look of ["lithic", "material", "fluent", "adwaita"]) for (const mode of ["light", "dark"]) {
+    for (const look of ["ryoku", "wallpaper"]) for (const mode of ["light", "dark"]) {
       await load("note," + look + "-" + mode);
       await click('.activity-rail [aria-label^="Inbox"]');
       await find(".inbox-row .inbox-actions button");
@@ -911,7 +910,7 @@ async function check(capture) {
   }
 
   async function customBot() {
-    await load("chats,material-dark");
+    await load("chats,wallpaper-dark");
     await click(".bot-quick-actions button:first-child");
     await until(() => document.activeElement?.getAttribute("aria-label") === "Describe your bot");
     await fill('[aria-label="Describe your bot"]', "Check my pull requests for accessibility.");
@@ -1039,7 +1038,7 @@ async function check(capture) {
     win.setContentSize(1440, 900);
     // An earlier scenario left a project scope behind, and this chat has no project at all.
     await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
-    await load("folder,lithic-dark");
+    await load("folder,ryoku-dark");
     await find(".omp-workspace-strip");
     const chip = await read(() => {
       const el = document.querySelector(".chat-folder-trigger");
@@ -1070,14 +1069,14 @@ async function check(capture) {
     await read(() => document.querySelector('[aria-label="Open the chat folder"]').click());
     await until(() => (window.revealed ?? []).length > 2);
     assert.deepEqual(await read(() => window.revealed.at(-1)), folder, "the footer opens the chat folder too");
-    for (const look of ["lithic-dark", "material-light", "fluent-dark", "adwaita-light"]) {
+    for (const look of ["ryoku-dark", "wallpaper-light"]) {
       await read(() => { window.revealed.length = 0; });
       await load("folder," + look);
       await find(".chat-folder-trigger");
       await find('[aria-label="Open the chat folder"]');
       await picture("folder-look-" + look);
     }
-    await load("folder,lithic-dark");
+    await load("folder,ryoku-dark");
     // A narrow reply line cuts the model and keeps what the answer cost.
     const cut = await read(() => {
       const label = document.querySelector(".reply-model .route-label");
@@ -1092,7 +1091,7 @@ async function check(capture) {
     await read(() => document.querySelector('.chat-folder-trigger').focus());
     await key("Enter");
     await find('[aria-label="Chat folder"] [role=menuitem]');
-    await picture("folder-menu-lithic-dark");
+    await picture("folder-menu-ryoku-dark");
     await read(() => { [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].at(-1).click(); });
     await until(() => window.actions.some(action => action.op === "omp-project-add"));
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],
@@ -1100,7 +1099,7 @@ async function check(capture) {
     await picture("chat-folder-chip");
     // A project chat keeps the path it was given, unfolded.
     await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
-    await load("folder-project,lithic-dark");
+    await load("folder-project,ryoku-dark");
     await find(".omp-workspace-strip");
     assert.deepEqual(await read(() => {
       const el = document.querySelector(".omp-workspace-folder");
@@ -1112,7 +1111,7 @@ async function check(capture) {
   // The Ryoku offer is one slim line above the chat, and the transcript keeps its height.
   async function companionOffer() {
     win.setContentSize(1440, 900);
-    await load("offer,lithic-dark");
+    await load("offer,ryoku-dark");
     await until(() => !!document.querySelector('[aria-label="Connect chats to Ryoku"]'));
     const offer = await read(() => {
       const card = document.querySelector('[aria-label="Connect chats to Ryoku"]');
@@ -1137,7 +1136,7 @@ async function check(capture) {
     await read(() => document.querySelector('[aria-label="Connect chats to Ryoku"] details summary').click());
     await until(() => document.querySelector('[aria-label="Connect chats to Ryoku"]').innerText.includes("Full access"));
     await picture("offer-disclosed");
-    for (const look of ["lithic-dark", "material-light", "fluent-dark", "adwaita-light"]) {
+    for (const look of ["ryoku-dark", "wallpaper-light"]) {
       await load("offer," + look);
       await find('[aria-label="Connect chats to Ryoku"]');
       await picture("offer-" + look);
@@ -1412,7 +1411,7 @@ async function check(capture) {
   }
 
   async function firstDraft() {
-    await load("empty-goal,lithic-dark");
+    await load("empty-goal,ryoku-dark");
     await find(".new-chat-intro");
     await read(() => [...document.querySelectorAll(".composer-tools button")].find(button => button.textContent.includes("Start chat")).click());
     // The empty chat that opens shows the same art, so wait for the draft's own button to go.
@@ -1444,7 +1443,7 @@ async function check(capture) {
 
   async function firstGoal() {
     win.setContentSize(1240, 800);
-    await load("empty-goal,lithic-dark");
+    await load("empty-goal,ryoku-dark");
     await find(".new-chat-intro");
     await read(() => {
       document.querySelector(".ProseMirror").focus();
@@ -1494,7 +1493,7 @@ async function check(capture) {
   }
 
   async function savedReports() {
-    await load("report-goal,lithic-light");
+    await load("report-goal,ryoku-light");
     await find('.chat-task-report .shown[aria-label="Open issues"] .shown-document');
     assert.equal(await read(() => document.querySelectorAll(".chat-task-report .shown").length), 1);
     assert.ok(await read(() => !document.querySelector('[aria-label="Old preview"]')));
@@ -1502,7 +1501,7 @@ async function check(capture) {
     assert.ok(await read(() => !window.actions.some(a => a.op === "bot-file-read" && a.path === "report.md")),
       "show the saved report without rereading a potentially newer file");
     await picture("shown-in-goal");
-    await load("old-report,lithic-dark");
+    await load("old-report,ryoku-dark");
     await find('.chat-task-report [aria-label="Open report.md"]');
     assert.ok(await read(() => !window.actions.some(a => a.op === "bot-file-read" && a.path === "report.md")));
     await click('.chat-task-report [aria-label="Open report.md"]');
@@ -1517,7 +1516,7 @@ async function check(capture) {
 
   // A bot that cannot start its agent gets one plain sentence and a way on, in the chat and the Inbox.
   async function agentFailure() {
-    await load("agent-fail,lithic-dark");
+    await load("agent-fail,ryoku-dark");
     await find(".run-failure");
     const card = await read(() => ({ text: document.querySelector(".run-failure").innerText,
       actions: [...document.querySelectorAll(".run-failure button")].map(button => button.textContent.trim()) }));
@@ -1527,7 +1526,7 @@ async function check(capture) {
     await picture("agent-failure");
     await click('.run-failure-actions button:nth-of-type(1)');
     await until(() => window.actions.some(a => a.op === "send" && a.text === "Set my wallpaper to the mountain picture."));
-    await load("agent-fail-paused,lithic-dark");
+    await load("agent-fail-paused,ryoku-dark");
     await find(".run-failure");
     const held = await read(() => ({ text: document.querySelector(".run-failure").innerText,
       actions: [...document.querySelectorAll(".run-failure button")].map(button => button.textContent.trim()) }));
@@ -1537,7 +1536,7 @@ async function check(capture) {
     await until(() => window.state.bots.find(b => b.id === "scout")?.paused === undefined);
     assert.equal(await read(() => window.state.bots.find(b => b.id === "scout").paused), undefined, "Resume puts the bot back at work");
     await picture("agent-failure-paused");
-    await load("agent-fail-old,lithic-dark");
+    await load("agent-fail-old,ryoku-dark");
     await until(() => document.querySelectorAll(".run-failure").length === 2);
     assert.equal(await read(() => document.querySelectorAll(".run-failure button").length), 0,
       "an older failure and a timed run's failure give no Try again that would re-send the wrong words");
@@ -1546,7 +1545,7 @@ async function check(capture) {
   // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
   async function composerIdentity() {
     win.setContentSize(1440, 900);
-    await load("first-send,lithic-dark");
+    await load("first-send,ryoku-dark");
     await find(".new-chat-intro");
     await read(() => {
       document.querySelector(".ProseMirror").focus();
@@ -1567,7 +1566,7 @@ async function check(capture) {
 
   async function draftLabel() {
     win.setContentSize(1440, 900);
-    await load("omp,lithic-dark");
+    await load("omp,ryoku-dark");
     await find(".omp-thread-row[data-current]");
     await read(() => {
       document.querySelector(".ProseMirror").focus();
@@ -1582,7 +1581,7 @@ async function check(capture) {
 
   // A greyed-out Run now says who is holding it, and gives the way out.
   async function pausedRun() {
-    await load("paused-run,lithic-dark");
+    await load("paused-run,ryoku-dark");
     await click(".message-task .text-link");
     await find(".task-detail");
     const drawer = await read(() => ({ text: document.querySelector(".overlay-footer").innerText,
@@ -1635,7 +1634,7 @@ async function check(capture) {
   // running 1.5s later (getComputedStyle keeps naming a finished animation, which is not the same as running one).
   async function openPlaysOnce() {
     win.setContentSize(1260, 840);
-    await load("calendar,lithic-dark");
+    await load("calendar,ryoku-dark");
     await click('.activity-rail [aria-label="Schedule"]');
     await read(() => { window.__starts = []; document.addEventListener("animationstart", e => window.__starts.push(e.animationName + ":" + e.target.className), true); });
     await click(".calendar-toolbar-actions > button:last-child");
@@ -1655,7 +1654,7 @@ async function check(capture) {
   // A drop-down list is a solid surface above the form, from its first frame.
   async function solidMenu() {
     win.setContentSize(1260, 840);
-    for (const name of ["lithic-dark", "material-light"]) {
+    for (const name of ["ryoku-dark", "wallpaper-light"]) {
       await load("calendar," + name);
       await click('.activity-rail [aria-label="Schedule"]');
       await click(".calendar-toolbar-actions > button:last-child");
@@ -1675,7 +1674,7 @@ async function check(capture) {
   // A weekly routine is named once in the month, and a paused one is a quiet chip with a pause mark.
   async function calendarChips() {
     win.setContentSize(1260, 840);
-    await load("calendar,lithic-dark");
+    await load("calendar,ryoku-dark");
     await click('.activity-rail [aria-label="Schedule"]');
     await find(".calendar-event");
     const seen = await read(() => {
@@ -1698,7 +1697,7 @@ async function check(capture) {
 
   // A scheduled run says it came from the schedule, in the thread where it landed.
   async function scheduleMarker() {
-    await load("schedule-mark,lithic-dark");
+    await load("schedule-mark,ryoku-dark");
     const marks = await read(() => [...document.querySelectorAll(".message-meta small")].map(el => el.textContent).filter(text => text.includes("schedule")));
     assert.deepEqual(marks, ["From schedule: Check nightly builds"], "the routine is named, not just flagged");
     assert.equal(await read(() => document.querySelectorAll(".bot-message").length), 2);
@@ -1707,7 +1706,7 @@ async function check(capture) {
 
   // An action in an answer either works or says why not, in the answer itself.
   async function actionChip() {
-    await load("action-chip,lithic-dark");
+    await load("action-chip,ryoku-dark");
     await find(".answer-action");
     assert.equal(await read(() => document.querySelector(".answer-action").textContent), "Open Style");
     await click(".answer-action");
@@ -1720,7 +1719,7 @@ async function check(capture) {
     assert.doesNotMatch(note, /unavailable here|Error|ENOENT/, "and no raw engine text");
     await picture("action-chip-failed");
     // A machine that is not running Ryoku says so instead of dropping the button out of the answer.
-    await load("action-chip-off,lithic-dark");
+    await load("action-chip-off,ryoku-dark");
     await until(() => !!document.querySelector(".answer-action-note"));
     assert.equal(await read(() => !!document.querySelector(".answer-action")), false, "no button that cannot work");
     assert.match(await read(() => document.querySelector(".answer-action-note").innerText), /not running Ryoku/);
@@ -1729,7 +1728,7 @@ async function check(capture) {
   }
 
   async function interruptedGoal() {
-    await load("failed-goal,lithic-dark");
+    await load("failed-goal,ryoku-dark");
     await find(".chat-task .run-failure");
     const card = await read(() => document.querySelector(".chat-task").innerText);
     assert.match(card, /Run failed/);
@@ -1766,7 +1765,7 @@ async function check(capture) {
     await until(() => document.querySelector(".chat-task")?.innerText.includes("Working"));
     assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "Keep this thought");
     assert.deepEqual(await read(() => window.actions.filter(a => a.op.startsWith("task-")).map(a => [a.op, a.taskId])), [["task-resume", "failed-task"]]);
-    await load("failed-goal,material-light");
+    await load("failed-goal,wallpaper-light");
     await click('.activity-rail [aria-label^="Inbox"]');
     await find(".inbox-row");
     const inbox = await read(() => document.querySelector(".inbox").innerText);
@@ -1774,17 +1773,17 @@ async function check(capture) {
     assert.doesNotMatch(inbox, /Waiting for your answer|channel/i);
     await click(".inbox-actions button:last-of-type");
     await until(() => window.actions.some(a => a.op === "task-resume" && a.taskId === "failed-task"));
-    await load("failed-goal,adwaita-light");
+    await load("failed-goal,ryoku-light");
     await click(".chat-task-question .chat-task-controls button:last-child");
     await find('[role="tab"][aria-selected="true"]');
     assert.equal(await read(() => document.querySelector('[role="dialog"] [role="tab"][aria-selected="true"]')?.textContent), "Model");
-    await load("failed-goal,fluent-dark");
+    await load("failed-goal,wallpaper-dark");
     await click(".chat-task-summary");
     await find(".task-room .run-failure");
     await click('[aria-label="Open the whole conversation"]');
     await find(".message-event .run-failure");
     assert.doesNotMatch(await read(() => document.querySelector(".reading-thread").innerText), /Private orchestration prompt|channel/);
-    await load("watch-report,lithic-light");
+    await load("watch-report,ryoku-light");
     await find('[aria-label="Open Menu screenshot in browser at github.com"]');
     assert.ok(await read(() => !document.querySelector('.reading-thread img[src^="https://github.com"]')), "attachments load only when opened");
     assert.doesNotMatch(await read(() => document.querySelector(".reading-thread").innerText), /Untrusted event payload/);
@@ -1893,7 +1892,7 @@ async function check(capture) {
   }
 
   async function taskFromPrompt() {
-    await load("lithic-dark");
+    await load("ryoku-dark");
     const board = ".task-composer textarea";
     const open = '[aria-label="Create task from message"]';
     const draft = "Prepare the next release";
@@ -2035,7 +2034,7 @@ async function check(capture) {
 
   async function selectionMotion() {
     win.setContentSize(1260, 840);
-    for (const style of ["lithic-dark", "fluent-dark", "material-dark", "adwaita-dark", "lithic-light"]) {
+    for (const style of ["ryoku-dark", "wallpaper-dark", "ryoku-light"]) {
       await load("chats," + style);
       const travels = await read(async () => {
         const rail = document.querySelector(".activity-sections");
@@ -2043,7 +2042,7 @@ async function check(capture) {
         const select = async name => {
           rail.querySelector('[aria-label="' + name + '"]').click();
           await new Promise(resolve => requestAnimationFrame(() => resolve()));
-          return { animations: marker.getAnimations().length, travel: rail.dataset.travel ?? "", width: marker.style.width, origin: marker.style.transformOrigin };
+          return { animations: marker.getAnimations().length, travel: rail.dataset.travel ?? "" };
         };
         const outward = await select("Chats");
         // Interrupt after the first painted frame. Reversing at t=0 has no distance to travel.
@@ -2051,13 +2050,9 @@ async function check(capture) {
         return [outward, await select("Bots")];
       });
       for (const state of travels) {
-        const local = style === "material-dark";
-        const edge = style === "fluent-dark";
-        const animated = local || edge || style === "lithic-dark";
+        const animated = style.endsWith("dark"); // The light palettes ask for reduced motion.
         assert.equal(state.animations, animated ? 1 : 0, style + " interrupted selection " + JSON.stringify(state));
-        assert.equal(state.travel, animated ? edge ? "bar" : "fill" : "", style);
-        if (edge) assert.equal(state.width, "3px");
-        if (local) assert.ok(state.origin.startsWith("center"), state.origin);
+        assert.equal(state.travel, animated ? "fill" : "", style);
       }
       await until(() => !document.querySelector(".activity-sections[data-travel]") && document.querySelector(".activity-sections .selection-marker").hidden);
     }
@@ -2067,7 +2062,7 @@ async function check(capture) {
   async function welcomeRoom() {
     for (const [width, height] of [[1440, 900], [1280, 720], [1100, 660], [1100, 620], [1100, 580]]) {
       win.setContentSize(width, height);
-      await load("empty-goal,lithic-dark");
+      await load("empty-goal,ryoku-dark");
       await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
       const box = await read(() => {
         const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
@@ -2087,7 +2082,7 @@ async function check(capture) {
   // A short chat starts just under the header, and the next question follows its reply closely.
   async function turnSpacing() {
     win.setContentSize(1260, 840);
-    await load("omp,lithic-dark");
+    await load("omp,ryoku-dark");
     const seen = await read(() => {
       const top = selector => document.querySelector(selector).getBoundingClientRect();
       const thread = document.querySelector(".reading-thread");
@@ -2105,7 +2100,7 @@ async function check(capture) {
     // The virtual display has no pointer, which reads as hover: none and shows every button. Give it a mouse.
     web.debugger.attach("1.3");
     await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "hover" }, { name: "pointer", value: "fine" }] });
-    for (const name of ["lithic-dark", "material-light"]) {
+    for (const name of ["ryoku-dark", "wallpaper-light"]) {
       await load("omp," + name);
       // The virtual pointer starts mid-screen, which may be over the reply. Park it in the corner.
       web.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
@@ -2134,7 +2129,7 @@ async function check(capture) {
     web.debugger.detach();
   }
 
-  // The chosen rail tile and chat row wear each style's own selection, never the solid accent slab.
+  // The chosen rail tile and chat row share one quiet selection, never the solid accent slab.
   async function chosenRow() {
     for (const name of await read(() => Object.keys(window.looks))) {
       win.setContentSize(1260, 840);
@@ -2142,30 +2137,20 @@ async function check(capture) {
       const seen = await read(() => {
         const paint = value => { const probe = document.createElement("i"); probe.style.background = value; document.body.append(probe);
           const result = getComputedStyle(probe).backgroundColor; probe.remove(); return result; };
-        const alpha = color => color.startsWith("rgba") ? Number(color.split(",")[3].replace(")", "")) : 1;
         const rail = getComputedStyle(document.querySelector('.activity-sections [aria-current="page"]'));
         const row = document.querySelector(".omp-thread-row[data-current]");
-        const box = document.querySelector('.activity-sections [aria-current="page"]').getBoundingClientRect();
-        return { rail: rail.backgroundColor, railImage: rail.backgroundImage, railSize: rail.backgroundSize, railWidth: box.width, row: row && getComputedStyle(row).backgroundColor, selection: paint("var(--selection)"),
-          accent: paint("var(--lithic-paint-nav-on)"), railAlpha: alpha(rail.backgroundColor), ink: rail.color, pageInk: paint("var(--ink)") };
+        return { rail: rail.backgroundColor, row: row && getComputedStyle(row).backgroundColor, selection: paint("var(--selection)"),
+          accent: paint("var(--action)"), ink: rail.color, pageInk: paint("var(--ink)") };
       });
-      if (name.startsWith("material")) {
-        // Material's rail marks the chosen item with a 56 x 32 pill behind the icon, not a tile.
-        assert.equal(seen.railSize, "56px 32px", name + " rail indicator is a pill " + JSON.stringify(seen));
-        assert.ok(seen.railImage.includes(seen.selection), name + " pill is painted with the selection " + JSON.stringify(seen));
-        assert.equal(seen.rail, "rgba(0, 0, 0, 0)", name + " tile itself stays clear");
-      } else assert.equal(seen.rail, seen.selection, name + " rail tile takes the style's selection " + JSON.stringify(seen));
+      assert.equal(seen.rail, seen.selection, name + " rail tile takes the selection " + JSON.stringify(seen));
       if (seen.row) assert.equal(seen.row, seen.selection, name + " chat row takes the same selection");
-      if (name.startsWith("lithic")) {
-        assert.notEqual(seen.rail, seen.accent, name + " is a wash, not the solid accent slab");
-        assert.ok(seen.railAlpha < 0.5, name + " wash is translucent " + seen.railAlpha);
-        assert.equal(seen.ink, seen.pageInk, name + " keeps the page ink on a chosen tile");
-      }
-      if (/^(adwaita|fluent)/.test(name)) assert.ok(seen.railAlpha <= 0.2, name + " chosen row is a quiet tint " + seen.railAlpha);
+      assert.notEqual(seen.rail, seen.accent, name + " is a wash, not the solid accent slab");
+      assert.equal(seen.ink, seen.pageInk, name + " keeps the page ink on a chosen tile");
     }
   }
 
-  async function nativeStyles() {
+  async function nativeColours() {
+    let face;
     for (const [i, name] of (await read(() => Object.keys(window.looks))).entries()) {
       const compact = i % 2 === 1;
       win.setContentSize(compact ? 510 : 1260, compact ? 740 : 840);
@@ -2178,7 +2163,7 @@ async function check(capture) {
         const editor = document.querySelector(".ProseMirror");
         const nodes = [...document.querySelectorAll(".reading-thread, .user-message, .user-bubble, .message-body, .composer-footer, .composer-tools")];
         return {
-          design: document.documentElement.dataset.ryokuLook, dark: document.documentElement.classList.contains("dark"),
+          dark: document.documentElement.classList.contains("dark"),
           overflow: nodes.filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => el.className),
           gap: reply.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom,
           visible: editor.getBoundingClientRect().bottom <= innerHeight && editor.getBoundingClientRect().width > 110 &&
@@ -2190,9 +2175,8 @@ async function check(capture) {
           faces: [document.body, editor, bubble, document.querySelector("button")].map(el => getComputedStyle(el).fontFamily.split(",")[0]),
         };
       });
-      assert.equal(layout.design, name.split("-")[0]);
-      // Each style sets its own face, in the page, the editor, a message and a button alike.
-      const face = name.startsWith("adwaita") ? '"Adwaita Sans"' : "Geologica";
+      // The desktop lends its colours only: the type is Ryoni's own whatever style the desktop wears.
+      face ??= layout.faces[0];
       assert.deepEqual(layout.faces, Array(4).fill(face), name + " type");
       // A message and the composer each have a fill of their own, in the light looks too.
       assert.notEqual(layout.fills.bubble, layout.fills.page, name + " message fill " + JSON.stringify(layout.fills));
@@ -2229,7 +2213,7 @@ async function check(capture) {
     assert.ok(tabs <= 5, "reached the message box in " + tabs + " Tab presses");
   }
 
-  // Panels, the sidebar and the settings dialog move in the style's own time, and not at all with reduced motion.
+  // Panels, the sidebar and the settings dialog move in Ryoni's own time, and not at all with reduced motion.
   async function layoutMotion() {
     const looks = await read(() => Object.keys(window.looks));
     const times = {};
@@ -2278,8 +2262,8 @@ async function check(capture) {
       await press("Escape");
       await wait(400);
     }
-    assert.ok(Object.values(times).every(Boolean), "each style names its layout move " + JSON.stringify(times));
-    assert.ok(new Set(Object.values(times)).size >= 3, "styles do not share one duration " + JSON.stringify(times));
+    assert.ok(Object.values(times).every(Boolean), "a layout move is named " + JSON.stringify(times));
+    assert.equal(new Set(Object.values(times)).size, 1, "Ryoni keeps its own time in every desktop style " + JSON.stringify(times));
   }
 
   // The jump pill sits in the gutter, clear of the reading column and the cards in it.
@@ -2348,18 +2332,16 @@ async function check(capture) {
     const asked = await read(() => document.querySelector(".overlay-content").innerText);
     assert.match(asked, /Delete “Keyboard navigation”\?/, "the dialog names the chat");
     assert.match(asked, /Ryoni keeps it in Recently deleted for 30 days\./);
-    const backdrop = await read(style => {
+    const backdrop = await read(() => {
       const scrim = document.querySelector('.overlay-scrim[data-state="open"]');
       const probe = document.createElement('span');
-      probe.style.backgroundColor = style ? window.looks[style].variables['--lithic-paint-scrim'] : '#000000a3';
+      probe.style.backgroundColor = "var(--scrim)";
       scrim.append(probe);
-      const result = { actual: getComputedStyle(scrim).backgroundColor, expected: getComputedStyle(probe).backgroundColor,
-        fallback: getComputedStyle(scrim).getPropertyValue('--scrim').trim() };
+      const result = [getComputedStyle(scrim).backgroundColor, getComputedStyle(probe).backgroundColor];
       probe.remove();
       return result;
-    }, look ?? null);
-    if (look) assert.equal(backdrop.fallback, '#0c22388c');
-    assert.equal(backdrop.actual, backdrop.expected, (look ?? 'default') + ' painted dialog scrim uses its style role');
+    });
+    assert.equal(backdrop[0], backdrop[1], (look ?? 'default') + ' the dialog dims the page with the scrim');
     await until(() => document.activeElement?.matches('[data-initial-focus]'));
     for (const modifiers of [["shift"], []]) {
       web.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers });
@@ -2461,7 +2443,7 @@ async function check(capture) {
   }
 
   async function toastAboveWelcome() {
-    await load("delete-solo,lithic-dark");
+    await load("delete-solo,ryoku-dark");
     await read(() => document.querySelector('.chat-title').focus());
     web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
     web.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
@@ -2474,8 +2456,8 @@ async function check(capture) {
     const top = await read(() => document.querySelector('.omp-composer').getBoundingClientRect().top);
     await read(() => document.querySelector('.omp-chat-toast button').focus());
     await wait(5300);
-    assert.ok(await read(() => document.activeElement?.textContent === 'Undo' && !!document.querySelector('.omp-chat-toast-drain')),
-      "keyboard focus pauses the Lithic notice and its drain");
+    assert.ok(await read(() => document.activeElement?.textContent === 'Undo'),
+      "keyboard focus pauses the notice");
     await read(() => document.querySelector('.omp-search input').focus());
     await wait(2800);
     await until(() => !document.querySelector('.omp-chat-toast'));
@@ -2496,8 +2478,8 @@ async function check(capture) {
 
   await firstDraft();
   await deleteChats();
-  await deleteChats("material-light");
-  await deleteChats("lithic-dark");
+  await deleteChats("wallpaper-light");
+  await deleteChats("ryoku-dark");
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
@@ -2541,7 +2523,7 @@ async function check(capture) {
   await chosenRow();
   await replyAttribution();
   await turnSpacing();
-  await nativeStyles();
+  await nativeColours();
   await composerReach();
   await layoutMotion();
   await jumpPill();
@@ -2563,14 +2545,9 @@ test("project and bot conversations preserve drafts, notes, source navigation an
   });
   const capture = process.env.RYONI_CAPTURE ?? "";
   if (capture) await mkdir(capture, { recursive: true });
-  const reader = join(home, "read-look");
-  execFileSync("go", ["build", "-o", reader, "./cmd/lithic-desktop-json"], { cwd: join(import.meta.dirname, "../native") });
-  const looks = {};
-  for (const design of ["lithic", "material", "fluent", "adwaita"]) for (const mode of ["dark", "light"]) {
-    const reply = execFileSync(reader, { encoding: "utf8", env: { ...process.env,
-      XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, LITHIC_DESIGN: design, LITHIC_MODE: mode } });
-    looks[design + "-" + mode] = { ...JSON.parse(reply), reduceMotion: mode === "light" };
-  }
+  const palette = (dark, surface, accent, design) => ({ design, dark, reduceMotion: !dark, surface, accent });
+  const looks = { "ryoku-dark": palette(true, "#161514", "#ce5e32", "lithic"), "ryoku-light": palette(false, "#f0eeec", "#ce5e32", "adwaita"),
+    "wallpaper-dark": palette(true, "#191113", "#ffb1c8", "material"), "wallpaper-light": palette(false, "#f9f9ff", "#415f91", "fluent") };
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script>window.looks=' + JSON.stringify(looks) + ';</script><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), "(" + check + ")(" + JSON.stringify(capture) + ").catch(e => { console.error(e); require('electron').app.exit(1); });");
   execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--disable-dev-shm-usage", "--ozone-platform=x11", join(home, "test.cjs")], {

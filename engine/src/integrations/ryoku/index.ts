@@ -10,7 +10,7 @@ import { doctorContext, doctorFindings, doctorRequest, doctorTool, withDoctor } 
 import { forgetRyokuDesktopTurn, ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentSummary, ryokuAgentTool,
   ryokuDesktopNote, ryokuDesktopState, ryokuDesktopTurn, ryokuSettingsContext, toolLadder } from "./ryoku-agent";
 import { ryokuHands } from "./computer";
-import { watchRyokuLook } from "./ryoku-native";
+import { watchRyoku } from "./ryoku-native";
 import { installed, openDesktopApp } from "../../commands";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { watchMachine } from "./ryoport-console";
@@ -74,7 +74,7 @@ export const ryoku = {
   handle, available, chatTools, botRun,
   /** The mouse, keyboard and eyes of the desktop agent. */
   hands: ryokuHands,
-  watchLook: watchRyokuLook,
+  watch: watchRyoku,
   watchMachine: (name: string, switches: Switches, send: Parameters<typeof watchMachine>[2]) => watchMachine(name, machinesOn(switches), send),
   busy: ryoportBusy,
   /** What an agent other than Ryoni's own is told about the tools this chat has. */

@@ -1,6 +1,6 @@
 .pool {
-  --move: var(--lithic-motion-spatial, 280ms) var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1));
-  --wash: var(--lithic-motion-effects, 160ms) var(--lithic-motion-curve-tint, ease-out);
+  --move: 280ms cubic-bezier(.2,0,0,1);
+  --wash: 160ms ease-out;
   display: grid; gap: 18px; min-width: 0;
 }
 /* icons here follow the text size unless a control sizes them */
@@ -148,7 +148,7 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-ryoku-reduced-motion]) .pool {
     /* a reveal, not a dash: non-scaling strokes ignore pathLength and would stay dashed */
-    & .pool-flow-wires path[data-state=served] { animation: pool-draw 620ms var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1)) both; }
+    & .pool-flow-wires path[data-state=served] { animation: pool-draw 620ms cubic-bezier(.2,0,0,1) both; }
     & .pool-flow-wires path[data-state=skipped] { animation: pool-flash 520ms ease-out both; animation-delay: calc(var(--hop, 0) * 70ms); }
     & .pool-node[data-served] { animation: pool-land 520ms ease-out both; }
     & .pool-meter-bar > span { transition: inline-size var(--move), background-color var(--wash); }
