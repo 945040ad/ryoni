@@ -1948,11 +1948,29 @@ test("the same command or read twice in a turn comes back as the first answer, a
   } finally { await client.close(); }
 });
 
+test("a bot on assigned work reaches the wider budget through openBotChat, a chat does not", { timeout: 60_000 }, async t => {
+  const { openBotChat } = await import("./src/harness/open-bot");
+  const { paceLine } = await import("./src/harness/ryoni/pace");
+  const probe = (n: number) => ({ name: "bash", args: { command: `echo ${n}` } });
+  const steps: ModelStep[] = [...Array.from({ length: 14 }, (_, n) => probe(n)), "answer"];
+  const asked = async (assigned: boolean) => {
+    const { requests, model } = await localModel(t, steps);
+    const directory = join(root, `pace-${assigned}`);
+    await mkdir(directory, { recursive: true });
+    const { client } = await openBotChat({ harness: "ryoni", provider: model.provider, model: model.id } as never, directory, root,
+      { instructions: "Check.", access: "full", builtins: "all", assigned });
+    try { await client.prompt("Look around."); } finally { await client.close(); }
+    return requests.some(request => JSON.stringify(request.messages).includes(paceLine));
+  };
+  assert.equal(await asked(false), true, "a chat is asked to answer after 12 calls");
+  assert.equal(await asked(true), false, "an assigned bot is not, at 14 calls");
+});
+
 test("only a command that looks is repeated from memory", async () => {
   const { readOnlyCommand } = await import("./src/harness/ryoni/pace");
   for (const ok of ["ls -la ~/.config", "cat a | head -5", "ryoku-shell bar list --json", "grep -rn x . && wc -l a", "systemctl status ryoku-shell"])
     assert.ok(readOnlyCommand(ok), ok);
-  for (const no of ["echo hi > f", "ryoku-shell bar set lithic", "rm -rf x", "find . -delete", "ls $(rm x)", "pacman -Syu", "ls; touch x", "systemctl restart x"])
+  for (const no of ["echo hi > f", "ryoku-shell bar set lithic", "rm -rf x", "find . -delete", "ls $(rm x)", "ryoku-shell bar next --json", "ryoku wallpaper next --json", "ryoku-hub theme remove x --json", "hyprctl reload --json", "find . -fprint out", "find . -fprintf out x", "find . -fls out", "rg --pre ./x y", "rg --pre=./x y", "pacman -Syu", "ls; touch x", "systemctl restart x"])
     assert.ok(!readOnlyCommand(no), no);
 });
 
@@ -1983,7 +2001,8 @@ test("Doctor reads its findings and says a first guess before it checks that gue
 test("turn on dark mode takes the Ryoku control, not the screen", { timeout: 30_000 }, async t => {
   const calls: string[] = [];
   const { model, requests } = await localModel(t, [{ name: "ryoni_ryoku", args: { action: "run", id: "appearance.theme", args: { mode: "dark" } } }, "answer"]);
-  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Help.",
+  const { ryokuAgentContext } = await import("./src/ryoku-agent");
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: ryokuAgentContext,
     chat: { id: "dark", cwd: root, path: join(root, "dark.jsonl") }, models: () => [model], remember() {} });
   client.subscribe(frame => {
     if (frame.type === "host_tool_call") {
@@ -1996,7 +2015,10 @@ test("turn on dark mode takes the Ryoku control, not the screen", { timeout: 30_
     await client.request("set_host_tools", { tools: ["ryoni_ryoku", "ryoni_browser"].map(tool) });
     await client.prompt("Turn on dark mode");
     assert.deepEqual(calls, ["ryoni_ryoku"]);
-    assert.match(String(requests[0].messages[0].content), /Last: use screen, pointer, ui or keyboard only if nothing above works/);
+    // The scripted model always calls ryoni_ryoku, so the guidance it was sent is what can regress.
+    const system = String(requests[0].messages[0].content);
+    assert.match(system, /Last: use screen, pointer, ui or keyboard only if nothing above works/);
+    assert.match(system, /Take the quiet path first: a command, a file read or a Ryoku operation, never the screen or ryoni_browser/);
     assert.ok(!requests[0].tools!.some(row => row.function.name === "ryoni_browser"), "the visible browser is not even offered");
   } finally { await client.close(); }
 });
