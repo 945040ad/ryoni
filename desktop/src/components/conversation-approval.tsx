@@ -2,6 +2,7 @@ import { BrainIcon, FolderOpenIcon, GlobeIcon, KeyIcon, ShieldCheckIcon as Shiel
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
+import { announce } from "../lib/notice";
 import { justTyped, mayAnswer } from "../lib/typing-guard";
 import { Button } from "../ui/button";
 import { SecretCard } from "./secret-card";
@@ -69,6 +70,7 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
     if (reply?.botFileError) setError(reply.botFileError);
     else if (!reply) setError("Could not save this decision. Try again.");
     else if (allow) onApproved(approval);
+    else announce("Denied");
     setPending(false);
   }
 

@@ -258,6 +258,12 @@ export function App() {
   }, [activity, editor, welcome]);
 
   useEffect(() => {
+    const show = (event: Event) => setNotice((event as CustomEvent<string>).detail);
+    window.addEventListener("ryoni:notice", show);
+    return () => window.removeEventListener("ryoni:notice", show);
+  }, []);
+
+  useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(() => setNotice(""), 3200);
     return () => window.clearTimeout(timeout);

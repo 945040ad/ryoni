@@ -378,3 +378,27 @@ test("bot clients evict the least recent idle thread and close on cancellation",
   await turn(bot, omp, { keep: true, thread: first });
   assert.deepEqual(botClientStats(), { opens: before + 6, warm: 3 });
 });
+
+test("a denied tool request is not asked again in the same run", timeout, async () => {
+  const { watchBotToolApprovals } = await import("./src/bot-tool-approval");
+  const bot = botFor("ask"), thread = newThread(bot.id), sent: any[] = [];
+  let listener: (frame: any) => void = () => {};
+  const client: any = { subscribe: (fn: typeof listener) => { listener = fn; return () => {}; }, send: (frame: any) => sent.push(frame) };
+  const stop = new AbortController(), stopWatching = watchBotToolApprovals(client, bot, thread, stop.signal);
+  const ask = (id: string, command: string) => listener({ type: "extension_ui_request", method: "select", approval: true, id,
+    title: "Allow tool: bash", message: "Arguments: " + command, options: ["Approve Once", "Deny"] });
+  const waitFor = async (test: () => boolean) => { for (let i = 0; i < 200 && !test(); i++) await new Promise(resolve => setTimeout(resolve, 10)); };
+  ask("first", "rm -rf build");
+  await waitFor(() => pendingConversationApprovals().length === 1);
+  answerConversationApproval(pendingConversationApprovals()[0].id, false);
+  await waitFor(() => sent.length === 1);
+  ask("again", "rm -rf build");
+  await waitFor(() => sent.length === 2);
+  assert.deepEqual(pendingConversationApprovals(), [], "the owner is not asked the same thing twice");
+  assert.deepEqual(sent.map(frame => [frame.id, frame.value]), [["first", "Deny"], ["again", "Deny"]]);
+  ask("other", "ls");
+  await waitFor(() => pendingConversationApprovals().length === 1);
+  assert.equal(pendingConversationApprovals().length, 1, "a different command is still asked");
+  stopWatching();
+  stop.abort();
+});

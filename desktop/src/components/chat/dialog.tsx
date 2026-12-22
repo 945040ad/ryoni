@@ -8,6 +8,7 @@ import type { OmpAnswer, OmpDialog } from "../../chat/chat-api";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { justTyped } from "../../lib/typing-guard";
 import { Button } from "../../ui/button";
+import { announce } from "../../lib/notice";
 import { useSettled } from "../conversation-approval";
 import { ToolRequest, toolRequest } from "../tool-request";
 import "./dialog.css";
@@ -269,6 +270,7 @@ function OmpDialogBody({ dialog, ryoni, answer, openLink }: OmpDialogViewProps) 
   }
 
   function respond(reply: OmpAnswer) {
+    if (dialog.approval && (reply.value === "Deny" || reply.value === false)) announce("Denied");
     void run(() => answer(reply), "The conversation did not receive your answer. Try again.");
   }
 

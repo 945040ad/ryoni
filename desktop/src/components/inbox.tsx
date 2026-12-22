@@ -11,6 +11,7 @@ import { failureSummary, flowStatus } from "../task-flow-api";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
+import { announce } from "../lib/notice";
 import { approvalTitle, ConversationApprovalNotice, toolAsk, useSettled } from "./conversation-approval";
 import { SecretCard } from "./secret-card";
 import "./inbox.css";
@@ -63,7 +64,7 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
   async function answer(approval: ConversationApproval, allow: boolean, event: { detail: number }) {
     if (!settled(event)) return;
     setAnswering(approval.id);
-    if (await call({ op: "conversation-approval", approvalId: approval.id, allow }) && allow) approved(approval);
+    if (await call({ op: "conversation-approval", approvalId: approval.id, allow })) allow ? approved(approval) : announce("Denied");
     setAnswering("");
   }
 

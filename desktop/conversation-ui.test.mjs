@@ -817,6 +817,10 @@ async function check(capture) {
     await until(() => !document.querySelector(".conversation-approval, .memory-waiting"));
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "conversation-approval")),
       [{ op: "conversation-approval", approvalId: "proposal-1", allow: true, note: "Start with screen readers." }]);
+    // A denial says so, so it does not look like the click did nothing.
+    await wait(600);
+    await click(".inbox-row .inbox-actions button:first-child");
+    await until(() => document.querySelector(".status-announcement").innerText.includes("Denied"));
   }
 
   async function personalMemory() {
