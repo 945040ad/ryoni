@@ -148,6 +148,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     const reply = await window.ryoni?.oniHelper(action).catch(() => undefined);
     setInstalling(false);
     if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply); retry(); return true; }
+    else if (reply?.stopped) { setSetup("stopped"); setError(""); }
     else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply); }
   }
 

@@ -297,10 +297,12 @@ const installFixture = `
         window.__left = window.__left.filter(id => id !== patch);
         return { notice: "Firefox no longer holds the Ryoku extension.", left: [] };
       }
-      if (action === "install") {
-        window.__installs++;
+      if (action === "install" || action === "start") {
+        if (action === "install") window.__installs++;
         await new Promise(r => { release = r; });
         if (window.__installs === 1) return { error: "Oni Helper did not finish installing. Restart Ryoni and try again." };
+        // Installed, but its service did not come up: the page must offer Start, not Install again.
+        if (action === "install" && window.__installs === 2) return { error: "Oni Helper is installed but not running.", stopped: true };
         state = { preferences: prefs };
         return { preferences: prefs, notice: "Oni Helper did not add these shortcuts: SUPER + ALT + Space.", noticeRole: "attention" };
       }
@@ -356,6 +358,14 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         if (errorNote.getAttribute("role") !== "alert" || errorNote.dataset.tone !== "error") throw Error("Install error needs the danger role");
         const errorText = errorNote.textContent;
         button().click();
+        await el(".oni-setup button[disabled]");
+        window.__release();
+        for (let i = 0; i < 80 && !/Start Oni Helper/.test(document.querySelector(".oni-setup")?.textContent ?? ""); i++) await wait(25);
+        const stoppedPage = document.querySelector(".oni-setup")?.innerText ?? "";
+        const startButton = [...document.querySelectorAll(".oni-setup button")].find(b => /Start Oni Helper/.test(b.textContent));
+        if (!startButton) throw Error("A failed start left the page on Install: " + stoppedPage);
+        if (document.querySelector(".oni-setup .oni-setup-note[data-tone=error]")) throw Error("Stopped is not an error to show in red");
+        startButton.click();
         await el(".oni-setup button[disabled]");
         window.__release();
         await el("#oni-enabled");
