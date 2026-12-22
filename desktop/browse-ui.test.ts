@@ -240,8 +240,8 @@ test("an answer that names no page still points at the pages it read", () => {
   const bare = renderToStaticMarkup(createElement(OmpAnswerBody, { text: "Firefox 145 came out on December 8, 2026.", sources: citedSources(found) }));
   assert.doesNotMatch(bare, /omp-citation/u, "a search result nobody opened is not a source for a fact");
   const named = renderToStaticMarkup(createElement(OmpAnswerBody, { text: "See the release notes on 93.184.216.34.", sources }));
-  assert.equal([...named.matchAll(/omp-citation"/gu)].length, 1, "a paragraph that names the page keeps its own chip and adds no footer");
-  assert.doesNotMatch(named, /omp-sources/u);
+  assert.equal([...named.matchAll(/omp-citation"/gu)].length, 2, "a paragraph that names the page keeps its own chip, and the closing row lists the page again");
+  assert.match(named, /omp-sources/u);
 });
 
 test("a page the agent opened after searching it still counts as read, and a prefetched result does not", () => {
@@ -326,4 +326,24 @@ test("two cards from one site with one banner show the picture once", () => {
 test("a picture shown from an address is named in words the owner reads", () => {
   assert.equal(toolPhrase("show_image", undefined, false), "Showed a picture");
   assert.equal(toolPhrase("show_image", undefined, true), "Showing a picture");
+});
+
+const shownWith = (text: string, sources: OmpSource[]) => renderToStaticMarkup(createElement(ShownContext.Provider,
+  { value: { browse() {}, async call() { return undefined; } } }, createElement(OmpAnswerBody, { text, sources })));
+
+test("a bare address from a searched page is a link, and one nobody saw stays text", () => {
+  const sources = citedSources(found);
+  const html = shownWith(`Read ${sources[0].url} and https://example.net/unread today.`, sources);
+  assert.match(html, /<button[^>]*class="omp-inline-source"[^>]*>https:\/\/mozilla\.org\/25/u, "the searched page is a button");
+  assert.doesNotMatch(html, /<button[^>]*>https:\/\/example\.net/u, "the unseen one is not");
+  assert.match(html, /example\.net\/unread/u, "but its words stay");
+});
+
+test("an answer naming outlets it never opened closes with the page it read and marks the others", () => {
+  const rows: OmpActivity[] = [read("agg", { title: "Daily digest", readAt: new Date().toISOString() })];
+  const html = shownWith("Reuters, BBC and CNN all report the vote.", citedSources(rows));
+  const row = /<p class="omp-sources">.*?<\/p>/u.exec(html)?.[0] ?? "";
+  assert.match(row, /omp-citation[^>]*title="Daily digest/u, "the page it read is in the row");
+  assert.match(row, /Named, not opened: Reuters, BBC, CNN/u);
+  assert.doesNotMatch(row, /<a |<button[^>]*>(?:Reuters|BBC|CNN)/u, "the unread outlets carry no link");
 });

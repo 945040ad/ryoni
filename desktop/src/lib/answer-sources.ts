@@ -71,3 +71,21 @@ export function citesIn(paragraph: string, sources: readonly OmpSource[], used: 
       && body.includes(`${word} ${title[at + 1]} ${title[at + 2]}`.toLowerCase()));
   });
 }
+
+// News answers name outlets they never opened, which reads as if each had been checked. Only outlets
+// the model names in the text are looked for, and only against pages this turn actually opened.
+const outlets: [string, string, RegExp][] = [
+  ["Reuters", "reuters.com", /\breuters\b/iu], ["BBC", "bbc.", /\bBBC\b/u], ["AP", "apnews.com", /\b(?:AP News|Associated Press)\b/u],
+  ["CNN", "cnn.com", /\bCNN\b/u], ["The New York Times", "nytimes.com", /\b(?:New York Times|NYT)\b/u],
+  ["WSJ", "wsj.com", /\b(?:WSJ|Wall Street Journal)\b/u], ["The Guardian", "theguardian.com", /\bGuardian\b/u],
+  ["Bloomberg", "bloomberg.com", /\bBloomberg\b/u], ["Al Jazeera", "aljazeera.com", /\bAl Jazeera\b/u],
+  ["The Washington Post", "washingtonpost.com", /\bWashington Post\b/u], ["CNBC", "cnbc.com", /\bCNBC\b/u],
+  ["Fox News", "foxnews.com", /\bFox News\b/u], ["NBC News", "nbcnews.com", /\bNBC News\b/u], ["Forbes", "forbes.com", /\bForbes\b/u],
+  ["The Verge", "theverge.com", /\bThe Verge\b/u], ["TechCrunch", "techcrunch.com", /\bTechCrunch\b/iu], ["Wired", "wired.com", /\bWired\b/u],
+];
+
+/** Outlets the answer names that no page this turn opened belongs to. */
+export function unreadOutlets(text: string, sources: readonly OmpSource[]) {
+  const opened = sources.filter(source => source.opened).map(source => host(source.url));
+  return outlets.filter(([, domain, name]) => name.test(text) && !opened.some(site => site.includes(domain.replace(/\.$/u, "")))).map(([label]) => label);
+}

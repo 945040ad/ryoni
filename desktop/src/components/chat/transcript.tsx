@@ -15,7 +15,7 @@ import { CopyControl, MessageCode } from "./message-code";
 import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
-import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources } from "../../lib/answer-sources";
+import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
 import { actionPhrase, commandExit, commandPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
@@ -516,8 +516,8 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
   // re-render of the same answer cannot leave a paragraph that lost its chip.
   const owed = sources?.length && !linksOwnAnswer(text) ? sources : undefined;
   const seen = new Set<string>();
-  // An answer that names no site gets its read pages as one row, so a fact is never out of reach of its source.
-  const footer = owed && !citesIn(text, owed, new Set()).length ? readSources(owed) : [];
+  // Every answer closes with the pages it read and says which named outlets it never opened, so none passes as checked.
+  const footer = sources?.length ? readSources(sources) : [], unread = sources?.length ? unreadOutlets(text, sources) : [];
   // A tight list item or table cell has no paragraph, so these carry the chips for the answers that
   // are lists. A nested list is left to its own items.
   const cited = (children: ReactNode) => {
@@ -546,7 +546,10 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
           || context?.project && projectCitation(url, context.project.cwd) ? url : "";
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
       }}>{text}</Markdown>
-    {footer.length > 0 && <p className="omp-sources"><span>Sources</span>{footer.map(source => <AnswerCite key={source.url} source={source} n={owed!.indexOf(source) + 1} />)}</p>}
+    {(footer.length > 0 || unread.length > 0) && <p className="omp-sources">
+      {footer.length > 0 && <><span>Sources</span>{footer.map(source => <AnswerCite key={source.url} source={source} n={sources!.indexOf(source) + 1} />)}</>}
+      {unread.length > 0 && <span className="omp-unopened">{footer.length > 0 ? " · " : ""}Named, not opened: {unread.join(", ")}</span>}
+    </p>}
   </div>;
 });
 

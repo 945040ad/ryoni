@@ -193,6 +193,7 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
   font-variant-numeric: tabular-nums; text-decoration: none; cursor: pointer;
 }
 .omp-sources { display: flex; align-items: center; gap: 4px; margin-block: 6px 0; color: var(--muted); font-size: 11px; }
+.omp-sources { flex-wrap: wrap; }
 .omp-sources .omp-citation { margin-inline: 0; vertical-align: baseline; }
 .omp-citation + .omp-citation { margin-inline-start: 2px; }
 .omp-citation:is(:hover, :focus-visible) { color: var(--ink); border-color: var(--edge); background: var(--hover); }
