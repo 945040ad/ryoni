@@ -33,7 +33,7 @@ const brief = new Map([
   ["write", "Create or overwrite the entire file."], ["bash", "Run a shell command in the workspace."],
   ["ryoni_prowl", "Search project code. Start with context, then find or references."],
   ["task", "Run up to three read-only reviews in parallel on this model."],
-  ["ryoni_secret", "Ask the user for a password, token or key in a private card. You get a temporary file path, never the value."],
+  ["ryoni_secret", "Ask the user for a password, token or key in a private card. You get a temporary file path, never the value. Set secret false on a field the user may see typed, like a user name."],
 ]);
 
 // A 4K window cannot afford the per-field notes: the names and types carry the schema.
@@ -56,11 +56,14 @@ function compactTools(messages: Message[], window: number): Message[] {
   let remaining = window;
   const seen = new Map<string, string>();
   const result = messages.slice();
+  // Only the opening set is trimmed: a tool loaded later keeps its field rules, since it arrives after the first request.
+  const opening = messages.findIndex(message => message.role === "system" && !!message.toolsAdded);
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (window < 8192 && message.role === "system" && message.toolsAdded) {
       result[i] = { ...message, toolsAdded: message.toolsAdded.map(tool =>
-        ({ ...tool, description: brief.get(tool.name) ?? tool.description, parameters: bare(tool.parameters) as typeof tool.parameters })) };
+        ({ ...tool, description: brief.get(tool.name) ?? tool.description,
+          parameters: (i === opening ? bare(tool.parameters) : tool.parameters) as typeof tool.parameters })) };
     }
     if (message.role !== "toolResult") continue;
     const key = message.toolName === "read" && !message.isError && reads.get(message.toolCallId);

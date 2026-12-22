@@ -961,6 +961,8 @@ test("a 4K window keeps its reply room with the full tool set and a long AGENTS.
     // A second web tool joins the first instead of replacing it.
     const last = requests[2].tools!.map(tool => tool.function.name);
     assert.ok(last.includes("web_search") && last.includes("web_read"), last.join(","));
+    // A tool loaded later keeps its field notes; only the opening set is trimmed.
+    assert.match(JSON.stringify(requests[2].tools!.find(tool => tool.function.name === "web_search")), /in words a search engine understands/);
   } finally { await client.close(); }
 });
 
