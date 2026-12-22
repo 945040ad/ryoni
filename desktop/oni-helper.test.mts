@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniBrowserControls, oniBrowserInstruction, oniHelper, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
+import { oniBrowserControls, oniBrowserInstruction, oniDefaultHint, oniHelper, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
 import { oniChoice, oniEmberRow, oniKeepLeft } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -606,4 +606,14 @@ test("one verb for the browser restart step, in the row and in the helper's noti
   assert.equal(oniBrowserInstruction(row), "Restart Chromium to load Ryoku. Confirm the extension when prompted.");
   assert.equal(oniBrowserInstruction({ ...row, id: "zen", name: "Zen", gecko: true }),
     "Restart Zen to load Ryoku. Then open the Ryoku menu in Zen and turn on Help with selections.");
+});
+
+test("two browsers to connect and none marked default get a hint", () => {
+  const row = (id: string, name: string, extra = {}) => ({ id, name, gecko: false, default: false, registered: false, installed: false,
+    connected: false, pending: false, signed: false, ...extra });
+  const two = [row("chromium", "Chromium"), row("firefox", "Firefox", { gecko: true })];
+  assert.match(oniDefaultHint(two) ?? "", /Press Connect on the one you use most/);
+  assert.equal(oniDefaultHint([{ ...two[0], default: true }, two[1]]), undefined);
+  assert.equal(oniDefaultHint([two[0]]), undefined);
+  assert.equal(oniDefaultHint([{ ...two[0], registered: true, installed: true }, two[1]]), undefined);
 });

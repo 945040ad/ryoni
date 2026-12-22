@@ -58,3 +58,11 @@ export function oniBrowserInstruction(row: OniBrowser) {
     return "Open the signed extension to approve installation. Sends: your selected text · site name.";
   return row.gecko ? "Choose Load Temporary Add-on, then select this manifest." : "Enable Developer mode, then choose Load unpacked.";
 }
+
+// A fresh machine can have two browsers to connect and no way to tell which one the
+// owner reads in, so the page says what to press instead of leaving two equal buttons.
+export function oniDefaultHint(rows: OniBrowser[]): string | undefined {
+  const open = rows.filter(row => oniBrowserControls(row).includes("Connect") && !row.registered);
+  return open.length > 1 && !rows.some(row => row.default || row.registered)
+    ? "Ryoku could not tell which browser is your default. Press Connect on the one you use most." : undefined;
+}

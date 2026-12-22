@@ -1,6 +1,6 @@
 import { ArrowsClockwiseIcon, ArrowUpRightIcon, CaretRightIcon, GlobeHemisphereWestIcon, PlugsConnectedIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import { oniBrowserControls, oniBrowserInstruction } from "../../electron/oni-browser-controls.mjs";
+import { oniBrowserControls, oniBrowserInstruction, oniDefaultHint } from "../../electron/oni-browser-controls.mjs";
 import type { OniAction, OniBrowser } from "../../electron/oni-helper.mjs";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
@@ -50,6 +50,7 @@ export function OniConnections({ browsers, pending, run }: {
       <Button size="icon-sm" variant="ghost-muted" aria-label="Refresh browser connections" title="Refresh browser connections"
         disabled={pending} onClick={() => run("integrations")}><ArrowsClockwiseIcon /></Button>
     </div>
+    {oniDefaultHint(browsers) && <p className="oni-setup-note">{oniDefaultHint(browsers)}</p>}
     {!!primary.length && <SettingsGroup>{primary.map(render)}</SettingsGroup>}
     {!!others.length && <details className="oni-more-browsers" open={!primary.length || undefined}>
       <summary><CaretRightIcon size={13} />{primary.length ? "Other browsers" : "Connect a browser"}</summary>

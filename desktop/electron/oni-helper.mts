@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { oniBrowserControls, oniNamedControls, oniNoCommand } from "./oni-browser-controls.mts";
 import { ryokuHere } from "./ryoku.mts";
-export { oniBrowserControls, oniBrowserInstruction, oniNamedControls, oniNoCommand } from "./oni-browser-controls.mts";
+export { oniBrowserControls, oniBrowserInstruction, oniDefaultHint, oniNamedControls, oniNoCommand } from "./oni-browser-controls.mts";
 
 export type OniSelection = { harness: "ryoni" | "pi" | "omp"; provider: string; model: string };
 export type OniPreferences = OniSelection & {
