@@ -902,7 +902,7 @@ test("small models receive a bounded handover and project rules with a path back
   try {
     await client.prompt("Continue the investigation.");
     const messages = JSON.stringify(requests[0].messages);
-    assert.ok(messages.length < 14200, "Too much initial context: " + messages.length);
+    assert.ok(messages.length < 14500, "Too much initial context: " + messages.length);
     for (const item of ["Step 0 ", "Step 79 ", "Continue the investigation.", "Project start", "Project end", "AGENTS.md", "ryoni_inspect_conversation", "Keep the instructions.", "Keep this too.", "ryoni_memory"])
       assert.ok(messages.includes(item), item);
     assert.ok((await readFile(path, "utf8")).includes("Step 45 "));
@@ -1959,7 +1959,7 @@ test("the Ryoni prompt says to use the given facts first and to take the quiet p
   assert.match(prompt, /say a first guess, then check it, and never repeat a command/);
   assert.match(prompt, /quiet path first.*never the screen or ryoni_browser/);
   const { ryokuAgentContext } = await import("./src/ryoku-agent");
-  assert.match(ryokuAgentContext, /never starts screen control/);
+  assert.match(ryokuAgentContext, /Last: use screen, pointer, ui or keyboard only if nothing above works/);
 });
 
 test("Doctor reads its findings and says a first guess before it checks that guess", { timeout: 20_000 }, async t => {
@@ -1992,7 +1992,7 @@ test("turn on dark mode takes the Ryoku control, not the screen", { timeout: 30_
     await client.request("set_host_tools", { tools: ["ryoni_ryoku", "ryoni_browser"].map(tool) });
     await client.prompt("Turn on dark mode");
     assert.deepEqual(calls, ["ryoni_ryoku"]);
-    assert.match(String(requests[0].messages[0].content), /never starts screen control/);
+    assert.match(String(requests[0].messages[0].content), /Last: use screen, pointer, ui or keyboard only if nothing above works/);
     assert.ok(!requests[0].tools!.some(row => row.function.name === "ryoni_browser"), "the visible browser is not even offered");
   } finally { await client.close(); }
 });

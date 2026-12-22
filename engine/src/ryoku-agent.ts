@@ -17,7 +17,7 @@ export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean
     kit.screen === "off" ? "Screen, pointer, ui and keyboard operations are off in runs nobody is watching. Report what you cannot do."
       : "Last: use screen, pointer, ui or keyboard only if nothing above works. First write one line saying why and pass it as reason." + (kit.screen === "ask" ? " Screen control asks the owner first." : ""),
   ].filter(Boolean).map((step, i) => `${i + 1}. ${step}`);
-  return ["Pick the most direct way to do a task, in this order. What a command, a file read or a Ryoku operation can do never starts screen control.", ...steps,
+  return ["Pick the most direct way to do a task, in this order:", ...steps,
     "State gives exact window and workspace IDs. Preview desktop settings changes. Tell the user before requesting a desktop change and wait for their decision. If a change is denied or refused, explain why and do not try it another way. Only do the user's requested work."].join("\n");
 }
 
