@@ -6,7 +6,9 @@ import { listingKey } from "./web";
 // calling show_picks. This keeps what the turn's searches and reads returned so the harness can draw
 // the cards itself. Only the pages and snippets the turn already saw go in; a price still comes
 // from each pick's own page, because show_picks reads it there.
-const shopping = /\b(buy|price[sd]?|cheap(?:er|est)?|deals?|recommend\w*|budget|restaurants?|caf[eé]s?|hotels?|nearby|near me|shops?|stores?|(?:under|below|less than|up to)\s*[$€£]?\s*\d)/iu;
+// Words that only a buying or place question uses. "price", "store", "recommend" and "budget" are left
+// out: a question about bitcoin, git or a book says them too.
+const shopping = /\b(buy|cheap(?:er|est)?|deals?|restaurants?|caf[eé]s?|hotels?|near me|(?:under|below|less than|up to)\s*[$€£]?\s*\d)/iu;
 const most = 5;
 
 export function pickWatch() {

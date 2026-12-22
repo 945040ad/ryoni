@@ -452,6 +452,17 @@ test("a turn where the model drew its own cards owes none, and one result alone 
   assert.equal(watch.items("headphones under 200 euros").length, 1, "the harness itself refuses a list of one");
 });
 
+test("plain factual questions that share a word with shopping owe no cards", async () => {
+  const { pickWatch } = await import("./src/harness/ryoni/derived-picks");
+  const tool = { name: "web_search", label: "s", description: "", parameters: {}, execute: async () => ({ content: [], details: { response: { sources: [
+    { url: "https://93.184.216.34/a", title: "A", snippet: "A fact here." }, { url: "https://93.184.216.35/b", title: "B", snippet: "Another fact." }] } } }) } as never;
+  for (const question of ["How do I store secrets in git?", "What is the price of bitcoin today?", "recommend a good book on Rust", "what is the federal budget"]) {
+    const watch = pickWatch();
+    await (watch.watch(tool) as { execute: (...a: unknown[]) => Promise<unknown> }).execute("1", {});
+    assert.equal(watch.items(question).length, 0, question);
+  }
+});
+
 test("an answer that is not shopping gets no derived cards", { timeout: 30_000 }, async t => {
   shopSearch(t, ["https://93.184.216.34/a", "https://93.184.216.35/b"]);
   const ended = await ask(t, "no-picks", "What changed in the latest Firefox release?");
