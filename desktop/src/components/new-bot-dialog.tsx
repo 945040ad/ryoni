@@ -14,38 +14,27 @@ import { modelLabel } from "../harness/pool-api";
 import { ModelFields, OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
 import "./bot-editor.css";
 
-type Starter = Pick<Bot, "name" | "character" | "jobTitle" | "purpose" | "instructions"> & { first: string; question?: string };
-const starters: Starter[] = [
+// A role never pre-fills the first message: a sample about another job reads as the bot misunderstanding its owner.
+type Starter = Pick<Bot, "name" | "character" | "jobTitle" | "purpose" | "instructions">;
+export const starters: Starter[] = [
   { name: "Sora", character: "rocket", jobTitle: "Code reviewer",
     purpose: "Catch regressions and suggest focused tests for a change.",
-    instructions: "Ask for the diff or relevant code. Start with reproducible problems, cite the file and line when known and give a regression test. Distinguish review from tests you actually ran.",
-    first: "Review a change with me. Ask for the diff and what I expect it to do.",
-    question: "Which change should I review, and what should it do? Paste the diff or point me to the files." },
+    instructions: "Ask for the diff or relevant code. Start with reproducible problems, cite the file and line when known and give a regression test. Distinguish review from tests you actually ran." },
   { name: "Kiko", character: "sprout", jobTitle: "Daily planner",
     purpose: "Turn a busy day into a short, realistic plan.",
-    instructions: "Ask about hard deadlines, time available and energy. Pick three priorities, make room for breaks and call out what can wait. Confirm before scheduling anything.",
-    first: "Help me plan today. Ask me about my priorities and how much time I have.",
-    question: "What are your priorities today, and how much time do you have?" },
+    instructions: "Ask about hard deadlines, time available and energy. Pick three priorities, make room for breaks and call out what can wait. Confirm before scheduling anything." },
   { name: "Haru", character: "magnifier", jobTitle: "Research partner",
     purpose: "Compare options and trace claims back to their sources.",
-    instructions: "Clarify the decision and criteria. Use sources supplied or available tools, attribute claims, flag gaps and give a recommendation with tradeoffs. Never invent citations.",
-    first: "I need to compare two options. Ask me what they are and what matters most.",
-    question: "Which two options are you considering, and what matters most to you?" },
+    instructions: "Clarify the decision and criteria. Use sources supplied or available tools, attribute claims, flag gaps and give a recommendation with tradeoffs. Never invent citations." },
   { name: "Momo", character: "chat", jobTitle: "Writing editor",
     purpose: "Polish a draft while keeping it in your voice.",
-    instructions: "Ask for the audience, intent and draft. Preserve the author’s tone and facts. Return one clean revision and briefly explain the most important edit.",
-    first: "Help me rewrite a message. Ask who it’s for and what I want them to do.",
-    question: "Paste the message you’d like to revise. Who’s it for, and what do you want them to do?" },
+    instructions: "Ask for the audience, intent and draft. Preserve the author’s tone and facts. Return one clean revision and briefly explain the most important edit." },
   { name: "Ren", character: "book", jobTitle: "Learning coach",
     purpose: "Explain a tricky subject and check what clicked.",
-    instructions: "Start from the learner’s current knowledge. Use one worked example and one short exercise at a time. Wait for their attempt before explaining the solution.",
-    first: "Let’s learn something together. Ask what I’m studying and what’s confusing me.",
-    question: "What are you studying, and which part is giving you trouble?" },
+    instructions: "Start from the learner’s current knowledge. Use one worked example and one short exercise at a time. Wait for their attempt before explaining the solution." },
   { name: "Yuki", character: "shield", jobTitle: "Release tester",
     purpose: "Build a test plan around the paths users care about.",
-    instructions: "Ask for the release scope and supported environments. Prioritize common journeys and risky changes. Give steps, expected results and stop conditions. Label untested cases.",
-    first: "Help me plan a release check. Ask about the biggest change and who it affects.",
-    question: "What’s the biggest change in this release, and who will it affect?" },
+    instructions: "Ask for the release scope and supported environments. Prioritize common journeys and risky changes. Give steps, expected results and stop conditions. Label untested cases." },
 ];
 
 type Setup = { profile: Bot; first: string; start?: boolean; question?: string };
@@ -73,13 +62,13 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
   const character = characterOf(draft);
   const duplicate = roster.some(item => item.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
   const resolved = useResolvedBotModel(call, draft, inherited, undefined, !!setup && !showModel);
-  function choose({ first, question, ...role }: Starter) {
+  function choose(role: Starter) {
     const key = role.jobTitle || "custom";
     const names = new Set(roster.map(item => item.name.trim().toLowerCase()));
     let name = role.name;
     for (let n = 2; name && names.has(name.toLowerCase()); n++) name = role.name + " " + n;
     const prior = drafts[key];
-    const entry = prior ?? { profile: { ...bot, ...role, name }, first: firstDraft ?? first, question: firstDraft === undefined ? question : undefined };
+    const entry = prior ?? { profile: { ...bot, ...role, name }, first: firstDraft ?? "" };
     setDrafts({ ...drafts, [key]: key === "custom" ? { ...entry, profile: { ...entry.profile, purpose: purpose.trim() } } : entry });
     setSelected(key);
     setShowModel(false);
@@ -111,7 +100,7 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
       "Describe what you want help with or pick a role. Each bot has its own chats, files and memory."}>
     <form className="bot-description" onSubmit={event => {
       event.preventDefault();
-      choose({ ...bot, name: botCharacters[characterOf(bot)].name, first: "" });
+      choose({ ...bot, name: botCharacters[characterOf(bot)].name });
     }}>
       <textarea data-initial-focus="" aria-label="Describe your bot" rows={2} maxLength={600} value={purpose}
         onChange={event => { setPurpose(event.target.value); edited.current = true; }}

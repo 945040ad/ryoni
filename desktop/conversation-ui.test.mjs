@@ -935,7 +935,7 @@ async function check(capture) {
       return { harness, provider, model };
     }), { harness: "ryoni", provider: "pool", model: "auto" });
     assert.equal(await read(() => document.querySelector(".bot-chat-intro h2").textContent.includes("Fern")), true);
-    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /Review a change/);
+    assert.equal((await read(() => document.querySelector(".ProseMirror").textContent)).trim(), "", "a role's sample text never lands in the composer");
     assert.equal(await read(() => window.actions.some(a => a.op === "send")), false);
   }
 
