@@ -116,6 +116,9 @@ function readCall(text: string, at: number, tools: ReadonlySet<string>) {
           const done = close < 0 ? text.length : close + "\u003c/tool_call\u003e".length;
           return tools.has(named) ? { call, broken: undefined, end: done } : { call: undefined, broken: text.slice(at, done).trim(), end: done };
         }
+      } else if (!name) {
+        const word = /^[\w.-]+(?=\s*\u003cparameter)/u.exec(text.slice(next, next + 80))?.[0];
+        if (word) { name = word.toLowerCase(); pos = next + word.length; }
       }
       continue;
     }

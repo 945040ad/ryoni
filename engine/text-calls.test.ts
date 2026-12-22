@@ -120,3 +120,10 @@ test("a tool_call wrapper holding one JSON object runs and shows no JSON", async
   assert.deepEqual(parsed.calls, [{ name: "web_search", args: { query: "x" } }]);
   assert.equal(parsed.text, "Looking.\n\nDone.");
 });
+
+test("a tool_call wrapper that names the tool as plain text runs", async () => {
+  const parsed = parseCalls("\u003ctool_call\u003eweb_search\u003cparameter=query\u003ex\u003c/parameter\u003e\u003c/tool_call\u003e", offered);
+  assert.deepEqual(parsed.calls, [{ name: "web_search", args: { query: "x" } }]);
+  assert.equal(parsed.text, "");
+  assert.deepEqual(parsed.broken, []);
+});
