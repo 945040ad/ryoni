@@ -6,7 +6,7 @@ import {
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
-import { useContext, isValidElement, memo, useEffect, useMemo, useState, type ElementType, type ReactNode } from "react";
+import { useContext, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
@@ -531,14 +531,12 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
         : <MessageLink {...props} />;
     },
   }) };
-  // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
-  if (sources) {
-    const Link = components.a as ElementType;
-    components.a = props => props.href && !isTurnPage(props.href, sources) ? <>{props.children}</> : <Link {...props} />;
-  }
   return <div className="message-content omp-native-response">
     <Markdown remarkPlugins={[gfm]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
       urlTransform={(url, key) => {
+        // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
+        // Dropped here, not by wrapping `a`: a new link type each render remounts the chips and loses their state.
+        if (key === "href" && sources && !isTurnPage(url, sources)) return "";
         if (key === "href") return parseRyoniChatLink(url) || ryokuSettingsLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
           || context?.project && projectCitation(url, context.project.cwd) ? url : "";
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
