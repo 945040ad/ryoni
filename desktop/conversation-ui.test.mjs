@@ -103,6 +103,12 @@ const fixture = String.raw`
     ws.runs.push({ id: "run-1", at: now - 60_000, botId: bot.id, taskId: "watch-task", threadId: thread.id, routineId: "nightly" });
     thread.messages[1].taskId = "watch-task";
   }
+  if (view === "calendar") {
+    ws.tasks.push({ ...newTask(bot.id), id: "guide-task", title: "Rewrite the setup guide for the new installer", detail: "Draft it." },
+      { ...newTask(bot.id), id: "disk-task", title: "Check disk space on the build machine", detail: "Report it." });
+    ws.routines.push({ ...newRoutine(bot.id, "guide-task"), id: "guide", cadence: "Weekly", day: "Friday", time: "09:00" },
+      { ...newRoutine(bot.id, "disk-task"), id: "disk", cadence: "Weekly", day: "Wednesday", time: "14:30", paused: true });
+  }
   if (view === "schedule-mark") {
     // A timer's answer lands in the same thread as the owner's own messages.
     Object.assign(thread, { title: "Nightly builds", messages: [
@@ -1578,6 +1584,30 @@ async function check(capture) {
     await picture("task-run-ready");
   }
 
+  // A weekly routine is named once in the month, and a paused one is a quiet chip with a pause mark.
+  async function calendarChips() {
+    win.setContentSize(1260, 840);
+    await load("calendar,lithic-dark");
+    await click('.activity-rail [aria-label="Schedule"]');
+    await find(".calendar-event");
+    const seen = await read(() => {
+      const chips = [...document.querySelectorAll(".calendar-days .calendar-event")];
+      const shown = chip => getComputedStyle(chip.querySelector(".calendar-event-title")).display !== "none";
+      const guide = chips.filter(chip => chip.title.startsWith("Rewrite the setup guide"));
+      const disk = chips.filter(chip => chip.title.startsWith("Check disk space"));
+      return { guide: guide.length, named: guide.filter(shown).length, shortTime: guide.filter(chip => !shown(chip)).every(chip => getComputedStyle(chip.querySelector(".calendar-event-time")).display !== "none"),
+        titles: guide.every(chip => chip.title.includes("Rewrite the setup guide for the new installer")),
+        disk: disk.length, diskPaused: disk.every(chip => chip.dataset.paused === "true" && !!chip.querySelector(".calendar-event-pause")),
+        diskLive: chips.filter(chip => !chip.dataset.paused).every(chip => !chip.querySelector(".calendar-event-pause")) };
+    });
+    assert.ok(seen.guide >= 4, "a weekly routine shows on each Friday of the month: " + JSON.stringify(seen));
+    assert.equal(seen.named, 1, "and is named once: " + JSON.stringify(seen));
+    assert.equal(seen.shortTime, true, "the rest show their time");
+    assert.equal(seen.titles, true, "with the full name in the title");
+    assert.ok(seen.disk >= 4 && seen.diskPaused && seen.diskLive, "a paused routine is marked paused and a live one is not: " + JSON.stringify(seen));
+    await picture("calendar-chips");
+  }
+
   // A scheduled run says it came from the schedule, in the thread where it landed.
   async function scheduleMarker() {
     await load("schedule-mark,lithic-dark");
@@ -2265,6 +2295,7 @@ async function check(capture) {
   await composerIdentity();
   await draftLabel();
   await pausedRun();
+  await calendarChips();
   await scheduleMarker();
   await actionChip();
   await agentFailure();

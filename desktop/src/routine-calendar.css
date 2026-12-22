@@ -42,6 +42,13 @@
 .calendar-event:hover { background: color-mix(in srgb, var(--ink) 8%, var(--raised)); }
 .calendar-event[data-inactive] { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .calendar-event[data-inactive] .calendar-event-title { color: var(--muted); }
+/* A paused routine is a quiet outline with a pause mark and a dimmed face, never a live chip. */
+.calendar-event[data-paused] { box-shadow: inset 0 0 0 1px var(--line); }
+.calendar-event[data-paused] .bot-portrait { opacity: .5; }
+.calendar-event-pause { flex: none; color: var(--subtle); }
+/* A later run of a routine already named this month shows its time, not the same cut-off words. */
+.calendar-event[data-repeat] .calendar-event-title { display: none; }
+.calendar-days .calendar-event[data-repeat] .calendar-event-time { display: inline; flex: 1; color: var(--muted); }
 .calendar-event .bot-portrait { --portrait-size: 16px; flex: none; }
 .calendar-event-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; }
 .calendar-event-time { flex: none; color: var(--subtle); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }

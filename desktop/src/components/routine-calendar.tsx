@@ -1,6 +1,6 @@
-import { CalendarDotsIcon, CaretLeftIcon, CaretRightIcon, PlusIcon } from "@phosphor-icons/react";
+import { CalendarDotsIcon, CaretLeftIcon, CaretRightIcon, PauseIcon, PlusIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
-import { calendarDay, calendarDays, calendarTitle, dayKey, routineDateLabel, stepCalendar, type CalendarView } from "../lib/calendar";
+import { calendarDay, calendarDays, calendarTitle, dayKey, repeatedRuns, routineDateLabel, stepCalendar, type CalendarView } from "../lib/calendar";
 import type { Bot, Routine, Run, Task } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
@@ -25,15 +25,17 @@ interface RoutineCalendarProps {
   actions: ScheduleActions;
 }
 
-function CalendarEvent({ entry, date, open }: { entry: ScheduleEntry; date: Date; open: () => void }) {
+function CalendarEvent({ entry, date, open, repeat }: { entry: ScheduleEntry; date: Date; open: () => void; repeat?: boolean }) {
   const state = scheduleState(entry);
   const when = scheduleTime(entry, date);
-  return <button type="button" className="calendar-event" data-inactive={state !== "Enabled" || undefined}
-    title={`${entry.title} · ${entry.bot.name} · ${when}`}
+  // A run that repeats one already named in the month shows as its time; the full name is in the title.
+  return <button type="button" className="calendar-event" data-inactive={state !== "Enabled" || undefined} data-paused={state === "Paused" || undefined}
+    data-repeat={repeat || undefined} title={`${entry.title} · ${entry.bot.name} · ${when}${state === "Paused" ? " · Paused" : ""}`}
     aria-label={`${entry.title}, ${entry.bot.name}, ${when}${state !== "Enabled" ? `, ${state}` : ""}`} onClick={open}>
     <BotPortrait character={characterOf(entry.bot)} />
     <span className="calendar-event-title">{entry.title}</span>
     <span className="calendar-event-time">{state === "Paused" ? state : when}</span>
+    {state === "Paused" && <PauseIcon className="calendar-event-pause" size={12} weight="fill" aria-hidden="true" />}
   </button>;
 }
 
@@ -50,8 +52,9 @@ export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks,
   const daily = view === "Month" ? entries.filter(entry => days.every(date => scheduledOn([entry], date).length)) : [];
   const plannedDays = days.map(date => ({ date, planned: scheduledOn(entries, date).filter(entry => !daily.includes(entry)) }));
   const dayEntries = scheduledOn(entries, selected);
+  const repeats = view === "Month" ? repeatedRuns(plannedDays) : new Set<string>();
   const renderEvent = (entry: ScheduleEntry, date: Date) =>
-    <CalendarEvent key={entry.key} entry={entry} date={date} open={() => actions.edit(entry)} />;
+    <CalendarEvent key={entry.key} entry={entry} date={date} open={() => actions.edit(entry)} repeat={repeats.has(`${dayKey(date)}|${entry.key}`)} />;
   const addOn = (date: Date, time?: string) => {
     showDate(date);
     actions.add(date, time);

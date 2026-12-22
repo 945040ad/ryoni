@@ -62,3 +62,14 @@ export function routineTime(routine: Routine) {
   const clock = new Date(`2000-01-01T${routine.time}`);
   return Number.isFinite(+clock) ? time.format(clock) : "Time unset";
 }
+
+/** Which `day|entry` pairs repeat a run already shown earlier in the range, so a weekly routine reads once and then as a time. */
+export function repeatedRuns(days: { date: Date; planned: { key: string }[] }[]) {
+  const seen = new Set<string>();
+  const repeats = new Set<string>();
+  for (const { date, planned } of days) for (const { key } of planned) {
+    if (seen.has(key)) repeats.add(`${dayKey(date)}|${key}`);
+    seen.add(key);
+  }
+  return repeats;
+}

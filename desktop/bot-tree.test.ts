@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { botCharacters, characterIds, characterOf, nextCharacters, readCharacter } from "./src/bot-characters";
 import { initialWorkspace } from "./test-workspace";
+import { repeatedRuns } from "./src/lib/calendar";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
 import { chatWords, pausedRunWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
@@ -160,6 +161,17 @@ test("A bot row leads with what its chat is about and the latest reply comes sec
   // A chat that has no name of its own yet reads as the reply alone, as before.
   ws.threads.find(item => item.id === "doctor-bar")!.title = "New conversation";
   assert.equal(botSections(ws, { now }).bots.find(item => item.bot.id === "demo:disk")!.line, reply);
+});
+
+test("A weekly routine is named once in a month and then shows as its time", () => {
+  const day = (n: number) => new Date(2026, 11, n);
+  const friday = { key: "report" }, daily = { key: "pulse" };
+  const days = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map(n => ({ date: day(n), planned: n === 11 || n === 18 || n === 12 ? [friday] : [daily] }));
+  const repeats = repeatedRuns(days);
+  assert.equal(repeats.has("2026-12-11|report"), false, "the first run keeps its name");
+  assert.equal(repeats.has("2026-12-12|report"), true, "the next one is a short mark");
+  assert.equal(repeats.has("2026-12-08|pulse"), true);
+  assert.equal(repeats.has("2026-12-07|pulse"), false);
 });
 
 test("A routine run says so on the row, a chat does not", () => {
