@@ -117,9 +117,6 @@ export function changeProvider(request: Change) {
   finally { rmSync(tmp, { force: true }); }
 }
 
-// computer.ts still takes the key from here.
-export { emberKey };
-
 // Ember on the Ryoku Ember plan: one model, routed and paid for by the account server. The key is
 // this computer's, made by `ryoku-hub account ember` after the desktop signs in.
 const emberUrl = () => `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;

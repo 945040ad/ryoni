@@ -4,20 +4,21 @@
 // mouse, and pick it up again later. This file, the steps and the safety rules
 // are the same on every desktop; integrations/ holds what one desktop needs.
 import { randomUUID } from "node:crypto";
-import { appendFile, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, rename, writeFile } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { changeProvider, checkEmber, connectedProviders, emberKey, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
+import { emberKey } from "./account";
+import { changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { ownerSaidGo, risk, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
-import { ryokuHands as desktopHands } from "./integrations/ryoku/computer";
+import { desktop, desktopHands } from "./desktop";
 
 // Measured on form, list and picture tasks: Haiku 5.5 took 5-10 s for
 // $0.001-0.002 a task, GPT-6 Luna 12-25 s, Prism Flash 26-51 s.
@@ -798,7 +799,7 @@ async function drive(run: Run, options: Options) {
   if (!task.reviewedModels) {
     earlier = [...earlier, { goal: task.goal.slice(0, 200), reply: task.reply?.slice(0, 200), state: task.state, at: Date.now() }].slice(-3);
   }
-  if (options.usageLog !== false) await appendFile(join(engineHome, "computer-usage.jsonl"), JSON.stringify({ at: task.started, ...view(task, { jev: await jevSince(task.started) }), reply: undefined, plan: undefined }) + "\n").catch(() => undefined);
+  if (options.usageLog !== false) await appendFile(join(engineHome, "computer-usage.jsonl"), JSON.stringify({ at: task.started, ...view(task, { jev: await run.hands.spent?.(task.started) }), reply: undefined, plan: undefined }) + "\n").catch(() => undefined);
 }
 
 function live(run?: Run) { return run && (run.task.state === "working" || run.task.state === "paused") ? run : undefined; }
@@ -836,6 +837,7 @@ const wantsShowing = /\b(show me (how|where)|teach me|guide me|walk me through)\
 
 // Start a job, or hand the owner's words to the one in progress.
 export async function computerTask(text: string, options: Options & { wait?: number } = {}): Promise<ComputerResult> {
+  if (!options.hands && !await desktop()) throw new Error("Computer use needs a Ryoku desktop.");
   const running = checkedRun(options.expected);
   if (running) {
     const task = running.task;
@@ -924,11 +926,3 @@ export async function computerBusy() {
 // for tests: forget the task in memory
 export function resetComputer() { current = undefined; earlier = []; restored = true; }
 export async function computerSettled() { await current?.finished; }
-
-// Ryoku logs each Jev call's tokens; count the ones this task made
-export async function jevSince(began: number) {
-  const runtime = process.env.XDG_RUNTIME_DIR;
-  const lines = runtime ? await readFile(join(runtime, "ryoku-agent", "jev-usage.jsonl"), "utf8").catch(() => "") : "";
-  const rows = lines.split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(row => row.at * 1000 >= began - 1000);
-  return { calls: rows.length, inputTokens: rows.reduce((sum, row) => sum + (row.input_tokens ?? 0), 0) };
-}

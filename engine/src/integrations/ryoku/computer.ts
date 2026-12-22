@@ -1,7 +1,7 @@
 // The hands on a Ryoku desktop: `ryoku agent mcp`, kept warm between tasks, and
 // the shell's own pointer and pill. Nothing outside this folder knows them.
 import { execFile } from "node:child_process";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { McpClient } from "@earendil-works/pi-mcp";
@@ -22,6 +22,14 @@ annotate draws on the screen over every window, to show or explain something. It
 
 // what the model gets besides steps; the rest of the server's tools are steps here
 const extras = new Set(["search", "run", "run_confirmed", "annotate", "locate", "clipboard", "save_screenshot"]);
+
+// Ryoku logs each Jev call's tokens; count the ones this task made
+export async function jevSince(began: number) {
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  const lines = runtime ? await readFile(join(runtime, "ryoku-agent", "jev-usage.jsonl"), "utf8").catch(() => "") : "";
+  const rows = lines.split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(row => row.at * 1000 >= began - 1000);
+  return { calls: rows.length, inputTokens: rows.reduce((sum, row) => sum + (row.input_tokens ?? 0), 0) };
+}
 
 type Content = { type: string; text?: string; data?: string; mimeType?: string }[];
 
@@ -119,6 +127,7 @@ export function ryokuHands(): ComputerHands {
       await rename(temp, path);
     },
     point: async target => "ref" in target ? call("ui_act", { ref: target.ref, do: "show" }) : undefined,
+    spent: jevSince,
     resume: () => new Promise(resolve => { execFile("ryoku", ["agent", "resume"], () => resolve(undefined)); }),
   };
   return hands;

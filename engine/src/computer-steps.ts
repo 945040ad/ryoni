@@ -58,6 +58,8 @@ export interface ComputerHands {
   status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; approve?: boolean; updated: number }): Promise<unknown> | void;
   /** Point the owner at a control they are asked about, touching nothing. */
   point?(target: Target): Promise<unknown>;
+  /** What the desktop's own model calls used since then, for the usage log. */
+  spent?(since: number): Promise<{ calls: number; inputTokens: number }>;
   /** The owner said carry on: lift a stop they put on the mouse and keyboard. */
   resume?(): Promise<unknown>;
 }
