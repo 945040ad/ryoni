@@ -63,7 +63,7 @@ func encodeLook(encoder *json.Encoder, desktop palette.Desktop) error {
 	}
 	pal := map[string]color.NRGBA{
 		"paper": planes.Pane, "rail": roles.Ground, "sidebar": planes.Side, "surface": planes.Card,
-		"raised": roles.Stone3, "hover": roles.Stone4, "nav-hover": roles.Stone4,
+		"raised": roles.Stone3, "field": roles.Field, "hover": roles.Stone4, "nav-hover": roles.Stone4,
 		"selection": roles.Container, "ink": roles.Fg, "muted": roles.Fg2, "subtle": roles.Fg3,
 		"line": roles.Vein, "edge": edge, "action": roles.Sel, "on-action": roles.OnSel,
 		"focus": roles.Sel, "signal": roles.Sel, "signal-wash": roles.Container, "signal-quiet": roles.Fg3,

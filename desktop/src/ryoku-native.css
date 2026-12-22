@@ -192,6 +192,19 @@
   }
   & kbd { border-radius: var(--lithic-corner-key); }
 }
+/* A sent message, the composer and a Settings group each get a fill of their own, so they read as
+   surfaces on the page and not as outlines. Lithic's light paper is one tone, so the message takes
+   `field` (lithic/palette.md roles) and the group `stone3`. Material takes its filled-card role,
+   surfaceContainerHighest, for the message and surfaceContainerHigh for the composer
+   (material/palette.md, "Which plane takes which"). */
+:root[data-ryoku-look="lithic"]:not(.dark) {
+  --bubble: var(--field);
+  & [data-slot="settings-group"] { background: var(--raised); }
+}
+:root[data-ryoku-look="material"]:is(.dark, :not(.dark)) {
+  --bubble: var(--field);
+  & .composer-group[data-slot="input-group"] { background: var(--hover); }
+}
 /* Material lays 10 % over a focused or pressed part, over its fill if it is chosen. It replaces
    the hover layer, so only the strongest state is drawn. */
 :root[data-ryoku-look="material"] {

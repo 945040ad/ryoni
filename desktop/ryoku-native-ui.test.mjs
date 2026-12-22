@@ -70,7 +70,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   const home = await mkdtemp(join(tmpdir(), "ryoku-native-"));
   t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
   const entry = join(import.meta.dirname, "ryoku-native-test-entry.tsx");
-  const source = fixture({ dark: look(home, "dark"), light: look(home, "light"), lithic: look(home, "dark", "") });
+  const source = fixture({ dark: look(home, "dark"), light: look(home, "light"), lithic: look(home, "dark", ""), "lithic-light": look(home, "light", "") });
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "ryoku-native-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? source : null }],
@@ -88,7 +88,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       const web = win.webContents;
       const read = fn => web.executeJavaScript("(" + fn.toString() + ")()");
       const results = {};
-      for (const name of ["dark", "light", "lithic", "dark,off"]) {
+      for (const name of ["dark", "light", "lithic", "lithic-light", "dark,off"]) {
         await win.loadFile(__dirname + "/index.html", { search: name });
         await wait(600);
         results[name] = await read(() => {
@@ -116,6 +116,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             hub: window.openedHub,
             catalog: document.querySelector('.ryoku-command-catalog')?.open,
             catalogCount: document.querySelector('.ryoku-catalog-count')?.textContent,
+            groupFill: getComputedStyle(document.querySelector('[data-slot="settings-group"]')).backgroundColor,
+            pageFill: getComputedStyle(document.querySelector(".settings-modal-popup")).backgroundColor,
             look: document.documentElement.dataset.ryokuLook ?? null,
             corner: getComputedStyle(button).borderTopLeftRadius,
             moves: getComputedStyle(button).transitionDuration,
@@ -210,6 +212,8 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.deepEqual(results.dark.saved.preferences.ryoku, { native: false, machines: true, agentDesktop: true });
   assert.equal(results.light.look, "material");
   assert.equal(results.lithic.look, "lithic", "the reader's own default is the Lithic look");
+  // Lithic's light paper is one tone, so a Settings group steps off it instead of being a ruled list.
+  assert.notEqual(results["lithic-light"].groupFill, results["lithic-light"].pageFill, "lithic-light Settings groups have a fill of their own");
   assert.equal(results.light.control, true);
   assert.equal(results.light.catalogCount, "0 commands", "the summary counts what is inside");
   assert.equal(results.light.ryoport, "true");

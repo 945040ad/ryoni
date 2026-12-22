@@ -1959,6 +1959,9 @@ async function check(capture) {
           visible: editor.getBoundingClientRect().bottom <= innerHeight && editor.getBoundingClientRect().width > 110 &&
             !document.querySelector(".visual-chat-layout .visual-workspace") && editor.checkVisibility(),
           anim: parseFloat(getComputedStyle(reply).animationDuration),
+          fills: ((fill, page) => ({ bubble: fill(bubble), composer: fill(document.querySelector(".composer-group")), page }))(
+            el => getComputedStyle(el).backgroundColor, getComputedStyle(document.querySelector(".conversation")).backgroundColor === "rgba(0, 0, 0, 0)"
+              ? getComputedStyle(document.body).backgroundColor : getComputedStyle(document.querySelector(".conversation")).backgroundColor),
           faces: [document.body, editor, bubble, document.querySelector("button")].map(el => getComputedStyle(el).fontFamily.split(",")[0]),
         };
       });
@@ -1966,6 +1969,10 @@ async function check(capture) {
       // Each style sets its own face, in the page, the editor, a message and a button alike.
       const face = name.startsWith("adwaita") ? '"Adwaita Sans"' : "Geologica";
       assert.deepEqual(layout.faces, Array(4).fill(face), name + " type");
+      // A message and the composer each have a fill of their own, in the light looks too.
+      assert.notEqual(layout.fills.bubble, layout.fills.page, name + " message fill " + JSON.stringify(layout.fills));
+      assert.notEqual(layout.fills.composer, layout.fills.page, name + " composer fill " + JSON.stringify(layout.fills));
+      assert.notEqual(layout.fills.composer, "rgba(0, 0, 0, 0)", name + " composer is filled");
       assert.equal(layout.dark, name.endsWith("dark"));
       assert.deepEqual(layout.overflow, [], name + " must contain its content");
       assert.ok(layout.gap >= 0 && layout.visible, name + " " + JSON.stringify(layout));
