@@ -207,6 +207,15 @@ test("an answer with no links carries a numbered chip where it names a page", ()
   assert.match(html, /Firefox 145 came out on December 8, 2026\.<\/p>/u, "a claim that names no page stays bare");
 });
 
+test("a list item or table cell that names a page carries the chip too", () => {
+  const sources = citedSources(found);
+  const answer = "Picks:\n\n- Firefox 145 release notes are on mozilla.org.\n- Nothing else to say.\n\n| Shop | Note |\n| --- | --- |\n| billiger.de | 169,90 EUR |";
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { text: answer, sources }));
+  const chips = [...html.matchAll(/class="omp-citation"[^>]*?title="([^"]+)"/gu)].map(hit => hit[1]);
+  assert.deepEqual(chips, ["Firefox 145 release notes · mozilla.org", "Sennheiser Momentum 4 ab 169,90 EUR · billiger.de"]);
+  assert.match(html, /<li>Nothing else to say\.<\/li>/u, "an item that names nothing stays bare");
+});
+
 test("a host inside a longer word is not the site", () => {
   const sources: OmpSource[] = [{ url: "https://www.ign.com/articles/x", title: "A review" }];
   assert.deepEqual(citesIn("The design.com redesign shipped.", sources, new Set()), []);

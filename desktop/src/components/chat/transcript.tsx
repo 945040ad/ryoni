@@ -478,10 +478,13 @@ function AnswerCite({ source, n }: { source: OmpSource; n: number }) {
 }
 
 /** The plain words of a rendered paragraph, which is what a source is named by. */
-function said(children: ReactNode): string {
+function said(children: ReactNode, own = false): string {
   if (typeof children === "string" || typeof children === "number") return String(children);
-  if (Array.isArray(children)) return children.map(said).join(" ");
-  if (isValidElement<{ children?: ReactNode }>(children)) return said(children.props.children);
+  if (Array.isArray(children)) return children.map(child => said(child, own)).join(" ");
+  if (isValidElement<{ children?: ReactNode; node?: { tagName?: string } }>(children)) {
+    const tag = typeof children.type === "string" ? children.type : children.props.node?.tagName;
+    return own && (tag === "ul" || tag === "ol") ? "" : said(children.props.children, own);
+  }
   return "";
 }
 
@@ -505,12 +508,17 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
   // re-render of the same answer cannot leave a paragraph that lost its chip.
   const owed = sources?.length && !linksOwnAnswer(text) ? sources : undefined;
   const seen = new Set<string>();
+  // A tight list item or table cell has no paragraph, so these carry the chips for the answers that
+  // are lists. A nested list is left to its own items.
+  const cited = (children: ReactNode) => {
+    const named = citesIn(said(children, true), owed!, seen);
+    for (const source of named) seen.add(source.url);
+    return named.map(source => <AnswerCite key={source.url} source={source} n={owed!.indexOf(source) + 1} />);
+  };
   const components: Components = { ...markdownComponents, ...(owed && {
-    p: ({ children }) => {
-      const named = citesIn(said(children), owed, seen);
-      for (const source of named) seen.add(source.url);
-      return <p>{children}{named.map(source => <AnswerCite key={source.url} source={source} n={owed.indexOf(source) + 1} />)}</p>;
-    },
+    p: ({ children }) => <p>{children}{cited(children)}</p>,
+    li: ({ children }) => <li>{children}{cited(children)}</li>,
+    td: ({ children }) => <td>{children}{cited(children)}</td>,
   }), ...(image && { img: image }), ...(documentLink && {
     a: (props: { href?: string; children?: ReactNode }) => {
       const destination = props.href && documentLink.resolve(props.href);
