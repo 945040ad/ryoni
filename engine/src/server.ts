@@ -66,7 +66,7 @@ import { composerMentions, describeComposerMentions, shareChats } from "./compos
 import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
 import { setRtkPreference } from "./harness/ryoni/tooling";
-import { handleProwl, prowlAvailable, prowlTool, stopProwlJobs } from "./prowl";
+import { handleProwl, prowlOffered, prowlTool, stopProwlJobs } from "./prowl";
 import { dismissStartNotice, setStartAtSignIn, startNotice } from "./background-runtime";
 import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
 import { readBotTimer, setBotTimer } from "./bot-timer";
@@ -372,7 +372,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     const workers = new Set<string>();
     try {
       const manager = bot.id === controllerBotId;
-      const codeIntelligence = !manager && (!work || handed) && prowlEnabled() && bot.capabilities.includes("knowledge") && await prowlAvailable();
+      const codeIntelligence = !manager && (!work || handed) && bot.capabilities.includes("knowledge") && await prowlOffered(store.read().workspace.preferences);
       const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
       // A secret is only useful to a bot that can run commands.
       const secrets = direct && !manager && profile.permission !== "read-only";
@@ -595,7 +595,7 @@ exposeOmpConversationTools(async (cwd, harness) => harness === "ryoni"
   ...(ryoku ? await (await desktop())?.chatTools(ryoku, ryokuSwitches, () => ({ ...getChat(), kind: "project" }), getChat().harness === "ryoni",
     // Looking at the screen reads whatever is in front: a chat without Full access asks once per turn.
     { screen: () => localOrigin(getChat()).fullAccess ? "allow" : "ask", turn }, signal) ?? [] : []),
-], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
+], async () => ({ prowl: await prowlOffered(store.read().workspace.preferences), visualBrowser: browserPreferences().agent,
   connectors: true, ryoku: await (await desktop())?.available(ryokuSwitches) }),
 chatId => store.read().workspace.ompChatAccess?.[chatId],
 (chatId, permission) => store.write(({ workspace }) => ({

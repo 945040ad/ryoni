@@ -17,7 +17,7 @@ const operations = new Map(prowlOperations.map(item => [item.id, item]));
 const agentOperations = prowlOperations.filter(item => item.agent);
 type Overview = { snapshot: ProwlSnapshot; indexes: Map<string, string> };
 let overviewCache: { until: number; promise: Promise<Overview> } | undefined;
-let availability: { until: number; promise: Promise<boolean> } | undefined;
+let availability: { until: number; path?: string; promise: Promise<boolean> } | undefined;
 
 async function standaloneFolder() {
   // This folder has no repo or registered project ancestor on a normal installation.
@@ -46,12 +46,19 @@ async function json(args: string[], cwd: string, timeout = 5000): Promise<unknow
 }
 
 export function prowlAvailable() {
-  if (!availability || Date.now() >= availability.until) {
+  // The answer is kept for 5 seconds, but not across a changed PATH.
+  if (!availability || Date.now() >= availability.until || availability.path !== process.env.PATH) {
     const promise = Promise.all((process.env.PATH ?? "").split(":").filter(isAbsolute)
       .map(path => access(join(path, "prowl"), constants.X_OK).then(() => true, () => false))).then(found => found.some(Boolean));
-    availability = { until: Date.now() + 5000, promise };
+    availability = { until: Date.now() + 5000, path: process.env.PATH, promise };
   }
   return availability.promise;
+}
+
+/** Whether chats are given ryoni_prowl. The Code search switch decides, and the program has to be on PATH.
+ * preferences.knowledge.prowl is a bot-form flag nothing reads, so its seeded false never hides the tool. */
+export async function prowlOffered(preferences: { prowlEnabled?: boolean }) {
+  return preferences.prowlEnabled !== false && await prowlAvailable();
 }
 
 type RegisteredProject = { policy?: ProwlProject["policy"]; identity?: ProwlIdentity };
