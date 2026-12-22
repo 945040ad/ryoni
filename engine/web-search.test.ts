@@ -389,16 +389,6 @@ test("the region code fills the half the model left out and refuses a guess", ()
     assert.equal(locale(region, language), kl, `${region ?? language}`);
 });
 
-test("the region code fills the half the model left out and refuses a guess", () => {
-  assert.equal(locale("DE", "de"), "de-de", "Germany in German");
-  assert.equal(locale("de"), "de-de", "a country alone takes its own language");
-  assert.equal(locale(undefined, "fr"), "fr-fr", "a language alone goes to the country that speaks it");
-  assert.equal(locale("us"), "us-en");
-  assert.equal(locale("gb", "en"), "uk-en", "DuckDuckGo spells the United Kingdom uk");
-  assert.equal(locale("zz"), undefined, "an unknown country is no region at all");
-  assert.equal(locale("de", "qq"), "de-de", "an unknown language falls back to the country's own");
-});
-
 test("a search sends the region to DuckDuckGo and the market to Exa", async t => {
   const bodies: { url: string; body: string }[] = [];
   const real = globalThis.fetch;
