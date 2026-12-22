@@ -22,8 +22,14 @@ const actions: Record<ConversationApproval["action"], string> = {
   remember: "Save this note to bot memory?", show: "Show this file?", secret: "A secret is needed",
 };
 
-export const approvalTitle = (approval: ConversationApproval) => approval.ryoportCommand ? "Review RyoSSH command" : approval.projectTool ? "Run this project tool?"
-  : approval.action === "remember" ? `Save to ${approval.target}’s memory?` : approval.action === "doctor" ? `Repair ${approval.target}?` : actions[approval.action];
+/** A tool ask reads the same in a chat card and in the Inbox: both take their words from here. */
+export function toolAsk(approval: ConversationApproval) {
+  const line = approval.detail?.indexOf("\n") ?? -1;
+  return approval.action === "tool" && line > 0 ? toolRequest(approval.detail!.slice(0, line), approval.detail!.slice(line + 1)) : undefined;
+}
+
+export const approvalTitle = (approval: ConversationApproval) => toolAsk(approval)?.title ?? (approval.ryoportCommand ? "Review RyoSSH command" : approval.projectTool ? "Run this project tool?"
+  : approval.action === "remember" ? `Save to ${approval.target}’s memory?` : approval.action === "doctor" ? `Repair ${approval.target}?` : actions[approval.action]);
 
 /** True for a click made after the question on screen has been there long enough to read. */
 export function useSettled(question: string) {
@@ -43,15 +49,10 @@ export function PendingNotes({ approvals, children }: { approvals: ConversationA
   return <NoteDrafts value={drafts}>{children}</NoteDrafts>;
 }
 
-type NoticeProps = { openThread?: (id: string) => void; approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void };
+type NoticeProps = { approval: ConversationApproval; count: number; inline?: boolean; call: EngineCall; onApproved: (approval: ConversationApproval) => void };
 
 export function ConversationApprovalNotice(props: NoticeProps) {
-  const { approval, openThread } = props;
-  if (approval.action === "remember" && openThread) return <section className="conversation-approval memory-waiting">
-    <header><BrainIcon size={16} /><strong>{approval.target} suggested a memory note</strong></header>
-    <footer><Button size="compact" variant="outline" onClick={() => openThread(approval.origin.id)}>Review note</Button></footer>
-  </section>;
-  return props.approval.secret ? <SecretCard {...props} placement={props.inline ? "chat" : "floating"} /> : <ApprovalNotice {...props} />;
+  return props.approval.secret ? <SecretCard {...props} placement={props.inline ? "chat" : "inbox"} /> : <ApprovalNotice {...props} />;
 }
 
 function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticeProps) {
@@ -73,11 +74,9 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
 
   const tool = approval.projectTool;
   const detail = approval.detail ?? "";
-  const firstLine = detail.indexOf("\n");
-  const request = approval.action === "tool" && firstLine > 0
-    ? toolRequest(detail.slice(0, firstLine), detail.slice(firstLine + 1)) : undefined;
+  const request = toolAsk(approval);
   return <section className="conversation-approval" data-tool={!!tool || !!approval.ryoportCommand || undefined} data-inline={inline || undefined} aria-label="Conversation approval">
-    <header>{memory ? <BrainIcon size={16} /> : <ShieldCheck size={15} />}<strong>{request?.title ?? approvalTitle(approval)}</strong>{count > 1 && <small>{count} pending</small>}</header>
+    <header>{memory ? <BrainIcon size={16} /> : <ShieldCheck size={15} />}<strong>{approvalTitle(approval)}</strong>{count > 1 && <small>{count} pending</small>}</header>
     <div className="conversation-approval-body">
       {!inline && <><p><strong>{approval.target}</strong></p>
       <small>Requested by {approval.origin.title}</small></>}

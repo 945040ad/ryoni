@@ -33,7 +33,7 @@ function SecretInput({ field, label, describedBy, disabled }: { field: SecretFie
 
 /** What is typed here lives in the inputs alone: never in React state, storage or an error message. */
 export function SecretCard({ approval, count, placement, call }: {
-  approval: ConversationApproval; count: number; placement: "chat" | "inbox" | "floating"; call: EngineCall;
+  approval: ConversationApproval; count: number; placement: "chat" | "inbox"; call: EngineCall;
 }) {
   const noteId = useId();
   const sending = useRef(false);
@@ -67,7 +67,7 @@ export function SecretCard({ approval, count, placement, call }: {
     void send(() => call({ op: "secret-answer", approvalId: approval.id, values }), () => { for (const input of inputs) input.value = values[input.name]; });
   }
 
-  return <section className="conversation-approval secret-card" data-inline={placement !== "floating" || undefined} data-placement={placement} aria-label={`${approval.target} requested`}>
+  return <section className="conversation-approval secret-card" data-inline data-placement={placement} aria-label={`${approval.target} requested`}>
     <header><KeyIcon size={15} /><strong>{approval.target}</strong>{count > 1 && <small>{count} pending</small>}</header>
     <form onSubmit={save} autoComplete="off" noValidate>
       <div className="conversation-approval-body">

@@ -208,6 +208,9 @@ const fixture = String.raw`
   const requests = view === "note" ? [{
     id: "proposal-1", action: "remember", origin: { kind: "bot", id: thread.id, title: "Scout › Menu" },
     target: "Scout", directOnly: true, detail: "Start with keyboard navigation.",
+  }, {
+    id: "ask-2", action: "tool", origin: { kind: "bot", id: "lena-thread", title: "Lena › Shoes" },
+    target: "Lena", detail: "Allow tool: bash\nArguments: npm run check",
   }] : [];
   const nextChat = { ...chat, id: "next-chat", title: "New conversation", updated: now - 500 };
   const shown = () => view === "empty-goal" && !window.created ? []
@@ -787,12 +790,17 @@ async function check(capture) {
 
   async function noteFromAnotherChat() {
     await load("note");
-    await find(".memory-waiting");
-    assert.equal(await read(() => document.body.innerText.includes("Start with keyboard navigation.")), false);
-    await picture("memory-waiting");
-    await click(".memory-waiting button");
-    await find(".conversation-approval[data-inline] .memory-suggestion");
-    assert.match(await read(() => document.querySelector(".conversation-approval").innerText), /only in your direct chats/i);
+    await find('.activity-rail [aria-label^="Inbox"]');
+    // Another chat's ask is never a card laid over this one. It waits in the Inbox.
+    assert.equal(await read(() => document.querySelectorAll(".conversation-approval, .memory-waiting").length), 0);
+    assert.equal(await read(() => [...document.querySelectorAll("body *")].some(el => getComputedStyle(el).position === "fixed" && /approval|memory-waiting/.test(el.className))), false);
+    await click('.activity-rail [aria-label^="Inbox"]');
+    await find(".inbox-row .memory-suggestion");
+    assert.equal(await read(() => document.querySelector(".memory-suggestion").value), "Start with keyboard navigation.");
+    const inbox = await read(() => document.querySelector(".inbox").innerText);
+    assert.match(inbox, /Run this command\?/);
+    assert.doesNotMatch(inbox, /Allow this action\?|Allow tool: bash/);
+    assert.match(inbox, /npm run check/);
     await fill(".memory-suggestion", "Start with screen readers.");
     await click('.activity-rail [aria-label="Chats"]');
     await click('.activity-rail [aria-label^="Inbox"]');

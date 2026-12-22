@@ -11,7 +11,7 @@ import { failureSummary, flowStatus } from "../task-flow-api";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
-import { approvalTitle, ConversationApprovalNotice, useSettled } from "./conversation-approval";
+import { approvalTitle, ConversationApprovalNotice, toolAsk, useSettled } from "./conversation-approval";
 import { SecretCard } from "./secret-card";
 import "./inbox.css";
 
@@ -74,7 +74,7 @@ export function Inbox({ workspace, active, approvals, call, approved, openTask, 
         <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
       </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
-      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${approval.origin.title}`} detail={approval.detail || approval.projectTool?.command}
+      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${approval.origin.title}`} detail={toolAsk(approval)?.fields.map(([, value]) => value).join(" · ") || approval.detail || approval.projectTool?.command}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>
         <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={event => void answer(approval, false, event)}>Deny</Button>
         <Button size="compact" disabled={!!answering} onClick={event => void answer(approval, true, event)}>Allow once</Button>

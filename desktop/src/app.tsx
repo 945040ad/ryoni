@@ -14,7 +14,7 @@ import { BotFileViewer } from "./components/bot-file-viewer";
 import { NewBotDialog } from "./components/new-bot-dialog";
 import { ChooseChatBot } from "./components/choose-chat-bot";
 import { Conversation } from "./components/conversation";
-import { ConversationApprovalNotice, PendingNotes } from "./components/conversation-approval";
+import { PendingNotes } from "./components/conversation-approval";
 import { ThreadCopyMenu } from "./components/thread-copy-menu";
 import type { ComposerMentionRef } from "./composer-mentions-api";
 import type { OmpImage } from "./chat-images-api";
@@ -582,11 +582,10 @@ export function App() {
   }
 
   const onApproved = (approval: ConversationApproval) => { if (approval.action === "ryoport-view") setApprovedGuestView(approval); };
-  // A conversation asks its own questions above its composer. The floating card is for everything else.
+  // A conversation asks its own questions above its composer. Everything else waits in the Inbox, never as a card over another chat.
   const askedHere = showingChat ? conversationApprovals.filter(item => item.origin.kind === "bot" && item.origin.id === thread?.id)
     : activity === "tasks" || showingBots ? conversationApprovals.filter(item => showingBots && item.origin.kind === "bot" || workspace.tasks.some(task => task.running?.threadId === item.origin.id))
     : activity === "omp" ? conversationApprovals.filter(item => item.secret && item.origin.kind === "project" && item.origin.id === ompChat) : [];
-  const askedElsewhere = conversationApprovals.filter(item => !askedHere.includes(item));
   const waiting = inboxItems(workspace, conversationApprovals).length;
   const openBotThread = (id: string, message?: string) => {
     setEditor(undefined);
@@ -782,8 +781,6 @@ export function App() {
       <RemoteFolderPicker />
       <ContextDragGhost />
       <RecentChats />
-      {!!askedElsewhere.length && activity !== "inbox" && <ConversationApprovalNotice key={askedElsewhere[0].id} approval={askedElsewhere[0]}
-        count={askedElsewhere.length} openThread={openBotThread} call={call} onApproved={onApproved} />}
       <div role="status" aria-live="polite" className="status-announcement">{(error || notice) && <div>{error || notice}</div>}</div>
       {editor?.type === "search" && <SearchWorkspace workspace={workspace} call={call} close={closeEditor} selectBot={inspectBot} selectThread={selectThread}
         selectChat={id => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id } }))}
