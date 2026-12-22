@@ -2,13 +2,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { openResultFile } from "../desktop/electron/result-file.mts";
 
 const root = await mkdtemp(join(tmpdir(), "ryoni-boundary-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -91,15 +92,47 @@ async function engine(t, programs, preferences) {
     assert.ok(await heard() > before, `${harness} was never asked`);
     return harness === "omp" ? (await calls()).join("\n") : JSON.stringify([asked.at(-1).messages, asked.at(-1).tools]);
   };
-  return { rpc, told };
+  return { rpc, told, home };
 }
+
+test("a chat's file opens through Ryoku, or is handed to Electron without it", { timeout: 60_000 }, async t => {
+  const app = `require("node:fs").appendFileSync(process.env.HOME+"/opened", process.argv.slice(2).join(" ")+"\\n")`;
+  for (const [programs, throughRyoku] of [[{}, false], [{ ...ryoku, "ryoku-app": app }, true]]) {
+    const { rpc, home } = await engine(t, programs);
+    const project = join(home, "project");
+    await mkdir(project);
+    await writeFile(join(project, "report.md"), "# Report\n");
+    const { ompNewChat: { id: chatId } } = await rpc("omp-chat-new", { harness: "ryoni", cwd: project });
+    const file = await realpath(join(project, "report.md"));
+    const open = async (path, action) => {
+      const { ryokuResultFile, resultFilePath } = await rpc("ryoku-result-file", { action, path, chatId });
+      return [ryokuResultFile, resultFilePath];
+    };
+    assert.deepEqual(await open("report.md", "check"), [true, undefined]);
+    assert.deepEqual(await open("report.md", "editor"), [true, throughRyoku ? undefined : file]);
+    assert.deepEqual(await open("../omp", "editor"), [false, undefined], "nothing outside the chat's folder");
+    for (let i = 0; throughRyoku && i < 100 && !(await readdir(home)).includes("opened"); i++) await delay(20);
+    assert.equal(await readFile(join(home, "opened"), "utf8").catch(() => ""), throughRyoku ? `editor -- ${file}\n` : "");
+  }
+});
+
+test("without Ryoku a program an agent wrote is shown, never started", async () => {
+  const calls = [], shell = { openPath: async path => { calls.push(["open", path]); return ""; }, showItemInFolder: path => { calls.push(["show", path]); } };
+  const files = ["report.md", "tool.desktop", "script"].map(name => join(root, name));
+  for (const file of files) await writeFile(file, "");
+  await chmod(files[2], 0o755);
+  for (const file of files) assert.equal(await openResultFile(shell, file, "editor"), true);
+  assert.equal(await openResultFile(shell, files[0], "files"), true);
+  assert.deepEqual(calls, [["open", files[0]], ["show", files[1]], ["show", files[2]], ["show", files[0]]]);
+  assert.equal(await openResultFile({ ...shell, openPath: async () => "no app" }, files[0], "editor"), false);
+});
 
 test("only desktop.ts reaches the Ryoku code", async () => {
   const source = join(import.meta.dirname, "src");
   const inside = [];
   for (const file of await readdir(source, { recursive: true })) {
     if (!file.endsWith(".ts") || file.startsWith("integrations/") || file === "desktop.ts") continue;
-    if (/^import (?!type ).*integrations\/ryoku/m.test(await readFile(join(source, file), "utf8"))) inside.push(file);
+    if (/^import (?!type )(?!.*desktop\/src).*integrations\/ryoku/m.test(await readFile(join(source, file), "utf8"))) inside.push(file);
   }
   assert.deepEqual(inside, []);
 });

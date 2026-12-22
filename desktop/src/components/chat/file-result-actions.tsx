@@ -1,12 +1,10 @@
 import { useContext, useEffect, useState } from "react";
-import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
 import { Button } from "../../ui/button";
 import { ShownContext } from "../shown-media";
 
 export function FileResultActions({ path }: { path: string }) {
   const { chatId, threadId } = useContext(ShownContext) ?? {};
-  const host = useRyokuHost();
-  const bridge = host.status?.shell && !window.ryoni?.currentEnvironment() ? window.ryoni : undefined;
+  const bridge = window.ryoni?.currentEnvironment() ? undefined : window.ryoni;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

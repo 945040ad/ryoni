@@ -16,6 +16,7 @@ import { assignmentSource, moveFlow, openingChoice, taskContext } from "./task-f
 import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatNotifications } from "./chat-notifications";
 import { desktop, withoutDesktop } from "./desktop";
+import { resultFile } from "./result-file";
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
@@ -832,7 +833,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       const task = thread ? workspace.tasks.find(item => item.threadId === thread.id && item.botId === thread.botId) : undefined;
       const folder = bot ? task?.flow?.project ?? bot.project ?? await openBotHome(bot.id)
         : request.chatId ? (await findOmpChat(request.chatId).catch(() => undefined))?.cwd : undefined;
-      return result({ ryokuResultFile: await (await desktop())?.resultFile(folder, request.path, request.action) ?? false });
+      if (!["check", "files", "editor"].includes(request.action)) throw new OmpError("Choose Files or Editor.");
+      const path = await resultFile(folder, request.path);
+      const opened = path && request.action !== "check" && await (await desktop())?.openFile(path, request.action);
+      return result({ ryokuResultFile: !!path, resultFilePath: request.action === "check" || opened ? undefined : path });
     }
     case "shown-path": {
       const thread = request.threadId && store.read().workspace.threads.find(item => item.id === request.threadId);

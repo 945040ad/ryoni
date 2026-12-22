@@ -17,6 +17,7 @@ import { ryokuHere } from "./ryoku.mjs";
 import { oniHelper, oniQuestionBody, updateOniOnStart, type OniReply } from "./oni-helper.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
+import { openResultFile } from "./result-file.mjs";
 import { githubAssetUrl } from "./github-asset-url.mjs";
 import { interactivePrompts } from "./ssh-prompts.mjs";
 import { SshVoice } from "./ssh-voice.mjs";
@@ -182,7 +183,7 @@ function presentTarget(target?: RyoniLaunchTarget) {
 const vaultOwners = new Map<string, string>();
 let unlockedWorkspace: { id?: string; socket?: string } | undefined;
 
-type EngineReply = { computerSettings?: { enabled?: boolean }; ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
+type EngineReply = { ryokuResultFile?: boolean; resultFilePath?: string;  computerSettings?: { enabled?: boolean }; ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
   botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string; vault?: { status?: string } };
 
 async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
@@ -394,6 +395,11 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle("ryoni:engine", async (event, request: { op?: string }) => {
     if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release", "background-check"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
     const reply = await engine(request);
+    // Without Ryoku's apps the engine names the file it checked. Only this process opens it or sees the path.
+    if (reply.resultFilePath) {
+      reply.ryokuResultFile = await openResultFile(shell, reply.resultFilePath, "action" in request && request.action).catch(() => false);
+      delete reply.resultFilePath;
+    }
     // The system browser gets the sign-in link directly through open-connector-link.
     if (reply.botAppFlow) delete reply.botAppFlow.browserUrl;
     return reply;

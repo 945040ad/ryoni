@@ -92,6 +92,8 @@ export type EngineRequest =
 export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, SharedMemoryReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
   engineChatAlerts?: boolean;
   ryokuResultFile?: boolean;
+  /** The checked file, for Electron to open when no Ryoku app did. It never reaches the renderer. */
+  resultFilePath?: string;
   ompPromptHistory?: OmpTranscriptMessage[];
   chatImage?: string;
   image?: ChatImageRef;

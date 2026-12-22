@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test, { after } from "node:test";
@@ -124,7 +124,8 @@ test("engine chat notifications are plain, clickable and respect alert settings"
 });
 
 test("file handoff uses fixed Ryoku roles and stays in the chat folder", async () => {
-  const { ryokuResultFile } = await import("./src/integrations/ryoku/ryoku-result-file");
+  const { resultFile } = await import("./src/result-file");
+  const { ryoku } = await import("./src/integrations/ryoku");
   const folder = join(root, "project");
   const log = join(root, "apps.log");
   await writeFile(join(root, "bin/ryoku-app"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\n`, { mode: 0o755 });
@@ -134,21 +135,20 @@ test("file handoff uses fixed Ryoku roles and stays in the chat folder", async (
   await writeFile(join(folder, ".hidden"), "private");
   await writeFile(join(root, "outside"), "outside");
   await symlink(join(root, "outside"), join(folder, "link"));
-  for (const unsafe of ["../outside", "link", ".hidden", ".", "missing", "a\0b"]) assert.equal(await ryokuResultFile(folder, unsafe, "editor"), false);
-  await assert.rejects(ryokuResultFile(folder, file, "terminal"), /Choose Files or Editor/);
-  assert.equal(await ryokuResultFile(folder, file, "check"), true);
-  await assert.rejects(readFile(log));
-  assert.equal(await ryokuResultFile(folder, "report with spaces.md", "files"), true);
+  for (const unsafe of ["../outside", "link", ".hidden", ".", "missing", "a\0b"]) assert.equal(await resultFile(folder, unsafe), undefined);
+  const path = await resultFile(folder, "report with spaces.md");
+  assert.equal(path, await realpath(file));
+  assert.equal(await ryoku.openFile(path!, "files"), true);
   const read = () => readFile(log, "utf8").catch(() => "");
   for (let i = 0; !(await read()).includes(folder) && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(await ryokuResultFile(folder, file, "editor"), true);
+  assert.equal(await ryoku.openFile(path!, "editor"), true);
   for (let i = 0; !(await read()).includes(file) && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(await read(), `files\n--\n${folder}\neditor\n--\n${file}\n`);
-  const path = process.env.PATH;
+  const programs = process.env.PATH;
   try {
     process.env.PATH = folder;
-    assert.equal(await ryokuResultFile(folder, file, "editor"), false, "no desktop app launch off Ryoku");
-  } finally { process.env.PATH = path; }
+    assert.equal(await ryoku.openFile(path!, "editor"), false, "no app role to use");
+  } finally { process.env.PATH = programs; }
 });
 
 test("Doctor is added once, and stays away after the owner deletes it", async () => {

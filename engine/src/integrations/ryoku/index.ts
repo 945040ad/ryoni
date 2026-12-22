@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
 import type { Bot } from "../../../../desktop/src/model";
 import type { RyokuAgentReply, RyokuAgentRequest } from "../../../../desktop/src/integrations/ryoku/ryoku-agent-api";
@@ -9,7 +10,7 @@ import { doctorContext, doctorFindings, doctorRequest, doctorTool, withDoctor } 
 import { forgetRyokuDesktopTurn, ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentSummary, ryokuAgentTool,
   ryokuDesktopNote, ryokuDesktopState, ryokuDesktopTurn, ryokuSettingsContext, toolLadder } from "./ryoku-agent";
 import { watchRyokuLook } from "./ryoku-native";
-import { ryokuResultFile } from "./ryoku-result-file";
+import { installed, openDesktopApp } from "../../commands";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
 import { watchMachine } from "./ryoport-console";
 
@@ -83,6 +84,11 @@ export const ryoku = {
   turn: ryokuDesktopTurn, forget: forgetRyokuDesktopTurn,
   ladder: toolLadder, guide: ryokuAgentContext, summary: ryokuAgentSummary,
   doctorRequest, withDoctor,
-  resultFile: ryokuResultFile,
+  /** Opens a file, or shows its folder, in the app Ryoku gives that role. False when this Ryoku has no roles yet. */
+  async openFile(path: string, action: "files" | "editor") {
+    if (!await installed("ryoku-app")) return false;
+    await openDesktopApp("ryoku-app", [action, "--", action === "files" ? dirname(path) : path]);
+    return true;
+  },
   studio: { isRequest: isStudioRequest, tools: cardStudioTools, reads: studioChatReadTools },
 };
