@@ -6,7 +6,7 @@ import { PageCard, PageCards } from "./src/components/chat/page-card";
 import { WorkedFor } from "./src/components/chat/transcript";
 import { readWhen } from "./src/lib/relative-time";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
-import { citedSources, citesIn, linksOwnAnswer } from "./src/lib/answer-sources";
+import { citedSources, citesIn, linksOwnAnswer, readSources } from "./src/lib/answer-sources";
 import { uniqueShots } from "./src/lib/page-cards";
 import { SourceSeen, SourceSnippet } from "./src/components/chat/source-facts";
 import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
@@ -219,6 +219,17 @@ test("an answer that names no page still points at the pages it read", () => {
   const named = renderToStaticMarkup(createElement(OmpAnswerBody, { text: "See the release notes on 93.184.216.34.", sources }));
   assert.equal([...named.matchAll(/omp-citation"/gu)].length, 1, "a paragraph that names the page keeps its own chip and adds no footer");
   assert.doesNotMatch(named, /omp-sources/u);
+});
+
+test("a page the agent opened after searching it still counts as read, and a prefetched result does not", () => {
+  const url = "https://93.184.216.34/notes";
+  const rows: OmpActivity[] = [
+    { id: "s", name: "web_search", kind: "tool", state: "complete",
+      sources: [{ url, title: "Release notes" }, { url: "https://93.184.216.35/x", title: "Prefetched", readAt: new Date().toISOString() }] },
+    { id: "r", name: "web_read", kind: "tool", state: "complete", page: { url, title: "Release notes", readAt: new Date().toISOString() } },
+  ];
+  assert.deepEqual(readSources(citedSources(rows)).map(s => s.url), [url],
+    "search first, read second keeps the read, and the engine's own prefetch is not the agent opening a page");
 });
 
 test("a list item or table cell that names a page carries the chip too", () => {

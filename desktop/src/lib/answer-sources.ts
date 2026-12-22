@@ -19,20 +19,23 @@ export function citedSources(rows: readonly OmpActivity[]): OmpSource[] {
   const found = new Map<string, OmpSource>();
   const add = (source: OmpSource) => {
     const url = source.url && /^https?:\/\//iu.test(source.url) ? source.url : undefined;
-    if (!url || !source.title || found.has(url)) return;
+    if (!url || !source.title) return;
+    const had = found.get(url);
+    // A search row seen first must not hide that a later read opened the same page.
+    if (had) { if (source.opened) had.opened = true; return; }
     found.set(url, { ...source, url });
   };
   for (const row of rows) {
     if (row.state === "error") continue;
     for (const source of row.sources ?? []) add(source);
-    if (row.page && !row.page.blocked) add({ url: row.page.url, title: row.page.title, readAt: row.page.readAt });
+    if (row.page && !row.page.blocked) add({ url: row.page.url, title: row.page.title, readAt: row.page.readAt, opened: true });
     for (const pick of row.picks ?? []) if (pick.url) add({ url: pick.url, title: pick.name });
   }
   return [...found.values()];
 }
 
 /** The pages the agent opened, which are the ones a fact with no named site can still be traced to. */
-export const readSources = (sources: readonly OmpSource[], most = 4) => sources.filter(source => source.readAt).slice(0, most);
+export const readSources = (sources: readonly OmpSource[], most = 4) => sources.filter(source => source.opened).slice(0, most);
 
 /** True when the answer already carries a link the model wrote, so no chip is owed. */
 export function linksOwnAnswer(text: string) {

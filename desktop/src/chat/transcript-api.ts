@@ -18,6 +18,8 @@ export interface OmpSource {
   rating?: number;
   /** When the engine last read this page, ISO 8601. */
   readAt?: string;
+  /** The agent opened this page with web_read. readAt alone also marks the engine's own search prefetch. */
+  opened?: boolean;
   /** The page a price was read off, when it is not the address the search returned. */
   priceUrl?: string;
   /** The page prices a product, so its card may talk about a price at all. */
