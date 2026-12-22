@@ -45,6 +45,7 @@ export function oniBrowserInstruction(row: OniBrowser) {
   // The helper sees this add-on but it cannot write to a page: the build is old.
   if (row.update && (row.state === "ready" || row.state === "awaiting-selection"))
     return `Update the Ryoku browser extension in ${row.name}, then restart it. Until then Oni cannot replace text.`;
+  if (row.focus && (row.state === "ready" || row.state === "awaiting-selection")) return row.focus;
   if (row.state === "ready") return "Ready. Oni received a selection from this browser.";
   if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
   if (row.state === "awaiting-selection") return "Waiting for a selection. Select text on a web page to check that Oni receives it.";

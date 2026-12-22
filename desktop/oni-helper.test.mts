@@ -640,3 +640,18 @@ test("the page polls only while something waits", () => {
   assert.equal(oniNeedsPoll([{ ...row, registered: false, installed: false }]), false);
   assert.equal(oniNeedsPoll([]), false);
 });
+
+test("a selection the helper dropped for its focus is said on the browser row", async () => {
+  await writeFile(helper, `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args.startsWith("shortcuts ")) console.log(JSON.stringify({ available: true, ready: true, keys: "SUPER + ALT + Space" }));
+else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, states: { chromium: "awaiting-selection" },
+  focus: "Oni could not read which window is focused, so it dropped a selection from the browser.", preferences: { enabled: true, browser: true } }));
+else if (args === "browser list") console.log(JSON.stringify({ browsers: [{ id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true }] }));
+else process.exit(1);
+`, { mode: 0o700 });
+  const row = (await oniHelper("integrations")).browsers?.[0];
+  assert.ok(row);
+  assert.match(oniBrowserInstruction(row), /^Oni could not read which window is focused/);
+  assert.match(oniBrowserInstruction({ ...row, focus: undefined }), /^Waiting for a selection/);
+});

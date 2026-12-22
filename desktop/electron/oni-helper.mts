@@ -25,7 +25,7 @@ export type OniBrowser = {
   connected: boolean; pending: boolean; signed: boolean; unpacked?: string; reason?: string;
   // automatic: the hands-off install is open for this browser, so Connect runs it
   // unknown: Ryoku could not say what this browser holds, so nothing may call it clear
-  automatic?: boolean; unknown?: boolean; update?: boolean; state?: typeof browserStates[number];
+  automatic?: boolean; unknown?: boolean; update?: boolean; focus?: string; state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
@@ -252,6 +252,8 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
   const features = status.data?.features as Record<string, unknown> | undefined;
   const prefs = status.data?.preferences as Record<string, unknown> | undefined;
   const write = status.data?.write as Record<string, unknown> | undefined;
+  // The helper's reason for dropping the last selection, when it could not read the focused window.
+  const focus = typeof status.data?.focus === "string" && status.data.focus ? status.data.focus.slice(0, 200) : undefined;
   const rows: OniBrowser[] = [];
   if (Array.isArray(list.data?.browsers)) for (const row of list.data.browsers) {
     if (!row || row.available !== true || !browsers.includes(row.id) || typeof row.name !== "string") continue;
@@ -262,6 +264,7 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
       registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
       reason: typeof row.reason === "string" && row.reason ? row.reason.slice(0, 300) : undefined,
       automatic: row.automatic === true, unknown: row.unknown === true, update: write?.[row.id] === "update needed" || undefined,
+      focus: connected?.[row.id] === true ? focus : undefined,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }
