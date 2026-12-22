@@ -142,6 +142,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 /* The first Tab stop: a keyboard reader gets to the message box without walking the rail and every chat. */
 .skip-link { position: fixed; z-index: 200; inset: 8px auto auto 8px; translate: 0 -200%; padding: 6px 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--control-radius); font-size: 13px; }
 .skip-link:focus-visible { translate: none; }
+.app-shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
+.conversation { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.conversation-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
 .reading-thread, .composer-footer { width: min(100%, 784px); margin-inline: auto; padding-inline: 24px; }
 .app-shell { --chat-text: 15px; --chat-spacing: 20px; }
 [data-chat-size=compact] { --chat-text: 14px; --chat-spacing: 12px; }

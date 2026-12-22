@@ -2275,6 +2275,41 @@ async function check(capture) {
     assert.ok(new Set(Object.values(times)).size >= 3, "styles do not share one duration " + JSON.stringify(times));
   }
 
+  // Amber is for the one main action. Other buttons on the Bots page read as ink.
+  async function amberOnlyForPrimary() {
+    win.setContentSize(1380, 900);
+    await load("chats,lithic-dark");
+    await find(".bot-quick-actions button");
+    const loud = await read(() => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--lithic-paint-button-line-ink)";
+      document.body.append(probe);
+      const amber = getComputedStyle(probe).color;
+      probe.remove();
+      return [...document.querySelectorAll('.bot-quick-actions button, .workspace-actions button, .omp-composer-chip')]
+        .filter(el => el.checkVisibility() && (getComputedStyle(el).color === amber || getComputedStyle(el).borderTopColor === amber))
+        .map(el => (el.textContent || el.getAttribute("aria-label")).trim());
+    });
+    assert.deepEqual(loud, [], "no amber text or outline on the Bots page");
+  }
+
+  // The jump pill sits in the gutter, clear of the reading column and the cards in it.
+  async function jumpPill() {
+    win.setContentSize(1380, 900);
+    await load("long,lithic-dark");
+    await read(() => { document.querySelector(".conversation-scroll").scrollTop = 0; });
+    await find(".omp-jump-latest");
+    await wait(300);
+    const clash = await read(() => {
+      const pill = document.querySelector(".omp-jump-latest").getBoundingClientRect();
+      const column = document.querySelector(".reading-thread").getBoundingClientRect();
+      const content = { left: column.left + 24, right: column.right - 24 };
+      return { pill: [Math.round(pill.left), Math.round(pill.right)], content: [Math.round(content.left), Math.round(content.right)],
+        overlaps: pill.right > content.left && pill.left < content.right };
+    });
+    assert.equal(clash.overlaps, false, "the pill covers no text or card: " + JSON.stringify(clash));
+  }
+
   // A tooltip does not outlive the key that dismisses it.
   async function tooltipEscape() {
     win.setContentSize(1380, 900);
@@ -2519,6 +2554,7 @@ async function check(capture) {
   await nativeStyles();
   await composerReach();
   await layoutMotion();
+  await amberOnlyForPrimary();
   await jumpPill();
   await tooltipEscape();
   // Last: this scenario leaves a chat with no project on screen.
