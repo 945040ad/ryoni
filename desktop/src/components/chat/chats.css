@@ -115,6 +115,9 @@
 .omp-jump-latest { position: absolute; inset-block-end: 10px; inset-inline-end: 14px; padding-inline: 8px; background: var(--surface); }
 :is(.omp-jump-latest, .jump-to-latest):not([data-labelled]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .omp-transcript-viewport .reading-thread { padding-block-end: 46px; }
+/* The labelled pill takes its own row under the transcript, so it never lies over message text. */
+.omp-jump-latest[data-labelled] { position: static; align-self: center; flex: none; margin-block: 6px; }
+.omp-transcript-viewport:has(> .omp-jump-latest[data-labelled]) .reading-thread { padding-block-end: 16px; }
 .omp-conversation .empty-chat { padding-block: 16px; }
 .omp-popup-search:focus-within { border-bottom-color: var(--focus); }
 .omp-result-chevron { margin-inline-start: auto; color: var(--muted); transition: rotate 100ms; }

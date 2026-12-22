@@ -238,6 +238,7 @@ const fixture = String.raw`
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
       ompChats: shown(), ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
+    if (request.op === "omp-prompt-history") return { ...result, ompPromptHistory: messages.map(row => ({ ...row, promptId: request.prompt })) };
     if (request.op === "omp-chat-activity" && view === "delete") return { ...result, ompChatActivity: window.chatActivity ?? {} };
     if (request.op === "omp-chats" && request.refresh && window.slowCatalog) await new Promise(resolve => setTimeout(resolve, 1200));
     if (request.op === "omp-chat-organize" && view === "delete") {
@@ -2296,6 +2297,20 @@ async function check(capture) {
         overlaps: pill.right > content.left && pill.left < content.right };
     });
     assert.equal(clash.overlaps, false, "the pill covers no text or card: " + JSON.stringify(clash));
+    // The labelled pill of a linked prompt's history takes its own row, at a wide and a narrow window.
+    for (const width of [1380, 900]) {
+      win.setContentSize(width, 900);
+      await load("long,lithic-dark");
+      await read(() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: "sample-chat", prompt: "p1" } })));
+      await find(".omp-jump-latest[data-labelled]");
+      await wait(300);
+      const labelled = await read(() => {
+        const pill = document.querySelector(".omp-jump-latest").getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".reading-thread > *")].map(el => el.getBoundingClientRect());
+        return { pill: [pill.top, pill.bottom], overlaps: rows.some(row => row.height && pill.bottom > row.top && pill.top < row.bottom && pill.right > row.left && pill.left < row.right) };
+      });
+      assert.equal(labelled.overlaps, false, "the labelled pill covers no message at " + width + ": " + JSON.stringify(labelled));
+    }
   }
 
   // A tooltip does not outlive the key that dismisses it.
