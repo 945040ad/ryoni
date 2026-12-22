@@ -199,6 +199,14 @@ test("a link to a page this turn never read or searched is plain text", () => {
   assert.match(html, /the rumour/u, "but the words stay");
 });
 
+test("a link to this machine stays a link even when the turn read nothing", () => {
+  const html = renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } },
+    createElement(OmpAnswerBody, { sources: [], text: "Open the [preview](http://127.0.0.1:5173/menu) or [docs](http://localhost:3000/). Not [this](http://127.0.0.1.evil.example/)." })));
+  assert.match(html, /at 127\.0\.0\.1/u);
+  assert.match(html, /at localhost/u);
+  assert.doesNotMatch(html, /evil\.example/u, "a host that only starts like a loopback address is still checked");
+});
+
 test("a turn that read nothing shows every web link as plain text", () => {
   const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: [], text: "Buy [it](https://invented.example/x) now." }));
   assert.doesNotMatch(html, /invented\.example/u);
