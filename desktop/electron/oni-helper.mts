@@ -161,19 +161,23 @@ export async function oniNeedsUpdate(): Promise<boolean> {
 
 // The start-up update's own sentence. A later install or update that works ends it,
 // so Settings cannot keep showing a failure the person already fixed.
-let oniStart: { error?: string; notice?: string } = {};
+let oniStart: { error?: string } = {};
 
 export async function updateOniOnStart(): Promise<OniReply> {
   const pair = await oniRevisions();
   if (!pair) return {};
-  if (pair.broken) return { error: "Could not read the Oni Helper install record." };
+  if (pair.broken) return failStart("Could not read the Oni Helper install record.");
   if (!/^[a-f0-9]{40}$/.test(pair.bundled) || pair.saved === pair.bundled) return {};
-  const result = await setup("update");
+  const result = await setup("update").catch(() => ({ error: "Oni Helper did not update." }));
   if (!result.error) return { notice: "Oni Helper updated." };
   // The receipt and Ryoni's copy differ and the update did not finish: say so, so
   // Settings can offer the button instead of a place to look for one.
-  oniStart = { error: result.error };
-  return { ...result, needsUpdate: true };
+  return { ...failStart(result.error), needsUpdate: true };
+}
+
+function failStart(error: string): OniReply {
+  oniStart = { error };
+  return { error };
 }
 
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";
@@ -405,12 +409,8 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
       };
     }
     const reply: OniReply = { preferences };
-    if (await oniNeedsUpdate()) {
-      reply.needsUpdate = true;
-      if (oniStart.error) { reply.notice = oniStart.error; reply.noticeRole = "error"; }
-    } else if (oniStart.notice) {
-      reply.notice = oniStart.notice;
-    }
+    if (await oniNeedsUpdate()) reply.needsUpdate = true;
+    if (oniStart.error) { reply.notice = oniStart.error; reply.noticeRole = "error"; }
     return reply;
   }
   return { error: "This Oni Helper is older than Ryoni.", outdated: true };

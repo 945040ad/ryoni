@@ -315,6 +315,32 @@ console.log('{"enabled":true,"browser":false,"configured":true,"harness":"ryoni"
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt, { force: true }); }
 });
 
+// A start-up failure other than the setup error (a corrupt receipt) used to reach
+// nobody: only the setup failure was kept for the next Settings read.
+test("a start-up failure with a broken install record is shown in Settings", async () => {
+  const bundle = join(home, "bundle-broken");
+  const share = join(home, ".local/share/oni-helper");
+  const receipt = join(share, ".install.json");
+  await mkdir(bundle);
+  await mkdir(share, { recursive: true });
+  await writeFile(join(bundle, "REVISION"), "e".repeat(40) + "\n");
+  await writeFile(receipt, "[]");
+  await writeFile(helper, `#!${process.execPath}
+if (process.argv.length !== 3) process.exit(1);
+console.log('{"enabled":true,"browser":false,"configured":true,"harness":"ryoni","provider":"pool","model":"auto"}');
+`, { mode: 0o700 });
+  await writeFile(join(bundle, "install.sh"), `#!/bin/sh\nprintf '%s' '{"revision":"${"e".repeat(40)}"}' > '${receipt}'\n`);
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    assert.equal((await updateOniOnStart()).error, "Could not read the Oni Helper install record.");
+    const read = await oniHelper("preferences");
+    assert.equal(read.notice, "Could not read the Oni Helper install record.");
+    assert.equal(read.noticeRole, "error");
+    await oniHelper("install");
+    assert.equal((await oniHelper("preferences")).notice, undefined, "a finished install ends the failure");
+  } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt, { force: true }); }
+});
+
 test("a policy the uninstaller left behind is named, one browser at a time", async () => {
   const bundle = join(home, "bundle-left");
   await mkdir(bundle);
