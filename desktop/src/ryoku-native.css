@@ -73,8 +73,11 @@
     box-shadow: none;
   }
 
-  /* A panel takes focus so a reader can scroll it. It is not a control, so it draws no ring. */
-  & :is([role="tabpanel"], [data-slot="tabs-content"]):focus-visible { outline: none; }
+  /* A panel takes Tab so the arrow keys can scroll it, so it shows focus, inside its edge. */
+  & :is([role="tabpanel"], [data-slot="tabs-content"]):focus-visible {
+    outline: var(--lithic-size-focus-ring-width) solid var(--lithic-paint-focus);
+    outline-offset: calc(var(--lithic-size-focus-ring-width) * -1);
+  }
 
   & [data-slot="switch"]:not(.h-3\.5) {
     width: var(--lithic-size-toggle-width);

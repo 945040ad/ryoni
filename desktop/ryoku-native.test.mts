@@ -55,3 +55,12 @@ test("the home pane slides in only when motion is allowed", async () => {
   assert.match(guarded, /\.home-pane \{ animation: ryoni-pane-in/);
   assert.doesNotMatch(css.slice(0, css.indexOf("@media (prefers-reduced-motion: no-preference)")), /home-pane/);
 });
+
+test("a tab panel a reader tabs onto shows where focus is", async () => {
+  const { readFileSync } = await import("node:fs");
+  // Radix panels take Tab so the arrow keys can scroll them; hiding the ring fails WCAG 2.4.7.
+  for (const file of ["src/styles.css", "src/ryoku-native.css"]) {
+    const css = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(css, /(tabpanel|tabs-content)[^{}]*\):focus-visible\s*\{\s*outline:\s*none/, file + " removes the panel focus ring");
+  }
+});
