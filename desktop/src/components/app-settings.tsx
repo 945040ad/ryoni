@@ -1,10 +1,9 @@
 import { About, OmpRuntime } from "./release-settings";
 import { ChatSettings } from "./chat-settings";
 import { PlayIcon } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { HarnessSettings } from "../harness/harness-settings";
-import { useHarnesses } from "../harness/use-harnesses";
 import { SharedNotes } from "./shared-notes";
 import { ProviderConnections } from "./provider-connections";
 import { VoiceSettings } from "./voice-settings";
@@ -17,19 +16,18 @@ import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { SettingsPage } from "./settings-page";
-import { emberLine, hidesColorMode, settingsPages } from "../lib/settings-pages";
+import { hidesColorMode, settingsPages } from "../lib/settings-pages";
 import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
-import { followsDesktop, patchRyokuPreferences, ryokuChangeConsent, ryoportConsent, type RyokuPage, type RyokuPreferences } from "../integrations/ryoku/ryoku-native-api";
+import { followsDesktop, patchRyokuPreferences, type RyokuPreferences } from "../integrations/ryoku/ryoku-native-api";
 import { useRyokuHost } from "../integrations/ryoku/use-ryoku-native";
-import { Switch } from "../ui/switch";
 import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
 import { playBoth } from "../lib/alert-sounds";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
-import { RyokuAgentSettings } from "../integrations/ryoku/ryoku-agent-settings";
+import { RyokuSettings } from "../integrations/ryoku/ryoku-settings";
 import { RecentlyDeleted } from "./recently-deleted";
 
 const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));
@@ -74,28 +72,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
     selectSection(renamed[id] ?? id);
   }
   const notify = workspace.preferences.chatAlerts ?? alertMode();
-  const [launchError, setLaunchError] = useState<"ryoku" | "ryoport">();
   const host = useRyokuHost();
   const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? (host.status?.shell ? "ryoku" : "general");
-  const ryokuOpen = section === "ryoku" && !!host.status?.shell;
-  const { harnesses, request } = useHarnesses(call, false);
-  useEffect(() => {
-    if (ryokuOpen) void request({ op: "harnesses" }).catch(() => false);
-  }, [request, ryokuOpen]);
-  const ryoni = harnesses.find(row => row.id === "ryoni");
-  const ember = ryoni?.connections?.includes("ember");
   const ryoku = workspace.preferences.ryoku;
   const follow = followsDesktop(ryoku);
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));
   const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.look, ryoport: host.status?.ryoport };
   const destinations = settingsPages(machine);
-  const emberRow = emberLine(!ryoni ? "unknown" : ember ? "on" : "off");
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
-  const openSettings = (page: RyokuPage) => {
-    void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(undefined), () => setLaunchError("ryoku"));
-  };
-
-  const launchFailed = <p className="field settings-row" role="alert">The desktop action could not open.</p>;
 
   return (
     <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}
@@ -177,38 +161,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
       <TabsContent value="remote-machines" className="settings-fields"><EnvironmentSettings /></TabsContent>
       <TabsContent value="voice" className="settings-fields"><VoiceSettings project={project} projects={workspace.ompProjects} /></TabsContent>
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">
-        <SettingsGroup aria-label="Ryoku status">
-          <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!follow
-            ? "Ryoni uses its own look." : host.status.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
-            <Switch id="ryoku-look" checked={follow} onCheckedChange={native => setRyoku({ native })} /></div>
-          <div className="field settings-row"><span>Ryoku Ember<small>{emberRow.about}</small></span>
-            <Button size="sm" variant="secondary" onClick={() => setSection("models")}>{emberRow.action}</Button></div>
-          {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>
-            <div className="row-actions">
-              <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("style")}>Style</Button>
-              <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("displays")}>Displays</Button>
-            </div></div>}
-          {launchError === "ryoku" && launchFailed}
-        </SettingsGroup>
-        <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })}
-          models={() => setSection("models")} check={() => openSettings("system-check")} />
-        {/* Nothing can be done here without Ryoport on the machine, so the whole card waits for it. */}
-        {host.status.ryoport && <SettingsGroup>
-          <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{`Ryoport ${host.status.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`}</small></label>
-            <Switch id="ryoport-integration" checked={ryoku?.machines === true} onCheckedChange={machines => setRyoku({ machines })} /></div>
-          {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku?.isoSource}>{ryoku?.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
-            <div className="row-actions">
-              {ryoku?.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}
-              <Button type="button" size="sm" variant="secondary" onClick={() => {
-                void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) setRyoku({ isoSource: path }); }, () => setLaunchError("ryoport"));
-              }}>Choose folder</Button>
-            </div></div>}
-          {host.machines && <div className="field settings-row"><span>Ryoport<small>Manage machines, server connections and containers.</small></span>
-            <Button type="button" size="sm" variant="secondary" onClick={() => {
-              void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(undefined), () => setLaunchError("ryoport"));
-            }}>Open Ryoport</Button></div>}
-          {launchError === "ryoport" && launchFailed}
-        </SettingsGroup>}
+        <RyokuSettings call={call} ryoku={ryoku} change={setRyoku} openModels={() => setSection("models")} />
       </TabsContent>}
       <TabsContent value="secrets" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
         projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>

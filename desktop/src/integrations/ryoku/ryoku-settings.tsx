@@ -1,0 +1,65 @@
+import { useEffect, useState } from "react";
+import type { EngineCall } from "../../engine-api";
+import { useHarnesses } from "../../harness/use-harnesses";
+import { emberLine } from "../../lib/settings-pages";
+import { Button } from "../../ui/button";
+import { SettingsGroup } from "../../ui/settings-group";
+import { Switch } from "../../ui/switch";
+import { RyokuAgentSettings } from "./ryoku-agent-settings";
+import { followsDesktop, ryokuChangeConsent, ryoportConsent, type RyokuPage, type RyokuPreferences } from "./ryoku-native-api";
+import { useRyokuHost } from "./use-ryoku-native";
+
+/** Settings › Ryoku. Only drawn on a Ryoku desktop. */
+export function RyokuSettings({ call, ryoku, change, openModels }: {
+  call: EngineCall;
+  ryoku?: RyokuPreferences;
+  change: (patch: Partial<RyokuPreferences>) => void;
+  openModels: () => void;
+}) {
+  const host = useRyokuHost();
+  const [launchError, setLaunchError] = useState<"ryoku" | "ryoport">();
+  const { harnesses, request } = useHarnesses(call, false);
+  useEffect(() => { void request({ op: "harnesses" }).catch(() => false); }, [request]);
+  const ryoni = harnesses.find(row => row.id === "ryoni");
+  const emberRow = emberLine(!ryoni ? "unknown" : ryoni.connections?.includes("ember") ? "on" : "off");
+  const follow = followsDesktop(ryoku);
+  const openSettings = (page: RyokuPage) => {
+    void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(undefined), () => setLaunchError("ryoku"));
+  };
+  const launchFailed = <p className="field settings-row" role="alert">The desktop action could not open.</p>;
+
+  return <>
+    <SettingsGroup aria-label="Ryoku status">
+      <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!follow
+        ? "Ryoni uses its own look." : host.status?.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
+        <Switch id="ryoku-look" checked={follow} onCheckedChange={native => change({ native })} /></div>
+      <div className="field settings-row"><span>Ryoku Ember<small>{emberRow.about}</small></span>
+        <Button size="sm" variant="secondary" onClick={openModels}>{emberRow.action}</Button></div>
+      {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>
+        <div className="row-actions">
+          <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("style")}>Style</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("displays")}>Displays</Button>
+        </div></div>}
+      {launchError === "ryoku" && launchFailed}
+    </SettingsGroup>
+    <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => change({ agentDesktop })}
+      models={openModels} check={() => openSettings("system-check")} />
+    {/* Nothing can be done here without Ryoport on the machine, so the whole card waits for it. */}
+    {host.status?.ryoport && <SettingsGroup>
+      <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{`Ryoport ${host.status?.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`}</small></label>
+        <Switch id="ryoport-integration" checked={ryoku?.machines === true} onCheckedChange={machines => change({ machines })} /></div>
+      {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku?.isoSource}>{ryoku?.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
+        <div className="row-actions">
+          {ryoku?.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => change({ isoSource: undefined })}>Use default</Button>}
+          <Button type="button" size="sm" variant="secondary" onClick={() => {
+            void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) change({ isoSource: path }); }, () => setLaunchError("ryoport"));
+          }}>Choose folder</Button>
+        </div></div>}
+      {host.machines && <div className="field settings-row"><span>Ryoport<small>Manage machines, server connections and containers.</small></span>
+        <Button type="button" size="sm" variant="secondary" onClick={() => {
+          void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(undefined), () => setLaunchError("ryoport"));
+        }}>Open Ryoport</Button></div>}
+      {launchError === "ryoport" && launchFailed}
+    </SettingsGroup>}
+  </>;
+}
