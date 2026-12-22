@@ -38,6 +38,7 @@ import { defaultAutoSettleDays, threadSection, type OmpThreadAction, type OmpThr
 import { Tooltip } from "../../ui/tooltip";
 import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor } from "./transcript";
 import { folderReplies, foldTurns } from "../../lib/turn-fold";
+import { changesBy } from "../../lib/turn-changes";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
 import { DraftWarning, useComposerComfort } from "../composer-comfort";
 import { useRecentChat } from "../recent-chats";
@@ -1225,14 +1226,16 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   });
   const tracked = workspaceStatus?.git?.changes;
   const changes = tracked?.count ? tracked : undefined;
+  // The card after a turn counts that turn's files. The header keeps the project's whole diff
+  // until this chat has written something, then it counts what the chat wrote.
+  const turnChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "last") : undefined;
+  const chatChanges = (changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined) ?? changes;
   // An opened but empty chat offers a way in instead of a blank page.
   const emptyStarters = [
     activeProject ? "Explain how this project is organized, where it starts, and how to run its tests." : "",
     changes ? "Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references." : "",
     "What can you help me with in this chat?",
   ].filter(Boolean).slice(0, 3);
-  const editedLast = !!messages.slice(messages.map(message => message.role).lastIndexOf("user") + 1)
-    .some(message => message.activity?.some(row => row.name === "edit" || row.name === "write"));
   const cwd = current?.cwd ?? "";
   const panelChoices: PanelChoice[] = [
     { kind: "browser" }, { kind: "terminal" }, { kind: "files" },
@@ -1327,8 +1330,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               {current && <ChatUsageBadge usage={detail?.usage} />}
             </div>
             {current && <div className="omp-session-actions">
-              {!!changes && <Button size="sm" variant="ghost-muted" className="chat-changes" aria-pressed={panel.state.open && panel.tab?.kind === "diff"}
-                aria-label={`Show changes in ${changes.count} ${changes.count === 1 ? "file" : "files"}`} title="Show changes" aria-keyshortcuts="Control+D" onClick={() => togglePanel("diff")}><GitDiffIcon /><DiffNumbers {...changes} /></Button>}
+              {!!chatChanges && <Button size="sm" variant="ghost-muted" className="chat-changes" aria-pressed={panel.state.open && panel.tab?.kind === "diff"}
+                aria-label={`Show changes in ${chatChanges.count} ${chatChanges.count === 1 ? "file" : "files"}`} title="Show changes" aria-keyshortcuts="Control+D" onClick={() => togglePanel("diff")}><GitDiffIcon /><DiffNumbers {...chatChanges} /></Button>}
               <Button id={detailsTriggerId} size="icon-sm" variant={detailsOpen && !panel.state.open ? "secondary" : "ghost-muted"} aria-label="Conversation details" title="Conversation details"
                 aria-controls="omp-conversation-details" aria-expanded={detailsOpen && !panel.state.open} onClick={() => {
                   if (panel.state.open) { panel.toggle(false); setDetailsChoice(true); }
@@ -1394,8 +1397,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}
               {opening && !messages.length && !busy && !waiting && <div className="omp-live-footer">
                 <LiveTurnStatus key="opening" output={{ busy: true, status: "Sending message" }} /></div>}
-              {!historyRows && !busy && !!changes && editedLast && <button type="button" className="changes-card" onClick={() => panel.show("diff")}>
-                <GitDiffIcon size={15} /><strong>{changes.count} {changes.count === 1 ? "file" : "files"} changed</strong><DiffNumbers {...changes} /><span>View diff</span></button>}
+              {!historyRows && !busy && !!turnChanges && <button type="button" className="changes-card" onClick={() => panel.show("diff")}>
+                <GitDiffIcon size={15} /><strong>{turnChanges.count} {turnChanges.count === 1 ? "file" : "files"} changed</strong><DiffNumbers {...turnChanges} /><span>View diff</span></button>}
               {!welcome && !opening && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
                 {detail?.error ? <h2>Connection unavailable</h2> : <>
                   <h2>What should this chat do?</h2>
