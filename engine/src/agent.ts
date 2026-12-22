@@ -18,7 +18,7 @@ import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 import { mentionBlock, turnContext } from "./attachment-context";
-import { forgetRyokuDesktopTurn, ryokuDesktopTurn, toolLadder } from "./ryoku-agent";
+import { forgetRyokuDesktopTurn, ryokuDesktopTurn, toolLadder } from "./integrations/ryoku/ryoku-agent";
 import { botKit, botRun } from "./bot-kit";
 import { acquireBotClient, closeBotClient, releaseBotClient, syncBotHostTools } from "./bot-session";
 

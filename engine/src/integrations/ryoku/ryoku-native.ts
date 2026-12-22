@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
-import { isRyokuPage, nativePollMs, type RyokuLook, type RyokuNativeStatus } from "../../desktop/src/ryoku-native-api";
-import { installed, localCommand, openDesktopApp } from "./commands";
-import { OmpError } from "./harness/omp/client";
+import { isRyokuPage, nativePollMs, type RyokuLook, type RyokuNativeStatus } from "../../../../desktop/src/ryoku-native-api";
+import { installed, localCommand, openDesktopApp } from "../../commands";
+import { OmpError } from "../../harness/omp/client";
 
 let here: { expires: number; value: Promise<boolean> } | undefined;
 /** The one check for a Ryoku desktop. Everything Ryoku only exists where this answers yes. */

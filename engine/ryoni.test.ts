@@ -27,7 +27,7 @@ process.on("exit", () => { replaceEnv(env); rmSync(root, { recursive: true, forc
 
 /** A Ryoku desktop is one with ryoku-shell, so a stand-in for `ryoku` comes with one. */
 async function fakeRyoku(t: { after(fn: () => unknown): void }) {
-  const { forgetRyokuNative } = await import("./src/ryoku-native");
+  const { forgetRyokuNative } = await import("./src/integrations/ryoku/ryoku-native");
   await writeFile(join(root, "ryoku-shell"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
   forgetRyokuNative();
   t.after(async () => { await rm(join(root, "ryoku-shell"), { force: true }); forgetRyokuNative(); });
@@ -1130,7 +1130,7 @@ test("the first look at Settings › Models already has OpenCode's providers", a
 });
 
 test("Ryoni lists the live desktop groups in plain words", async t => {
-  const { summarizeRyokuManifest } = await import("./src/ryoku-agent");
+  const { summarizeRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
   // Real operation ids from `ryoku agent manifest`, covering every group it reports.
   const ids = ["manager.status", "manager.processes", "manager.app", "window.focus", "window.close", "workspace.focus",
     "pointer.click", "pointer.drag", "ui.locate", "ui.snapshot", "screen.capture", "screen.zoom", "keyboard.next", "keyboard.key", "keyboard.type",
@@ -1176,7 +1176,7 @@ test("Ryoni lists the live desktop groups in plain words", async t => {
 });
 
 test("a reachable desktop that was never connected reads as off", async t => {
-  const { ryokuDesktopState, ryokuDesktopOff, ryokuDesktopNote, ryokuDesktopDown, ryokuDesktopOffUnattended, forgetRyokuManifest } = await import("./src/ryoku-agent");
+  const { ryokuDesktopState, ryokuDesktopOff, ryokuDesktopNote, ryokuDesktopDown, ryokuDesktopOffUnattended, forgetRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
   const manifest = { version: 1, live: true, operations: [{ id: "window.focus", label: "Focus a window", access: "read" as const, arguments: [] }] };
   const cli = join(root, "ryoku"), shell = join(root, "ryoku-shell");
   await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(manifest)}'\n`, { mode: 0o700 });
@@ -1209,7 +1209,7 @@ test("a reachable desktop that was never connected reads as off", async t => {
 });
 
 test("one slow desktop manifest serves both checks", async t => {
-  const { ryokuAgentInfo, ryokuAgentSummary, ryokuAgentAvailable, summarizeRyokuManifest } = await import("./src/ryoku-agent");
+  const { ryokuAgentInfo, ryokuAgentSummary, ryokuAgentAvailable, summarizeRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
   const manifest = { version: 1, live: true, operations: ["window.focus"].map(id => ({
     id, label: "Focus window", access: "read" as const, arguments: [],
   })) } as const;
@@ -1233,7 +1233,7 @@ if [ "$2" = manifest ]; then printf x >> '${calls}'; /bin/sleep 3.4; printf '%s\
 });
 
 test("a hung desktop manifest does not hold the first token", async t => {
-  const { ryokuAgentInfo, ryokuAgentSummary } = await import("./src/ryoku-agent");
+  const { ryokuAgentInfo, ryokuAgentSummary } = await import("./src/integrations/ryoku/ryoku-agent");
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\nexec /bin/sleep 3\n`, { mode: 0o700 });
   await fakeRyoku(t);
@@ -1246,7 +1246,7 @@ test("a hung desktop manifest does not hold the first token", async t => {
 });
 
 test("a dock change shows its preview before approval and reports a refused run", async t => {
-  const { ryokuAgentTool } = await import("./src/ryoku-agent");
+  const { ryokuAgentTool } = await import("./src/integrations/ryoku/ryoku-agent");
   const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
   const cli = join(root, "ryoku");
   const preview = { operation: "dock.size", label: "Set dock icon size", target: "Dock", detail: "Smaller", access: "confirm", session: "0123456789abcdef01234567" };
@@ -1482,7 +1482,7 @@ test("new Ryoni chats prefer Auto over Free without overriding explicit picks", 
 });
 
 test("the desktop line names the focused display, its workspace and the apps in front", async () => {
-  const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const { describeRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const look = { design: "lithic", dark: true, reduceMotion: false, variables: {} } as const;
   // Hyprland-shaped state: windows in creation order, one active workspace per output, the
   // focused display listed second, and a workspace the owner named by hand.
@@ -1538,7 +1538,7 @@ test("the desktop line names the focused display, its workspace and the apps in 
 });
 
 test("the desktop line caps its apps and its length", async () => {
-  const { describeRyokuDesktop } = await import("./src/ryoku-agent");
+  const { describeRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const look = { design: "material", dark: true, reduceMotion: false, variables: {} } as const;
   // Real app ids are short. The 48-character filter drops anything longer, so a fixture that
   // means to test the caps has to pass it.
@@ -1558,7 +1558,7 @@ test("the desktop line caps its apps and its length", async () => {
 });
 
 test("the desktop line is sent with the turn and only when it changed", async t => {
-  const { ryokuDesktopTurn, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { ryokuDesktopTurn, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const { displayUserText } = await import("./src/chat/transcript");
   const { stripDesktopBlocks } = await import("./src/attachment-context");
   const room = (app: string) => ({ focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
@@ -1596,7 +1596,7 @@ test("the desktop line is sent with the turn and only when it changed", async t 
 test("a bot turn carries the desktop line on every harness", async t => {
   const { agentReply } = await import("./src/agent");
   const { newBot } = await import("../desktop/src/model");
-  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
     workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "kitty", workspace: "2", focusOrder: 0 }] };
   const cli = join(root, "ryoku");
@@ -1620,7 +1620,7 @@ test("a bot turn carries the desktop line on every harness", async t => {
 
 test("a Ryoni project chat is told the desktop with its message, not its instructions", { timeout: 30_000 }, async t => {
   const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
-  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
     workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
   const cli = join(root, "ryoku");
@@ -1692,7 +1692,7 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
 
 test("Stop before the desktop read lands and Clear both let the next turn get facts", { timeout: 20_000 }, async t => {
   const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
-  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const cli = join(root, "ryoku"), calls = join(root, "stop-facts-calls");
   await writeFile(cli, `#!/bin/sh\nif [ "$2" = state ]; then\n  : > '${calls}'\n  /bin/sleep 0.6\n  printf '%s\\n' '{"workspaces":[{"id":"2","active":true}]}'\nfi\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); await rm(calls, { force: true }); forgetRyokuDesktop(); stopOmpChats(); });
@@ -1790,8 +1790,8 @@ fs.writeFileSync(out, "<html>" + read(file) + kids.join("\\n") + "</html>");
 });
 
 test("a malformed desktop reply expires and is read again", async t => {
-  const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
-  const { forgetRyokuNative } = await import("./src/ryoku-native");
+  const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
+  const { forgetRyokuNative } = await import("./src/integrations/ryoku/ryoku-native");
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf 'not json\\n'\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); forgetRyokuDesktop(); forgetRyokuNative(); });
@@ -1808,8 +1808,8 @@ test("a malformed desktop reply expires and is read again", async t => {
 });
 
 test("a slow desktop read costs one turn, then reaches the next one", { timeout: 30_000 }, async t => {
-  const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
-  const { forgetRyokuNative } = await import("./src/ryoku-native");
+  const { ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
+  const { forgetRyokuNative } = await import("./src/integrations/ryoku/ryoku-native");
   const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
     workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
   // Only a leg that outlives the budget tests it: localCommand kills `ryoku agent state` at
@@ -1845,7 +1845,7 @@ test("a slow desktop read costs one turn, then reaches the next one", { timeout:
 });
 
 test("a desktop change asks first and clears the old facts", async t => {
-  const { ryokuAgentTool, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { ryokuAgentTool, ryokuDesktopFacts, forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const { pendingConversationApprovals, answerConversationApproval } = await import("./src/conversation-approvals");
   const state = { focusedOutput: "eDP-1", outputs: [{ name: "eDP-1", width: 1920, height: 1200, scale: 1, activeWorkspace: "2" }],
     workspaces: [{ id: "2", index: 2, output: "eDP-1", active: true }], windows: [{ id: "4", appId: "zen", workspace: "2", focusOrder: 0 }] };
@@ -1872,7 +1872,7 @@ test("a desktop change asks first and clears the old facts", async t => {
 });
 
 test("an unattended run may read the desktop but not change it", async t => {
-  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const { pendingConversationApprovals } = await import("./src/conversation-approvals");
   const cli = join(root, "ryoku");
   const change = { operation: "dock.size", label: "Set dock icon size", target: "Dock", access: "change" as const, session: "0123456789abcdef01234567" };
@@ -1898,7 +1898,7 @@ esac
 test("an Ask routine on Ryoni reads desktop state without an approval", async t => {
   const { agentReply } = await import("./src/agent");
   const { newBot } = await import("../desktop/src/model");
-  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { ryokuAgentTool, forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const { pendingConversationApprovals } = await import("./src/conversation-approvals");
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"focusedOutput":"fixture"}'\n`, { mode: 0o700 });
@@ -1974,7 +1974,7 @@ test("an Ask chat approves Studio edits but not reads", async t => {
   assert.equal(await client.prompt("Read and then edit the card.", AbortSignal.timeout(5000)), "Turn complete.");
   assert.deepEqual(asked, ["Allow tool: studio_edit"], "only Studio writes ask");
   assert.deepEqual(called, names);
-  const { studioReadTools } = await import("./src/card-studio-tools");
+  const { studioReadTools } = await import("./src/integrations/ryoku/card-studio-tools");
   for (const name of ["studio_templates", "studio_list", "studio_check", "studio_render"])
     assert.ok(!studioReadTools.includes(name), `${name} stays out of the private Oni Helper session`);
 });
@@ -2143,7 +2143,7 @@ test("a chat without a project works in its own folder", { timeout: 40_000 }, as
 });
 
 test("the desktop settings line is silent unless a setting is in the way", async () => {
-  const { ryokuSettingsContext } = await import("./src/ryoku-agent");
+  const { ryokuSettingsContext } = await import("./src/integrations/ryoku/ryoku-agent");
   assert.match(ryokuSettingsContext, /Mention Ryoku settings or buttons only when one really blocks/u,
     "a shopping answer must not close with a remark that no setting blocks it");
   assert.match(ryokuSettingsContext, /never say that none does/iu, "and it does not report the absence either");
@@ -2241,7 +2241,7 @@ test("the Ryoni prompt says to use the given facts first and to take the quiet p
   assert.match(prompt, /Use the facts you were given before you probe/);
   assert.match(prompt, /say a first guess, then check it, and never repeat a command/);
   assert.match(prompt, /quiet path first.*never the screen or ryoni_browser/);
-  const { ryokuAgentContext } = await import("./src/ryoku-agent");
+  const { ryokuAgentContext } = await import("./src/integrations/ryoku/ryoku-agent");
   assert.match(ryokuAgentContext, /Last: use screen, pointer, ui or keyboard only if nothing above works/);
 });
 
@@ -2262,7 +2262,7 @@ test("Doctor reads its findings and says a first guess before it checks that gue
 test("turn on dark mode takes the Ryoku control, not the screen", { timeout: 30_000 }, async t => {
   const calls: string[] = [];
   const { model, requests } = await localModel(t, [{ name: "ryoni_ryoku", args: { action: "run", id: "appearance.theme", args: { mode: "dark" } } }, "answer"]);
-  const { ryokuAgentContext } = await import("./src/ryoku-agent");
+  const { ryokuAgentContext } = await import("./src/integrations/ryoku/ryoku-agent");
   const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: ryokuAgentContext,
     chat: { id: "dark", cwd: root, path: join(root, "dark.jsonl") }, models: () => [model], remember() {} });
   client.subscribe(frame => {

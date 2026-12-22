@@ -3,16 +3,16 @@ import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
-import { ryokuPages } from "../../desktop/src/ryoku-native-api";
-import { newDoctor } from "../../desktop/src/doctor-bot";
-import { doctorBotId, type Workspace } from "../../desktop/src/model";
-import type { HostTool } from "./chat/host-tools";
-import { approveConversationAction } from "./conversation-approvals";
-import { OmpError } from "./harness/omp/client";
-import { localCommand } from "./commands";
+import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
+import { ryokuPages } from "../../../../desktop/src/ryoku-native-api";
+import { newDoctor } from "../../../../desktop/src/doctor-bot";
+import { doctorBotId, type Workspace } from "../../../../desktop/src/model";
+import type { HostTool } from "../../chat/host-tools";
+import { approveConversationAction } from "../../conversation-approvals";
+import { OmpError } from "../../harness/omp/client";
+import { localCommand } from "../../commands";
 import { openRyokuSettings, ryokuHere } from "./ryoku-native";
-import { askPassword } from "./secret-requests";
+import { askPassword } from "../../secret-requests";
 
 interface Finding { id: string; name: string; status: string; detail: string; remedy?: string }
 interface RunEvent { event: string; text?: string; again?: boolean; finding?: Finding }

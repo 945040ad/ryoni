@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { RyoportContainer, RyoportInventory, RyoportPreview, RyoportResult, RyoportServer, RyoportTargetAction } from "../../desktop/src/ryoku-native-api";
-import { OmpError } from "./harness/omp/client";
-import { shellEnvironment } from "./harness/omp/environment";
-import { localCommand, openDesktopApp } from "./commands";
+import type { RyoportContainer, RyoportInventory, RyoportPreview, RyoportResult, RyoportServer, RyoportTargetAction } from "../../../../desktop/src/ryoku-native-api";
+import { OmpError } from "../../harness/omp/client";
+import { shellEnvironment } from "../../harness/omp/environment";
+import { localCommand, openDesktopApp } from "../../commands";
 
 // Keep SSH askpass mode and unrelated provider credentials out of RyoSSH.
 function native(program: string, args: string[], signal?: AbortSignal) {

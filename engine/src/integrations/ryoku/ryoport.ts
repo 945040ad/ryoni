@@ -3,15 +3,15 @@ import { access, mkdir, readdir, readFile, realpath, rename, rm, stat, statfs, w
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
-import { machineFields, type RyoportBuild, type RyoportImage, type RyoportInstaller, type RyoportJob, type RyoportMachineField, type RyoportOperation, type RyoportReply, type RyoportRequest } from "../../desktop/src/ryoku-native-api";
-import { engineHome } from "./paths";
-import { installed, localCommand } from "./commands";
+import { machineFields, type RyoportBuild, type RyoportImage, type RyoportInstaller, type RyoportJob, type RyoportMachineField, type RyoportOperation, type RyoportReply, type RyoportRequest } from "../../../../desktop/src/ryoku-native-api";
+import { engineHome } from "../../paths";
+import { installed, localCommand } from "../../commands";
 import { openRyokuSettings, openRyoport, ryokuNative } from "./ryoku-native";
 import { machineInput, machineName, machineScreen, vmLaunchEnvironment } from "./ryoport-console";
-import { OmpError } from "./harness/omp/client";
-import type { HostTool } from "./chat/host-tools";
-import { approveConversationAction } from "./conversation-approvals";
-import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
+import { OmpError } from "../../harness/omp/client";
+import type { HostTool } from "../../chat/host-tools";
+import { approveConversationAction } from "../../conversation-approvals";
+import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
 import { confirmTarget, previewTarget, runTarget, ryoportInventory, targetPlan } from "./ryoport-targets";
 import { guardMachineStorage, guestCommand, guestLogin, machineIdentity, nativeMachine, runGuestCommand, type GuestCommand, type NativeMachine } from "./ryoport-guest";
 

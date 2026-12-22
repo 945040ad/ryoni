@@ -44,7 +44,7 @@ case "${name} $*" in
 esac
 `, { mode: 0o700 });
 }
-const { ryoportRequest, ryoportTool } = await import("./src/ryoport");
+const { ryoportRequest, ryoportTool } = await import("./src/integrations/ryoku/ryoport");
 const { pendingConversationApprovals, answerConversationApproval } = await import("./src/conversation-approvals");
 
 test("Ryoport inventory stays local, respects the integration switch and shares only display fields", async () => {

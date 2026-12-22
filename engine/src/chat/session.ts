@@ -20,7 +20,7 @@ import { projectDirectory } from "../projects/projects";
 import { engineHome } from "../paths";
 import { approveOwnTool, installHostTools, type HostTool } from "./host-tools";
 import { mentionBlock, turnContext } from "../attachment-context";
-import { forgetRyokuDesktopTurn, ryokuDesktopTurn } from "../ryoku-agent";
+import { forgetRyokuDesktopTurn, ryokuDesktopTurn } from "../integrations/ryoku/ryoku-agent";
 import { pendingConversationApprovals } from "../conversation-approvals";
 import { updateStagedOmpChat } from "./staged-chats";
 import { nativeChatUsage, savedChatUsage } from "../harness/omp/usage/usage";

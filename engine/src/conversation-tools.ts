@@ -15,7 +15,7 @@ import { OmpError } from "./harness/omp/client";
 import { botHarness } from "./harness/registry";
 import type { openStore } from "./store";
 import { updateStagedOmpChat } from "./chat/staged-chats";
-import { ryokuHere } from "./ryoku-native";
+import { ryokuHere } from "./integrations/ryoku/ryoku-native";
 
 type Origin = ConversationApproval["origin"] & { cwd: string; botId?: string };
 type Target = { id: string; title: string; kind: "project" | "bot"; cwd?: string; botId?: string; label: string };

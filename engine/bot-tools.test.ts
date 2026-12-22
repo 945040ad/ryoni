@@ -77,7 +77,7 @@ const { agentReply } = await import("./src/agent");
 const { botKit, botRun } = await import("./src/bot-kit");
 const { botClientStats, stopBotClients } = await import("./src/bot-session");
 const { newBot } = await import("../desktop/src/model");
-const { ryokuAgentTool } = await import("./src/ryoku-agent");
+const { ryokuAgentTool } = await import("./src/integrations/ryoku/ryoku-agent");
 const { answerConversationApproval, onApprovalChange, pendingConversationApprovals } = await import("./src/conversation-approvals");
 const { harnessIds } = await import("../desktop/src/harness/harness-api");
 await writeFile(join(root, "harness-status.json"), JSON.stringify(harnessIds.filter(id => id !== "ryoni")

@@ -1,7 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
-import { OmpError } from "./harness/omp/client";
-import { installed, openDesktopApp } from "./commands";
+import { OmpError } from "../../harness/omp/client";
+import { installed, openDesktopApp } from "../../commands";
 import { ryokuHere } from "./ryoku-native";
 
 export async function ryokuResultFile(folder: string | undefined, file: unknown, action: unknown) {

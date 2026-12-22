@@ -1,11 +1,11 @@
 import { statSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { chatImageBlock, maxToolImageBytes } from "./chat-images";
-import type { HostTool } from "./chat/host-tools";
-import { list, record, string, type ToolContent } from "./harness/adapter";
-import { OmpError } from "./harness/omp/client";
-import { shellEnvironment } from "./harness/omp/environment";
-import { jsonProcess, pendingReplies } from "./harness/process";
+import { chatImageBlock, maxToolImageBytes } from "../../chat-images";
+import type { HostTool } from "../../chat/host-tools";
+import { list, record, string, type ToolContent } from "../../harness/adapter";
+import { OmpError } from "../../harness/omp/client";
+import { shellEnvironment } from "../../harness/omp/environment";
+import { jsonProcess, pendingReplies } from "../../harness/process";
 
 interface StudioRequest {
   kind: "card-studio";

@@ -1,5 +1,5 @@
 import type { Bot } from "../../desktop/src/model";
-import type { ScreenUse } from "./ryoku-agent";
+import type { ScreenUse } from "./integrations/ryoku/ryoku-agent";
 
 type BotRun = "chat" | "asked" | "unattended" | "connector" | "team" | "controller";
 type Kit = {

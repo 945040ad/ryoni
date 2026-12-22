@@ -1,10 +1,10 @@
-import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
-import type { RyokuAgentAccess, RyokuAgentInfo, RyokuAgentManifest, RyokuCommandReference } from "../../desktop/src/ryoku-agent-api";
-import { ryokuPages, type RyokuLook } from "../../desktop/src/ryoku-native-api";
-import { approveConversationAction } from "./conversation-approvals";
-import { OmpError } from "./harness/omp/client";
-import type { HostTool } from "./chat/host-tools";
-import { localCommand } from "./commands";
+import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
+import type { RyokuAgentAccess, RyokuAgentInfo, RyokuAgentManifest, RyokuCommandReference } from "../../../../desktop/src/ryoku-agent-api";
+import { ryokuPages, type RyokuLook } from "../../../../desktop/src/ryoku-native-api";
+import { approveConversationAction } from "../../conversation-approvals";
+import { OmpError } from "../../harness/omp/client";
+import type { HostTool } from "../../chat/host-tools";
+import { localCommand } from "../../commands";
 import { ryokuHere, ryokuNative } from "./ryoku-native";
 
 export type ScreenUse = "allow" | "ask" | "off";

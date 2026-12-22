@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cardStudioTools, isStudioRequest } from "./card-studio-tools";
+import { cardStudioTools, isStudioRequest } from "./integrations/ryoku/card-studio-tools";
 import { installHostTools } from "./chat/host-tools";
 import { chatImageBlock, type ChatImageBlock } from "./chat-images";
 import { list, record, string } from "./harness/adapter";

@@ -9,7 +9,7 @@ process.env.RYONI_ENGINE_HOME = join(root, "engine");
 process.env.XDG_STATE_HOME = join(root, "state");
 process.env.XDG_RUNTIME_DIR = join(root, "run");
 process.env.PATH = join(root, "bin") + delimiter + process.env.PATH;
-const { doctorAvailable, doctorFindings, doctorRequest, doctorTool, runRepair, withDoctor } = await import("./src/doctor");
+const { doctorAvailable, doctorFindings, doctorRequest, doctorTool, runRepair, withDoctor } = await import("./src/integrations/ryoku/doctor");
 const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
@@ -44,7 +44,7 @@ const asked = async (action: string) => {
 };
 
 test("Settings opens allowed pages through the shell, including from Doctor", async () => {
-  const { ryoportRequest } = await import("./src/ryoport");
+  const { ryoportRequest } = await import("./src/integrations/ryoku/ryoport");
   const log = join(root, "settings.log");
   await writeFile(join(root, "bin/ryoku-shell"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, { mode: 0o755 });
   const tool = doctorTool(() => origin, () => false);
@@ -59,7 +59,7 @@ test("Settings opens allowed pages through the shell, including from Doctor", as
 });
 
 test("one desktop watcher pushes to two readers and polls only after it dies", async t => {
-  const { createRyokuLookWatch, forgetRyokuNative } = await import("./src/ryoku-native");
+  const { createRyokuLookWatch, forgetRyokuNative } = await import("./src/integrations/ryoku/ryoku-native");
   const dir = join(root, "bin");
   const path = join(dir, "look"), log = join(root, "look.log"), fixture = join(root, "look.json");
   const look = (design: string) => JSON.stringify({ design, dark: true, reduceMotion: false, variables: {} });
@@ -124,7 +124,7 @@ test("engine chat notifications are plain, clickable and respect alert settings"
 });
 
 test("file handoff uses fixed Ryoku roles and stays in the chat folder", async () => {
-  const { ryokuResultFile } = await import("./src/ryoku-result-file");
+  const { ryokuResultFile } = await import("./src/integrations/ryoku/ryoku-result-file");
   const folder = join(root, "project");
   const log = join(root, "apps.log");
   await writeFile(join(root, "bin/ryoku-app"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\n`, { mode: 0o755 });
@@ -259,7 +259,7 @@ test("the card only offers off switches available on this host", () => {
 });
 
 test("the desktop consent names what the turn shares and what chats can read", async () => {
-  const { describeRyokuDesktop, isScreenControl } = await import("./src/ryoku-agent");
+  const { describeRyokuDesktop, isScreenControl } = await import("./src/integrations/ryoku/ryoku-agent");
   const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, {
     outputs: [{ name: "fixture", width: 1920, height: 1200, activeWorkspace: "2", focused: true }],
     workspaces: [{ id: "2", output: "fixture", active: true }],

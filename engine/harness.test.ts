@@ -368,7 +368,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
 });
 `, { mode: 0o755 }),
   ]);
-  const { forgetRyokuDesktop } = await import("./src/ryoku-agent");
+  const { forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
   const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
   t.after(async () => {
     for (const name of ["ryoku", "ryoku-shell", "ryoport", "omp"]) await rm(join(root, name), { force: true });
