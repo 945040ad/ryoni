@@ -1,0 +1,39 @@
+// The sidebar must account for every chat: the ones its project filter hides get a line, and a
+// shelf that holds chats always shows its header and count.
+import "./sidebar-dom-stub";
+import { strict as assert } from "node:assert";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OmpProjectSidebar } from "./src/components/projects/project-sidebar";
+import type { OmpChat } from "./src/chat/chat-api";
+
+const hour = 3_600_000, day = 24 * hour, now = Date.now();
+const home = "/home/lena";
+// The same nine chats the sandbox seed plus a tester leave behind.
+const chat = (title: string, cwd: string, age: number, local = false): OmpChat => ({ id: `chat-${title.replace(/\W+/g, "-").toLowerCase()}`, title, cwd, updated: now - age, local });
+const chats = [
+  chat("Fix the sidebar focus trap", "/p/atlas", 2 * hour), chat("Nightly build notes", "/p/atlas", 5 * hour),
+  chat("Rewrite the FAQ", "/p/beacon", 8 * hour), chat("Weekend errands", home, 3 * hour, true),
+  chat("Trip budget for February", "/p/garden", 31 * day),
+];
+const render = (scope: string | null | undefined, states = {}) => renderToStaticMarkup(createElement(OmpProjectSidebar, {
+  chats, drafts: {}, registered: ["/p/atlas", "/p/beacon", "/p/garden"], hidden: [], states, activity: {}, autoSettleDays: 1,
+  query: "", setQuery() {}, search: { current: null }, selected: "", scope, chooseScope() {}, chooseChat() {}, copyThread() {},
+  organize: async () => true, removeChats() {}, refresh() {}, loading: false, creating: false, create() {}, addFolder() {},
+  clone() {}, createProject() {}, hide() {}, open: false, close() {}, projectInfo: async () => undefined,
+}));
+const titles = (html: string) => [...html.matchAll(/omp-thread-title">([^<]*)</g)].map(match => match[1]);
+
+test("a project filter says how many chats it hides and offers them", () => {
+  const html = render("/p/atlas");
+  assert.deepEqual(titles(html).sort(), ["Fix the sidebar focus trap", "Nightly build notes"].sort());
+  assert.match(html, /3 chats in other projects/);
+});
+
+test("with every project shown nothing is hidden and the Settled shelf names its count", () => {
+  const html = render(undefined);
+  assert.equal(titles(html).length, 4, "four chats are active; the settled one sits on its shelf");
+  assert.match(html, /<span>Settled<\/span><small>1<\/small>/);
+  assert.doesNotMatch(html, /in other projects/);
+});

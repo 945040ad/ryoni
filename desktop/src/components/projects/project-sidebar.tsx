@@ -199,9 +199,12 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
   const projects = visibleProjects(chats, registered, hidden);
   const projectChats = available.filter(chat => chatMatchesProject(chat, scope));
   const draftFor = (chat: OmpChat) => draftForPreview("omp-" + chat.id, drafts?.[chat.id]);
-  const sorted = projectChats.filter(chat => !term || displayOmpTitle(chat.title).toLocaleLowerCase().includes(term) ||
+  const matchesTerm = (chat: OmpChat) => !term || displayOmpTitle(chat.title).toLocaleLowerCase().includes(term) ||
     draftFor(chat).toLocaleLowerCase().includes(term) ||
-    chat.id.toLocaleLowerCase() === (reference?.kind === "omp" ? reference.id.toLocaleLowerCase() : term))
+    chat.id.toLocaleLowerCase() === (reference?.kind === "omp" ? reference.id.toLocaleLowerCase() : term);
+  // A project filter must not make chats look lost: say how many it leaves out.
+  const elsewhere = scope === undefined ? 0 : available.filter(chat => !chatMatchesProject(chat, scope) && matchesTerm(chat)).length;
+  const sorted = projectChats.filter(matchesTerm)
     .sort((left, right) => threadActivityTime(right.updated, states?.[right.id], activity[right.id], now) -
       threadActivityTime(left.updated, states?.[left.id], activity[left.id], now));
   const groups: Record<OmpThreadSection, OmpChat[]> = { active: [], working: [], snoozed: [], settled: [] };
@@ -244,6 +247,8 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
           <ThreadShelf key={`${scope}-working`} name="Working" total={groups.working.length} defaultOpen forceOpen={!!term}>{list("working", groups.working)}</ThreadShelf>
           <ThreadShelf key={`${scope}-snoozed`} name="Snoozed" total={groups.snoozed.length} forceOpen={!!term}>{list("snoozed", groups.snoozed)}</ThreadShelf>
           {!sorted.length && <p className="sidebar-empty">{loading ? "Finding chats…" : term ? "No matching chats." : "No chats yet."}</p>}
+          {!!elsewhere && <Button size="xs" variant="ghost-muted" className="omp-thread-more" onClick={() => chooseScope(undefined)}>
+            {elsewhere} {elsewhere === 1 ? "chat" : "chats"} in other projects</Button>}
         </section>
         <div className="omp-sidebar-dock">
           <ThreadShelf key={`${scope}-settled`} name="Settled" total={groups.settled.length} forceOpen={!!term}
