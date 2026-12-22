@@ -330,6 +330,17 @@ function exitCode(result: Record<string, unknown>) {
   return typeof code === "number" && Number.isInteger(code) ? code : undefined;
 }
 
+// "Found nothing" is exit 1 (grep, test) or 2 (ls of a missing path) from a command that only looks.
+// A build, a test run, a missing binary (126, 127) or a timeout or kill (124, 130 and up) stays red.
+// A saved result has no command, so the code alone decides there.
+const probes = /^(?:grep|egrep|fgrep|rg|test|\[|ls|find|diff|cmp|stat|file|which|readlink|command|type)$/;
+function ranQuietly(code: number, command?: unknown) {
+  if (code === 0) return true;
+  if (code !== 1 && code !== 2) return false;
+  if (typeof command !== "string") return true;
+  return command.split(/&&|\|\||[;|]/).every(part => probes.test(part.trim().split(/\s+/)[0] ?? ""));
+}
+
 function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const id = toolId(frame.toolCallId), name = identifier(frame.toolName);
   if (!id || !name) return undefined;
@@ -337,11 +348,11 @@ function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const result = record(complete ? frame.result : frame.partialResult ?? frame.update);
   // A command that reported an exit code ran. Only a tool that could not run is a failure.
   const exit = name === "bash" && complete ? exitCode(result) : undefined;
-  const status = exit !== undefined && exit !== 0 ? "complete"
+  const status = exit !== undefined && exit !== 0 ? (ranQuietly(exit, record(frame.args).command ?? prior.find(row => row.id === id)?.summary) ? "complete" : "error")
     : complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
   const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined,
     status === "error" ? failureReason(result) : undefined);
-  if (exit !== undefined) activity.exit = exit;
+  if (exit !== undefined && status !== "error") activity.exit = exit;
   if (frame.type === "tool_execution_start") activity.startedAt = Date.now();
   activity.visual ??= prior.find(row => row.id === id)?.visual;
   activity.images = toolImages(result.content, activity.visual, true);
@@ -419,10 +430,10 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
     if (id && name) {
       // The same rule as the live row: a command with an exit code ran, so a reload does not turn it red.
       const exit = name === "bash" ? exitCode(row) : undefined;
-      const state = exit !== undefined && exit !== 0 ? "complete" : resultState(row, "complete");
+      const state = exit !== undefined && exit !== 0 ? (ranQuietly(exit) ? "complete" : "error") : resultState(row, "complete");
       const value = projection(id, name, state, row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined,
         state === "error" ? failureReason(row) : undefined);
-      if (exit !== undefined) value.exit = exit;
+      if (exit !== undefined && state !== "error") value.exit = exit;
       value.images = toolImages(row.content, value.visual);
       return { type: "result", value };
     }

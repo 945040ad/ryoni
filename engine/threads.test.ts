@@ -23,6 +23,10 @@ test("a command that ran reports its exit code instead of a red failure", () => 
   };
   ran("grep", "grep -rl orpheus ~/.config/ryoku", 1);
   ran("list", "ls ~/.local/state/ryoku/subshells", 2);
+  // A failed build, a missing binary and a timeout ran, but they did not find nothing: they stay red.
+  ran("build", "npm test", 1);
+  ran("missing-bin", "nosuchtool --x", 127);
+  ran("timeout", "grep -r x /", 124);
   // A tool that never ran has no exit code to report, and stays red with its reason.
   applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "bash", toolCallId: "missing", args: { command: "ryoku-shell bar list --json" } });
   applyTranscriptEvent(turn, { type: "tool_execution_end", toolName: "bash", toolCallId: "missing", isError: true,
@@ -30,10 +34,12 @@ test("a command that ran reports its exit code instead of a red failure", () => 
   const rows = turn.streamActivity;
   assert.deepEqual(rows.map(row => [row.summary, row.state, row.exit]), [
     ["grep -rl orpheus ~/.config/ryoku", "complete", 1], ["ls ~/.local/state/ryoku/subshells", "complete", 2],
+    ["npm test", "error", undefined], ["nosuchtool --x", "error", undefined], ["grep -r x /", "error", undefined],
     ["ryoku-shell bar list --json", "error", undefined],
   ]);
   assert.equal(rows[0].error, undefined, "a command that found nothing has no failure line");
-  assert.match(rows[2].error ?? "", /command not found/);
+  assert.match(rows[5].error ?? "", /command not found/);
+  assert.match(rows[3].error ?? "", /exited with code 1/);
   // A long command keeps its beginning, and the row is the verb plus the command.
   const long = `grep -rn "${"needle ".repeat(40)}" ~/.config/ryoku`;
   applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "bash", toolCallId: "long", args: { command: long } });
@@ -48,6 +54,8 @@ test("a saved command that exited non-zero reads as a finished step after a relo
     isError: true, content: [{ type: "text", text: "total 8\n\nCommand exited with code 2" }], details } }, "t", 0);
   const ran = saved({ exitCode: 2 })?.value as OmpActivity;
   assert.deepEqual([ran.state, ran.exit, ran.error], ["complete", 2, undefined]);
+  const missing = saved({ exitCode: 127 })?.value as OmpActivity;
+  assert.deepEqual([missing.state, missing.exit], ["error", undefined], "a missing binary stays red after a reload");
   // Without an exit code the tool never ran, so it stays a failure with its reason.
   assert.equal((saved()?.value as OmpActivity).state, "error");
 });
