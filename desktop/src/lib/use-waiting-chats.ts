@@ -4,7 +4,6 @@ import { displayOmpTitle } from "../chat/chat-api";
 
 export type WaitingChat = { id: string; title: string };
 
-/** Project chats stopped on a shell approval or a question, which only the chat itself knows about. */
 /** One poll. The chat list is fetched only when the set of waiting chats changes, since titles rarely do. */
 export async function readWaiting(call: EngineCall, seen: { ids: string; list: WaitingChat[] }) {
   const activity = (await call({ op: "omp-chat-activity" }))?.ompChatActivity;
@@ -18,6 +17,7 @@ export async function readWaiting(call: EngineCall, seen: { ids: string; list: W
   return seen.list;
 }
 
+/** Project chats stopped on a shell approval or a question, which only the chat itself knows about. */
 export function useWaitingChats(call: EngineCall) {
   const [waiting, setWaiting] = useState<WaitingChat[]>([]);
   useEffect(() => {

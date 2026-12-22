@@ -73,9 +73,9 @@ function forSubject(query: string, pictures: BingPicture[]) {
   // A year is rarely in a picture's title, so it never rules one out when the name has other words.
   const wanted = named.filter(word => !/^(?:19|20)\d\d$/u.test(word)).length ? named.filter(word => !/^(?:19|20)\d\d$/u.test(word)) : named;
   // "Resident Evil" alone matched a film and old game art for a new title, so a short proper name must be whole.
-  // A three word query with a lowercase descriptor ("Tokyo skyline at night") may miss one word.
+  // A three word query with a lowercase descriptor ("Tokyo skyline at night") may miss one word, a longer one two.
   const proper = query.split(/\s+/u).filter(word => terms(word).some(t => !queryFiller.has(t))).every(word => /^[\p{Lu}\d]/u.test(word));
-  const minimum = wanted.length <= 2 || wanted.length === 3 && proper ? wanted.length : wanted.length === 3 ? 2 : Math.ceil(wanted.length * 0.75);
+  const minimum = wanted.length <= 2 || wanted.length === 3 && proper ? wanted.length : wanted.length === 3 ? 2 : Math.max(3, wanted.length - 2);
   return pictures.filter(picture => {
     if (!minimum) return true;
     const clues = [picture.title, ...[picture.page, picture.original].map(href => {

@@ -372,11 +372,9 @@ export function productFacts(html: string) {
 
 const genericImage = /(?:^|[/_.-])(?:stock|placeholder|default|dummy|logo|mascot|brand|avatar|favicon|banner|sprite|blank)(?:[/_.-]|$)/iu;
 
-/** Everything one page read can add to a result: the listing facts and where its pictures are. */
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const isoDate = /^(\d{4})-(\d{2})(?:-(\d{2}))?/u;
 
-/** A date a page states in its own markup or text, as YYYY-MM or YYYY-MM-DD. A price is only as old as this. */
 /** The dateModified of the page's Product node, else the first date any JSON-LD block gives. */
 function ldDate(html: string) {
   let first: string | undefined;
@@ -398,6 +396,7 @@ function ldDate(html: string) {
   return first;
 }
 
+/** A date a page states in its own markup or text, as YYYY-MM or YYYY-MM-DD. A price is only as old as this. */
 export function pageDate(html: string) {
   const meta = metaContent(html, ["article:modified_time", "og:updated_time", "article:published_time", "datemodified", "datepublished", "date", "pubdate"]);
   // Each source falls through when its value is not a date, so a bad meta tag never hides a good one below it.
@@ -413,6 +412,7 @@ export function pageDate(html: string) {
   return day ? `${said[4]}-${month}-${day.padStart(2, "0")}` : `${said[4]}-${month}`;
 }
 
+/** Everything one page read can add to a result: the listing facts and where its pictures are. */
 export function pageFacts(html: string) {
   const facts: { pageDate?: string; price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
   const price = amount(metaContent(html, ["product:price:amount", "og:price:amount"]));

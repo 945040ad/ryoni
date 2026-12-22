@@ -212,3 +212,14 @@ test("conversation details return as space opens, keeping live work and the last
   assert.deepEqual(fitDetails({ ...sections, agents: 0, tasks: 0 }, 302), []);
   assert.deepEqual(fitDetails(sections, 512), []);
 });
+
+test("Stop while a conversation approval waits is not a denial", async () => {
+  const { approveConversationAction, pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const stop = new AbortController();
+  const asked = approveConversationAction({ action: "assign", origin: { kind: "project", id: "stop-test", title: "Stop" }, summary: "Assign" } as never, stop.signal);
+  while (!pendingConversationApprovals().length) await new Promise(resolve => setTimeout(resolve, 5));
+  stop.abort();
+  const error = await asked.then(() => undefined, (failure: Error) => failure);
+  assert.ok(error, "the action does not run");
+  assert.equal(isDenial(error.message), false, "and the row does not say Denied by you");
+});

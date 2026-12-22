@@ -280,3 +280,9 @@ test("a lowercase descriptor in a three word query does not drop a picture of th
   const result = await run(webImagesTool(request), { query: "Tokyo skyline at night" });
   assert.deepEqual(result.details.images.map(pic => pic.page), [source(91)]);
 });
+
+test("a long product query keeps a picture titled with the product's name", async () => {
+  const { request } = fixture(row(93, { t: "Sony WH-1000XM5 black" }) + row(94, { t: "Bose QuietComfort headphones" }));
+  const result = await run(webImagesTool(request), { query: "Sony WH-1000XM5 black headphones product photo" });
+  assert.deepEqual(result.details.images.map(pic => pic.page), [source(93)]);
+});

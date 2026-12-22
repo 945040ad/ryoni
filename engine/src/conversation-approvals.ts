@@ -38,8 +38,11 @@ export async function approveConversationAction(request: Omit<ConversationApprov
       ["assign", "hire", "configure", "team"].includes(request.action)) return;
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
       !["answer", "remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
-  if (!await askOwner(request, signal)) throw new OmpError(DECLINED_CONVERSATION);
+  const allowed = await askOwner(request, signal);
+  // Stop and the timeout also come back without a yes. Only a real no reads as "Denied by you".
   signal.throwIfAborted();
+  if (allowed === undefined) throw new OmpError("Nobody answered this request in time.");
+  if (!allowed) throw new OmpError(DECLINED_CONVERSATION);
 }
 
 /** Undefined means nobody answered in time, or the turn ended first. */
