@@ -188,7 +188,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
         const box = el.getBoundingClientRect(), page = el.closest('.settings-page-scroll').getBoundingClientRect();
         return { section: document.querySelector('.settings-navigation [aria-selected=true]')?.ariaLabel,
           inView: box.top >= page.top && box.bottom <= page.bottom,
-          headingShown: (heading => !heading || heading.getBoundingClientRect().top >= page.top)([...el.closest('.settings-page-content').querySelectorAll('.settings-subtitle')].filter(h => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)), pulsed: el.classList.contains('settings-search-target-pulse'),
+          headingShown: (heading => !!heading && heading.getBoundingClientRect().top >= page.top)([...el.closest('.settings-page-content').querySelectorAll('.settings-subtitle')].filter(h => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)), pulsed: el.classList.contains('settings-search-target-pulse'),
           rows: [...document.querySelectorAll('[data-setting^="privacy-"]')].length, folds: document.querySelectorAll('.settings-fold').length,
           plain: [...document.querySelectorAll('[data-setting="privacy-network"] small, [data-setting="privacy-keys"] small')].map(row => row.textContent),
           text: el.closest('.settings-page-content').innerText };
@@ -312,7 +312,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.equal(privacy.section, "General", "the access chip opens General");
   assert.equal(privacy.inView, true, "and lands on the row that answers it");
   assert.equal(jumped.row, true, JSON.stringify(jumped));
-  assert.ok(jumped.headingTop === null || jumped.headingTop >= 0, "the section title is not scrolled under the page bar: " + JSON.stringify(jumped));
+  assert.ok(jumped.headingTop !== null && jumped.headingTop >= 0, "the section title is not scrolled under the page bar: " + JSON.stringify(jumped));
   assert.equal(privacy.headingShown, true, "the section title above the row stays below the page bar");
   assert.equal(privacy.pulsed, true, "marked, so the owner sees where they landed");
   assert.equal(privacy.rows, 3, "three rows a search can point at");
