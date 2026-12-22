@@ -246,7 +246,7 @@ test("Ryoni streams from a local model, honours approvals and resumes without a 
 });
 
 test("a search-only bot gets the search but no tool that fetches a page", { timeout: 30_000 }, async t => {
-  const { requests, model } = await localModel(t, ["answer", "answer"]);
+  const { requests, model } = await localModel(t, ["answer", "answer"], 131_072);
   const adapter = harnessAdapter("ryoni");
   for (const builtins of ["all", "web"] as const) {
     const client = await openChatClient(adapter, { chat: { id: `chat-${builtins}`, path: join(root, `${builtins}.jsonl`), cwd: root },
@@ -255,8 +255,8 @@ test("a search-only bot gets the search but no tool that fetches a page", { time
   }
   const names = (n: number) => requests[n].tools!.map(tool => tool.function.name);
   // web_browse needs Obscura on this machine, so only its absence from a search-only chat is checked.
-  for (const name of ["show_picks", "web_read", "web_browse"]) assert.ok(!names(1).includes(name), `${name} is not a search bot's tool`);
-  for (const name of ["web_search", "web_images", "show_picks", "web_read"]) assert.ok(names(0).includes(name), `${name} belongs to the full tools`);
+  for (const name of ["show_picks", "web_read", "web_browse", "show_image"]) assert.ok(!names(1).includes(name), `${name} is not a search bot's tool`);
+  for (const name of ["web_search", "web_images", "show_picks", "web_read", "show_image"]) assert.ok(names(0).includes(name), `${name} belongs to the full tools`);
   assert.deepEqual(names(1).filter(name => ["web_search", "web_images", "show_picks", "web_read", "web_browse"].includes(name)), ["web_search", "web_images"],
     "search-only chats get text and image search");
 });
@@ -917,7 +917,7 @@ test("a 4K window keeps its reply room with the full tool set and a long AGENTS.
     // pi-ai drops the reply to one token once the request leaves under 512 of the window.
     assert.equal(first.max_tokens ?? first.max_completion_tokens, 512);
     const names = first.tools!.map(tool => tool.function.name);
-    for (const name of ["web_search", "web_images", "show_picks", "web_read"]) assert.ok(!names.includes(name), `${name} waits behind load_tool`);
+    for (const name of ["web_search", "web_images", "show_image", "show_picks", "web_read"]) assert.ok(!names.includes(name), `${name} waits behind load_tool`);
     const load = first.tools!.find(tool => tool.function.name === "load_tool") as unknown as { function: { parameters: { properties: { name: { enum: string[] } } } } };
     for (const name of ["web_search", "web_read", "show_picks", "web_images"]) assert.ok(load.function.parameters.properties.name.enum.includes(name), name);
     // A second web tool joins the first instead of replacing it.

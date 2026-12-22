@@ -20,7 +20,7 @@ import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
 import { showPicksTool } from "./picks";
-import { webImagesTool } from "./images";
+import { showImageTool, webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
 import { obscuraBinary } from "./obscura";
 import { asksForPanel } from "./panel-intent";
@@ -108,7 +108,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && codingRules,
-    options.builtins !== "none" && !lazyWeb && imageResearch, desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
+    options.builtins !== "none" && !lazyWeb && imageResearch(small || !full), desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   let clock = "", prompt = "";
   const system = () => {
     const day = today();
@@ -146,6 +146,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   if (options.builtins !== "none") {
     customTools.push(webSearchTool(requestPage, listings, pages), webImagesTool(requestPage, listings, pages));
     if (full) {
+      // A bounded model keeps its whole window for the reply, so it is not offered this tool either.
+      if (!small) customTools.push(showImageTool(requestPage, pages));
       // Reading a page is asked about only when nobody in this chat named it: a search returned it, or the
       // owner wrote it. web_read and web_browse ask for the page themselves, so the harness does not ask twice.
       const ask = options.access !== "full"

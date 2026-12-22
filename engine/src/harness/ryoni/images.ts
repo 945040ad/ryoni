@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ChatImageRef } from "../../../../desktop/src/chat-images-api";
 import { blockedPage } from "../../blocked-page";
@@ -6,8 +7,8 @@ import { maskSecrets } from "../../secret-mask";
 import { record, text } from "../adapter";
 import { htmlToText, readTarget } from "./read";
 import {
-  attribute, cachedImage, decodeEntities, enrichTimeout, factsFor, listingImage, PageRegistry, plainText, publicUrl,
-  readPage, rememberRead, requestPage, searchBytes, searchTimeout, searchWords, tags, type PageRequest, type ReadFacts,
+  attribute, cachedImage, decodeEntities, enrichTimeout, factsFor, fetchImage, listingImage, PageRegistry, plainText, publicUrl,
+  privateAddress, readPage, rememberRead, requestPage, searchBytes, searchTimeout, searchWords, tags, type PageRequest, type ReadFacts,
 } from "./web";
 
 const endpoint = "https://www.bing.com/images/async";
@@ -180,6 +181,54 @@ export function webImagesTool(request = requestPage, seen: ReadFacts = new Map()
       const listing = images.map(({ title, page, site, width, height }, i) =>
         [`${i + 1}. ${title}`, site, width && height && `${width}×${height}`, page].filter(Boolean).join(" · ")).join("\n");
       return { details, content: text(`Found ${images.length} pictures for “${query}”. Ryoni shows them to the user as a gallery above your answer; you cannot see them.\n${listing}\nWrite one or two sentences on where they come from. Do not describe a picture beyond its title, list them again, open a browser or write image addresses.`) };
+    },
+  };
+}
+
+const localName = /^(?:[\w-]+\.)*(?:localhost|local|internal)$/iu;
+
+/** The plain reason an address was refused, so the answer can say it instead of guessing. */
+function why(value: string) {
+  let host = value;
+  try { host = new URL(value).hostname; } catch { /* the text is the answer when it is not a URL at all */ }
+  host = host.replace(/^\[|\]$/gu, "").replace(/\.$/u, "");
+  const ip = isIP(host);
+  if (ip === 4 && privateAddress(host)) return `${host} is a local or private address.`;
+  if (ip === 6) return privateAddress(host) ? `${host} is a local or private address.` : `${host} is an address written as a number, not a name.`;
+  if (localName.test(host)) return `${host} is a machine on your own network.`;
+  return ip ? `${host} is a numeric address.` : `${host || "that"} is not a public web address, or it carries a credential.`;
+}
+
+/**
+ * The owner pasted an address and wants the picture. Ryoni fetches it with the same rules as any other
+ * read, so a loopback or private address stays refused rather than quietly failing, and only bytes that
+ * are really an image reach the chat. Anything else answers with one line saying what came back.
+ */
+export function showImageTool(request = requestPage, pages = new PageRegistry()): ToolDefinition {
+  return {
+    name: "show_image", label: "Show a picture",
+    description: "Fetch one image address and show it in the chat. Read-only. Use it when the owner names a picture URL, including one they cannot open themselves. Ryoni fetches it with the same network rules as reading a page, so a local, private or credential-bearing address is refused; say so when that happens. Only an actual image is shown, and a refusal or a non-image comes back as one line naming the status. For pictures found by searching, use web_images instead.",
+    parameters: { type: "object", required: ["url"], properties: {
+      url: { type: "string", minLength: 8, maxLength: 2000, description: "The image address, exactly as it was written to you." },
+    } },
+    async execute(_id, input, signal) {
+      const stop = signal ?? new AbortController().signal;
+      stop.throwIfAborted();
+      const given = String(record(input).url ?? "").trim();
+      const wanted = readTarget(given);
+      if (!wanted) throw new Error(`Ryoni did not fetch that: ${why(given)} It only reads a public http or https address.`);
+      const known = pages.readable(wanted.href);
+      if (!known) throw new Error(`${wanted.hostname} is an address this chat never named or searched, so Ryoni did not fetch it.`);
+      const found = await fetchImage(request, known, fullBytes, `Picture from ${wanted.hostname}`, stop);
+      if (found.refused !== undefined) throw new Error(`${wanted.hostname} answered ${found.refused}, so there is nothing to show.`);
+      if (!found.image) throw new Error(`${wanted.hostname} answered ${found.type ?? "nothing"}, which is not an image Ryoni can show.`);
+      const file = decodeURIComponent(wanted.pathname.split("/").pop() ?? "");
+      const title = plainText(file, 120) || wanted.hostname;
+      // Register the address as its own origin, so the viewer's "full size" reads the same file.
+      origins.set(found.image.id, { image: wanted.href, page: wanted.href });
+      const images = [{ title, page: wanted.href, site: wanted.hostname, thumb: found.image }];
+      return { details: { query: wanted.href, provider: "url", images },
+        content: text(`Showed the picture from ${wanted.href} to the user in this chat. They can enlarge it. Write one short line about it; do not repeat the address.`) };
     },
   };
 }

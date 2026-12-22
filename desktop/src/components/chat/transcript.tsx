@@ -354,7 +354,7 @@ export function OmpTranscriptActivity({ items, chatId, live = false, nested = fa
       if (row.kind === "subagent") return <SubagentActivity row={row} chatId={chatId} key={row.id} />;
       if (row.name === "ryoni_prowl") return <ProwlActivityRow row={row} key={row.id} />;
       if (row.name === "show_picks" && row.picks?.length) return <PickCards row={row} key={row.id} />;
-      if (row.name === "web_images" && row.gallery?.length) return <ImageGallery row={row} key={row.id} />;
+      if ((row.name === "web_images" || row.name === "show_image") && row.gallery?.length) return <ImageGallery row={row} key={row.id} />;
       if (row.name === "web_read" && row.page) return <PageCard row={row} key={row.id} />;
       return <ActivityRow row={row} chatId={chatId} key={row.id} />;
     })}

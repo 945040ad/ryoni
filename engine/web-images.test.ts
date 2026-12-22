@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
 import type { ChatImageRef } from "../desktop/src/chat-images-api";
 import type { PageRequest } from "./src/harness/ryoni/web";
 import { webTestHome } from "./web-test-home";
@@ -7,7 +10,7 @@ import { webTestHome } from "./web-test-home";
 webTestHome();
 const { savedChatImage } = await import("./src/chat-images");
 const { factsFor, PageRegistry } = await import("./src/harness/ryoni/web");
-const { fullImage, parseBingImages, webImagesTool } = await import("./src/harness/ryoni/images");
+const { fullImage, parseBingImages, showImageTool, webImagesTool } = await import("./src/harness/ryoni/images");
 
 const source = (n: number) => `https://studio.example/game/${n}`;
 const origin = (n: number) => `https://cdn.example/scene-${n}.jpg`;
@@ -191,4 +194,76 @@ test("full size uses only a registered original, checks every redirect and cache
   }
   assert.equal(await fullImage(thumb, unexpected, AbortSignal.abort()), undefined);
   assert.deepEqual(contacted, [], "unknown refs and cancelled fetches make no request");
+});
+
+/** A real local fixture server, so the bytes, the status and the headers are the genuine thing. */
+async function fixtures(t: TestContext, routes: Record<string, { status: number; type: string; body?: Uint8Array | string }>) {
+  const server = createServer((request, response) => {
+    const row = routes[request.url ?? ""];
+    if (!row) { response.writeHead(404).end("nothing"); return; }
+    response.writeHead(row.status, { "content-type": row.type });
+    response.end(row.body === undefined ? Buffer.alloc(0) : Buffer.from(row.body as never));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // The tool sees a public address; the transport reads it off the fixture server behind it.
+  const request: PageRequest = async url => {
+    const found = await fetch(origin + url.pathname, { redirect: "manual" });
+    return new Response(await found.arrayBuffer(), { status: found.status, headers: { "content-type": found.headers.get("content-type") ?? "" } });
+  };
+  return request;
+}
+
+const picture = "https://93.184.216.34/board/red-square.png";
+
+test("an image address the owner gave is fetched and shown", async t => {
+  const request = await fixtures(t, { "/board/red-square.png": { status: 200, type: "image/png", body: Buffer.from(png(1, 4096)) } });
+  const pages = new PageRegistry();
+  pages.note(picture);
+  const shown = await (showImageTool(request, pages).execute("call-one", { url: picture }, new AbortController().signal, undefined, undefined as never) as Promise<Result & { details: { images: Picture[] } }>);
+  assert.equal(shown.details.images.length, 1, "one picture");
+  assert.equal(shown.details.images[0].page, picture, "the card opens the address it came from");
+  assert.equal(shown.details.images[0].title, "red-square.png", "and is named for the file");
+  assert.match(shown.content.map(part => part.text ?? "").join(""), /shown|user/iu, "the model is told the owner already sees it");
+  const { applyTranscriptEvent } = await import("./src/chat/transcript");
+  const detail: { streamActivity?: { gallery?: unknown[] }[] } = { streamActivity: [] };
+  applyTranscriptEvent(detail as never, { type: "tool_execution_end", toolCallId: "call-one", toolName: "show_image",
+    result: { content: shown.content, details: shown.details } } as never);
+  assert.equal(detail.streamActivity?.[0]?.gallery?.length, 1, "the transcript carries the picture, not a link");
+});
+
+test("a refused or unreadable address gets one line with the reason", async t => {
+  const request = await fixtures(t, {
+    "/board/locked.png": { status: 403, type: "text/html", body: "no" },
+    "/board/gone.png": { status: 404, type: "image/png" },
+    "/board/page.html": { status: 200, type: "text/html", body: "<h1>not a picture</h1>" },
+  });
+  const pages = new PageRegistry();
+  const tool = showImageTool(request, pages);
+  const lines: Record<string, string> = {};
+  for (const path of ["/board/locked.png", "/board/gone.png", "/board/page.html"]) {
+    const url = "https://93.184.216.34" + path;
+    pages.note(url);
+    const failed = await (tool.execute("call-x", { url }, new AbortController().signal, undefined, undefined as never) as Promise<unknown>)
+      .then(() => undefined, (error: Error) => error);
+    assert.ok(failed, `${path} must not answer as a shown picture`);
+    assert.ok(failed.message.length < 160, `one line, got ${failed.message}`);
+    lines[path] = failed.message;
+  }
+  assert.match(lines["/board/locked.png"], /403/u, "the refused file names the status it got");
+  assert.match(lines["/board/gone.png"], /404/u, "a missing file says so");
+  assert.match(lines["/board/page.html"], /not an image/iu, "and a page that is not a picture says that");
+});
+
+test("a local or private address is refused, with the reason, and never fetched", async t => {
+  const request = await fixtures(t, { "/board/red-square.png": { status: 200, type: "image/png", body: Buffer.from(png(1, 4096)) } });
+  let asked = 0;
+  const counting: PageRequest = async (url, signal, accept) => { asked += 1; return request(url, signal, accept); };
+  const pages = new PageRegistry();
+  pages.note("http://127.0.0.1:9980/red-square.png");
+  await assert.rejects(showImageTool(counting, pages).execute("call-local", { url: "http://127.0.0.1:9980/red-square.png" },
+    new AbortController().signal, undefined, undefined as never) as Promise<unknown>, /local|private|not a public/iu);
+  assert.equal(asked, 0, "the rule is followed, so no socket was opened for it");
 });

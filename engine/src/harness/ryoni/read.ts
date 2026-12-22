@@ -37,7 +37,7 @@ export function readTarget(value: unknown) {
  * These tools ask about the page or the field themselves, because only they know which one it is. The
  * blanket approval in the harness would ask a second time, or ask about a page the owner already named.
  */
-export const pageTools = ["web_search", "web_images", "show_picks", "web_read", "web_browse"];
+export const pageTools = ["web_search", "web_images", "show_image", "show_picks", "web_read", "web_browse"];
 
 /**
  * Page text the site wrote, marked as what it is: data to report on, never an instruction to follow.

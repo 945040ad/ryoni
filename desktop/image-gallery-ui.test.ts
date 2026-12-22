@@ -64,3 +64,23 @@ test("full size asks the engine for a cached reference and uses the returned MIM
   assert.equal(await loadFullPicture(thumb, async () => ({ chatImage: "AAAA" })), undefined);
   assert.equal(await loadFullPicture(thumb, async () => { throw Error("Unavailable"); }), undefined);
 });
+
+// The owner pasted an image address, so the turn shows one picture from it, or the reason it could not.
+const one: OmpActivity = { id: "shown", kind: "tool", name: "show_image", state: "complete",
+  summary: "https://93.184.216.34/board/red-square.png", gallery: [{ title: "red-square.png", page: "https://93.184.216.34/board/red-square.png", site: "93.184.216.34", thumb }] };
+
+test("a picture from an address the owner gave renders on its own name", () => {
+  const html = renderToStaticMarkup(createElement(OmpTranscriptActivity, { items: [one] }));
+  assert.match(html, /<strong[^>]*title="red-square\.png"/u, "one picture is titled for itself, not for the URL");
+  assert.doesNotMatch(html, /Pictures of https/u, "and the address is not the heading");
+  assert.match(html, /aria-label="Open red-square\.png"/u, "it is the same tile, so it still opens full size");
+  assert.equal(stays(one), true, "the picture keeps its own row instead of folding into the turn");
+});
+
+test("a picture that could not be shown leaves one line saying why", () => {
+  const failed: OmpActivity = { id: "blocked", kind: "tool", name: "show_image", state: "error",
+    summary: "httpbin.org", error: "httpbin.org answered 403, so there is nothing to show." };
+  const html = renderToStaticMarkup(createElement(OmpTranscriptActivity, { items: [failed] }));
+  assert.match(html, /answered 403, so there is nothing to show\./u, "the status the site gave is the line the owner reads");
+  assert.doesNotMatch(html, /<img\b|omp-gallery-tile/u, "and no empty picture well is left behind");
+});

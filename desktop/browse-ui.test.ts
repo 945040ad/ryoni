@@ -11,7 +11,7 @@ import { uniqueShots } from "./src/lib/page-cards";
 import { SourceSeen, SourceSnippet } from "./src/components/chat/source-facts";
 import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
 import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
-import { actionPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
 import { LiveTurnStatus } from "./src/components/live-turn-status";
 import { OmpAnswerBody } from "./src/components/chat/transcript";
 import { ShownContext } from "./src/components/shown-media";
@@ -253,4 +253,9 @@ test("two cards from one site with one banner show the picture once", () => {
   assert.equal(first.image?.id, banner.id, "the first card keeps the banner");
   assert.equal(second.image, undefined, "the second shows the same picture once, so it drops it");
   assert.equal(third.image?.id, "d".repeat(64), "a different picture is still its own");
+});
+
+test("a picture shown from an address is named in words the owner reads", () => {
+  assert.equal(toolPhrase("show_image", undefined, false), "Showed a picture");
+  assert.equal(toolPhrase("show_image", undefined, true), "Showing a picture");
 });

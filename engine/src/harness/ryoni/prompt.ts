@@ -5,7 +5,10 @@ import { record, text } from "../adapter";
 /** The local calendar day, which is the one the owner's question means. */
 export const today = () => new Date().toLocaleDateString("en-CA");
 
-export const imageResearch = "For pictures, call web_images once and let its gallery answer. You cannot see them; never browse or write image links.";
+// The bounded 8K prompt keeps its exact bytes, so only a roomy model is told about show_image.
+export const imageResearch = (small: boolean) => ["For pictures, call web_images once and let its gallery answer.",
+  !small && "When the owner names an image address, call show_image: Ryoni fetches it and puts the picture in the chat, and when it cannot, say its reason in one line.",
+  "You cannot see them; never browse or write image links."].filter(Boolean).join(" ");
 
 export function instructions(prowl: boolean, rtk: boolean, small: boolean, deferred: boolean, ryoport: boolean, browse: boolean, tiny = false, day?: string) {
   return [

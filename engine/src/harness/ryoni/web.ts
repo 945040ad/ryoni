@@ -205,24 +205,38 @@ const imageTypes: [ChatImageMimeType, (data: Buffer) => boolean][] = [
   ["image/webp", data => data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP"],
 ];
 
-/** The chat image cache is the only way an image reaches the renderer. SVG and ICO cannot use it. */
-export async function cachedImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal,
-  allows?: (url: URL) => boolean) {
-  if (!href) return;
+/** Why one image address did not become a picture the chat can show. */
+export type ImageRead = { image?: ChatImageRef; refused?: number; type?: string };
+
+/**
+ * One image read: the bytes are checked before they are cached, and whatever comes back says why not.
+ * The chat image cache is the only way an image reaches the renderer, so SVG and ICO cannot use it.
+ */
+export async function fetchImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal,
+  allows?: (url: URL) => boolean): Promise<ImageRead> {
+  if (!href) return {};
   const page = await safeFetch(request, href, signal, "image/webp,image/png,image/jpeg,image/gif", allows);
-  if (!page || page.refused !== undefined) return;
-  if (!/^image\//i.test(page.response.headers.get("content-type") ?? "")) {
+  if (!page) return {};
+  if (page.refused !== undefined) return { refused: page.refused };
+  const type = page.response.headers.get("content-type") ?? "";
+  if (!/^image\//i.test(type)) {
     await page.response.body?.cancel().catch(() => undefined);
-    return;
+    return { type: type || "no content type" };
   }
   const { data, overflow } = await readBody(page.response, bytes);
   const mimeType = !overflow && data.length > 24 ? imageTypes.find(([, matches]) => matches(data))?.[0] : undefined;
-  if (!mimeType) return undefined;
+  if (!mimeType) return { type: type || "an unreadable file" };
   signal.throwIfAborted();
   const block: ChatImageBlock = { type: "image", mimeType, data: data.toString("base64") };
   const ref = chatImageReference(block, label);
   await cacheListingImage(block, ref);
-  return ref;
+  return { image: ref };
+}
+
+/** The chat image cache is the only way an image reaches the renderer. SVG and ICO cannot use it. */
+export async function cachedImage(request: PageRequest, href: string | undefined, bytes: number, label: string, signal: AbortSignal,
+  allows?: (url: URL) => boolean) {
+  return (await fetchImage(request, href, bytes, label, signal, allows)).image;
 }
 
 /**

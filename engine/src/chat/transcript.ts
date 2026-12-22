@@ -263,7 +263,7 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.provider = response.provider === "none" ? undefined : summary(response.provider, 45);
     activity.sources = sources(response);
   }
-  if (name === "web_images") {
+  if (name === "web_images" || name === "show_image") {
     activity.summary = summary(meta.query ?? input.query, 160);
     activity.gallery = gallery(meta.images);
   }

@@ -74,7 +74,8 @@ export function ImageGallery({ row }: { row: OmpActivity }) {
       ? [{ ...picture, page }] : [];
   });
   if (!pictures.length) return null;
-  const title = row.summary ? `Pictures of ${row.summary}` : "Pictures";
+  // One picture from one address is named for itself, not for the search that found it.
+  const title = pictures.length === 1 ? pictures[0].title : row.summary ? `Pictures of ${row.summary}` : "Pictures";
   function open(picture: OmpPicture, thumbnail?: string) {
     const opened = { picture, thumbnail };
     setViewer(opened);
