@@ -2,6 +2,7 @@ import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon } 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { oniKeepLeft, type OniLeft } from "./oni-helper-catalog";
 import { OniConnections } from "./oni-connections";
+import { oniNeedsPoll } from "../../electron/oni-browser-controls.mjs";
 import type { OniAction, OniChange, OniExclusion, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
 import { harnessNames } from "../harness/harness-api";
@@ -58,12 +59,13 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const keepLeft = useCallback((reply?: Pick<OniReply, "left">, only?: string) => {
     if (reply) setLeft(current => oniKeepLeft(current, reply, only));
   }, []);
-  const check = useCallback(async (action: OniAction = "integrations", browser?: string) => {
+  const check = useCallback(async (action: OniAction = "integrations", browser?: string, quiet = false) => {
     const checkId = ++revision.current;
-    setChecking(true);
+    // A timed read must not grey out the buttons the owner is about to press.
+    if (!quiet) setChecking(true);
     const reply = await window.ryoni?.oniHelper(action, browser).catch(() => undefined);
     if (revision.current !== checkId) return;
-    setChecking(false);
+    if (!quiet) setChecking(false);
     setIntegration(reply);
     if (action !== "integrations") setNotice(reply);
   }, []);
@@ -81,6 +83,20 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     window.addEventListener("focus", refresh);
     return () => { revision.current++; window.removeEventListener("focus", refresh); };
   }, [remote, prefs, check, loadExclusions]);
+
+  // The page keeps itself current while it is open: a stopped helper is looked for
+  // again, and a browser still waiting on a restart or a first selection is read again.
+  // A ready page polls nothing, so an idle window costs no processes.
+  const waiting = oniNeedsPoll(integration?.browsers ?? []);
+  useEffect(() => {
+    if (remote || setup !== "stopped" && !(prefs && waiting)) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (prefs) { if (!checking) void check("integrations", undefined, true); return; }
+      void window.ryoni?.oniHelper("preferences").then(reply => { if (reply?.preferences) setRefresh(value => value + 1); }, () => undefined);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [remote, setup, prefs, waiting, checking, check]);
 
   useEffect(() => {
     let live = true;

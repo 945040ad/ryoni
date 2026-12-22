@@ -66,3 +66,8 @@ export function oniDefaultHint(rows: OniBrowser[]): string | undefined {
   return open.length > 1 && !rows.some(row => row.default || row.registered)
     ? "Ryoku could not tell which browser is your default. Press Connect on the one you use most." : undefined;
 }
+
+// A connected browser that has not sent a selection yet, or is waiting for a restart,
+// is the only row whose state changes without the owner pressing anything here.
+export const oniNeedsPoll = (rows: OniBrowser[]) =>
+  rows.some(row => row.registered && !row.reason && !row.unknown && row.state !== "ready" && row.state !== "helper-off");

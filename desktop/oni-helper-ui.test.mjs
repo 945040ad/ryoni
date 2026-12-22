@@ -452,3 +452,83 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.match(stray.rows[0], /Zen.*Ryoku did not write.*policies\.json.*administrator/);
   assert.equal(stray.button, false, "a policy Ryoku cannot take back offered a password prompt");
 });
+
+const pollFixture = `
+  import { createRoot } from "react-dom/client";
+  import { GearIcon } from "@phosphor-icons/react";
+  import { SettingsPage } from "./src/components/settings-page";
+  import { TabsContent } from "./src/ui/tabs";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import { OniHelperSettings } from "./src/components/oni-helper-settings";
+  import "./src/styles.css";
+  import "./src/harness/harness-settings.css";
+  const prefs = { enabled: true, browser: true, configured: true, harness: "ryoni", provider: "ember", model: "ember" };
+  window.__reads = 0;
+  window.__ready = false;
+  window.__stopped = true;
+  window.ryoni = {
+    currentEnvironment: () => null,
+    oniHelper: async action => {
+      if (action === "preferences") return window.__stopped ? { error: "Oni Helper is installed but not running.", stopped: true } : { preferences: prefs };
+      if (action === "start") return { error: "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.", stopped: true };
+      if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
+      if (action === "integrations") { window.__reads++; return { shortcut: { keys: "SUPER + ALT + Space", ready: true, available: true },
+        browsers: [{ id: "chromium", name: "Chromium", default: true, registered: true, installed: true,
+          state: window.__ready ? "ready" : "awaiting-selection" }] }; }
+      return {};
+    }
+  };
+  const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, models: [] }] });
+  const section = { id: "oni-helper", label: "Oni Helper", description: "Ask about selected text.", icon: GearIcon };
+  createRoot(document.getElementById("root")).render(<TooltipProvider>
+    <SettingsPage title="Settings" selected={section.id} sections={[section]} change={() => {}} close={() => {}}>
+      <TabsContent value={section.id} className="settings-fields"><OniHelperSettings call={call} navigate={() => {}} /></TabsContent>
+    </SettingsPage>
+  </TooltipProvider>);
+`;
+
+test("the page finds a started helper and a browser that connects, and says a start that failed", async t => {
+  const home = await mkdtemp(join(tmpdir(), "oni-poll-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const entry = join(import.meta.dirname, "oni-poll-test-entry.tsx");
+  await build({
+    root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "oni-poll-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? pollFixture : null }],
+    build: { outDir: home, lib: { entry, name: "OniPollTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
+  });
+  await writeFile(join(home, "index.html"), '<!doctype html><html class="dark"><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script></html>');
+  await writeFile(join(home, "test.cjs"), `
+    const { app, BrowserWindow } = require("electron");
+    app.whenReady().then(async () => {
+      const win = new BrowserWindow({ width: 900, height: 700, show: true, webPreferences: { backgroundThrottling: false } });
+      await win.loadFile(__dirname + "/index.html");
+      const result = await win.webContents.executeJavaScript(\`(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const el = async (sel, ms = 12000) => { for (let i = 0; i < ms / 25; i++) { const e = document.querySelector(sel); if (e) return e; await wait(25); } throw Error("timeout " + sel); };
+        await el(".oni-setup");
+        [...document.querySelectorAll(".oni-setup button")].find(b => /Start Oni Helper/.test(b.textContent)).click();
+        const failure = (await el(".oni-setup .oni-setup-note[data-tone=error]")).textContent;
+        // The service comes up later: the page finds it without a press.
+        window.__stopped = false;
+        await el("#oni-enabled");
+        const rowText = async re => { for (let i = 0; i < 480; i++) { const t = document.querySelector(".oni-browser")?.textContent ?? ""; if (re.test(t)) return t; await wait(25); } return document.querySelector(".oni-browser")?.textContent ?? "none"; };
+        const waiting = await rowText(/Waiting for a selection/);
+        window.__ready = true;
+        const ready = await rowText(/Ready\\\\./);
+        const reads = window.__reads;
+        await wait(7000);
+        return { failure, waiting, ready, idle: window.__reads - reads };
+      })()\`);
+      console.log(JSON.stringify(result));
+      app.exit();
+    }).catch(error => { console.error(error); app.exit(1); });
+  `);
+  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+    timeout: 60_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+  });
+  const { failure, waiting, ready, idle } = JSON.parse(output.trim());
+  assert.equal(failure, "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
+  assert.match(waiting, /Waiting for a selection/);
+  assert.match(ready, /Ready\./, "the row stayed on Waiting after the browser connected");
+  assert.equal(idle, 0, "a ready page kept reading");
+});

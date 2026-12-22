@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniBrowserControls, oniBrowserInstruction, oniDefaultHint, oniHelper, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
+import { oniBrowserControls, oniBrowserInstruction, oniDefaultHint, oniHelper, oniNeedsPoll, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
 import { oniChoice, oniEmberRow, oniKeepLeft } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -629,4 +629,14 @@ test("Start Oni Helper says plainly when the service does not come up", async ()
     await writeFile(join(home, "systemctl"), "#!/bin/sh\necho 'Failed to enable unit: boom' >&2\nexit 1\n", { mode: 0o755 });
     assert.equal((await oniHelper("start")).error, "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
   } finally { await rm(join(home, "systemctl")); await rm(helper); }
+});
+
+test("the page polls only while something waits", () => {
+  const row = { id: "chromium", name: "Chromium", gecko: false, default: true, registered: true, installed: true, connected: true,
+    pending: false, signed: false };
+  assert.equal(oniNeedsPoll([{ ...row, state: "awaiting-selection" }]), true);
+  assert.equal(oniNeedsPoll([{ ...row, pending: true }]), true);
+  assert.equal(oniNeedsPoll([{ ...row, state: "ready" }]), false);
+  assert.equal(oniNeedsPoll([{ ...row, registered: false, installed: false }]), false);
+  assert.equal(oniNeedsPoll([]), false);
 });
