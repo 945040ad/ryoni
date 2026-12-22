@@ -88,6 +88,16 @@ function forkOrigin(id: string, parent: string | undefined, createdAt: number | 
   return { id: sourceId, title: source?.title ?? missingParent, createdAt };
 }
 
+/** A chat's list title from its first prompt: the first sentence, at most 40 characters, cut at a word. */
+export function shortTitle(text: string) {
+  const line = text.split("\n")[0].trim();
+  const sentence = line.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]+$/, "") || line;
+  if (sentence.length <= 40) return sentence;
+  const cut = sentence.slice(0, 40);
+  const space = cut.lastIndexOf(" ");
+  return (sentence[40] === " " || space < 1 ? cut : cut.slice(0, space)).trim();
+}
+
 async function item(path: string, updated: number): Promise<ScannedChat | undefined> {
   const records = await sessionMetadata(path);
   const header = records.find(entry => entry.type === "session");
@@ -97,7 +107,8 @@ async function item(path: string, updated: number): Promise<ScannedChat | undefi
   const titleRecord = records.findLast(entry => entry.type === "session_info" || entry.type === "title");
   const goal = records.find(row => row.type === "mode_change" && row.mode === "goal")?.data?.goal?.objective;
   const named = titleRecord?.name || titleRecord?.title || header.title;
-  const title = (named !== "New conversation" && named) || transcriptText(first?.message) || (typeof goal === "string" ? goal : "") || named;
+  const given = named !== "New conversation" && named;
+  const title = given || shortTitle(transcriptText(first?.message) || (typeof goal === "string" ? goal : "")) || named;
   const reply = records.findLast(entry => entry.message?.role === "assistant")?.message;
   const model = sessionModel(records.findLast(entry => entry.type === "model_change")) ?? nativeModel({ id: reply?.model, provider: reply?.provider });
   if (!first && !title && !parent) return;

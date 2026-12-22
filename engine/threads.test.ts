@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { OmpActivity } from "../desktop/src/chat/transcript-api";
+import { shortTitle } from "./src/chat/saved-chats";
 import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { recoveryAction } from "./src/harness/omp/recovery";
@@ -58,6 +59,16 @@ test("a saved command that exited non-zero reads as a finished step after a relo
   assert.deepEqual([missing.state, missing.exit], ["error", undefined], "a missing binary stays red after a reload");
   // Without an exit code the tool never ran, so it stays a failure with its reason.
   assert.equal((saved()?.value as OmpActivity).state, "error");
+});
+
+test("a chat's list title is short, at a word boundary, and short prompts stay as written", () => {
+  assert.equal(shortTitle("Fix the login bug"), "Fix the login bug");
+  assert.equal(shortTitle("Fix the login bug. Then also check the sign-up form and the reset page."), "Fix the login bug");
+  const long = shortTitle("Please review every file in the settings folder and tell me which of them still use the old colour tokens");
+  assert.ok(long.length <= 40, long);
+  assert.equal(long, "Please review every file in the settings");
+  assert.equal(shortTitle("x".repeat(90)).length, 40);
+  assert.equal(shortTitle("First line here\nsecond line"), "First line here");
 });
 
 test("conversation titles keep the first question intact and truncate gracefully", () => {

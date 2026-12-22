@@ -7,7 +7,7 @@ import type { ComposerMentionRef } from "../../../desktop/src/composer-mentions-
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
 import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
-import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, readOmpMessages, rememberOmpChat, type Entry } from "./saved-chats";
+import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, readOmpMessages, rememberOmpChat, shortTitle, type Entry } from "./saved-chats";
 import { deletingChats, refuseDeletingChat, trashedChatIds } from "./chat-trash";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import { ChatWriter } from "../harness/chat-file";
@@ -941,7 +941,7 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
         session.detail.goal = nativeGoal(result.goal);
         if (starts && !session.detail.busy) await syncState(session);
         if (action === "create" && objective && session.entry.title === "New conversation") {
-          const title = objective.split("\n")[0].slice(0, 92);
+          const title = shortTitle(objective);
           session.entry = { ...session.entry, title };
           rememberOmpChat(session.entry);
           await client.request("set_session_name", { name: title }).catch(() => undefined);
