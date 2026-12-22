@@ -400,6 +400,36 @@ test("ryoni connects Ember from the Ryoku Account on the first ask and never sav
   } finally { server.close(); }
 });
 
+test("Oni Helper gives the account server's reason for refusing Ember, not advice to sign in again", async () => {
+  const country = "Ember isn't available in your country yet. Write to contact@ryoku.dev for a refund.";
+  let answer;
+  const server = createServer((req, res) => {
+    req.resume().on("end", () => { res.writeHead(answer[0], { "content-type": "application/json" }); res.end(JSON.stringify({ error: answer[1] })); });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const hub = await mkdtemp(join(root, "hub-"));
+  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1" = account ] || exec "${join(root, "ryoku-hub")}" "$@"\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  const extra = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` };
+  try {
+    for (const [status, reason, message, said] of [
+      [403, "unsupported_country", country, /^Ember isn't available in your country yet\. Write to contact@ryoku\.dev for a refund\.$/],
+      [403, "account_on_hold", "This account is on hold. Write to contact@ryoku.dev.", /^This account is on hold\. Write to contact@ryoku\.dev\.$/],
+      [403, "consent_required", "Accept the current Account terms at ai.ryoku.dev/account first.", /Accept the updated Ryoku Ember terms/],
+      [403, "not_entitled", "Ember's assistant comes with Ryoku Ember. See what it gives you at ai.ryoku.dev/pricing.", /Ember comes with Ryoku Ember/],
+      [429, "limit_reached", "This month's Ember allowance is used up. It renews on 2027-01-01.", /renews on 2027-01-01\. Until then, choose Ryoni Auto in Ryoni Settings › Oni Helper\.$/],
+    ]) {
+      answer = [status, { type: "forbidden", message, reason }];
+      for (const input of [{ ...request, messages: [{ role: "user", content: "hello" }], harness: "ryoni" }, studio("ryoni")]) {
+        const { code, frames } = await ryoni({ ...input, provider: "ember", model: "ember" }, undefined, extra);
+        assert.equal(code, 1);
+        assert.match(frames.at(-1).error, said, reason);
+        assert.ok(Buffer.byteLength(frames.at(-1).error) <= 300, "Oni Helper drops anything longer");
+      }
+    }
+  } finally { server.close(); }
+});
+
 test("ryoni skips a provider it does not know instead of refusing every saved provider", async () => {
   const seen = [];
   const server = await fakeModel(seen);

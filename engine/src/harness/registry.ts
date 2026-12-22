@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { emberStandsIn, harnessIds, harnessNames, isHarness, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
+import { emberStandsIn, harnessIds, harnessNames, isHarness, isRyoniDefault, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
 import { engineHome } from "../paths";
 import type { HarnessAdapter } from "./adapter";
 import { acp, acpRegistry, addAgent, readAgents, removeAgent } from "./acp/acp";
@@ -14,7 +14,7 @@ import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
 import { ryoni } from "./ryoni/ryoni";
-import { agentDir, catalog, changeProvider, emberKey, fetchModels, runtime } from "./ryoni/providers";
+import { agentDir, catalog, changeProvider, checkEmber, emberKey, emberTurnedAt, fetchModels, runtime } from "./ryoni/providers";
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 import { harnessLoginCode, harnessLoginStatus, harnessLogout, loginHarness, opencodeSetup, startHarnessLogin } from "./logins";
@@ -61,20 +61,31 @@ const status = (row: Found): HarnessStatus => ({ ...row, enabled: !harnessOff(ro
 export async function harnesses(refresh = false) {
   return Promise.all(harnessIds.map(async id => {
     const row = found.get(id);
-    if (row && !refresh) { if (Date.now() - row.checkedAt > fresh) void check(id); return status(row); }
+    if (row && !refresh && !outdated(row)) { if (Date.now() - row.checkedAt > (id === "ryoni" ? 60_000 : fresh)) void check(id); return status(row); }
     return status(await check(id));
   }));
 }
+
+/** Ember became usable, or stopped being so, after this list was read: its default is wrong now. */
+const outdated = (row: Found) => row.id === "ryoni" && row.checkedAt < emberTurnedAt();
 
 /** What the last check found, without waiting for one. */
 export const knownHarnesses = () => [...found.values()].map(status);
 
 export const harnessModels = (id: HarnessId): HarnessModel[] => found.get(id)?.models ?? [];
 // an empty answer is asked again: the person may have signed in since
-export async function readyModels(id: HarnessId, signal?: AbortSignal) { return harnessModels(id).length || (id === "omp" && found.has(id)) ? harnessModels(id) : (await check(id, signal)).models; }
+export async function readyModels(id: HarnessId, signal?: AbortSignal) { return harnessModels(id).length && !outdated(found.get(id)!) || (id === "omp" && found.has(id)) ? harnessModels(id) : (await check(id, signal)).models; }
+
+/** The model Ryoni opens with when nobody chose one: Ember while the account can use it, else Ryoni Auto. */
+export async function ryoniOpensWith(signal?: AbortSignal) {
+  if (harnessModels("ryoni").some(row => row.provider === "ember")) await checkEmber();
+  return (await readyModels("ryoni", signal)).find(row => row.default);
+}
 
 /** Resolve a bot’s provider default within that provider, even if another provider is listed first. */
 export async function botHarnessModel(id: HarnessId, provider: string, model: string, signal?: AbortSignal) {
+  const opens = id === "ryoni" && isRyoniDefault(provider, model) ? await ryoniOpensWith(signal) : undefined;
+  if (opens) return opens;
   const all = await readyModels(id, signal), rows = all.filter(row => row.provider === provider);
   return (model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0])
     ?? (emberStandsIn(provider, model) ? all.find(row => row.provider === "ember") : undefined);

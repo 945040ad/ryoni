@@ -5,11 +5,12 @@ import { emberStandsIn } from "../harness/harness-api.ts";
 
 export type OniCatalog = { harnesses?: HarnessStatus[]; providers?: AgentProvider[] | null };
 
-export function oniEmberRow(prefs: OniPreferences) {
+/** note: why the account server refuses Ember now, from Ryoni's own check. Oni Helper itself knows only some reasons. */
+export function oniEmberRow(prefs: OniPreferences, note?: string) {
   if (prefs.harness !== "ryoni" || prefs.provider !== "ember" || prefs.model !== "ember") return;
   const state = prefs.ember;
   return {
-    text: state?.ready ? "Ready to use" : state?.why || (prefs.enabled ? "Could not check Ryoku Ember. Try again." : "Oni Helper is off."),
+    text: state?.ready ? "Ready to use" : prefs.enabled && note || state?.why || (prefs.enabled ? "Could not check Ryoku Ember. Try again." : "Oni Helper is off."),
     button: state?.action === "ember-plan" ? "See plans" : state?.action ? "Open Ryoku Account" : undefined,
     offerAuto: !state?.ready,
   };

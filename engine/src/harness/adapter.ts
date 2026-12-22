@@ -84,6 +84,7 @@ export interface HarnessProbe {
   signedIn?: boolean;
   account?: string;
   connections?: RyoniProvider[];
+  emberNote?: string;
   models: HarnessModel[];
   problem?: string;
 }

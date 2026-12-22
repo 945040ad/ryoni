@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { controllerBotId, type Bot, type ModelSelection, type Thread } from "../../desktop/src/model";
-import { harnessNames } from "../../desktop/src/harness/harness-api";
+import { harnessNames, isRyoniDefault } from "../../desktop/src/harness/harness-api";
 import { nativeFiles } from "./harness/chat-state";
 import { openBotChat } from "./harness/open-bot";
 import { openOmp, OmpError, type OmpFrame } from "./harness/omp/client";
@@ -12,7 +12,7 @@ import type { HostTool } from "./chat/host-tools";
 import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
-import { runBotHarness } from "./harness/registry";
+import { runBotHarness, ryoniOpensWith } from "./harness/registry";
 import { watchBotToolApprovals } from "./bot-tool-approval";
 import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
@@ -37,6 +37,9 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
   const asked = botModelSelection(bot, shared);
   const choice = { ...asked, harness: await runBotHarness(asked.harness) };
+  // Named here, so a bot kept warm on Ember opens again when the default moves back to Ryoni Auto.
+  const opens = choice.harness === "ryoni" && isRyoniDefault(choice.provider, choice.model) ? await ryoniOpensWith() : undefined;
+  if (opens) Object.assign(choice, { provider: opens.provider, model: opens.id });
   // An assigned worker may have interactive tools. Only a direct user message opts in to personal chat notes.
   const conversational = toolsForHome && !visual?.automation;
   const mode = inbound ? "connector" : (conversational ? "chat" : "automation");

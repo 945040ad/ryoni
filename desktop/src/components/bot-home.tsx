@@ -1,4 +1,6 @@
 import { modelLabel } from "../harness/pool-api";
+import { isRyoniDefault } from "../harness/harness-api";
+import { useResolvedBotModel } from "./model-fields";
 import {
   BrainIcon, CpuIcon, ShieldCheckIcon, CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight, ClockIcon as Clock3,
   FolderOpenIcon as FolderOpen, HouseIcon, PlugIcon, ChatTeardropTextIcon, SlidersHorizontalIcon as SlidersHorizontal,
@@ -57,7 +59,9 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
   });
   const [panel, setPanel] = useState<"home" | "library" | "connectors" | "files">("home");
   const manager = bot.id === controllerBotId;
-  const model = bot.provider === "auto" ? inherited : bot;
+  const chosen = bot.provider === "auto" ? inherited : bot;
+  const opens = useResolvedBotModel(call, chosen, undefined, bot.id, isRyoniDefault(chosen.provider, chosen.model)).model;
+  const model = opens ? { provider: opens.provider, model: opens.id } : chosen;
   const work = workTasks(tasks, routines);
 
   return <>

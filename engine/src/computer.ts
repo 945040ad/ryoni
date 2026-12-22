@@ -11,7 +11,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { McpClient } from "@earendil-works/pi-mcp";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { changeProvider, connectedProviders, emberKey, selectedModel } from "./harness/ryoni/providers";
+import { changeProvider, checkEmber, connectedProviders, emberKey, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
@@ -19,7 +19,7 @@ import { engineHome } from "./paths";
 
 // Measured on form, list and picture tasks: Haiku 5.5 took 5-10 s for
 // $0.001-0.002 a task, GPT-6 Luna 12-25 s, Prism Flash 26-51 s.
-// Ember comes last: a subscription or key the owner connected themselves answers first.
+// Ember comes last here, and first while the account server says the plan can be used.
 const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { provider: "charm", id: "prism-flash" },
   { provider: "openai", id: "gpt-6-luna" }, { provider: "openai-codex", id: "gpt-6-luna" }, { provider: "ember", id: "ember" }];
 
@@ -34,7 +34,7 @@ export function savedComputerModel(): string {
 export function saveComputerModel(model: unknown) {
   if (typeof model !== "string" || model.length > 200 || (model && !/^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(model))) throw new Error("Choose a model as provider/id.");
   writeFileSync(settingsPath(), JSON.stringify({ model }), { mode: 0o600 });
-  workingChoice = undefined;
+  working = undefined;
 }
 export function computerSettings(connected = connectedProviders()) {
   return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null, route: nextModels(connected).map(modelKey) };
@@ -49,17 +49,19 @@ export function computerChoice(connected: string[], override = process.env.RYONI
 
 // every usable model in order; a provider that refuses (no credit, a bad
 // key) before the first step hands the job to the next one
-export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel()) {
+export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel(), ember = emberUsable()) {
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
   const pinned = provider && id && connected.includes(provider) ? [{ provider, id }]
     : provider && emberStandsIn(provider, id) && connected.includes("ember") ? [{ provider: "ember", id: "ember" }] : [];
-  return [...pinned, ...computerModels.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
+  const usual = ember ? [computerModels.at(-1)!, ...computerModels.slice(0, -1)] : computerModels;
+  return [...pinned, ...usual.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
 }
 const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;
 
 function nextModels(connected: string[]) {
   const choices = computerChoices(connected);
-  if (workingChoice) choices.sort((a, b) => Number(modelKey(b) === workingChoice) - Number(modelKey(a) === workingChoice));
+  // the one that worked last goes first, until the usual first one changes, as when Ember is turned on
+  if (working && choices[0] && modelKey(choices[0]) === working.first) choices.sort((a, b) => Number(modelKey(b) === working!.key) - Number(modelKey(a) === working!.key));
   return choices;
 }
 
@@ -70,7 +72,7 @@ async function withEmber() {
 // a dropped link is no answer from the model: a demo run died on one timeout
 const dropped = /connection error|ETIMEDOUT|ECONNRESET|EAI_AGAIN|socket hang up|fetch failed/i;
 const refused = /credit|billing|quota|insufficient|unauthori[sz]ed|invalid.*(api|key)|\b40[123]\b|\b429\b/i;
-let workingChoice: string | undefined;
+let working: { key: string; first: string } | undefined;
 
 // A fresh context after this many actions keeps a long job quick; the plan
 // and notes carry it over. The task as a whole stops at taskStepLimit.
@@ -463,7 +465,9 @@ async function drive(run: Run, options: Options) {
   run.driving = true;
   try {
     let { models, model } = options;
+    if (!models && !options.connected && connectedProviders().includes("ember")) await checkEmber();
     let choices = nextModels(options.connected ?? connectedProviders());
+    const [first] = computerChoices(options.connected ?? connectedProviders());
     const select = options.select ?? (selectedModel as NonNullable<Options["select"]>);
     if (!models || !model) {
       // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
@@ -533,7 +537,8 @@ async function drive(run: Run, options: Options) {
         }
         // a refusal before this session acted hands over, also on a resumed
         // task, which keeps its brief and what the owner said
-        const next = !options.model && sessionSteps === 0 && refused.test(String((error as Error)?.message)) ? choices.shift() : undefined;
+        const said = String((error as Error)?.message);
+        const next = !options.model && sessionSteps === 0 && (refused.test(said) || emberRefusal(said)) ? choices.shift() : undefined;
         if (!next) throw error;
         ({ modelRuntime: models, model } = await select(next));
         task.model = `${model.provider}/${model.id}`;
@@ -541,7 +546,7 @@ async function drive(run: Run, options: Options) {
         run.feedback ??= heard;
         continue;
       }
-      workingChoice = task.model;
+      if (first) working = { key: task.model, first: modelKey(first) };
       // paused, done, or the owner's words came while this session was ending
       if (task.state !== "working" || run.feedback) continue;
       if (task.steps > taskStepLimit) { task.state = "failed"; task.reply = "I hit my step limit before finishing."; break; }

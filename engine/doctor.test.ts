@@ -13,7 +13,7 @@ const { doctorAvailable, doctorFindings, doctorRequest, doctorTool, runRepair, w
 const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
-const { doctorBotId, ryoniAuto } = await import("../desktop/src/model");
+const { doctorBotId, ryoniDefault } = await import("../desktop/src/model");
 const { doctorSaved, doctorStart, newDoctor } = await import("../desktop/src/doctor-bot");
 const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent, ryokuChangeConsent } = await import("../desktop/src/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
@@ -176,13 +176,13 @@ test("the look follows Ryoku, the legacy off is repaired once, and the other swi
   // A new workspace names all three switches, so the engine and Settings agree from the first start.
   assert.deepEqual(fresh.preferences.ryoku, defaultRyokuPreferences);
   assert.equal(followsDesktop(fresh.preferences.ryoku), true);
-  assert.deepEqual(fresh.preferences.sharedModel, ryoniAuto);
+  assert.deepEqual(fresh.preferences.sharedModel, ryoniDefault);
   const existing = normalizeWorkspace({ ...fresh, preferences: {} })!;
   assert.equal(existing.preferences.ryoku?.native, true);
   assert.equal(existing.preferences.ryoku?.machines, false, "a saved workspace with no Ryoport choice stays off");
   assert.equal(existing.preferences.ryoku?.agentDesktop, false, "a saved workspace with no desktop control choice stays off");
   assert.equal(existing.ryokuDefaults, 1, "the one-time look repair is marked");
-  assert.deepEqual(existing.preferences.sharedModel, ryoniAuto);
+  assert.deepEqual(existing.preferences.sharedModel, ryoniDefault);
   // Builds before this one wrote `native: false` into every workspace they loaded, so a stored
   // off cannot be told apart from the default. Only the look is repaired; desktop control and
   // Ryoport are permissions and keep their stored value, and the first chat screen offers them.
@@ -280,7 +280,13 @@ test("the desktop consent names what the turn shares and what chats can read", a
 
 test("a first engine start has the same integration switches as Settings", async () => {
   const { openStore } = await import("./src/store");
-  const ryoku = (await openStore()).read().workspace.preferences.ryoku;
+  const store = await openStore();
+  const { ryoku, sharedModel } = store.read().workspace.preferences;
+  assert.deepEqual(sharedModel, ryoniDefault);
+  await store.write(({ workspace }) => ({ workspace, result: undefined }));
+  assert.deepEqual(JSON.parse(await readFile(join(process.env.RYONI_ENGINE_HOME!, "workspace.json"), "utf8")).workspace.preferences.sharedModel,
+    { provider: "auto", model: "" }, "an older Ryoni reads this as Ryoni Auto");
+  assert.deepEqual((await openStore()).read().workspace.preferences.sharedModel, ryoniDefault);
   // engine/src/server.ts reads `=== true`, Settings reads `!== false`: an unset group disagreed.
   assert.equal(ryoku?.native, true);
   assert.equal(ryoku?.machines === true, true, "the engine offers Ryoport on a fresh install");

@@ -121,7 +121,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
     <section className="pool-hero" aria-label="Ryoni Auto, Free and Paid">
       <div className="pool-hero-copy">
         <h2>Ryoni Auto, Free and Paid</h2>
-        <p>Start new chats with <strong>Ryoni Auto</strong>. It tries free providers first, then the paid ones you turn on. If a provider can’t answer, Ryoni tries the next one.</p>
+        <p><strong>Ryoni Auto</strong> tries free providers first, then the paid ones you turn on. If a provider can’t answer, Ryoni tries the next one.</p>
       </div>
       <SettingsGroup>
         {(["auto", "free", "paid"] as const).map(id => {
@@ -141,7 +141,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
 
     {problem && <p className="pool-problem" role="alert">{problem}</p>}
 
-    {ryoni && <EmberRow on={!!ryoni.connections?.includes("ember")} busy={connecting} change={change} />}
+    {ryoni && <EmberRow on={!!ryoni.connections?.includes("ember")} problem={ryoni.emberNote} busy={connecting} change={change} />}
     {lane("paid").length > 0 && lanes("paid")}
     {adding(<>
       {!freeLive.length && <div className="pool-start">
@@ -169,12 +169,13 @@ export function ModelPool({ call }: { call: EngineCall }) {
 }
 
 /** Ember has its own row: it is a model to choose, never a provider the pool or another app can use. */
-export function EmberRow({ on, busy, change }: { on: boolean; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean> }) {
+export function EmberRow({ on, problem, busy, change }: { on: boolean; problem?: string; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean> }) {
   const [note, setNote] = useState("");
   return <SettingsGroup><section className="field settings-row" aria-label="Ryoku Ember">
     <div><h2>Ryoku Ember</h2>
-      <small>{on ? "On. Choose Ryoku Ember in any model menu. It works in Ryoni and Ryoku only, and is not part of Ryoni Auto, Free or Paid. If Auto or Paid has no provider at all, Ryoni answers with Ember."
+      <small>{on ? "On. New chats open on Ryoku Ember while your plan includes it, and you can choose it in any model menu. It works in Ryoni and Ryoku only, and is not part of Ryoni Auto, Free or Paid. If Auto or Paid has no provider at all, Ryoni answers with Ember."
         : "Use your Ryoku Account for chat, voice and computer use. No API key to paste. It works in Ryoni and Ryoku only."}</small>
+      {on && problem && <p role="status" className="settings-attention">{problem}</p>}
       {note && <p role="status" className="settings-attention">{note}</p>}</div>
     <div className="row-actions">
       {on ? <Button size="sm" variant="ghost-destructive" aria-label="Turn off Ryoku Ember" disabled={busy}

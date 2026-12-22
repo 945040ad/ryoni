@@ -58,6 +58,8 @@ test("Models shows Ember on its own, says where it works, and can turn it off", 
   for (const on of [true, false]) assert.match(html(on), /works in Ryoni and Ryoku only/);
   assert.match(html(false), /Use my Ryoku Account/);
   assert.match(html(true), /not part of Ryoni Auto, Free or Paid/);
+  assert.match(html(true), /New chats open on Ryoku Ember/);
+  assert.match(renderToStaticMarkup(createElement(EmberRow, { on: true, problem: "This account is on hold.", busy: false, change: async () => true })), /This account is on hold/);
   assert.match(html(true), /Turn off/);
 });
 
@@ -81,4 +83,15 @@ test("search knows the words people use for money, time and web search", () => {
   }
   assert.ok(hit("search").some(item => item.row === "privacy-network"), "search reaches the web search row");
   assert.ok(hit("web search").some(item => item.row === "privacy-network"), "so does web search");
+});
+
+test("the shared bot model tells an untouched default from a choice of Ryoni Auto", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { ModelFields } = await import("./src/components/model-fields");
+  const { ryoniAuto, ryoniDefault } = await import("./src/model");
+  const html = (value: typeof ryoniAuto) => renderToStaticMarkup(createElement(ModelFields, { value, change() {}, call: async () => undefined }));
+  assert.match(html(ryoniDefault), /Ryoni default.*Bots use Ryoku Ember while your plan includes it, and Ryoni Auto otherwise/s);
+  assert.match(html(ryoniAuto), /Set in Ryoni/);
+  assert.doesNotMatch(html(ryoniAuto), /Bots use Ryoku Ember/);
 });

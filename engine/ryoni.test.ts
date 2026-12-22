@@ -1282,6 +1282,106 @@ test("Ember stays out of the pool and answers for it only when nothing else can"
   assert.equal(requests.length, 1);
 });
 
+test("a usable Ember plan is the untouched default, and its refusals say what the server said", { timeout: 60_000 }, async t => {
+  let status: object = { active: true, reason: null, resetsAt: Date.UTC(2027, 0, 1) }, refuse: [number, object] | undefined;
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    req.resume();
+    if (req.method === "GET") { res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(status)); return; }
+    asked.push(req.url ?? "");
+    if (refuse) { res.writeHead(refuse[0], { "content-type": "application/json" }).end(JSON.stringify({ error: refuse[1] })); return; }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "From Ember." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { agentDir, changeProvider } = await import("./src/harness/ryoni/providers");
+  const { botHarnessModel } = await import("./src/harness/registry");
+  const { firstModel } = await import("./src/harness/open-chat");
+  const { workerModels } = await import("./src/worker-models");
+  const { stopPool } = await import("./src/harness/ryoni/pool");
+  const { ryoniAuto, ryoniDefault } = await import("../desktop/src/model");
+  const path = join(agentDir, "pool.json"), hub = join(root, "ryoku-hub"), saved = join(agentDir, "providers.json");
+  const before = await readFile(saved, "utf8").catch(() => "{}");
+  await writeFile(saved, "{}");
+  await writeFile(path, JSON.stringify({ members: { kilo: { on: true, models: ["fixture"] } } }));
+  await writeFile(hub, `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  process.env.RYOKU_ACCOUNTS_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const change = (op: "harness-connect" | "harness-disconnect") => harnessRequest({ op, id: "ryoni", provider: "ember" });
+  t.after(async () => {
+    stopPool();
+    server.close(); server.closeAllConnections();
+    delete process.env.RYOKU_ACCOUNTS_URL;
+    changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "ember" });
+    await writeFile(saved, before);
+    await Promise.all([rm(path, { force: true }), rm(hub, { force: true })]);
+    await harnessRequest({ op: "harnesses", refresh: true });
+  });
+  const names = (row?: { provider: string; id: string }) => row && `${row.provider}/${row.id}`;
+  const defaults = async () => [names(harnessModels("ryoni").find(row => row.default)), names(await firstModel("ryoni")),
+    names(await botHarnessModel("ryoni", ryoniDefault.provider, ryoniDefault.model)), names((await workerModels(ryoniDefault)).defaultModel)];
+  const all = (id: string) => [id, id, id, id];
+  // Connecting asks the account server again, as a new minute does.
+  const now = async (next: object) => { status = next; await change("harness-connect"); return harnessModels("ryoni"); };
+
+  // new chats, the bots' and Controller's untouched default open on Ember although a free provider is set up
+  await change("harness-connect");
+  assert.deepEqual(await defaults(), all("ember/ember"));
+  assert.equal(names(await botHarnessModel("ryoni", ryoniAuto.provider, ryoniAuto.model)), "pool/auto", "a saved Ryoni Auto stays");
+  assert.equal(names((await workerModels(ryoniAuto)).defaultModel), "pool/auto");
+
+  const chat = async (id: string) => {
+    const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id, cwd: root, path: join(root, `${id}.jsonl`) },
+      model: { provider: "ember", id: "ember" }, instructions: "Brief.", access: "full", models: () => harnessModels("ryoni"), remember() {} });
+    try { return await client.prompt("Hello.").catch((error: Error) => error.message); } finally { await client.close(); }
+  };
+  assert.equal(await chat("ember-default"), "From Ember.");
+
+  // the month is used up: still Ember, asked once, with the date and the way to Ryoni Auto
+  await now({ active: true, reason: "limit_reached", resetsAt: Date.UTC(2027, 0, 1) });
+  assert.deepEqual(await defaults(), all("ember/ember"), "nothing is switched silently");
+  asked.length = 0;
+  refuse = [429, { type: "rate_limited", message: "This month's Ember allowance is used up. It renews on 2027-01-01.", reason: "limit_reached", resets_at: 1 }];
+  assert.equal(await chat("ember-limit"), "Ryoni: This month's Ember allowance is used up. It renews on 2027-01-01. To keep going until then, choose Ryoni Auto in the model menu.");
+  assert.equal(asked.length, 1, "a used-up month is not retried");
+
+  // refused while it was the default: the words are the server's, and the defaults move back at once
+  await now({ active: true, reason: null });
+  refuse = [403, { type: "forbidden", message: "Ember isn't available in your country yet. Write to contact@ryoku.dev for a refund.", reason: "unsupported_country" }];
+  assert.equal(await chat("ember-country"), "Ryoni: Ember isn't available in your country yet. Write to contact@ryoku.dev for a refund.");
+  await firstModel("ryoni");
+  assert.deepEqual(await defaults(), all("pool/auto"));
+  const { computerTask } = await import("./src/computer");
+  const task = await computerTask("Open a window", { connected: ["ember"], hands: { guide: async () => "", tools: async () => [] }, usageLog: false });
+  assert.deepEqual([task.state, task.reply], ["failed", "Ember isn't available in your country yet. Write to contact@ryoku.dev for a refund."], "computer use says it too");
+  for (const [reason, message] of [["account_on_hold", "This account is on hold. Write to contact@ryoku.dev."],
+    ["consent_required", "Accept the current Account terms at ai.ryoku.dev/account first."],
+    ["not_entitled", "Ember's assistant comes with Ryoku Ember. See what it gives you at ai.ryoku.dev/pricing."]]) {
+    refuse = [403, { type: "forbidden", message, reason }];
+    assert.equal(await chat(`ember-${reason}`), `Ryoni: ${message}`);
+  }
+
+  // the server says no before anything is asked
+  for (const reason of ["unsupported_country", "not_entitled", "consent_required", "account_on_hold"]) {
+    await now({ active: false, reason });
+    assert.deepEqual(await defaults(), all("pool/auto"), reason);
+    const row = (await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni");
+    assert.ok(row?.emberNote, "Settings says why");
+    assert.ok(row.models.some(model => model.provider === "ember"), "a chat that chose Ember keeps it");
+  }
+
+  // turned off in Settings, or signed out of the Ryoku Account
+  await now({ active: true, reason: null });
+  assert.deepEqual(await defaults(), all("ember/ember"));
+  await change("harness-disconnect");
+  assert.deepEqual(await defaults(), all("pool/auto"));
+  await change("harness-connect");
+  await writeFile(hub, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember" });
+  await firstModel("ryoni");
+  assert.deepEqual(await defaults(), all("pool/auto"));
+});
+
 test("new Ryoni chats prefer Auto over Free without overriding explicit picks", async t => {
   const { agentDir, changeProvider } = await import("./src/harness/ryoni/providers");
   const { firstModel, newHarnessEntry } = await import("./src/harness/open-chat");

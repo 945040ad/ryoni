@@ -1,6 +1,7 @@
 import { poolRequest } from "./harness/ryoni/pool";
 import { obscuraVersion } from "./harness/ryoni/obscura";
 import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
+import { checkEmber, connectedProviders } from "./harness/ryoni/providers";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -827,7 +828,9 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "computer-status": return result({ computerTask: computerStatus() ?? null });
     case "agent-browser": return result({ agentBrowser: { obscura: await obscuraVersion() } });
-    case "computer-settings": return result({ computerSettings: computerSettings() });
+    case "computer-settings":
+      if (connectedProviders().includes("ember")) await checkEmber();
+      return result({ computerSettings: computerSettings() });
     case "computer-settings-set": saveComputerModel(request.model); return result({ computerSettings: computerSettings() });
     case "voice-reply":
       return result({ voiceReply: voiceReply(store.read().workspace, active.has(request.threadId), request.threadId, request.messageId) });

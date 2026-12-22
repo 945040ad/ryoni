@@ -9,7 +9,7 @@ import { ompSessionRoots, type Entry } from "../chat/saved-chats";
 import { openChatClient } from "./chat-client";
 import { chatHarness, chatWorkdir, createRyoniChat, rememberNative } from "./chat-state";
 import { noProjectRules } from "./ryoni/prompt";
-import { harnessAdapter, harnessModels, readyModels } from "./registry";
+import { harnessAdapter, harnessModels, readyModels, ryoniOpensWith } from "./registry";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
 
 const untitled = "New conversation";
@@ -22,8 +22,8 @@ export async function skillFolders() {
 }
 
 export async function firstModel(id: Other): Promise<OmpChatModel | undefined> {
-  const models = await readyModels(id);
-  const model = models.find(row => row.default) ?? models[0];
+  const opens = id === "ryoni" ? await ryoniOpensWith() : undefined, models = await readyModels(id);
+  const model = opens ?? models.find(row => row.default) ?? models[0];
   return model && { provider: model.provider, id: model.id, name: model.name };
 }
 

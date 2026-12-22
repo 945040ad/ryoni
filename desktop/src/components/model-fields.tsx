@@ -1,10 +1,10 @@
 import { CpuIcon, EyeIcon, KeyIcon, ShieldCheckIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
-import { permissionLabels, providerName, ryoniAuto, type ModelSelection, type Permission } from "../model";
+import { permissionLabels, providerName, ryoniDefault, type ModelSelection, type Permission } from "../model";
 import type { OmpChatModel } from "../chat/chat-api";
 import { Button } from "../ui/button";
-import { harnessNames } from "../harness/harness-api";
+import { harnessNames, isRyoniDefault } from "../harness/harness-api";
 import { modelLabel } from "../harness/pool-api";
 import { useHarnesses } from "../harness/use-harnesses";
 import { HarnessMark } from "../ui/harness-mark";
@@ -55,8 +55,8 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
 }) {
   const [open, setOpen] = useState(false);
   const resolved = useResolvedBotModel(call, value, inherited, botId);
-  const automatic = value.provider === "auto";
-  const defaultName = inherited ? "Default for bots" : "Ryoni Auto";
+  const automatic = value.provider === "auto" || (!inherited && isRyoniDefault(value.provider, value.model));
+  const defaultName = inherited ? "Default for bots" : "Ryoni default";
   const source = automatic ? defaultName : value.model ? inherited ? "Set for this bot" : "Set in Ryoni" : "Provider default";
   const effort = value.thinkingLevel ?? (automatic ? inherited?.thinkingLevel : undefined);
   const selected = automatic && inherited ? inherited : value;
@@ -67,10 +67,10 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
           model={!automatic ? { harness: value.harness, provider: value.provider, id: value.model, name: modelLabel(value.provider, value.model) || "Provider default" } : undefined}
           onPick={async ({ harness, provider, id }) => { change({ harness, provider, model: id, thinkingLevel: undefined }); return true; }}
           modelEffort={{ value: value.thinkingLevel, change: async thinkingLevel => { change({ thinkingLevel }); return true; } }}
-          defaultLabel={defaultName} defaultAction={`Use ${inherited ? "default for bots" : "Ryoni Auto"}`}
+          defaultLabel={defaultName} defaultAction={`Use ${inherited ? "default for bots" : "the default"}`}
           useProviderDefault={(provider, harness) => change({ harness, provider, model: "", thinkingLevel: undefined })}
           useDefault={() => change(inherited ? { harness: undefined, provider: "auto", model: "", thinkingLevel: undefined }
-            : { ...ryoniAuto, thinkingLevel: undefined })} />;
+            : { ...ryoniDefault, thinkingLevel: undefined })} />;
   return <section className="bot-model-settings" aria-label="Model configuration" data-inline={inline || undefined}>
     <div className="bot-model-card">
       <div className="bot-model-current">
@@ -90,7 +90,7 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
     <div className="bot-model-context">
       {(automatic || inherited) && <p>{!automatic ? "New chats and runs for this bot use this model."
         : inherited ? "This bot follows the default in Settings › Other agents. Choose a model to give it its own."
-          : "New bots use Ryoni Auto unless you choose a model."}</p>}
+          : "Bots use Ryoku Ember while your plan includes it, and Ryoni Auto otherwise. Choose a model to always use that one."}</p>}
       {credentials && <Button size="xs" variant="ghost-muted" onClick={credentials}><KeyIcon /> OMP accounts</Button>}
     </div>
     {inline && picker}

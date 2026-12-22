@@ -406,9 +406,12 @@ test("the computer model follows Ryoni's connected providers", () => {
   assert.equal(computerChoice(["mistral"]), undefined);
   assert.deepEqual(computerChoice(["pool"], "pool/auto"), { provider: "pool", id: "auto" });
   assert.deepEqual(computerChoice(["local"], "local/lab/coder-v2"), { provider: "local", id: "lab/coder-v2" });
-  // Ember works the desktop when nothing the owner connected can, and never ahead of it
+  // Ember works the desktop when nothing the owner connected can, and goes first while its plan can be used
   assert.deepEqual(computerChoice(["ember"]), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["ember", "anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+  assert.deepEqual(computerChoices(["ember", "anthropic"], "", true), [{ provider: "ember", id: "ember" }, { provider: "anthropic", id: "claude-haiku-5-5" }]);
+  assert.deepEqual(computerChoices(["ember", "anthropic"], "anthropic/claude-haiku-5-5", true)[0], { provider: "anthropic", id: "claude-haiku-5-5" }, "a chosen model stays first");
+  assert.deepEqual(computerChoices(["ember", "anthropic"], "", false)[0], { provider: "anthropic", id: "claude-haiku-5-5" }, "not where Ember is refused");
   // Ryoni Auto with nothing left in the pool is answered by Ember, not by a paid key the owner did not pick
   assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/auto"), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["pool", "ember"], "pool/auto"), { provider: "pool", id: "auto" });

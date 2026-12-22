@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { initialWorkspace, normalizeWorkspace } from "../../desktop/src/fixtures";
-import type { Workspace } from "../../desktop/src/model";
+import { sharedModel, type Workspace } from "../../desktop/src/model";
+import { isRyoniDefault } from "../../desktop/src/harness/harness-api";
 import { engineHome } from "./paths";
 
 interface State { revision: number; workspace: Workspace; imported: boolean; sessions?: Record<string, unknown> }
@@ -20,6 +21,9 @@ export async function openStore() {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  // An untouched default is saved as the empty choice older builds read as Ryoni Auto, so going back a version works.
+  const saved = (key: string, value: unknown) => key === "sharedModel" && isRyoniDefault((value as typeof sharedModel).provider, (value as typeof sharedModel).model)
+    ? { ...sharedModel, thinkingLevel: (value as typeof sharedModel).thinkingLevel } : value;
   let queue = Promise.resolve();
   const listeners = new Set<() => void>();
   return {
@@ -33,7 +37,7 @@ export async function openStore() {
           const next = { ...state, revision: state.revision + 1, workspace: workspace ?? state.workspace, imported: imported ?? state.imported };
           const temporary = path + ".new";
           try {
-            await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flush: true });
+            await writeFile(temporary, JSON.stringify(next, saved), { mode: 0o600, flush: true });
             await rename(temporary, path);
             state = next;
             for (const listener of listeners) listener();

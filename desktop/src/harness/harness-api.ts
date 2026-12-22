@@ -9,6 +9,10 @@ export const harnessNames: Record<HarnessId, string> = {
  *  no provider left. Ryoni Free stays without: it promises never to use a plan. */
 export const emberStandsIn = (provider: string, id: string) => provider === "pool" && id !== "free";
 
+/** The bot default nobody has touched: Ember while the account can use it, otherwise Ryoni Auto.
+ *  It has an id of its own, so a person who picks Ryoni Auto keeps Ryoni Auto. */
+export const isRyoniDefault = (provider: string, id: string) => provider === "pool" && id === "default";
+
 // what the plan behind the Ember provider gives, for people who have no plan yet
 export const emberPlanPage = "https://ai.ryoku.dev/pricing";
 export const ryoniProviders: Record<string, string> = {
@@ -79,6 +83,8 @@ export interface HarnessStatus {
   signedIn?: boolean;
   account?: string;
   connections?: RyoniProvider[];
+  /** Ember is on, but the account server says it cannot answer now, and why. */
+  emberNote?: string;
   models: HarnessModel[];
   problem?: string;
   enabled: boolean;

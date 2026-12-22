@@ -13,7 +13,7 @@ function subscribe(notify: () => void) {
 }
 
 export function useHarnesses(call: EngineCall, active = true) {
-  const found = useSyncExternalStore(subscribe, () => last);
+  const found = useSyncExternalStore(subscribe, () => last, () => last);
   const request = useCallback(async (action: HarnessRequest) => {
     const started = revision;
     const reply = await call(action);

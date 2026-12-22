@@ -69,7 +69,8 @@ function validate(provider: string, value: unknown) {
     return { baseUrl: url.href.replace(/\/+$/, ""), model, contextWindow };
   }
   if (typeof value !== "string" || !/^[!-~]{6,8192}$/.test(value)) throw new OmpError("Enter a valid API key.");
-  rememberSecret(value);
+  // Ember's entry is the mark "account", not a key: remembered, it blanked that word in every chat
+  if (value !== "account") rememberSecret(value);
   return value;
 }
 
@@ -105,7 +106,7 @@ export function changeProvider(request: Change) {
     }
     (config as Record<string, unknown>)[provider] = value;
   }
-  if (provider === "ember") cached = undefined;
+  if (provider === "ember") { cached = undefined; emberState = { at: 0 }; emberTurned = Date.now(); }
   const tmp = file + "." + randomUUID();
   try {
     mkdirSync(agentDir, { recursive: true, mode: 0o700 });
@@ -135,6 +136,60 @@ const accountKey = async () => {
   if (!cached || Date.now() - cached.at > 60_000) cached = { key: await emberKey().catch(() => undefined), at: Date.now() };
   return cached.key;
 };
+
+// What the account server last said about Ember here. usable stays undefined until it answers once,
+// and an answer that does not arrive keeps the last one: a short outage must not move anyone's default.
+let emberState: { at: number; usable?: boolean; note?: string } = { at: 0 };
+let emberTurned = 0;
+/** When Ember last became usable or stopped being so. A model list read before that is out of date. */
+export const emberTurnedAt = () => emberTurned;
+export const emberUsable = () => emberState.usable;
+function setEmber(usable: boolean | undefined, note?: string) {
+  if (usable !== emberState.usable) emberTurned = Date.now();
+  emberState = { at: Date.now(), usable, note };
+}
+
+const emberNotes: Record<string, string> = {
+  unsupported_country: "Ember isn't available in your country yet.",
+  not_entitled: "This account has no Ryoku Ember plan now.",
+  account_on_hold: "This account is on hold. Write to contact@ryoku.dev.",
+  consent_required: "Accept the current Account terms at ai.ryoku.dev/account first.",
+  limit_reached: "This month's Ember allowance is used up.",
+};
+
+/** Asks at most once a minute. An account over its month keeps Ember as the default: only the reply says so. */
+export async function checkEmber() {
+  if (Date.now() - emberState.at < 60_000) return;
+  const key = readProviders().ember && await accountKey();
+  if (!key) return setEmber(false);
+  try {
+    const reply = await fetch(emberUrl(), { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000) });
+    const said = record(await reply.json()), reason = string(said.reason) ?? string(record(said.error).reason);
+    if (reply.ok && typeof said.active === "boolean") {
+      const renews = reason === "limit_reached" && typeof said.resetsAt === "number" ? ` It renews on ${new Date(said.resetsAt).toISOString().slice(0, 10)}.` : "";
+      return setEmber(said.active, reason && (emberNotes[reason] ?? "Ember isn't open for this account yet.") + renews);
+    }
+    if (reply.status === 401 || reply.status === 403) return setEmber(false, reason && emberNotes[reason]);
+  } catch { /* keep the last answer */ }
+  emberState.at = Date.now();
+}
+
+// The account server explains a refusal in words meant for the person. pi keeps the raw body, and
+// would retry a used-up month as if it were a busy moment. "busy" stays as it is, to be retried.
+const refusals = new Map<string, { reason: string; message: string }>();
+/** The refusal behind a reply that ended with these words, for callers that word it their own way. */
+export const emberRefusal = (text: string) => refusals.get(text.replace(/^Ryoni: /, ""));
+function emberProblem(raw: string | undefined, auto: boolean) {
+  let body: Record<string, unknown>;
+  try { body = record(JSON.parse(/^\d{3}: (\{.*\})$/s.exec(raw ?? "")?.[1] ?? "")); } catch { return raw; }
+  const reason = string(body.reason), message = string(body.message)?.replace(/\s+/g, " ").trim().slice(0, 220);
+  if (!reason || !message || reason === "busy") return raw;
+  if (reason !== "limit_reached") setEmber(false, emberNotes[reason] ?? message);
+  const text = reason !== "limit_reached" ? message : `${message} ${auto ? "To keep going until then, choose Ryoni Auto in the model menu."
+    : "To keep going until then, add a free provider in Settings › Models and choose Ryoni Auto in the model menu."}`;
+  refusals.set(text, { reason, message });
+  return text;
+}
 
 // the pool's paid lane reaches the keys saved here, never Ember's
 setupPool(agentDir, async id => {
@@ -302,19 +357,23 @@ export async function probe(): Promise<HarnessProbe> {
     const config = readProviders(), own = [...new Set([...providerIds(config), ...signedIn()])];
     if (!own.length && !(await poolModelsFor()).length) return { installed: true, connections: [], models: [] };
     const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
-    const connections = [...(await poolModelsFor()).length ? ["pool"] : [], ...own] as RyoniProvider[];
+    if (config.ember) await checkEmber();
+    const pooled = !!(await poolModelsFor()).length, usable = config.ember && emberUsable();
+    // with no pool, Ember opens new chats before a key that bills per reply, unless the server refused it
+    const opensEmber = usable || (!pooled && usable !== false);
+    const connections = [...pooled ? ["pool"] : [], ...own].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
     const models = connections.flatMap(provider => {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
         provider, id: model.id, name: model.name, context: model.contextWindow,
-        // with no pool, Ember opens new chats before a key that bills per reply
-        default: (provider === "pool" ? model.id === "auto" : provider === "ember" && !connections.includes("pool")) || undefined,
+        default: (opensEmber && catalog.getModel("ember", "ember") ? provider === "ember" : provider === "pool" && model.id === "auto") || undefined,
         efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
       })).sort((a, b) => Number(b.id === first) - Number(a.id === first));
     });
     // Ember signed out in Ryoku Hub: show it as not connected rather than empty
-    return { installed: true, connections: connections.filter(id => id !== "ember" || models.some(model => model.provider === "ember")), models };
+    return { installed: true, connections: connections.filter(id => id !== "ember" || models.some(model => model.provider === "ember")), models,
+      emberNote: config.ember ? emberState.note : undefined };
   } catch (error) {
     return { installed: true, models: [], problem: error instanceof OmpError ? error.message : "The built-in harness could not load. Update or reinstall Ryoni." };
   }
@@ -343,7 +402,21 @@ export async function selectedModel(choice?: Choice, effort?: string) {
       await modelRuntime.setRuntimeApiKey(id, key).catch(() => undefined);
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => target.provider !== "pool" ? stream(target, context, options)
-      : failover({ target, context, options, stream, steps: poolChain(target.id), hint: ember && "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan.", model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
+      : failover({ target, context, options, stream, steps: poolChain(target.id), hint: ember && emberUsable() !== false ? "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan." : undefined, model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
+  }
+  else if (provider === "ember") {
+    const stream = modelRuntime.streamSimple.bind(modelRuntime), auto = !!modelRuntime.getModel("pool", "auto");
+    const { createAssistantMessageEventStream } = await loadModels();
+    modelRuntime.streamSimple = (target, context, options) => {
+      const events = stream(target, context, options);
+      if (target.provider !== "ember") return events;
+      const out = createAssistantMessageEventStream();
+      void (async () => {
+        for await (const event of events) out.push(event.type === "error" ? { ...event, error: { ...event.error, errorMessage: emberProblem(event.error.errorMessage, auto) } } : event);
+        out.end();
+      })();
+      return out;
+    };
   }
   else if (model.contextWindow < 32768) {
     // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as

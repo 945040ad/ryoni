@@ -97,6 +97,7 @@ console.log(process.argv[2] === "status" ? process.env.EMBER_STATUS : '{"enabled
       assert.deepEqual(oniEmberRow(prefs), {
         text: why || "Ready to use", button, offerAuto: !ready,
       });
+      assert.equal(oniEmberRow(prefs, "Ember isn't available in your country yet.")?.text, ready ? "Ready to use" : "Ember isn't available in your country yet.");
     }
   } finally { delete process.env.EMBER_STATUS; await rm(helper); }
 });

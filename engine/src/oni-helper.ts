@@ -11,7 +11,7 @@ import { harnessOff } from "./harness/chat-state";
 import { botHarnessModel, harnessAdapter, harnessModels, oniHelperCapabilities } from "./harness/registry";
 import { openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
-import { changeProvider, connectedProviders, emberKey, selectedModel } from "./harness/ryoni/providers";
+import { changeProvider, connectedProviders, emberKey, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 
 class HelperError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -31,10 +31,15 @@ function providerProblem(error: unknown) {
   if (reason === "Pi did not open the requested model without a session." || reason === "Codex did not open a thread without a session.") return unavailable;
   if (/credit balance (?:is )?too low|insufficient (?:credits?|balance)|out of credits/i.test(reason))
     return new HelperError("credit", "The API credit balance is too low. Add credit or choose another provider in Ryoni Settings › Oni Helper.");
+  const refusal = emberRefusal(reason);
+  if (refusal?.reason === "limit_reached")
+    return new HelperError("limit", `${refusal.message} Until then, choose Ryoni Auto in Ryoni Settings › Oni Helper.`);
   if (/accept the current account terms|consent_required/i.test(reason))
     return new HelperError("terms", "Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
   if (/comes with ryoku ember|not_entitled/i.test(reason))
     return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model in Ryoni Settings › Oni Helper.");
+  // Ryoku's own server wrote these for the person, so they carry nothing of the selection.
+  if (refusal) return new HelperError(refusal.reason, refusal.message);
   if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
     return new HelperError("signin", "Sign in to the model provider again or choose another provider in Ryoni Settings › Oni Helper.");
   if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))

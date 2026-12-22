@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialWorkspace } from "../desktop/test-workspace";
-import { newBot, newTask, ryoniAuto, type Workspace } from "../desktop/src/model";
+import { newBot, newTask, ryoniAuto, ryoniDefault, type Workspace } from "../desktop/src/model";
 import { taskLine, taskSource, withBotActivity } from "../desktop/src/lib/task-view";
 import { inboxItems } from "../desktop/src/lib/inbox";
 import { partsOf } from "../desktop/src/task-flow-api";
@@ -10,15 +10,18 @@ import { assignPrompt, openingChoice, decisionReply, archiveGoal, taskContext, f
 
 import { initialWorkspace as freshWorkspace, normalizeWorkspace } from "../desktop/src/fixtures";
 
-test("new bots and controller use Full access and follow Ryoni Auto while saved choices win", () => {
+test("new bots and controller use Full access and follow the Ryoni default while saved choices win", () => {
   const fresh = freshWorkspace();
   assert.equal(newBot().permission, "full");
   assert.equal(fresh.bots[0].permission, "full");
-  assert.deepEqual(fresh.preferences.sharedModel, { harness: "ryoni", provider: "pool", model: "auto" });
+  assert.deepEqual(fresh.preferences.sharedModel, ryoniDefault);
   const legacy = structuredClone(fresh);
   legacy.preferences.sharedModel = {provider:"auto", model:""};
   legacy.bots[0].permission = "ask";
-  assert.deepEqual(normalizeWorkspace(legacy)?.preferences.sharedModel, ryoniAuto);
+  assert.deepEqual(normalizeWorkspace(legacy)?.preferences.sharedModel, ryoniDefault, "the old empty default was never a choice");
+  // Before Ember could be the default, every workspace saved Ryoni Auto, chosen or not: it is left alone.
+  legacy.preferences.sharedModel = { ...ryoniAuto };
+  assert.deepEqual({ ...normalizeWorkspace(legacy)?.preferences.sharedModel, thinkingLevel: undefined }, { ...ryoniAuto, thinkingLevel: undefined });
   assert.equal(normalizeWorkspace(legacy)?.bots[0].permission, "ask");
   legacy.preferences.sharedModel = {provider:"explicit", model:"mine"};
   assert.equal(normalizeWorkspace(legacy)?.preferences.sharedModel.provider, "explicit");

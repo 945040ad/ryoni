@@ -245,7 +245,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const busy = !!pending || installing || removing || checking;
   const choices = oniHarnesses.filter(id => oniChoice(catalog, id).accepts);
   const current = prefs.configured ? { harness: prefs.harness, provider: prefs.provider, id: prefs.model } : undefined;
-  const ember = oniEmberRow(prefs);
+  const ember = oniEmberRow(prefs, catalog?.harnesses?.find(row => row.id === "ryoni")?.emberNote);
   const auto = oniChoice(catalog, "ryoni").accepts?.("pool", "auto");
   async function openEmber() {
     const result = prefs?.ember?.action === "ember-plan"

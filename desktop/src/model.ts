@@ -19,6 +19,8 @@ export interface ModelSelection { harness?: HarnessId; provider: string; model: 
 /** A bot may follow the shared choice. The shared choice itself must name a real harness. */
 export const sharedModel: ModelSelection = { provider: "auto", model: "" };
 export const ryoniAuto: ModelSelection = { harness: "ryoni", provider: "pool", model: "auto" };
+/** What a new workspace starts on; see isRyoniDefault. */
+export const ryoniDefault: ModelSelection = { harness: "ryoni", provider: "pool", model: "default" };
 const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "Ollama"], ["openai", "OpenAI"],
   ["openai-codex", "OpenAI Codex"], ["anthropic", "Anthropic"], ["google", "Google"], ["github-copilot", "GitHub Copilot"],
   ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["pool", "Ryoni"]]);
@@ -62,7 +64,7 @@ export interface Preferences {
 }
 
 export const defaultPreferences: Preferences = {
-  sharedModel: ryoniAuto,
+  sharedModel: ryoniDefault,
   knowledge: { prowl: false, vault: false, commands: false },
   prowlEnabled: true,
   preferRtk: true,

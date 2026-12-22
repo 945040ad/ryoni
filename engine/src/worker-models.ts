@@ -3,8 +3,8 @@ import type { OmpModelRow } from "../../desktop/src/chat/chat-api";
 import { OmpError, openOmp, ompModels, type OmpModel } from "./harness/omp/client";
 import { botModelSelection, modelEffort } from "./harness/omp/models/connections";
 import { engineHome } from "./paths";
-import { knownHarnesses, readyModels } from "./harness/registry";
-import { emberStandsIn, harnessNames, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
+import { knownHarnesses, readyModels, ryoniOpensWith } from "./harness/registry";
+import { emberStandsIn, harnessNames, isRyoniDefault, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
 
 interface ModelInfo extends OmpModel {
   harness?: HarnessId;
@@ -67,12 +67,14 @@ export async function workerModels(shared: ModelSelection, cwd = engineHome, que
   const desired = requested === "omp" || preferred === "omp";
   await Promise.all([...new Set(["ryoni" as const, preferred])].filter(id => id !== "omp")
     .map(id => readyModels(id).catch(() => [])));
+  const opens = isRyoniDefault(shared.provider, shared.model) ? await ryoniOpensWith().catch(() => undefined) : undefined;
   const omp = desired ? await ompCatalog(cwd, query).catch(() => undefined) : undefined;
   const current = omp?.current;
   const models = [...otherModels(knownHarnesses()), ...omp?.models ?? []];
   models.sort((a, b) => Number((b.harness ?? "omp") === preferred) - Number((a.harness ?? "omp") === preferred));
   const resolve = (selection: ModelSelection) => {
-    const choice = botModelSelection(selection, shared);
+    const asked = botModelSelection(selection, shared);
+    const choice = opens && isRyoniDefault(asked.provider, asked.model) ? { ...asked, provider: opens.provider, model: opens.id } : asked;
     const provider = choice.provider === "auto" ? current?.provider : choice.provider;
     const id = choice.provider === "auto" ? current?.id : choice.model;
     const row = models.find(m => (m.harness ?? "omp") === (choice.harness ?? "omp") && m.provider === provider && (!id || m.id === id))
