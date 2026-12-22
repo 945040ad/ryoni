@@ -238,11 +238,17 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // the markup comes out of the text and the real tool runs, and the turn ends only once it reported.
   const writable = new Map(customTools.filter(tool => writtenTools.includes(tool.name)).map(tool => [tool.name, tool]));
   const writeRun = 25_000;
+  // Stop in the chat aborts a call the model wrote as text, the same as a real one.
+  let stopWrites = new AbortController();
   const writer = callWriter(events, [...writable.keys()], async (call, id) => {
     const tool = writable.get(call.name)!;
-    const done = await tool.execute(id, call.args, AbortSignal.timeout(writeRun), undefined, undefined as never);
-    return { content: done.content as ToolContent[], details: record(done.details), isError: !!done.isError };
+    const signal = AbortSignal.any([AbortSignal.timeout(writeRun), stopWrites.signal]);
+    const done = await tool.execute(id, call.args, signal, undefined, undefined as never);
+    return { content: done.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],
+      details: record(parseMasked(JSON.stringify(done.details ?? {}))), isError: !!done.isError };
   });
+  // show_picks draws its own cards. The others only help if the model reads what they found.
+  const feedBack = new Set(["web_search", "web_images", "web_read"]);
   const observe = sessionEvents({
     ...events,
     step: () => { writer.step(); events.step(); },
@@ -279,7 +285,19 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     }
     const failed = (error: unknown) => { throw new OmpError(maskSecrets(error instanceof Error ? error.message : "Ryoni could not reach the model.")); };
     const before = session.messages.length;
+    stopWrites = new AbortController();
     await session.prompt(message, { images }).catch(failed);
+    // A search or read the model wrote as text ran for the cards. Hand it the results so it can answer.
+    for (let round = 0; round < 2; round++) {
+      await writer.idle();
+      const found = writer.take().filter(row => feedBack.has(row.call.name));
+      if (!found.length || stopWrites.signal.aborted) break;
+      const content = found.map(row => `${row.call.name} ${JSON.stringify(row.call.args)}:\n` +
+        row.result.content.map(part => part.type === "text" ? part.text : "").join("\n")).join("\n\n");
+      await session.sendCustomMessage({ customType: "ryoni-text-results", display: false, content:
+        "The calls you wrote ran. Answer the owner from these results, and do not write another call as text.\n\n" +
+        limitToolText(content, model.contextWindow) }, { triggerTurn: true }).catch(failed);
+    }
     // A weak free route plans the files in its reasoning and still answers with steps. Ask it once,
     // on the owner's own words only, and send the next tool turn elsewhere with a call required.
     if (!full || options.persona || options.ephemeral || !asksToBuild(ownerText)) return;
@@ -309,7 +327,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       await session.steer(message);
     },
     pendingSteering: clear => clear ? session.clearQueue().steering : session.getSteeringMessages(),
-    interrupt: async () => { await Promise.all([session.abort(), subagents?.stop()]); },
+    interrupt: async () => { stopWrites.abort(); await Promise.all([session.abort(), subagents?.stop()]); },
     async close() {
       unsubscribe();
       await Promise.all([session.isStreaming && session.abort(), subagents?.stop(), browse?.close()]);

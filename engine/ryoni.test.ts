@@ -433,6 +433,21 @@ test("a tool call the model wrote as text runs for real and stays out of the ans
   assert.ok(found?.length, "and its row carries the sources it found");
 });
 
+test("a search the model wrote as text sends its results back so it can answer from them", { timeout: 20_000 }, async t => {
+  const body = "\u003cweb_search\u003e\u003cparameter=query\u003efirefox release notes\u003c/parameter\u003e\u003c/web_search\u003e";
+  const { model, requests } = await localModel(t, [{ text: body }, { text: "Firefox 145 is out." }]);
+  const local = globalThis.fetch;
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => String(input).startsWith("https://html.duckduckgo.com/")
+    ? Promise.resolve(new Response('<div class="result"><a class="result__a" href="https://93.184.216.34/firefox-145">Firefox 145 release notes</a></div>'))
+    : local(input, init);
+  t.after(() => { globalThis.fetch = local; });
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Be brief.",
+    chat: { id: "text-call-feed", cwd: root, path: join(root, "text-call-feed.jsonl") }, models: () => [model], remember() {} });
+  try { await client.prompt("What changed in the latest Firefox release?"); } finally { await client.close(); }
+  assert.equal(requests.length, 2, "the model got a second turn after the search ran");
+  assert.match(JSON.stringify(requests[1].messages), /Firefox 145 release notes/u, "and that turn carries what the search found");
+});
+
 test("image galleries survive projection and contain only bounded pictures", async () => {
   const { applyTranscriptEvent, transcriptEntry } = await import("./src/chat/transcript");
   const identity = { toolName: "web_images", toolCallId: "call-pictures" };

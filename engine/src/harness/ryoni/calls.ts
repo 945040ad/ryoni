@@ -209,6 +209,7 @@ export function callWriter(events: HarnessEvents, names: readonly string[],
   const held = new Map<string, string>();
   let running: Promise<void> = Promise.resolve();
   let calls = 0;
+  let finished: { call: TextCall; result: ToolResult }[] = [];
 
   async function fire(call: TextCall) {
     const id = `ryoni-text-call-${++calls}`;
@@ -217,6 +218,7 @@ export function callWriter(events: HarnessEvents, names: readonly string[],
       content: text(error instanceof Error ? error.message : "That call failed."), isError: true, details: {},
     }));
     events.toolEnd(id, result);
+    finished.push({ call, result });
   }
 
   return {
@@ -238,6 +240,8 @@ export function callWriter(events: HarnessEvents, names: readonly string[],
     },
     /** A new answer starts, so nothing held back for the last one is still owed. */
     step() { held.clear(); },
+    /** The calls that finished since the last take, so the model can be handed what they found. */
+    take() { const done = finished; finished = []; return done; },
     /** Resolves once every call this turn wrote as text has reported its result. */
     idle() { return running; },
   };
