@@ -26,13 +26,26 @@ export const ryokuSettingsContext = `Mention Ryoku settings or buttons only when
 /** Sent with a turn when the desktop is there to look at but the owner has not connected it. */
 export const ryokuDesktopOff = "Ryoku desktop control is off, so you cannot see or change the desktop. Say that in one line and offer to turn it on. Never describe a desktop action, shortcut or helper as something you can do.";
 
+/** Sent when the switch is on but the desktop service did not answer: there is nothing to turn on. */
+export const ryokuDesktopDown = "Ryoku desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now. Say that in one line. Do not offer to turn anything on. Never describe a desktop action, shortcut or helper as something you can do.";
+/** The off line for a run nobody watches: there is no one to ask, so it carries no offer. */
+export const ryokuDesktopOffUnattended = "Ryoku desktop control is off, so you cannot see or change the desktop. Report that and do not offer to turn it on. Never describe a desktop action, shortcut or helper as something you can do.";
+
 /**
  * Whether the desktop could be reached if the owner allowed it. "off" is the case Ryoni used to
  * invent around: it listed selection shortcuts and the palette while nothing on the screen was visible.
+ * "unreachable" is the switch on with the desktop service silent.
  */
 export async function ryokuDesktopState(enabled: boolean, shell = true) {
   if (!shell) return undefined;
-  return enabled && await ryokuAgentAvailable() ? "on" : "off";
+  if (!enabled) return "off";
+  return await ryokuAgentAvailable() ? "on" : "unreachable";
+}
+
+/** The one line a turn gets for the desktop state, or none. A run nobody watches is never asked to offer anything. */
+export function ryokuDesktopNote(state: Awaited<ReturnType<typeof ryokuDesktopState>>, attended: boolean) {
+  if (state === "unreachable") return ryokuDesktopDown;
+  return state === "off" ? attended ? ryokuDesktopOff : ryokuDesktopOffUnattended : undefined;
 }
 
 export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });

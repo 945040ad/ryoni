@@ -1108,7 +1108,7 @@ test("Ryoni lists the live desktop groups in plain words", async t => {
 });
 
 test("a reachable desktop that was never connected reads as off", async t => {
-  const { ryokuDesktopState, ryokuDesktopOff, forgetRyokuManifest } = await import("./src/ryoku-agent");
+  const { ryokuDesktopState, ryokuDesktopOff, ryokuDesktopNote, ryokuDesktopDown, ryokuDesktopOffUnattended, forgetRyokuManifest } = await import("./src/ryoku-agent");
   const manifest = { version: 1, live: true, operations: [{ id: "window.focus", label: "Focus a window", access: "read" as const, arguments: [] }] };
   const cli = join(root, "ryoku"), shell = join(root, "ryoku-shell");
   await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(manifest)}'\n`, { mode: 0o700 });
@@ -1120,11 +1120,22 @@ test("a reachable desktop that was never connected reads as off", async t => {
   assert.equal(await ryokuDesktopState(true), "on", "connected, so the desktop may be described");
   await rm(cli);
   forgetRyokuManifest();
-  assert.equal(await ryokuDesktopState(true), "off", "a desktop whose service is not answering is off too, not silently absent");
+  assert.equal(await ryokuDesktopState(true), "unreachable", "a switch that is on over a silent service is not off: there is nothing to turn on");
   assert.equal(await ryokuDesktopState(false, false), undefined, "with no Ryoku desktop there is nothing to offer");
   assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
   assert.match(ryokuDesktopOff, /offer to turn it on/);
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
+  // The three states each get their own line, and only a watched chat is asked to offer anything.
+  assert.equal(ryokuDesktopNote("on", true), undefined);
+  assert.equal(ryokuDesktopNote(undefined, true), undefined);
+  assert.equal(ryokuDesktopNote("off", true), ryokuDesktopOff);
+  assert.equal(ryokuDesktopNote("unreachable", true), ryokuDesktopDown);
+  assert.match(ryokuDesktopDown, /^Ryoku desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now\./);
+  assert.doesNotMatch(ryokuDesktopDown, /offer to turn it on|turn it on\./i, "it never offers a switch that is already on");
+  assert.equal(ryokuDesktopNote("unreachable", false), ryokuDesktopDown);
+  assert.equal(ryokuDesktopNote("off", false), ryokuDesktopOffUnattended);
+  assert.doesNotMatch(ryokuDesktopOffUnattended, /(?<!not )offer to turn it on/);
+  assert.match(ryokuDesktopOffUnattended, /do not offer/);
 });
 
 test("one slow desktop manifest serves both checks", async t => {
