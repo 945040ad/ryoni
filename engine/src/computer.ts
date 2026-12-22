@@ -907,7 +907,8 @@ const stops = (text: string) => {
 
 // Start a job, or hand the owner's words to the one in progress.
 export async function computerTask(text: string, options: Options & { wait?: number } = {}): Promise<ComputerResult> {
-  if (!options.hands && !await desktop()) throw new Error("Computer use needs a Ryoku desktop.");
+  // nothing is awaited between the last check and the start, or two tasks could start at once
+  if (!options.hands && !checkedRun(options.expected) && !await desktop()) throw new Error("Computer use needs a Ryoku desktop.");
   const running = checkedRun(options.expected);
   if (running) {
     const task = running.task;
