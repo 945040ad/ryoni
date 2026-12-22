@@ -561,3 +561,10 @@ console.log(JSON.stringify({ ...prefs, exclusions: ["private"] }));
   assert.deepEqual(await oniHelper("summon"), {});
   assert.equal(JSON.parse(await readFile(file, "utf8")).model, "vendor/chat:v1");
 });
+
+test("a browser that has sent no selection yet is waiting, not connected", () => {
+  const row = { id: "chromium", name: "Chromium", gecko: false, default: true, registered: true, installed: true, connected: true,
+    pending: false, signed: false, state: "awaiting-selection" as const };
+  assert.match(oniBrowserInstruction(row), /^Waiting for a selection\. Select text on a web page/);
+  assert.doesNotMatch(oniBrowserInstruction({ ...row, state: "ready" }), /^Waiting/);
+});

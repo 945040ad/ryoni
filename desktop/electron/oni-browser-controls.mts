@@ -44,7 +44,7 @@ export function oniBrowserInstruction(row: OniBrowser) {
     return row.automatic ? `Install the signed Ryoku extension in ${row.name}.` : "Connect this browser to the desktop.";
   if (row.state === "ready") return "Ready. Oni received a selection from this browser.";
   if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
-  if (row.state === "awaiting-selection") return "Connected. Select text on a web page to check that Oni receives it.";
+  if (row.state === "awaiting-selection") return "Waiting for a selection. Select text on a web page to check that Oni receives it.";
   if (row.state === "palette-only") return `Palette only. Open the Ryoku menu in ${row.name} and turn on Help with selections.`;
   if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
   if (row.installed) return `Open or restart ${row.name} to reconnect.`;
