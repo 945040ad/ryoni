@@ -17,9 +17,9 @@ const fixture = `
   import "./src/styles.css";
   const root = document.documentElement;
   root.dataset.ryokuLook = "lithic";
-  // The values the native look hands the app; the test needs only these three.
-  root.style.setProperty("--lithic-paint-rail-on", "rgb(206, 94, 50)");
-  root.style.setProperty("--lithic-paint-rail-on-ink", "rgb(0, 0, 0)");
+  // The values the native look hands the app; the test needs only these three. Lithic's chosen row paints --selection.
+  root.style.setProperty("--selection", "rgb(206, 94, 50)");
+  root.style.setProperty("--ink", "rgb(0, 0, 0)");
   root.style.setProperty("--state-hover", "rgba(255, 255, 255, 0.1)");
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
     <ActivityRail activity="inbox" waiting={2} onSelect={() => {}} onSettings={() => {}} openDoctor={() => {}} />
