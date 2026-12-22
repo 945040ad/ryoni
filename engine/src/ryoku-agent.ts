@@ -21,7 +21,7 @@ export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean
     "State gives exact window and workspace IDs. Preview desktop settings changes. Tell the user before requesting a desktop change and wait for their decision. If a change is denied or refused, explain why and do not try it another way. Only do the user's requested work."].join("\n");
 }
 
-export const ryokuSettingsContext = `If a Ryoku desktop setting prevents the requested work, offer the matching button in your reply with Markdown, for example [Open Displays](ryoku-settings:displays). Use only these page IDs: ${Object.keys(ryokuPages).join(", ")}. Never use these links to carry text or a command.`;
+export const ryokuSettingsContext = `Mention Ryoku settings or buttons only when one really blocks the requested work, and never say that none does. Then offer the matching button in your reply with Markdown, for example [Open Displays](ryoku-settings:displays). Use only these page IDs: ${Object.keys(ryokuPages).join(", ")}. Never use these links to carry text or a command.`;
 
 /** Sent with a turn when the desktop is there to look at but the owner has not connected it. */
 export const ryokuDesktopOff = "Ryoku desktop control is off, so you cannot see or change the desktop. Say that in one line and offer to turn it on. Never describe a desktop action, shortcut or helper as something you can do.";

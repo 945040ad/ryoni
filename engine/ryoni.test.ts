@@ -1838,3 +1838,10 @@ test("a chat without a project works in its own folder", { timeout: 40_000 }, as
   await rm(filled, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true });
   await rm(join(chats, "a-file.txt"), { force: true });
 });
+
+test("the desktop settings line is silent unless a setting is in the way", async () => {
+  const { ryokuSettingsContext } = await import("./src/ryoku-agent");
+  assert.match(ryokuSettingsContext, /Mention Ryoku settings or buttons only when one really blocks/u,
+    "a shopping answer must not close with a remark that no setting blocks it");
+  assert.match(ryokuSettingsContext, /never say that none does/iu, "and it does not report the absence either");
+});
