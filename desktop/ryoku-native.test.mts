@@ -47,3 +47,11 @@ test("pop-up lists do not fade over the page", async () => {
   assert.ok(popover.length > 0);
   assert.ok(!popover.some(line => /opacity/.test(line)), "the project list stays solid:\n" + popover.join("\n"));
 });
+
+test("the home pane slides in only when motion is allowed", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile("src/motion.css", "utf8");
+  const guarded = css.slice(css.indexOf("@media (prefers-reduced-motion: no-preference)"));
+  assert.match(guarded, /\.home-pane \{ animation: ryoni-pane-in/);
+  assert.doesNotMatch(css.slice(0, css.indexOf("@media (prefers-reduced-motion: no-preference)")), /home-pane/);
+});

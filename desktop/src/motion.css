@@ -50,6 +50,7 @@
     & .settings-page .settings-fields[data-state=active] { animation: ryoni-reveal 150ms var(--ease-move); }
     & .bot-message.omp-live-response { animation: ryoni-reveal 140ms var(--ease-move); }
     & .sidebar[data-expanded] { animation: ryoni-sidebar-in 185ms var(--ease-move); }
+    & .home-pane { animation: ryoni-pane-in 180ms var(--ease-move); }
   }
   :root:not([data-ryoku-reduced-motion], [data-ryoku-look=adwaita], [data-context-drag]) {
     & .bot-sidebar-open .bot-portrait, & .bot-starters .bot-portrait { transition: scale 200ms var(--ease-move); }
@@ -71,3 +72,4 @@
 :root[data-ryoku-reduced-motion] *, :root[data-ryoku-reduced-motion] *::before, :root[data-ryoku-reduced-motion] *::after {
   animation-iteration-count: 1 !important;
 }
+@keyframes ryoni-pane-in { from { flex-basis: 0; opacity: .6; } }
