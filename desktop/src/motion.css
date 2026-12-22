@@ -60,6 +60,7 @@
   .selection-marker { display: none; }
 }
 :root[data-ryoku-reduced-motion] .selection-marker { display: none; }
+:root[data-ryoku-reduced-motion] { --layout-move: 0s; }
 :root[data-ryoku-reduced-motion] *, :root[data-ryoku-reduced-motion] *::before, :root[data-ryoku-reduced-motion] *::after {
   animation-iteration-count: 1 !important;
 }

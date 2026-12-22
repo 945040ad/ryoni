@@ -369,5 +369,7 @@ input[type=checkbox] { accent-color: var(--focus); width: 14px; height: 14px; }
   .user-message { max-width: 88%; }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* The closed sidebar waits one layout move before it hides, so the move itself has to be zero. */
+  :root { --layout-move: 0s; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
