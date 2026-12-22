@@ -58,3 +58,15 @@ test("Doctor's last check reads as an age, then as a date, never as 'Dec 11 ago'
   assert.doesNotMatch(old, /ago/);
   assert.equal(doctorSaved({ at: Number.NaN, checks: 3, open: 0 }), "Last check: all 3 pass.", "a bad time says no time, and does not throw");
 });
+
+test("search knows the words people use for money, time and web search", () => {
+  for (const word of ["cost", "money", "price", "spend"]) {
+    assert.ok(hit(word).some(item => item.id === "models" && !item.row), `${word} reaches Models`);
+    assert.ok(hit(word).some(item => item.row === "ryoni-auto"), `${word} reaches the Ryoni Auto row, where free and paid are explained`);
+  }
+  for (const word of ["time", "timezone", "time zone"]) {
+    assert.equal(row(word)?.row, "time-zone", `${word} reaches the time zone row`);
+  }
+  assert.ok(hit("search").some(item => item.row === "privacy-network"), "search reaches the web search row");
+  assert.ok(hit("web search").some(item => item.row === "privacy-network"), "so does web search");
+});
