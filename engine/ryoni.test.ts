@@ -433,6 +433,24 @@ test("a tool call the model wrote as text runs for real and stays out of the ans
   assert.ok(found?.length, "and its row carries the sources it found");
 });
 
+test("a deferred web tool written as text on a 4K window still runs", { timeout: 20_000 }, async t => {
+  const body = "\u003ctool_call\u003e\n\u003cname\u003eweb_search\u003c/name\u003e\n\u003cparameter=query\u003efirefox release notes\u003c/parameter\u003e\n\u003c/tool_call\u003e";
+  const { model, baseUrl } = await localModel(t, [{ text: body }, "answer"], 4096);
+  t.after(() => harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example" }));
+  const local = globalThis.fetch;
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => String(input).startsWith("https://html.duckduckgo.com/")
+    ? Promise.resolve(new Response('<div class="result"><a class="result__a" href="https://93.184.216.34/firefox-145">Firefox 145</a></div>'))
+    : local(input, init);
+  t.after(() => { globalThis.fetch = local; });
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, access: "full", instructions: "Be brief.",
+    chat: { id: "tiny-text-call", cwd: root, path: join(root, "tiny-text-call.jsonl") }, models: () => [model], remember() {} });
+  const frames: OmpFrame[] = [];
+  client.subscribe(frame => frames.push(frame));
+  try { await client.prompt("What changed in Firefox?"); } finally { await client.close(); }
+  const ran = frames.filter(frame => frame.type === "tool_execution_start").map(frame => frame.toolName);
+  assert.ok(ran.includes("web_search"), `ran: ${ran.join(", ") || "nothing"}`);
+});
+
 test("a search the model wrote as text sends its results back so it can answer from them", { timeout: 20_000 }, async t => {
   const body = "\u003cweb_search\u003e\u003cparameter=query\u003efirefox release notes\u003c/parameter\u003e\u003c/web_search\u003e";
   const { model, requests } = await localModel(t, [{ text: body }, { text: "Firefox 145 is out." }]);
@@ -745,10 +763,10 @@ test("the research instruction puts a link on every claim the owner would check"
 test("the prompt gives the model today's date and tells it to search the asked market", async t => {
   const { instructions, today } = await import("./src/harness/ryoni/prompt");
   assert.match(today(), /^\d{4}-\d{2}-\d{2}$/u, "a local ISO day, so the year is the one on the owner's clock");
-  const prompt = instructions(true, true, false, false, true, true, "2026-12-21");
+  const prompt = instructions(true, true, false, false, true, true, false, "2026-12-21");
   assert.match(prompt, /Today is 2026-12-21\./u, "the answer cannot be built from a 2024 roundup it did not notice");
   assert.match(prompt, /give web_search its region and language/u, "a question naming Germany and euros searches Germany");
-  assert.doesNotMatch(instructions(false, false, true, false, false, false, "2026-12-21"), /Today is/u,
+  assert.doesNotMatch(instructions(false, false, true, false, false, false, false, "2026-12-21"), /Today is/u,
     "the bounded 8K prompt keeps no room for it");
 
   const { model, requests } = await localModel(t, ["answer"], 128_000);
