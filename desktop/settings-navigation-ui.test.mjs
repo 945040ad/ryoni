@@ -116,7 +116,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
           animations: skeleton.getAnimations({ subtree: true }).length };
       });
       const links = {};
-      for (const id of ['pool', 'providers', 'harnesses', 'browser', 'vault', 'prowl', 'environments', 'credentials', 'omp', 'omp-memory']) {
+      for (const id of ['pool', 'providers', 'harnesses', 'browser', 'vault', 'prowl', 'environments', 'credentials', 'omp', 'omp-memory', 'usage']) {
         await win.loadFile(__dirname + '/index.html', { search: id });
         await wait(250);
         links[id] = await read(() => {
@@ -301,7 +301,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.deepEqual(loading, { label: "Loading settings", bars: 6, animations: 0 });
   assert.deepEqual(links, { pool: "Models", providers: "Models", harnesses: "Other agents", browser: "Browser and computer",
     vault: "Secrets", prowl: "Code search", environments: "Remote machines", credentials: "OMP / Accounts",
-    omp: "OMP / Settings", "omp-memory": "OMP / Memory" });
+    omp: "OMP / Settings", "omp-memory": "OMP / Memory", usage: "Usage" });
   // The legacy links above pick their OMP page; a normal visit keeps the last one.
   assert.deepEqual(omp, { first: "Accounts", section: "OMP", tab: "Memory" });
   assert.deepEqual(viewport, { away: false, found: true });

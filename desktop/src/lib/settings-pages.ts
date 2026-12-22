@@ -1,7 +1,7 @@
 // The Settings pages and the words that find them. This is the index the search box promises from,
 // so it lives apart from the page markup: a row may only be offered when the page can show it.
 import {
-  BrainIcon as Brain, BrowserIcon, ChatsCircleIcon, ChatTeardropTextIcon, DesktopTowerIcon, FlowArrowIcon, HardDrivesIcon,
+  BrainIcon as Brain, BrowserIcon, ChartBarIcon, ChatsCircleIcon, ChatTeardropTextIcon, DesktopTowerIcon, FlowArrowIcon, HardDrivesIcon,
   InfoIcon, MicrophoneIcon, PlugsIcon, PuzzlePieceIcon as Puzzle, ScanIcon as ScanSearch, SlidersHorizontalIcon as SlidersHorizontal,
   StackIcon, TerminalWindowIcon as Terminal, VaultIcon,
 } from "@phosphor-icons/react";
@@ -51,6 +51,10 @@ export const settingsSections: SettingsDestination[] = [
     keywords: "Ember Ryoku account API key subscription sign in Claude ChatGPT Copilot OpenAI Anthropic Google Gemini OpenRouter Mistral DeepSeek xAI Groq Cerebras NVIDIA local server custom server endpoint base URL fetch models OpenAI-compatible vLLM llama.cpp free models pool gateway router fallback failover passthrough quota rate limit usage left Ryoni Free Auto Paid cost price money spend spending charge billing",
     description: "Connect a local server, API key or subscription to Ryoni. For other agents, sign in under Other agents.",
     rows: [["ryoni-auto", "Ryoni Auto", "model pool fallback free paid default cost price money spend charge usage"], ["provider-add", "Add a provider", "API key free plan paid subscription custom server local ollama"]] },
+  { id: "usage", label: "Usage", icon: ChartBarIcon, group: "Ryoni", heading: "Usage and allowances",
+    description: "What your plans and pools have left, and what the last days cost.",
+    keywords: "usage allowance plan pool used left quota limit reset free lane spend cost money tokens calls billing ember",
+    rows: [["usage-allowance", "Plan and pool left", "allowance quota limit remaining reset free lane ember"], ["usage-spend", "Spend", "cost money tokens calls billing price"]] },
   { id: "ryoku", label: "Desktop", icon: DesktopTowerIcon, group: "Desktop", heading: "Ryoku desktop",
     keywords: "computer control voice model appearance native shell ryoport ryossh ssh servers containers instant virtual machine iso installer testing agent desktop control CLI prompt harness",
     rows: [["ryoport", "Ryoport integration", "machines SSH servers containers"],
@@ -58,7 +62,7 @@ export const settingsSections: SettingsDestination[] = [
   { id: "oni-helper", label: "Oni Helper", icon: ChatTeardropTextIcon, group: "Desktop",
     description: "Ask about selected text without leaving the app you’re using.",
     keywords: "system assistant floating bubble selection browser extension Chrome shortcut Super install service model" },
-  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer screen sharing viewport automation headless",
+  { id: "browser-computer", label: "Browser and computer", icon: BrowserIcon, group: "Desktop", keywords: "web access control agent permissions screenshot desktop computer displays monitors screen sharing viewport automation headless",
     rows: [["agent-browser", "Agent browser", "obscura chromium engine headless read pages"],
       ["browser-access", "Agent access", "browser control permissions"], ["browser-panel", "Open panel on use", "show activity sidebar"],
       ["browser-viewport", "Default viewport", "browser size fit resolution"], ["web-appearance", "Web appearance", "page colors color mode dark light"]] },
@@ -111,7 +115,8 @@ export function searchPages(pages: readonly SettingsDestination[], query: string
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const matchesText = (...values: (string | undefined)[]) => {
     const text = values.join(" ").toLocaleLowerCase();
-    return terms.every(term => text.includes(term));
+    // "approve" should find "approval": try the word without a common ending too.
+    return terms.every(term => text.includes(term) || (term.length > 5 && text.includes(term.replace(/(?:ing|ed|es|e)$/, ""))));
   };
   const groups = terms.length ? pages.flatMap(section => {
     const { id, label } = section;

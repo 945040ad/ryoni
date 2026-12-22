@@ -33,6 +33,7 @@ import { RecentlyDeleted } from "./recently-deleted";
 const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));
 const OmpSkillsPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpSkillsPanel })));
 const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpMemoryPanel })));
+const UsageSettings = lazy(() => import("./usage-settings").then(module => ({ default: module.UsageSettings })));
 const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: module.ModelPool })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
@@ -168,6 +169,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>
+      <TabsContent value="usage" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><UsageSettings call={call} /></Suspense></TabsContent>
       <TabsContent value="models" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><ModelPool call={call} /></Suspense></TabsContent>
       <TabsContent value="agents" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openProviders={() => setSection("providers")}
         changeShared={patch => change(value => ({ ...value, preferences: { ...value.preferences, sharedModel: { ...value.preferences.sharedModel, ...patch } } }))} /></TabsContent>

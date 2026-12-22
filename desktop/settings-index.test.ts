@@ -96,3 +96,24 @@ test("the shared bot model tells an untouched default from a choice of Ryoni Aut
   assert.match(html(ryoniAuto), /Set in Ryoni/);
   assert.doesNotMatch(html(ryoniAuto), /Bots use Ryoku Ember/);
 });
+
+test("search finds Usage, and a word like approve finds the row about approval", () => {
+  assert.ok(hit("usage").some(item => item.id === "usage" && !item.row), "a Usage page");
+  assert.equal(row("allowance")?.row, "usage-allowance");
+  assert.equal(row("approve")?.row, "privacy-access", "approve finds the approval row");
+  assert.ok(hit("displays").some(item => item.id === "browser-computer"), "displays finds the screen page");
+  assert.ok(hit("ember").length > 0);
+});
+
+test("the Usage page shows plan left and spend", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { UsageSummary } = await import("./src/components/usage-settings");
+  const totals = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 2400, cost: 1.5, calls: 12 };
+  const html = renderToStaticMarkup(createElement(UsageSummary, { overview: { days: 30, conversations: 3, totals, daily: [], providers: [{ provider: "ember", totals }] },
+    allowances: [{ provider: "ember", label: "Ember plan", usedPercent: 40 }] }));
+  assert.match(html, /Ember plan/u);
+  assert.match(html, /60(\.0)?%<\/strong> left/u);
+  assert.match(html, /Last 30 days/u);
+  assert.match(html, /Included/u);
+});
