@@ -2207,22 +2207,24 @@ async function check(capture) {
   // Real key and mouse input, so :focus-visible follows the keyboard the way it does for a person.
   const press = async (keyCode, modifiers = []) => {
     web.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+    if (keyCode === "Enter") web.sendInputEvent({ type: "char", keyCode: "\r", modifiers });
     web.sendInputEvent({ type: "keyUp", keyCode, modifiers });
     await wait(70);
   };
   // The message box is a few keys away, not twenty.
   async function composerReach() {
     win.setContentSize(1380, 900);
-    web.focus();
     await load("empty-goal,lithic-dark");
     await read(() => document.activeElement?.blur());
     let tabs = 0;
+    const trail = [];
     while (tabs < 8 && !(await read(() => !!document.activeElement.closest(".composer-group")))) {
       await press("Tab");
       tabs++;
+      trail.push(await read(() => document.activeElement.tagName + "." + String(document.activeElement.className).slice(0, 40)));
       if (await read(() => document.activeElement.matches(".skip-link"))) await press("Enter");
     }
-    assert.ok(await read(() => !!document.activeElement.closest(".composer-group")), "the message box takes focus");
+    assert.ok(await read(() => !!document.activeElement.closest(".composer-group")), "the message box takes focus: " + trail.join(" > "));
     assert.ok(tabs <= 5, "reached the message box in " + tabs + " Tab presses");
   }
 
@@ -2243,17 +2245,21 @@ async function check(capture) {
           const el = document.querySelector(selector);
           if (el) seen.add(Math.round(el.getBoundingClientRect().left) + ":" + Math.round(el.getBoundingClientRect().width));
         }
-        return seen.size;
+        return seen.size + " " + [...seen].join(",");
       }, selector, trigger, frames);
       const label = name + (reduced ? " reduced" : "");
+      for (let i = 0; i < 80 && !(await read(() => !!document.querySelector('[aria-label="Side panel"]'))); i++) await wait(100);
+      const here = await read(() => [...document.querySelectorAll("[aria-label]")].map(el => el.getAttribute("aria-label")).filter(Boolean));
+      assert.ok(here.includes("Side panel") && here.includes("Close sidebar"), name + " has its panel and sidebar controls: " + JSON.stringify(here));
       for (const [what, selector, trigger] of [["side panel open", ".composer-group", '[aria-label="Side panel"]'],
         ["side panel close", ".composer-group", '[aria-label="Side panel"]'],
         ["sidebar close", ".composer-group", '[aria-label="Close sidebar"]'],
         ["sidebar open", ".composer-group", ".open-nav"]]) {
         await find(trigger);
-        const states = await sample(selector, trigger);
-        if (reduced) assert.ok(states <= 2, label + " " + what + " is one step, saw " + states);
-        else assert.ok(states > 2, label + " " + what + " moves over frames, saw " + states);
+        const seen = await sample(selector, trigger);
+        const states = parseInt(seen);
+        if (reduced) assert.ok(states <= 2, label + " " + what + " is one step, saw " + seen);
+        else assert.ok(states > 2, label + " " + what + " moves over frames, saw " + seen);
         await wait(500);
       }
       await key(",", true);
@@ -2297,7 +2303,8 @@ async function check(capture) {
   async function jumpPill() {
     win.setContentSize(1380, 900);
     await load("long,lithic-dark");
-    await read(() => { document.querySelector(".conversation-scroll").scrollTop = 0; });
+    await find(".omp-native-response .omp-code-block");
+    await read(() => document.querySelector(".omp-native-response .omp-code-block").scrollIntoView());
     await find(".omp-jump-latest");
     await wait(300);
     const clash = await read(() => {
@@ -2313,8 +2320,8 @@ async function check(capture) {
   // A tooltip does not outlive the key that dismisses it.
   async function tooltipEscape() {
     win.setContentSize(1380, 900);
-    web.focus();
     await load("delete,lithic-dark");
+    await find(".omp-project-chat");
     const at = await read(() => { const r = document.querySelector(".omp-project-chat").getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });
     web.sendInputEvent({ type: "mouseMove", x: at.x - 4, y: at.y });
     web.sendInputEvent({ type: "mouseMove", ...at });
