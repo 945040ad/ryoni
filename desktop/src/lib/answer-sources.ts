@@ -25,11 +25,14 @@ export function citedSources(rows: readonly OmpActivity[]): OmpSource[] {
   for (const row of rows) {
     if (row.state === "error") continue;
     for (const source of row.sources ?? []) add(source);
-    if (row.page && !row.page.blocked) add({ url: row.page.url, title: row.page.title });
+    if (row.page && !row.page.blocked) add({ url: row.page.url, title: row.page.title, readAt: row.page.readAt });
     for (const pick of row.picks ?? []) if (pick.url) add({ url: pick.url, title: pick.name });
   }
   return [...found.values()];
 }
+
+/** The pages the agent opened, which are the ones a fact with no named site can still be traced to. */
+export const readSources = (sources: readonly OmpSource[], most = 4) => sources.filter(source => source.readAt).slice(0, most);
 
 /** True when the answer already carries a link the model wrote, so no chip is owed. */
 export function linksOwnAnswer(text: string) {

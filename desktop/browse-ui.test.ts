@@ -207,6 +207,20 @@ test("an answer with no links carries a numbered chip where it names a page", ()
   assert.match(html, /Firefox 145 came out on December 8, 2026\.<\/p>/u, "a claim that names no page stays bare");
 });
 
+test("an answer that names no page still points at the pages it read", () => {
+  const rows: OmpActivity[] = [...found, read("notes", { title: "Release notes", readAt: new Date().toISOString() })];
+  const sources = citedSources(rows);
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { text: "Firefox 145 came out on December 8, 2026.", sources }));
+  const chips = [...html.matchAll(/class="omp-citation"[^>]*?title="([^"]+)"/gu)].map(hit => hit[1]);
+  assert.deepEqual(chips, ["Release notes · 93.184.216.34"], "only a page the agent read is offered, not every search result");
+  assert.match(html, /class="omp-sources"/u);
+  const bare = renderToStaticMarkup(createElement(OmpAnswerBody, { text: "Firefox 145 came out on December 8, 2026.", sources: citedSources(found) }));
+  assert.doesNotMatch(bare, /omp-citation/u, "a search result nobody opened is not a source for a fact");
+  const named = renderToStaticMarkup(createElement(OmpAnswerBody, { text: "See the release notes on 93.184.216.34.", sources }));
+  assert.equal([...named.matchAll(/omp-citation"/gu)].length, 1, "a paragraph that names the page keeps its own chip and adds no footer");
+  assert.doesNotMatch(named, /omp-sources/u);
+});
+
 test("a list item or table cell that names a page carries the chip too", () => {
   const sources = citedSources(found);
   const answer = "Picks:\n\n- Firefox 145 release notes are on mozilla.org.\n- Nothing else to say.\n\n| Shop | Note |\n| --- | --- |\n| billiger.de | 169,90 EUR |";
