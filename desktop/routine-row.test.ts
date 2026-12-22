@@ -1,0 +1,23 @@
+// A routine is one row on the bot's home: its task is not listed a second time.
+import "./sidebar-dom-stub";
+import { strict as assert } from "node:assert";
+import test from "node:test";
+import { routineRowWords, workTasks } from "./src/lib/bot-routines";
+import type { Routine, Run, Task } from "./src/model";
+
+const task = (id: string, title: string) => ({ id, title }) as Task;
+const routine = { id: "r1", botId: "b", taskId: "t1", cadence: "Weekly", time: "09:00", day: "Monday", paused: true } as Routine;
+const run = (id: string, at: number, extra: Partial<Run> = {}) => ({ id, botId: "b", taskId: "t1", threadId: "th", at, routineId: "r1", ...extra }) as Run;
+
+test("the task behind a routine is not listed under Tasks", () => {
+  const tasks = [task("t1", "Monday research digest"), task("t2", "Plain task")];
+  assert.deepEqual(workTasks(tasks, [routine]).map(item => item.id), ["t2"]);
+  assert.deepEqual(workTasks(tasks, []).map(item => item.id), ["t1", "t2"]);
+});
+
+test("the routine row carries its schedule and its newest run", () => {
+  assert.match(routineRowWords(routine, []), /^Monday at /);
+  assert.doesNotMatch(routineRowWords(routine, []), /last run/);
+  const words = routineRowWords(routine, [run("a", 1_000), run("b", 5_000_000, { failed: true }), run("c", 2_000, { routineId: "other" })]);
+  assert.match(words, / · last run failed /);
+});

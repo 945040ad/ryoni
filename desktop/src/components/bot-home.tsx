@@ -5,8 +5,9 @@ import {
   BooksIcon, PauseIcon, PlayIcon, PlusIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useState } from "react";
-import { botAccess, controllerBotId, permissionLabels, providerName, formatTime, routineLabel, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
+import { botAccess, controllerBotId, permissionLabels, providerName, formatTime, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
 import { runResult } from "../lib/bot-runs";
+import { routineRowWords, workTasks } from "../lib/bot-routines";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPanelSection } from "../ui/bot-panel-section";
@@ -57,6 +58,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
   const [panel, setPanel] = useState<"home" | "library" | "connectors" | "files">("home");
   const manager = bot.id === controllerBotId;
   const model = bot.provider === "auto" ? inherited : bot;
+  const work = workTasks(tasks, routines);
 
   return <>
     <nav className="bot-home-tabs" aria-label="Bot workspace">
@@ -85,9 +87,9 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
             {bot.paused ? <PlayIcon weight="fill" /> : <PauseIcon weight="fill" />} {bot.paused ? "Resume" : "Pause"}</Button>}
         </div>
       </section>
-      {tasks.length > 0 && (
-        <BotPanelSection title="Tasks" summary={tasks.length} fold={fold("work")} className="home-section">
-          {tasks.map(task => <button key={task.id} className="home-row" onClick={() => openTask(task)}>
+      {work.length > 0 && (
+        <BotPanelSection title="Tasks" summary={work.length} fold={fold("work")} className="home-section">
+          {work.map(task => <button key={task.id} className="home-row" onClick={() => openTask(task)}>
             <BotItemStatusIcon status={task.status === "review" ? "needs_you" : task.status} />
             <span>{task.title}</span><ChevronRight size={12} />
           </button>)}
@@ -100,8 +102,9 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
           {routines.map(routine => {
             const task = tasks.find(item => item.id === routine.taskId);
             if (!task) return null;
-            return <button key={routine.id} className="home-row" onClick={() => openRoutine(routine)}>
-              <CalendarClock size={13} /><span>{task.title}</span><small>{routine.completed ? "Complete" : routine.paused ? "Paused" : routineLabel(routine)}</small>
+            return <button key={routine.id} className="home-row home-run" onClick={() => openRoutine(routine)}>
+              <CalendarClock size={13} /><span><b>{task.title}</b><small>{routineRowWords(routine, runs)}</small></span>
+              <small>{routine.completed ? "Complete" : routine.paused ? "Paused" : ""}</small>
             </button>;
           })}
           {!routines.length && !timer && <button className="home-row home-start" onClick={addAutomation}><CalendarClock size={14} /><span>Schedule a task</span><ChevronRight size={12} /></button>}

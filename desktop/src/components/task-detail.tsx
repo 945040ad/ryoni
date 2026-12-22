@@ -49,7 +49,7 @@ export function TaskDetail({ workspace, task, close, change, remove, start, stop
     setStarting(false);
   }
 
-  return <Overlay open side title="Task" close={() => { save(); close(); }} footer={<>
+  return <Overlay open side title={routine ? "Scheduled task" : "Task"} close={() => { save(); close(); }} footer={<>
     <Button variant="ghost-destructive" size="sm" className="mr-auto" onClick={remove}><TrashIcon /> Delete</Button>
     {task.threadId && <Button variant="outline" size="sm" onClick={() => openThread(task.threadId!, run?.threadId === task.threadId ? run.id : task.messageId)}><ChatTeardropTextIcon /> Conversation</Button>}
     {running ? <Button variant="outline" size="sm" onClick={() => stop(running.threadId)}><SquareIcon weight="fill" /> Stop</Button>
