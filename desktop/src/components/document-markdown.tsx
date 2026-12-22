@@ -7,7 +7,7 @@ import { Button } from "../ui/button";
 const Markdown = lazy(async () => {
   const [{ default: Reader, defaultUrlTransform }, { default: gfm }] = await Promise.all([import("react-markdown"), import("remark-gfm")]);
   return { default: ({ text, components }: { text: string; components: Components }) =>
-    <Reader skipHtml remarkPlugins={[gfm]} components={components} urlTransform={defaultUrlTransform}>{text}</Reader> };
+    <Reader skipHtml remarkPlugins={[[gfm, { singleTilde: false }]]} components={components} urlTransform={defaultUrlTransform}>{text}</Reader> };
 });
 
 function plain(children: ReactNode): string {

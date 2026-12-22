@@ -532,7 +532,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
     },
   }) };
   return <div className="message-content omp-native-response">
-    <Markdown remarkPlugins={[gfm]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
+    <Markdown remarkPlugins={[[gfm, { singleTilde: false }]]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
       urlTransform={(url, key) => {
         // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
         // Dropped here, not by wrapping `a`: a new link type each render remounts the chips and loses their state.
