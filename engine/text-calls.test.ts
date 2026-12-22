@@ -6,6 +6,7 @@ webTestHome();
 const { parseCalls } = await import("./src/harness/ryoni/calls");
 const { showPicksTool } = await import("./src/harness/ryoni/picks");
 const { applyTranscriptEvent } = await import("./src/chat/transcript");
+import type { OmpActivity, OmpPick } from "../desktop/src/chat/transcript-api";
 import type { OmpFrame } from "./src/harness/omp/client";
 
 const offered = ["web_search", "web_images", "web_read", "show_picks", "bash"];
@@ -93,12 +94,13 @@ test("the call Lena wrote gives the transcript its pick cards", async () => {
   const page = "<html><head><script type=\"application/ld+json\">" + listing + "</script></head><body></body></html>";
   const request = async () => new Response(page, { status: 200, headers: { "content-type": "text/html" } });
   const tool = showPicksTool(request as never, new Map() as never);
-  const detail: { streamActivity?: unknown[] } = {};
-  const result = await tool.execute("text-1", parsed.calls[0].args, new AbortController().signal);
+  const detail: { streamActivity?: OmpActivity[] } = { streamActivity: [] };
+  const execute = tool.execute as unknown as (id: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
+  const result = await execute("text-1", parsed.calls[0].args, new AbortController().signal);
   const frame = { type: "tool_execution_end", toolCallId: "text-1", toolName: "show_picks", result } as unknown as OmpFrame;
   applyTranscriptEvent(detail, frame);
-  const row = (detail.streamActivity as { name: string; picks?: { name: string }[] }[])[0];
+  const row = (detail.streamActivity as OmpActivity[])[0];
   assert.equal(row.name, "show_picks");
   assert.equal(row.picks?.length, 4, `four cards, got ${JSON.stringify(row.picks)?.slice(0, 200)}`);
-  assert.equal(row.picks?.[0].name, "Sennheiser Momentum 4 Wireless (Over-Ear)");
+  assert.equal((row.picks as OmpPick[])[0].name, "Sennheiser Momentum 4 Wireless (Over-Ear)");
 });

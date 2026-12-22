@@ -6,11 +6,14 @@ import { PageCard, PageCards } from "./src/components/chat/page-card";
 import { WorkedFor } from "./src/components/chat/transcript";
 import { readWhen } from "./src/lib/relative-time";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
+import { citedSources, citesIn, linksOwnAnswer } from "./src/lib/answer-sources";
 import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
 import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
 import { actionPhrase } from "./src/lib/tool-phrase";
 import { LiveTurnStatus } from "./src/components/live-turn-status";
-import type { OmpActivity, OmpPage } from "./src/chat/transcript-api";
+import { OmpAnswerBody } from "./src/components/chat/transcript";
+import { ShownContext } from "./src/components/shown-media";
+import type { OmpActivity, OmpPage, OmpSource } from "./src/chat/transcript-api";
 
 const read = (id: string, page: Partial<OmpPage> = {}): OmpActivity => ({ id, name: "web_read", kind: "tool", state: "complete",
   page: { url: `https://93.184.216.34/${id}`, title: `Page ${id}`, ...page } });
@@ -154,4 +157,56 @@ test("a blocked-only turn shows a summary without folding the error", () => {
   const html = renderToStaticMarkup(createElement(WorkedFor, { ms: work.ms, items: work.browserRows, failed: work.failed, children: null }));
   assert.match(html, /Visited 1 site · 1 blocked/u);
   assert.doesNotMatch(html, /<details/u);
+});
+
+// A free model answered Lena's Firefox question with zero links, so every claim she would check sat
+// behind a collapsed search row. The chips below come from the pages that turn already read.
+const page = (host: string, title: string): OmpSource => ({ url: `https://${host}/${title.length}`, title });
+const found: OmpActivity[] = [
+  { id: "search", name: "web_search", kind: "tool", state: "complete",
+    sources: [page("mozilla.org", "Firefox 145 release notes"), page("billiger.de", "Sennheiser Momentum 4 ab 169,90 EUR")] },
+];
+
+test("the pages a turn read are the only ones a chip may point at", () => {
+  const sources = citedSources(found);
+  assert.deepEqual(sources.map(s => s.title), ["Firefox 145 release notes", "Sennheiser Momentum 4 ab 169,90 EUR"]);
+  assert.equal(citedSources([]).length, 0, "a turn that read nothing cites nothing");
+  assert.deepEqual(citedSources([{ id: "broke", name: "web_search", kind: "tool", state: "error" }]), [], "a failed search has no pages");
+  assert.deepEqual(citedSources([{ id: "pick", name: "show_picks", kind: "tool", state: "complete",
+    picks: [{ name: "Keychron C2 Pro", why: "Hot swappable.", url: "https://93.184.216.34/board" }] }]).map(s => s.url),
+  ["https://93.184.216.34/board"], "a pick card is a page the owner can check");
+});
+
+test("a paragraph names a source by its site or its title, and each is named once", () => {
+  const sources = citedSources(found);
+  assert.deepEqual(citesIn("The release notes on mozilla.org list the fixes.", sources, new Set()).map(s => s.url),
+    [sources[0].url], "the site named in the sentence gets the chip");
+  assert.deepEqual(citesIn("Firefox 145 came out on December 8, 2026.", sources, new Set()), [], "a claim with no site in it gets none");
+  assert.deepEqual(citesIn("See the Firefox 145 release notes.", sources, new Set()).map(s => s.url), [sources[0].url],
+    "naming the page's own title names the page");
+  assert.deepEqual(citesIn("The board has a hot-swappable switch.", sources, new Set()), [], "words nobody put in a title match nothing");
+  assert.deepEqual(citesIn("Firefox 145 release notes, again.", sources, new Set([sources[0].url])), [], "and a page cited once is not cited twice");
+});
+
+test("an answer that already links its facts is left alone", () => {
+  assert.equal(linksOwnAnswer("Firefox [145 shipped](https://mozilla.org/releases)."), true, "a markdown link is the model's own");
+  assert.equal(linksOwnAnswer("Firefox 145 shipped on December 8, 2026."), false, "plain prose has none");
+  assert.equal(linksOwnAnswer("Run `git log [main]` first."), false, "and bracketed text in code is not a link");
+});
+
+test("an answer with no links carries a numbered chip where it names a page", () => {
+  const sources = citedSources(found);
+  const answer = "Firefox 145 came out on December 8, 2026.\n\nThe release notes on mozilla.org list the fixes."
+    + "\n\nFor the headphones, billiger.de had 169,90 EUR.";
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { text: answer, sources }));
+  const chips = [...html.matchAll(/class="omp-citation"[^>]*?title="([^"]+)"[^>]*?>(\d+)</gu)].map(hit => `${hit[2]}:${hit[1]}`);
+  assert.deepEqual(chips, ["1:Firefox 145 release notes · mozilla.org", "2:Sennheiser Momentum 4 ab 169,90 EUR · billiger.de"],
+    "the chip sits on the paragraph that names the page, and says where it goes");
+  assert.match(html, /Firefox 145 came out on December 8, 2026\.<\/p>/u, "a claim that names no page stays bare");
+});
+
+test("a model that linked its own facts keeps its answer untouched", () => {
+  const answer = "Firefox [145 shipped](https://mozilla.org/releases/firefox-145/) on December 8.";
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { text: answer, sources: citedSources(found) }));
+  assert.doesNotMatch(html, /omp-citation/u, "no chip next to a link the model wrote itself");
 });

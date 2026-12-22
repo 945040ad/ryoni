@@ -6,7 +6,7 @@ import {
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
-import { useContext, isValidElement, memo, useEffect, useState, type ReactNode } from "react";
+import { useContext, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
@@ -15,6 +15,7 @@ import { CopyControl, MessageCode } from "./message-code";
 import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
+import { citedSources, citesIn, linksOwnAnswer } from "../../lib/answer-sources";
 import { actionPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
@@ -465,6 +466,25 @@ const markdownComponents: Components = {
   },
 };
 
+/** A small numbered chip that opens the page a paragraph came from. */
+function AnswerCite({ source, n }: { source: OmpSource; n: number }) {
+  const browse = useContext(ShownContext)?.browse;
+  const url = ompSourceUrl(source.url);
+  if (!url) return null;
+  const site = hostOf(url);
+  const label = `${source.title?.trim() || site} · ${site}`;
+  if (!browse) return <a className="omp-citation" href={url} title={label} aria-label={`Open source ${n}: ${label}`}>{n}</a>;
+  return <button type="button" className="omp-citation" title={label} aria-label={`Open source ${n}: ${label}`} onClick={() => browse(url)}>{n}</button>;
+}
+
+/** The plain words of a rendered paragraph, which is what a source is named by. */
+function said(children: ReactNode): string {
+  if (typeof children === "string" || typeof children === "number") return String(children);
+  if (Array.isArray(children)) return children.map(said).join(" ");
+  if (isValidElement<{ children?: ReactNode }>(children)) return said(children.props.children);
+  return "";
+}
+
 // GitHub descriptions often use image syntax. Keep attachments available
 // without fetching third-party content just because the owner opened a chat.
 function ChatMedia({ src, alt }: { src?: string; alt?: string }) {
@@ -473,13 +493,25 @@ function ChatMedia({ src, alt }: { src?: string; alt?: string }) {
   return <AnswerMedia src={src} alt={alt} />;
 }
 
-export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink }: { text: string; image?: Components["img"];
-  documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void } }) {
+export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink, sources }: { text: string;
+  image?: Components["img"]; documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void };
+  /** The pages this turn read. A paragraph that names one of them gets a chip pointing at it. */
+  sources?: readonly OmpSource[] }) {
   const context = useContext(ShownContext);
   const media = !image && !!context;
   if (media) image = ChatMedia;
   if (!text.trim()) return null;
-  const components: Components = { ...markdownComponents, ...(image && { img: image }), ...(documentLink && {
+  // A model that linked its own facts needs nothing from us. Each render starts from nothing cited, so a
+  // re-render of the same answer cannot leave a paragraph that lost its chip.
+  const owed = sources?.length && !linksOwnAnswer(text) ? sources : undefined;
+  const seen = new Set<string>();
+  const components: Components = { ...markdownComponents, ...(owed && {
+    p: ({ children }) => {
+      const named = citesIn(said(children), owed, seen);
+      for (const source of named) seen.add(source.url);
+      return <p>{children}{named.map(source => <AnswerCite key={source.url} source={source} n={owed.indexOf(source) + 1} />)}</p>;
+    },
+  }), ...(image && { img: image }), ...(documentLink && {
     a: (props: { href?: string; children?: ReactNode }) => {
       const destination = props.href && documentLink.resolve(props.href);
       return destination ? <button type="button" className="omp-inline-source" onClick={() => documentLink.open(destination)}>{props.children}</button>
@@ -539,10 +571,17 @@ function OrderedLiveResponse({ parts, thinking, writing, name, mark, chatId }: {
   })}</>;
 }
 
+/** The pages a saved message read, cheap enough to recompute on the paths that have no order to keep. */
+const savedSources = (rows?: readonly OmpActivity[]) => citedSources(rows ?? []);
+
 function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }: {
   ordered: Exclude<OmpOutputPart, { kind: "prompt" }>[]; live?: boolean; thinking?: boolean; chatId?: string;
 }) {
   const reading = useContext(ReadingContext);
+  // The pages this turn read, kept stable so a re-render of the same answer does not re-render its markdown.
+  const read = parts.flatMap(part => part.kind === "activity" ? [part.activity] : []);
+  const seen = read.map(row => `${row.id}:${row.sources?.length ?? 0}:${row.picks?.length ?? 0}:${row.page ? 1 : 0}`).join("|");
+  const sources = useMemo(() => citedSources(read), [seen]);
   const ordered = live && reading.activity !== "expanded" ? foldLiveSteps(parts, thinking) : parts;
   let previousReasoning: string | undefined;
   return <>{ordered.map((part, index) => {
@@ -557,7 +596,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
       if (previousReasoning === part.text && !(thinking && index === ordered.length - 1)) return null;
       previousReasoning = part.text;
     }
-    if (part.kind === "text") return <OmpAnswerBody key={part.id} text={part.text} />;
+    if (part.kind === "text") return <OmpAnswerBody key={part.id} text={part.text} sources={sources} />;
     if (part.kind === "thinking") return <LiveReasoning key={part.id} text={part.text}
       thinking={thinking && index === ordered.length - 1} />;
     if (part.kind !== "activity" || ordered[index - 1]?.kind === "activity") return null;
@@ -573,7 +612,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
 
 export function OmpSavedResponse({ message, chatId }: { message: OmpTranscriptMessage; chatId: string }) {
   if (!message.sequence) return <><OmpActivityGroup items={message.activity} chatId={chatId} />
-    {message.text && <OmpAnswerBody text={message.text} />}</>;
+    {message.text && <OmpAnswerBody text={message.text} sources={savedSources(message.activity)} />}</>;
   const ordered = message.sequence.flatMap<Exclude<OmpOutputPart, { kind: "prompt" }>>((part, index) => {
     if (part.kind === "text") return [{ id: `${message.id}:text:${index}`, ...part }];
     const activity = message.activity?.find(row => row.id === part.id);
@@ -600,7 +639,7 @@ export function OmpLiveResponse({ output, name = "agent", mark, chatId }: {
       {mark && <div className="message-meta"><strong>{name}</strong></div>}
       {trace && <LiveReasoning text={trace} thinking={thinking} />}
       <OmpActivityGroup items={activity} chatId={chatId} />
-      {output.stream && <OmpAnswerBody text={output.stream} />}
+      {output.stream && <OmpAnswerBody text={output.stream} sources={savedSources(rows)} />}
     </div>
   </article>;
 }

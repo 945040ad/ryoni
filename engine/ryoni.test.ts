@@ -421,9 +421,11 @@ test("a tool call the model wrote as text runs for real and stays out of the ans
   try { await client.prompt("What changed in the latest Firefox release?"); } finally { await client.close(); }
   const ran = frames.filter(frame => frame.type === "tool_execution_start").map(frame => frame.toolName);
   assert.ok(ran.includes("web_search"), `the call the model wrote ran as a tool: ${ran.join(", ") || "nothing"}`);
-  const parts = frames.filter(frame => frame.type === "message_end" && frame.message?.role === "assistant")
-    .flatMap(frame => (frame.message!.content as { type: string; text?: string }[]));
-  const said = parts.filter(part => part.type === "text").map(part => part.text ?? "").join("\n");
+  const said = frames.flatMap(frame => {
+    const message = frame.message as { role?: string; content?: unknown } | undefined;
+    return frame.type === "message_end" && message?.role === "assistant"
+      ? (message.content as { type: string; text?: string }[]).filter(part => part.type === "text").map(part => part.text ?? "") : [];
+  }).join("\n");
   assert.ok(!said.includes("parameter") && !said.includes("tool_call"), `no call markup reached the chat: ${said.slice(0, 90)}`);
   assert.match(said, /Firefox 145 shipped/u, "the prose it wrote stays in the answer");
   const last = frames.filter(frame => frame.type === "tool_execution_end").at(-1);
@@ -712,6 +714,17 @@ test("the Ryoni chat prompt asks for the answer first and a short list", async (
   assert.match(prompt, /at most five items unless asked or showing picks/, "and a list stops at five, but picks keep their 3 to 6");
   assert.match(prompt, /do not repeat an earlier answer unless asked/, "so a second question is not a rerun of the first, and redo still works");
   assert.match(prompt, /in five lines or fewer/, "the abilities answer is the short one");
+});
+
+test("the research instruction puts a link on every claim the owner would check", async () => {
+  const { instructions } = await import("./src/harness/ryoni/prompt");
+  const prompt = instructions(true, true, false, false, true, true);
+  assert.match(prompt, /put the link on the words themselves/u, "a link sits on the fact, not in a footer");
+  assert.match(prompt, /this turn searched or read/u, "and only to a page the agent actually opened");
+  assert.match(prompt, /never to a page you did not open/u, "so no link is invented");
+  assert.match(prompt, /say where and when you saw it, as a card does/u, "a price in prose names its source and its age");
+  // An 8K lane has no room for the sentence; the renderer's chips carry that answer instead.
+  assert.doesNotMatch(instructions(false, false, true, false, false, false), /put the link on the words themselves/u);
 });
 
 test("only an ask that names what to produce reads as a build ask", async () => {

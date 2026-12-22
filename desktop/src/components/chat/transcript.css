@@ -183,6 +183,16 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
 .inline-link-copy { display: inline-grid; place-items: center; inline-size: 1.1em; block-size: 1.1em; vertical-align: -.15em; color: var(--muted); border-radius: var(--radius-sm); }
 .inline-link-copy svg { inline-size: .82em; block-size: .82em; }
 .inline-link-copy:is(:hover, :focus-visible) { color: var(--ink); background: var(--hover); }
+/* A source the answer named but never linked: a numbered chip, ink like the rest of the row. */
+.omp-citation {
+  display: inline-grid; place-items: center; min-inline-size: 15px; block-size: 15px; padding-inline: 3px;
+  margin-inline: 3px 0; vertical-align: .16em; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--raised); color: var(--muted); font-size: 10px; font-weight: 600; line-height: 1;
+  font-variant-numeric: tabular-nums; text-decoration: none; cursor: pointer;
+}
+.omp-citation + .omp-citation { margin-inline-start: 2px; }
+.omp-citation:is(:hover, :focus-visible) { color: var(--ink); border-color: var(--edge); background: var(--hover); }
+
 .watch-action {
   display: inline-flex; align-items: center; min-height: 30px; padding-inline: 9px; gap: 7px; margin-inline-start: 6px;
   color: var(--signal); background: var(--signal-wash); border-radius: var(--control-radius); font-size: 12px; font-weight: 550;
