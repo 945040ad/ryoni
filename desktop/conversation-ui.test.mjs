@@ -1399,7 +1399,8 @@ async function check(capture) {
     await load("empty-goal,lithic-dark");
     await find(".new-chat-intro");
     await read(() => [...document.querySelectorAll(".composer-tools button")].find(button => button.textContent.includes("Start chat")).click());
-    await until(() => window.created && !document.querySelector(".new-chat-intro") && !!document.querySelector(".ProseMirror"));
+    // The empty chat that opens shows the same art, so wait for the draft's own button to go.
+    await until(() => window.created && !!document.querySelector(".ProseMirror") && ![...document.querySelectorAll(".composer-tools button")].some(button => button.textContent.includes("Start chat")));
     await read(() => {
       document.querySelector(".ProseMirror").focus();
       document.execCommand("insertText", false, "Finish this later");
@@ -2054,7 +2055,7 @@ async function check(capture) {
       await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
       const box = await read(() => {
         const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
-        return { art: rect(".new-chat-intro img"), question: rect(".new-chat-intro h2"), composer: rect(".composer-group"), height: innerHeight,
+        return { art: rect(".new-chat-crew"), question: rect(".new-chat-intro h2"), composer: rect(".composer-group"), height: innerHeight,
           scrolls: document.querySelector(".omp-conversation[data-welcome]").scrollHeight - document.querySelector(".omp-conversation[data-welcome]").clientHeight };
       });
       const note = width + "x" + height + " " + JSON.stringify(box);

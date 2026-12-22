@@ -11,7 +11,7 @@
   margin-block: auto clamp(14px, 2vh, 24px); padding-block-start: 12px;
 }
 /* Everyone stands on one line, Controller's oni in front. */
-.new-chat-crew { --crew: min(17cqw, 10vh, 96px); display: flex; align-items: flex-end; justify-content: center; padding-block-start: calc(var(--crew) * .5); }
+.new-chat-crew { --crew: min(17cqw, 10vh, 96px); display: flex; align-items: flex-end; justify-content: center; padding-block-start: calc(var(--crew) * .25); }
 .new-chat-crew .bot-portrait { --portrait-size: var(--crew); margin-inline: calc(var(--crew) * -.03); }
 .new-chat-crew :is(:nth-child(2), :nth-child(4)) { --portrait-size: calc(var(--crew) * 1.18); }
 .new-chat-crew :nth-child(3) { --portrait-size: calc(var(--crew) * 1.7); z-index: 1; }

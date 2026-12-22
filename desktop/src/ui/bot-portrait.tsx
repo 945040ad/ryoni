@@ -19,7 +19,8 @@ function LivePortrait({ character, working }: { character: BotCharacter; working
 export const BotPortrait = memo(function BotPortrait({ character, icon, animate = false, working = false }: {
   character: BotCharacter; icon?: IconName; animate?: boolean; working?: boolean;
 }) {
-  return <span className="bot-portrait" data-character={character} aria-hidden="true">
+  return <span className="bot-portrait" data-character={character} data-animate={animate || undefined}
+    data-working={working || undefined} aria-hidden="true">
     <img src={portraits[`../assets/team/portraits/${character}.webp`]} alt="" draggable={false} />
     {(animate || working) && <LivePortrait character={character} working={working} />}
     {icon && <Avatar icon={icon} size="small" />}

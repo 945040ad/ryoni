@@ -16,6 +16,8 @@ const fixture = `
   import { characterIds } from "./src/bot-characters";
   import { paintOni } from "./src/ui/jelly/paint";
   createRoot(document.getElementById("root")).render(<TooltipProvider>
+    <style>{"p { --big: 96px } #idle .bot-portrait, #working .bot-portrait { --portrait-size: var(--big) }"}</style>
+    <p id="small"><BotPortrait character="cat" working /></p>
     <p id="still"><BotPortrait character="star" /></p>
     <p id="idle"><BotPortrait character="crown" animate /></p>
     <p id="working"><BotPortrait character="book" working /></p>
@@ -33,10 +35,10 @@ const fixture = `
     }
     return faults;
   }));
-  window.look = () => Object.fromEntries(["still", "idle", "working"].map(id => {
+  window.look = () => Object.fromEntries(["still", "small", "idle", "working"].map(id => {
     const canvas = document.querySelector("#" + id + " canvas");
     const live = !!canvas && getComputedStyle(canvas).display !== "none";
-    return [id, { live, picture: getComputedStyle(document.querySelector("#" + id + " img")).visibility === "visible", frame: live ? canvas.toDataURL() : "" }];
+    return [id, { live, bounces: document.querySelector("#" + id + " img").getAnimations().length > 0, picture: getComputedStyle(document.querySelector("#" + id + " img")).visibility === "visible", frame: live ? canvas.toDataURL() : "" }];
   }));
 `;
 
@@ -71,6 +73,7 @@ test("Pets move while working, rest when idle and stay still with reduced motion
   });
   const { early, later, rested, after, reduced, faults } = JSON.parse(output.trim().split("\n").at(-1));
   assert.deepEqual([early.still.live, early.still.picture], [false, true]);
+  assert.deepEqual([early.small.live, early.small.bounces, reduced.small.bounces], [false, true, false], "a small pet is its picture, bouncing");
   for (const id of ["idle", "working"]) {
     assert.deepEqual([early[id].live, early[id].picture], [true, false], `${id} is drawn live`);
     assert.notEqual(early[id].frame, later[id].frame, `${id} moves`);

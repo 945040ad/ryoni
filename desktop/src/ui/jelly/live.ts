@@ -4,7 +4,9 @@ import { paintOni, stillFrame } from "./paint";
 
 // Room around the box for a jump, as a share of it. bot-portrait.css gives the canvas the same share.
 const room = .45;
-const secondsPerLoop = 6, busySpeed = 2, framesPerSecond = 30;
+const secondsPerLoop = 6, busySpeed = 2, framesPerSecond = 24;
+/** Below this many pixels nobody sees the drawing move, so CSS bounces the still picture instead. */
+const smallest = 72;
 /** An idle oni plays this many loops, then stands still until the pointer reaches it. */
 const idleLoops = 2;
 
@@ -26,7 +28,7 @@ function tick(now: number) {
   wake();
 }
 function wake() {
-  if (!frame && [...all].some(live => live.seen && !live.resting)) frame = requestAnimationFrame(tick);
+  if (!frame && [...all].some(live => live.seen && live.size && !live.resting)) frame = requestAnimationFrame(tick);
 }
 
 function draw({ canvas, character, size, busy }: Live, loop: number) {
@@ -41,7 +43,12 @@ function draw({ canvas, character, size, busy }: Live, loop: number) {
 export function play(canvas: HTMLCanvasElement, character: BotCharacter, busy: boolean) {
   const live: Live = { canvas, character, busy, size: 0, seen: false, resting: false }, box = canvas.parentElement!;
   const seen = new IntersectionObserver(([entry]) => { live.seen = entry.isIntersecting; wake(); });
-  const sized = new ResizeObserver(() => { live.size = box.clientWidth; if (live.resting) draw(live, stillFrame); });
+  const sized = new ResizeObserver(() => {
+    live.size = box.clientWidth < smallest ? 0 : box.clientWidth;
+    if (!live.size) delete canvas.dataset.painted;
+    else if (live.resting) draw(live, stillFrame);
+    wake();
+  });
   const again = () => { live.resting = false; wake(); };
   all.add(live); seen.observe(box); sized.observe(box); box.addEventListener("pointerenter", again);
   return () => { all.delete(live); seen.disconnect(); sized.disconnect(); box.removeEventListener("pointerenter", again); };

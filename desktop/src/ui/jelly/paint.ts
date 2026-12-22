@@ -27,31 +27,24 @@ function rim(x: Canvas, path: Path2D, dx: number, dy: number, colour: string, bl
   x.save(); x.clip(path); x.globalAlpha = alpha; x.filter = `blur(${blur * x.getTransform().a}px)`; x.fillStyle = colour; x.fill(outside, "evenodd"); x.restore();
 }
 
-// Fine speckle that makes the light look airbrushed.
+// Fine speckle that makes the light look airbrushed: a round patch per colour, thinner towards its edge, made once.
 const specks = new Map<string, HTMLCanvasElement>();
-const sheet = (width: number, height = width) => Object.assign(document.createElement("canvas"), { width, height });
 function speck(colour: string) {
-  let tile = specks.get(colour);
-  if (tile) return tile;
-  tile = sheet(256);
-  const x = tile.getContext("2d")!, data = x.createImageData(256, 256), [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
-  for (let i = 0, seed = 7; i < data.data.length; i += 4) {
+  let patch = specks.get(colour);
+  if (patch) return patch;
+  const size = 360, half = size / 2;
+  patch = Object.assign(document.createElement("canvas"), { width: size, height: size });
+  const x = patch.getContext("2d")!, data = x.createImageData(size, size), [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
+  for (let i = 0, seed = 7; i < size * size; i++) {
     seed = seed * 16807 % 2147483647;
-    data.data.set([r, g, b, Math.max(0, seed / 2147483647 - .52) * 520], i);
+    const near = Math.max(0, 1 - Math.hypot(i % size - half, Math.floor(i / size) - half) / half);
+    data.data.set([r, g, b, Math.max(0, seed / 2147483647 - .52) * 520 * near], i * 4);
   }
-  x.putImageData(data, 0, 0); specks.set(colour, tile);
-  return tile;
+  x.putImageData(data, 0, 0); specks.set(colour, patch);
+  return patch;
 }
-let layer: Canvas | undefined;
 function grain(x: Canvas, path: Path2D, colour: string, cx: number, cy: number, r: number) {
-  const { width, height } = x.canvas;
-  layer ??= sheet(1).getContext("2d")!;
-  if (layer.canvas.width < width || layer.canvas.height < height) Object.assign(layer.canvas, { width, height });
-  layer.setTransform(1, 0, 0, 1, 0, 0); layer.globalCompositeOperation = "source-over"; layer.clearRect(0, 0, width, height);
-  layer.setTransform(x.getTransform()); layer.save(); layer.clip(path);
-  layer.fillStyle = layer.createPattern(speck(colour), "repeat")!; layer.fillRect(-400, -400, field + 800, field + 800); layer.restore();
-  layer.globalCompositeOperation = "destination-in"; layer.fillStyle = radial(layer, cx, cy, 0, r, [0, "#000"], [1, "#0000"]); layer.fillRect(-400, -400, field + 800, field + 800);
-  x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = .4; x.drawImage(layer.canvas, 0, 0, width, height, 0, 0, width, height); x.restore();
+  x.save(); x.clip(path); x.globalAlpha = .4; x.drawImage(speck(colour), cx - r, cy - r, r * 2, r * 2); x.restore();
 }
 
 /** Where the oni is at this point of the loop. */
