@@ -205,6 +205,15 @@ async function act(session: Session, action: VisualBrowserAction, by: Owner) {
   }
   if (action.action === "new" || !state.active && action.action === "navigate") {
     const url = address(action.url);
+    // Opening an address twice brings its tab forward; the page is already loaded there.
+    const open = url === "about:blank" ? undefined : (await tabs(session)).find(tab => URL.parse(tab.url)?.href === url);
+    if (open) {
+      await cdp.call("Target.activateTarget", { targetId: open.id });
+      state.active = open.id;
+      state.pointer = undefined;
+      changed(session, "Switched tabs");
+      return;
+    }
     const { targetId } = await cdp.call<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
     state.active = targetId;
     const id = await page(session);

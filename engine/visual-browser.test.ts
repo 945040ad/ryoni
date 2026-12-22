@@ -135,3 +135,25 @@ test("Chromium keeps a blocked tab, recovers on a new page, and reports a crash"
   await viewer.until(reply => !reply.visualBrowser && !reply.problem, stopped);
   assert.ok(viewer.seen.slice(stopped).every(reply => !reply.problem));
 });
+
+test("opening an address that already has a tab switches to it instead of adding another", {
+  skip: !existsSync("/usr/bin/chromium") || !process.env.RYONI_TEST_CHROMIUM,
+}, async t => {
+  await mkdir(runHome, { recursive: true });
+  const server = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end("<title>Same page</title><h1>One</h1>"); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const scope = "omp-vb-same", origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const tool = testTool(scope), browser = process.env.RYONI_CHROMIUM;
+  process.env.RYONI_CHROMIUM = "/usr/bin/chromium";
+  t.after(async () => {
+    server.close();
+    await closeVisualBrowsers();
+    if (browser === undefined) delete process.env.RYONI_CHROMIUM; else process.env.RYONI_CHROMIUM = browser;
+  });
+  await tool.run({ action: "open", url: `${origin}/a` }, signal);
+  await tool.run({ action: "new", url: `${origin}/b` }, signal);
+  await tool.run({ action: "new", url: `${origin}/a` }, signal);
+  const state = (await visualBrowserRequest({ op: "visual-browser-state", scope }, preferences)).visualBrowser;
+  assert.equal(state?.tabs.length, 2, "the same address is one tab");
+  assert.match(state?.tabs.find(tab => tab.id === state.active)?.url ?? "", /\/a$/u, "and it is the one in front");
+});
