@@ -183,6 +183,14 @@ test("a file outside the chat folder opens only when the bot read or wrote it", 
   assert.equal(await resultFile(folder, hidden, touched), undefined, "dot folder");
   assert.equal(await resultFile(folder, join(elsewhere, "link.md"), touched), undefined, "a link out");
   assert.equal(await resultFile(folder, elsewhere, new Set([elsewhere])), undefined, "folders are not files");
+  let reads = 0;
+  const lazy = async () => { reads++; return touched; };
+  const inside = join(folder, "mine.md");
+  await writeFile(inside, "x");
+  assert.equal(await resultFile(folder, inside, lazy), await realpath(inside));
+  assert.equal(reads, 0, "a file inside the folder never reads the transcript");
+  assert.equal(await resultFile(folder, found, lazy), await realpath(found));
+  assert.equal(reads, 1);
 });
 
 test("Doctor is added once, and stays away after the owner deletes it", async () => {

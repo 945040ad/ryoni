@@ -17,6 +17,18 @@ import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatNotifications } from "./chat-notifications";
 import { desktop, withoutDesktop } from "./desktop";
 import { resultFile, touchedFiles } from "./result-file";
+
+// One parse per chat file version: a result list asks about every file in the answer.
+const touchedCache = new Map<string, { mtime: number; files: Set<string> }>();
+async function touchedByChat(path: string) {
+  const mtime = (await stat(path).catch(() => undefined))?.mtimeMs ?? 0;
+  const hit = touchedCache.get(path);
+  if (hit?.mtime === mtime) return hit.files;
+  const files = touchedFiles(await readOmpMessages(path).catch(() => []));
+  touchedCache.set(path, { mtime, files });
+  if (touchedCache.size > 20) touchedCache.delete(touchedCache.keys().next().value!);
+  return files;
+}
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
@@ -836,7 +848,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
         : request.chatId ? (await findOmpChat(request.chatId).catch(() => undefined))?.cwd : undefined;
       if (!["check", "files", "editor"].includes(request.action)) throw new OmpError("Choose Files or Editor.");
       const chat = !bot && request.chatId ? await findOmpChat(request.chatId).catch(() => undefined) : undefined;
-      const touched = chat ? touchedFiles(await readOmpMessages(chat.path).catch(() => [])) : undefined;
+      const touched = chat ? () => touchedByChat(chat.path) : undefined;
       const path = await resultFile(folder, request.path, touched);
       const opened = path && request.action !== "check" && await (await desktop())?.openFile(path, request.action);
       return result({ ryokuResultFile: !!path, resultFilePath: request.action === "check" || opened ? undefined : path });
