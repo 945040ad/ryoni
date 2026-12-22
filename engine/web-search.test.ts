@@ -486,3 +486,11 @@ test("a site mascot or logo is never the hero picture of a page", () => {
   assert.equal(pageFacts(og("https://93.184.216.34/brand/cat.png")).image, undefined);
   assert.equal(pageFacts(og("https://93.184.216.34/img/story-photo.jpg")).image, "https://93.184.216.34/img/story-photo.jpg");
 });
+
+test("a date is taken from the first source that gives a real one, and the Product node wins in JSON-LD", () => {
+  const page = (head: string) => `<html><head>${head}</head><body></body></html>`;
+  const ld = (json: unknown) => `<script type="application/ld+json">${JSON.stringify(json)}</script>`;
+  assert.equal(pageFacts(page('<meta name="date" content="last week">' + ld({ dateModified: "2025-03-01" }))).pageDate, "2025-03-01", "a bad meta falls through");
+  assert.equal(pageFacts(page(ld({ "@graph": [{ "@type": "Review", dateModified: "2020-01-01" }, { "@type": "Product", dateModified: "2025-06-02" }] }))).pageDate, "2025-06-02");
+  assert.equal(pageFacts(page(ld({ dateModified: "soon" }))).pageDate, undefined);
+});

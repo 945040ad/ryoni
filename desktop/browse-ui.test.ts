@@ -7,7 +7,7 @@ import { PageCard, PageCards } from "./src/components/chat/page-card";
 import { WorkedFor } from "./src/components/chat/transcript";
 import { readWhen } from "./src/lib/relative-time";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
-import { citedSources, citesIn, linksOwnAnswer, readSources } from "./src/lib/answer-sources";
+import { citedSources, citesIn, linksOwnAnswer, readSources, unreadOutlets } from "./src/lib/answer-sources";
 import { uniqueShots } from "./src/lib/page-cards";
 import { SourceSeen, SourceSnippet } from "./src/components/chat/source-facts";
 import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
@@ -363,4 +363,15 @@ test("a long address breaks after slashes and may wrap anywhere, only as a link"
   assert.match(html, /data-url="true"[^>]*>https:\/\/93\.184\.216\.34\/<wbr\/>section\/<wbr\/>section/u, "break points follow each slash");
   assert.match(readFileSync("src/components/chat/transcript.css", "utf8"), /\.omp-inline-source\[data-url\]\s*\{[^}]*overflow-wrap: anywhere/u);
   assert.doesNotMatch(shownWith("See [the notes](https://93.184.216.34/notes).", [{ url: "https://93.184.216.34/notes", title: "Notes" }]), /data-url/u, "named links wrap as before");
+});
+
+test("a product word is not read as an outlet unless named as one", () => {
+  assert.deepEqual(unreadOutlets("Wired headphones, a Guardian game, Forbes and Bloomberg", []), []);
+  assert.deepEqual(unreadOutlets("The Guardian and Bloomberg News report it.", []), ["The Guardian", "Bloomberg"]);
+});
+
+test("the button that opens the rest of the sources says what it does", () => {
+  const sources = Array.from({ length: 5 }, (_, n) => ({ url: `https://93.184.216.34/${n}`, title: `Page ${n}` }));
+  const html = renderToStaticMarkup(createElement(SourceList, { sources, cards: [], label: "Web" }));
+  assert.match(html, /aria-label="Show 2 more sources"/u);
 });

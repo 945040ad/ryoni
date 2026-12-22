@@ -77,11 +77,11 @@ export function citesIn(paragraph: string, sources: readonly OmpSource[], used: 
 const outlets: [string, string, RegExp][] = [
   ["Reuters", "reuters.com", /\breuters\b/iu], ["BBC", "bbc.", /\bBBC\b/u], ["AP", "apnews.com", /\b(?:AP News|Associated Press)\b/u],
   ["CNN", "cnn.com", /\bCNN\b/u], ["The New York Times", "nytimes.com", /\b(?:New York Times|NYT)\b/u],
-  ["WSJ", "wsj.com", /\b(?:WSJ|Wall Street Journal)\b/u], ["The Guardian", "theguardian.com", /\bGuardian\b/u],
-  ["Bloomberg", "bloomberg.com", /\bBloomberg\b/u], ["Al Jazeera", "aljazeera.com", /\bAl Jazeera\b/u],
+  ["WSJ", "wsj.com", /\b(?:WSJ|Wall Street Journal)\b/u], ["The Guardian", "theguardian.com", /\bthe Guardian\b/iu],
+  ["Bloomberg", "bloomberg.com", /\bBloomberg News\b/u], ["Al Jazeera", "aljazeera.com", /\bAl Jazeera\b/u],
   ["The Washington Post", "washingtonpost.com", /\bWashington Post\b/u], ["CNBC", "cnbc.com", /\bCNBC\b/u],
-  ["Fox News", "foxnews.com", /\bFox News\b/u], ["NBC News", "nbcnews.com", /\bNBC News\b/u], ["Forbes", "forbes.com", /\bForbes\b/u],
-  ["The Verge", "theverge.com", /\bThe Verge\b/u], ["TechCrunch", "techcrunch.com", /\bTechCrunch\b/iu], ["Wired", "wired.com", /\bWired\b/u],
+  ["Fox News", "foxnews.com", /\bFox News\b/u], ["NBC News", "nbcnews.com", /\bNBC News\b/u], ["Forbes", "forbes.com", /\bForbes magazine\b/iu],
+  ["The Verge", "theverge.com", /\bThe Verge\b/u], ["TechCrunch", "techcrunch.com", /\bTechCrunch\b/iu], ["Wired", "wired.com", /\bWired magazine\b/iu],
 ];
 
 /** Outlets the answer names that no page this turn opened belongs to. */

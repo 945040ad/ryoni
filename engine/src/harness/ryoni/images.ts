@@ -63,7 +63,7 @@ export function parseBingImages(html: string, limit = mostResults): BingPicture[
 
 const unavailable = (reason: string) => new Error(`Image search is unavailable right now (${reason}). Say so in one sentence; do not open the browser.`);
 
-const queryFiller = new Set("a an and for from me my of on some the to real find show image images picture pictures photo photos screenshot screenshots game wallpaper wallpapers".split(" "));
+const queryFiller = new Set("a an and at in for from me my of on some the to real find show image images picture pictures photo photos screenshot screenshots game wallpaper wallpapers".split(" "));
 const terms = (value: string) => value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
 
 // Bing can return an ordinary results page for a different query. Check the named subject before
@@ -72,8 +72,10 @@ function forSubject(query: string, pictures: BingPicture[]) {
   const named = [...new Set(terms(query).filter(word => !queryFiller.has(word)))];
   // A year is rarely in a picture's title, so it never rules one out when the name has other words.
   const wanted = named.filter(word => !/^(?:19|20)\d\d$/u.test(word)).length ? named.filter(word => !/^(?:19|20)\d\d$/u.test(word)) : named;
-  // "Resident Evil" alone matched a film and old game art for a new title, so a short name must be whole.
-  const minimum = wanted.length <= 3 ? wanted.length : Math.ceil(wanted.length * 0.75);
+  // "Resident Evil" alone matched a film and old game art for a new title, so a short proper name must be whole.
+  // A three word query with a lowercase descriptor ("Tokyo skyline at night") may miss one word.
+  const proper = query.split(/\s+/u).filter(word => terms(word).some(t => !queryFiller.has(t))).every(word => /^[\p{Lu}\d]/u.test(word));
+  const minimum = wanted.length <= 2 || wanted.length === 3 && proper ? wanted.length : wanted.length === 3 ? 2 : Math.ceil(wanted.length * 0.75);
   return pictures.filter(picture => {
     if (!minimum) return true;
     const clues = [picture.title, ...[picture.page, picture.original].map(href => {

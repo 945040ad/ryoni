@@ -269,7 +269,7 @@ export function SourceList({ sources, cards, label }: { sources: readonly OmpSou
       {shownCards.map(source => <SourceCard key={source.url} source={source} />)}</ul>}
     {!!shownRows.length && <ul className="omp-activity-sources" aria-label={`${label} sources`}>
       {shownRows.map(source => <SourceRow key={source.url} source={source} />)}</ul>}
-    {hidden > 0 && <button type="button" className="omp-source-more" onClick={() => setAll(true)}>
+    {hidden > 0 && <button type="button" className="omp-source-more" aria-label={`Show ${hidden} more sources`} onClick={() => setAll(true)}>
       and {hidden} more</button>}
   </>;
 }

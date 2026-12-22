@@ -377,11 +377,34 @@ const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const isoDate = /^(\d{4})-(\d{2})(?:-(\d{2}))?/u;
 
 /** A date a page states in its own markup or text, as YYYY-MM or YYYY-MM-DD. A price is only as old as this. */
+/** The dateModified of the page's Product node, else the first date any JSON-LD block gives. */
+function ldDate(html: string) {
+  let first: string | undefined;
+  for (const raw of jsonLd(html)) {
+    const nodes: unknown[] = [];
+    try { nodes.push(JSON.parse(raw)); } catch { continue; }
+    for (let i = 0; i < nodes.length && i < 500; i++) {
+      const node = nodes[i];
+      if (Array.isArray(node)) nodes.push(...node);
+      else if (node && typeof node === "object") {
+        const item = node as Record<string, unknown>;
+        if (item["@graph"]) nodes.push(item["@graph"]);
+        const date = [item.dateModified, item.datePublished].find(value => typeof value === "string" && isoDate.test(value)) as string | undefined;
+        if (date && [item["@type"]].flat().includes("Product") && item.dateModified === date) return date;
+        first ??= date;
+      }
+    }
+  }
+  return first;
+}
+
 export function pageDate(html: string) {
   const meta = metaContent(html, ["article:modified_time", "og:updated_time", "article:published_time", "datemodified", "datepublished", "date", "pubdate"]);
-  const ld = /"dateModified"\s*:\s*"([^"]+)"/u.exec(html)?.[1] ?? /"datePublished"\s*:\s*"([^"]+)"/u.exec(html)?.[1];
-  const stamp = isoDate.exec(meta ?? ld ?? "");
-  if (stamp && +stamp[2] >= 1 && +stamp[2] <= 12) return stamp[3] ? stamp[0] : `${stamp[1]}-${stamp[2]}`;
+  // Each source falls through when its value is not a date, so a bad meta tag never hides a good one below it.
+  for (const value of [meta, ldDate(html)]) {
+    const stamp = isoDate.exec(value ?? "");
+    if (stamp && +stamp[2] >= 1 && +stamp[2] <= 12) return stamp[3] ? stamp[0] : `${stamp[1]}-${stamp[2]}`;
+  }
   // Read the raw markup, not plainText: a 200 KB page of unclosed tags must stay quick.
   const gap = "(?:\\s|:|on|<[^>]{0,200}>)*";
   const said = new RegExp(`\\b(?:updated|modified)${gap}(?:(\\d{1,2})\\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?(?:\\s+(\\d{1,2})(?:st|nd|rd|th)?,?)?\\s+(\\d{4})\\b`, "iu").exec(html.slice(0, 300_000));

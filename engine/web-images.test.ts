@@ -274,3 +274,9 @@ test("a picture whose title lacks the asked name is dropped, even when it shares
   const result = await run(webImagesTool(request), { query: "Resident Evil Requiem 2026 game screenshots" });
   assert.deepEqual(result.details.images.map(pic => pic.page), [source(83)], "only the named game stays, and the year need not be in a title");
 });
+
+test("a lowercase descriptor in a three word query does not drop a picture of the place", async () => {
+  const { request } = fixture(row(91, { t: "Tokyo skyline" }) + row(92, { t: "Osaka castle at night" }));
+  const result = await run(webImagesTool(request), { query: "Tokyo skyline at night" });
+  assert.deepEqual(result.details.images.map(pic => pic.page), [source(91)]);
+});
