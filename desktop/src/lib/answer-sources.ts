@@ -46,7 +46,8 @@ export function citesIn(paragraph: string, sources: readonly OmpSource[], used: 
   return sources.filter(source => {
     if (used.has(source.url)) return false;
     const site = host(source.url);
-    if (site && hostish.includes(site)) return true;
+    // The host must stand alone: "design.com" is not "ign.com", and "ign.community" is not either.
+    if (site && new RegExp(`(?<![\\p{L}\\p{N}-])${site.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}\\p{N}-])`, "u").test(hostish)) return true;
     const title = words(source.title ?? "");
     if (title.length < 3) return false;
     const body = hostish.replace(/[^^\p{L}\p{N}]+/gu, " ");

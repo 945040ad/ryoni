@@ -207,6 +207,13 @@ test("an answer with no links carries a numbered chip where it names a page", ()
   assert.match(html, /Firefox 145 came out on December 8, 2026\.<\/p>/u, "a claim that names no page stays bare");
 });
 
+test("a host inside a longer word is not the site", () => {
+  const sources: OmpSource[] = [{ url: "https://www.ign.com/articles/x", title: "A review" }];
+  assert.deepEqual(citesIn("The design.com redesign shipped.", sources, new Set()), []);
+  assert.deepEqual(citesIn("Read it on ign.community forums.", sources, new Set()), []);
+  assert.equal(citesIn("Scores at www.ign.com and ign.com.", sources, new Set()).length, 1, "a host with www or a full stop still counts");
+});
+
 test("a model that linked its own facts keeps its answer untouched", () => {
   const answer = "Firefox [145 shipped](https://mozilla.org/releases/firefox-145/) on December 8.";
   const html = renderToStaticMarkup(createElement(OmpAnswerBody, { text: answer, sources: citedSources(found) }));
