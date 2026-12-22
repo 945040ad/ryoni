@@ -244,7 +244,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .composer-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .composer-context > span { color: var(--subtle); font-size: 12px; margin-inline-end: 1px; }
 .composer-model { color: var(--subtle); padding-inline-start: 5px; margin-inline-start: 2px; border-inline-start: 1px solid var(--edge); max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
-.jump-to-latest { position: absolute; inset-inline-start: 50%; top: -8px; transform: translate(-50%, -100%); background: var(--surface); }
+.jump-to-latest { position: absolute; inset-inline-end: 14px; top: -8px; transform: translateY(-100%); padding-inline: 8px; background: var(--surface); }
 .file-row { display: flex; flex-wrap: wrap; gap: 5px; }
 .user-bubble p + .file-row { margin-top: 6px; }
 .composer-group .draft-files { justify-content: flex-start; padding: 7px 8px 0; }

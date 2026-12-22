@@ -529,7 +529,7 @@ export function Conversation(props: Props) {
             setSpoken(false); setAwaitingReply(undefined); speech.stop();
           }}>End</Button>
         </div>}
-        {!atBottom && <Button className="jump-to-latest" variant="outline" size="compact" onClick={() => jump()}><ArrowDown /> Latest</Button>}
+        {!atBottom && <Button className="jump-to-latest" variant="outline" size="compact" title="Jump to latest" onClick={() => jump()}><ArrowDown /><span>Latest</span></Button>}
         {asked ? <ConversationApprovalNotice key={asked.id} inline approval={asked} count={props.approvals.length} call={call} onApproved={props.onApproved} />
           : waiting && <LiveTurnStatus key={thread?.id} output={waiting} />}
         {needsModel && thread && !busy && !props.settingsOpen && <div className="bot-model-start">

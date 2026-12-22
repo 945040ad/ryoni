@@ -1413,9 +1413,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
           <FindInChat key={`find-${selected}`} content={readingThread} onJump={() => { follow.current = false; }} />
           {current && <AnswerSelection key={selected} helperSettings={() => onSettings("oni-helper")} scroll={scroll} quote={appendToDraft} discuss={discuss} ask={text => { setSideSeed({ chat: selected, text }); openSide(); }} />}
           <MessageTimeline key={selected} content={readingThread} messages={messages.filter(message => message.role === "user")} viewport={scroll} jump={() => { follow.current = false; }} />
-          {(!atBottom || historyRows) && <Button className="omp-jump-latest" variant="outline" size="compact" onClick={() => {
+          {(!atBottom || historyRows) && <Button className="omp-jump-latest" variant="outline" size="compact" data-labelled={historyRows || undefined}
+            title={historyRows ? undefined : "Jump to latest"} onClick={() => {
             setPromptHistory(undefined); setLinkedPrompt(undefined); jumpToLatest();
-          }}><ArrowDown /> {historyRows ? "Back to live chat" : "Jump to latest"}</Button>}
+          }}><ArrowDown /><span>{historyRows ? "Back to live chat" : "Jump to latest"}</span></Button>}
           </div>
           {welcome && <NewChatArt draft={desktopWelcome && composing ? text => { void openDraft(text); } : undefined} />}
           {composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">

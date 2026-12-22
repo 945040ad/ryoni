@@ -2503,6 +2503,7 @@ async function check(capture) {
   await nativeStyles();
   await composerReach();
   await layoutMotion();
+  await jumpPill();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();
   await companionOffer();
