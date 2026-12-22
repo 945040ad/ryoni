@@ -242,7 +242,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const { section, connected, hub, chatButtons } = results.dark;
-  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["displays", "style", "keyboard"], chatButtons: ["Open Keyboard"] });
+  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["displays", "style", "keyboard"], chatButtons: ["Open the keyboard page"] });
   // The colours are the desktop's. The shape is Ryoni's, the same with them and without.
   assert.deepEqual(["dark", "light", "wallpaper", "dark,off"].map(name => [results[name].colours, results[name].dark, results[name].accent]),
     [["", true, "#ce5e32"], ["", false, "#ce5e32"], ["", false, "#415f91"], [null, true, ""]]);
