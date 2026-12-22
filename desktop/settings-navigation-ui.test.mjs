@@ -160,6 +160,23 @@ test("Settings keeps navigation light and opens search results and legacy links"
       web.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
       await wait(400);
       const viewport = { away, found: await read(() => !!document.querySelector('[data-setting="browser-viewport"].settings-search-target-pulse')) };
+      // A jump up from the bottom of a long page leaves the row's own section title in sight.
+      await win.loadFile(__dirname + '/index.html', { search: 'general' });
+      await wait(300);
+      await read(() => { const pane = document.querySelector('.settings-page-scroll'); pane.scrollTop = pane.scrollHeight; });
+      await read(() => document.querySelector('input[aria-label="Search settings"]').focus());
+      web.insertText('privacy');
+      await wait(150);
+      web.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+      await wait(400);
+      const jumped = await read(() => {
+        const pane = document.querySelector('.settings-page-scroll'), page = pane.getBoundingClientRect();
+        const row = document.querySelector('.settings-search-target-pulse, [data-setting="privacy-access"]');
+        const headings = [...pane.querySelectorAll('.settings-subtitle')].filter(h => row && h.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const heading = headings.at(-1), box = row?.getBoundingClientRect();
+        return { row: !!row, scrolled: pane.scrollTop, inView: !!box && box.top >= page.top && box.bottom <= page.bottom,
+          headingTop: heading ? Math.round(heading.getBoundingClientRect().top - page.top) : null };
+      });
       // The access chip's link opens General and lands on the row that answers it.
       await win.loadFile(__dirname + '/index.html', { search: 'general#privacy-access' });
       await wait(300);
@@ -170,7 +187,8 @@ test("Settings keeps navigation light and opens search results and legacy links"
         document.querySelectorAll('.settings-fold summary').forEach(row => { row.parentElement.open = true; });
         const box = el.getBoundingClientRect(), page = el.closest('.settings-page-scroll').getBoundingClientRect();
         return { section: document.querySelector('.settings-navigation [aria-selected=true]')?.ariaLabel,
-          inView: box.top >= page.top && box.bottom <= page.bottom, pulsed: el.classList.contains('settings-search-target-pulse'),
+          inView: box.top >= page.top && box.bottom <= page.bottom,
+          headingShown: (heading => !heading || heading.getBoundingClientRect().top >= page.top)([...el.closest('.settings-page-content').querySelectorAll('.settings-subtitle')].filter(h => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)), pulsed: el.classList.contains('settings-search-target-pulse'),
           rows: [...document.querySelectorAll('[data-setting^="privacy-"]')].length, folds: document.querySelectorAll('.settings-fold').length,
           plain: [...document.querySelectorAll('[data-setting="privacy-network"] small, [data-setting="privacy-keys"] small')].map(row => row.textContent),
           text: el.closest('.settings-page-content').innerText };
@@ -270,7 +288,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
           writeFileSync(capture + '/purge-confirm-' + design + '-' + mode + '.png', (await web.capturePage()).toPNG());
         }
       }
-      console.log(JSON.stringify({ samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
+      console.log(JSON.stringify({ jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -279,7 +297,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
-  const { samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
+  const { jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
     cancelledFocus, shown, purged } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
   assert.equal(result, "Settle inactive chats");
@@ -293,6 +311,9 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.deepEqual(viewport, { away: false, found: true });
   assert.equal(privacy.section, "General", "the access chip opens General");
   assert.equal(privacy.inView, true, "and lands on the row that answers it");
+  assert.equal(jumped.row, true, JSON.stringify(jumped));
+  assert.ok(jumped.headingTop === null || jumped.headingTop >= 0, "the section title is not scrolled under the page bar: " + JSON.stringify(jumped));
+  assert.equal(privacy.headingShown, true, "the section title above the row stays below the page bar");
   assert.equal(privacy.pulsed, true, "marked, so the owner sees where they landed");
   assert.equal(privacy.rows, 3, "three rows a search can point at");
   assert.equal(privacy.folds, 2, "the storage row and the egress row each keep their detail behind Details");
