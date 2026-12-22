@@ -114,6 +114,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             controlReason: document.querySelector('[data-setting="ryoku-desktop-control"] small')?.textContent,
             ryoportReason: document.querySelector('[data-setting="ryoport"] small')?.textContent,
             hub: window.openedHub,
+            outlines: document.querySelectorAll('.settings-modal-popup [data-variant="outline"]').length,
             catalog: document.querySelector('.ryoku-command-catalog')?.open,
             catalogCount: document.querySelector('.ryoku-catalog-count')?.textContent,
             groupFill: getComputedStyle(document.querySelector('[data-slot="settings-group"]')).backgroundColor,
@@ -136,6 +137,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         const css = getComputedStyle(input.closest('.settings-search-field')); return { style: css.outlineStyle, width: css.outlineWidth }; });
       web.insertText("dark mode");
       await wait(150);
+      results.followOutlines = await read(() => document.querySelectorAll('.settings-modal-popup [data-variant="outline"]').length);
       results.follow = { result: await read(() => document.querySelector(".settings-search-results [data-found]")?.textContent) };
       await read(() => [...document.querySelectorAll(".settings-search-results button")].find(b => b.textContent.includes("Color mode"))?.click());
       await wait(250);
@@ -257,6 +259,10 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.settings.after, undefined, "a Settings choice hides the companion card");
   assert.deepEqual(results.settings.saved, [1, 1, { native: true, machines: true, agentDesktop: false }]);
   // One line above the chat, and the whole consent is one key away.
+  for (const name of Object.keys(results).filter(key => results[key]?.outlines !== undefined)) {
+    assert.ok(results[name].outlines <= 1, `${name}: one amber outline at most on the page, found ${results[name].outlines}`);
+  }
+  assert.ok(results.followOutlines <= 1, "the followed-desktop row is not an amber button");
   assert.equal(results.offerShown, true, "the offer renders for a Ryoku desktop");
   assert.equal(results.offer.line, "Turn on desktop control and Ryoport.", "the offer names what it turns on");
   assert.ok(results.offer.px <= 34, `the offer stays one line, it measures ${results.offer.px}px`);

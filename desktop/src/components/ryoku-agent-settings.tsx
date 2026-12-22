@@ -35,7 +35,7 @@ function ComputerModel({ call, models }: { call: EngineCall; models: () => void 
       </span>
       {/* Nothing to pick from: send the owner to the page that has the keys instead of a dead select. */}
       {settings && !settings.model && !settings.automatic
-        ? <Button size="sm" variant="outline" onClick={models}>Models and providers</Button>
+        ? <Button size="sm" variant="secondary" onClick={models}>Models and providers</Button>
         : <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving || !settings}
           open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}
           useDefault={chosen ? () => void save("") : undefined} defaultAction="Use automatic"
@@ -79,7 +79,7 @@ export function RyokuAgentSettings({ call, enabled, change, models, check }: {
       <div className="field settings-row">
         <span>Command guide<small>Share the Ryoku command guide with another agent.</small></span>
         <div className="ryoku-agent-exports">
-            <Button size="sm" variant="outline" type="button" onClick={() => copy("prompt", info.prompt)}>
+            <Button size="sm" variant="secondary" type="button" onClick={() => copy("prompt", info.prompt)}>
               <ClipboardIcon />{copied === "prompt" ? "Copied" : "Copy prompt"}
             </Button>
             <Button size="sm" variant="ghost-muted" type="button" onClick={() => copy("skill", "ryoku agent skill")}>

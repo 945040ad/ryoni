@@ -222,7 +222,7 @@ export function BotCanvas({ workspace: ws, active, live, approvals, call, timers
       {waiting.length > 0 && <Button size="compact" variant="outline" className="canvas-waiting" onClick={nextWaiting}>{waiting.length} need{waiting.length === 1 ? "s" : ""} you</Button>}
       <span className="ml-auto" />
       <TeamManagement workspace={ws} call={call} />
-      <Button size="sm" variant="outline" onClick={createWorker}><PlusIcon /> New bot</Button>
+      <Button size="sm" variant="secondary" onClick={createWorker}><PlusIcon /> New bot</Button>
     </div>
     <div className={list ? "canvas-list" : "canvas-world"} ref={world}>
       {!list && <svg className="canvas-lines" aria-hidden="true">{teams.map(team => <path key={team.id} d={routePath(layout.teams[team.id].route, 10, cut)} data-busy={busyTeams.has(team.id) || undefined} />)}</svg>}

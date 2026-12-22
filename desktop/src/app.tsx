@@ -703,8 +703,8 @@ export function App() {
                   <Button size="icon-sm" variant="ghost-muted" aria-label="Search workspace"
                     aria-keyshortcuts="Control+K" onClick={search}><Search /></Button>
                 </>}
-                {showingBots && <Button size="compact" variant="outline" onClick={() => selectActivity("chats")}>Bot chats</Button>}
-                {showingBots && <Button size="compact" variant="outline" onClick={() => {
+                {showingBots && <Button size="compact" variant="secondary" onClick={() => selectActivity("chats")}>Bot chats</Button>}
+                {showingBots && <Button size="compact" variant="secondary" onClick={() => {
                   setGoalView({ kind: "team" }); selectActivity("goals");
                 }}>Team chats</Button>}
                 {activity === "goals" && <Button size="compact" variant="ghost-muted" onClick={() => selectActivity("tasks")}>Team board</Button>}

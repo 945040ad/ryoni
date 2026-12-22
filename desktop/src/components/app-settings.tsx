@@ -105,7 +105,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         {hidesColorMode(machine) ? <SettingsGroup>
           <div className="field settings-row" data-setting="color-mode"><span>Following Ryoku
             <small>Ryoni uses your desktop’s light or dark. Turn off Follow to pick one here.</small></span>
-            <Button size="sm" variant="outline" onClick={() => setRyoku({ native: false })}>Pick light or dark</Button></div>
+            <Button size="sm" variant="secondary" onClick={() => setRyoku({ native: false })}>Pick light or dark</Button></div>
         </SettingsGroup> : <SettingsGroup>
           <label className="field settings-row" data-setting="color-mode">
             <span>Color mode<small>Applies to this device.</small></span>
@@ -180,11 +180,11 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             ? "Ryoni uses its own look." : host.status.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
             <Switch id="ryoku-look" checked={follow} onCheckedChange={native => setRyoku({ native })} /></div>
           <div className="field settings-row"><span>Ryoku Ember<small>{emberRow.about}</small></span>
-            <Button size="sm" variant="outline" onClick={() => setSection("models")}>{emberRow.action}</Button></div>
+            <Button size="sm" variant="secondary" onClick={() => setSection("models")}>{emberRow.action}</Button></div>
           {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>
             <div className="row-actions">
-              <Button type="button" size="sm" variant="outline" onClick={() => openSettings("style")}>Style</Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => openSettings("displays")}>Displays</Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("style")}>Style</Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("displays")}>Displays</Button>
             </div></div>}
         </SettingsGroup>
         <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })}
@@ -196,12 +196,12 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           {host.machines && <div className="field settings-row ryoku-source-row"><span>ISO source checkout<small title={ryoku?.isoSource}>{ryoku?.isoSource ?? "Use the current Ryoku checkout when available."}</small></span>
             <div className="row-actions">
               {ryoku?.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}
-              <Button type="button" size="sm" variant="outline" onClick={() => {
+              <Button type="button" size="sm" variant="secondary" onClick={() => {
                 void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) setRyoku({ isoSource: path }); }, () => setLaunchError(true));
               }}>Choose folder</Button>
             </div></div>}
           {host.machines && <div className="field settings-row"><span>Ryoport<small>Manage machines, server connections and containers.</small></span>
-            <Button type="button" size="sm" variant="outline" onClick={() => {
+            <Button type="button" size="sm" variant="secondary" onClick={() => {
               void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(false), () => setLaunchError(true));
             }}>Open Ryoport</Button></div>}
           {launchError && <p className="field settings-row" role="alert">The desktop action could not open.</p>}

@@ -136,7 +136,7 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
                 {!!requirements.length && <p>{requirements.join(" · ")}</p>}
                 <div>
                   <code>{row.command}</code>
-                  <Button type="button" size="compact" variant="outline" onClick={() => {
+                  <Button type="button" size="compact" variant="secondary" onClick={() => {
                     void window.ryoni?.copyText(row.command).then(ok => setCopied(ok ? row.id : ""), () => setCopied(""));
                   }}>{copied === row.id ? <CheckIcon /> : <ClipboardIcon />}{copied === row.id ? "Copied" : "Copy command"}</Button>
                 </div>
@@ -147,7 +147,7 @@ export function RyokuCommandCatalog({ call, manifest, loading, refresh, check }:
       }) : pending ? <SettingsSkeleton rows={1} /> : <div className="ryoku-catalog-empty" role="status">
         <p>{empty}</p>
         {!commands.length && <span className="ryoku-catalog-empty-actions">
-          <Button type="button" size="compact" variant="outline" onClick={() => void (local ? refresh() : loadKit())}>Refresh</Button>
+          <Button type="button" size="compact" variant="secondary" onClick={() => void (local ? refresh() : loadKit())}>Refresh</Button>
           {local && !manifest && check && <Button type="button" size="compact" variant="ghost-muted" onClick={check}>System check</Button>}
         </span>}
       </div>}
