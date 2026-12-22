@@ -2,6 +2,7 @@ import { MessageTimeline } from "../message-timeline";
 import { chatMediaAccept, isChatMedia, SentChatImages, useChatImages } from "../chat-images";
 import { PromptActions, PromptText, ReplyActions } from "../prompt-actions";
 import { ryoniChatLink, type RyoniLaunchTarget } from "../../chat-links-api";
+import { useExit } from "../../lib/use-exit";
 import { withBotActivity } from "../../lib/task-view";
 import { useChatTasks } from "../chat-tasks";
 import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-input";
@@ -202,6 +203,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const handoffChat = current && ryoniChatLink({ kind: "omp", id: current.id });
   const discuss = current && handoffChat ? (text: string) => bots.discuss(text, handoffChat, current.local ? undefined : current.cwd) : undefined;
   const panel = useRightPanel(selected ? `omp-${selected}` : "");
+  const sidePanel = useExit(!!current && panel.state.open && !forgeView);
   const { machines } = useRyokuHost();
   const [fileTarget, setFileTarget] = useState<{ chat: string; path?: string; line?: number; at: number }>();
   const [asking, setAsking] = useState<{ chat: string; id: string; text: string; known: string[] }>();
@@ -1541,7 +1543,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             onReveal={path => { void window.ryoni?.revealWorkspace(path); }} onOpenPort={port => { if (current) void browse(workspaceStatus?.ports.find(item => item.port === port) ?? { port }); else void window.ryoni?.openWorkspacePort(port); }}
             lineage={origin ? origin.title : undefined} onLineage={sourceChat ? () => show(sourceChat) : undefined} />
         </div>
-        {!!current && panel.state.open && !forgeView && <RightPanel key={selected} panel={panel} waiting={!!waiting} choices={panelChoices} launch={launchPanel} render={renderPanel}
+        {sidePanel.mounted && <RightPanel key={selected} leaving={sidePanel.leaving} panel={panel} waiting={!!waiting} choices={panelChoices} launch={launchPanel} render={renderPanel}
           title={tab => tab.kind === "agent" ? agentLabel(detail?.agents?.find(agent => agent.id === tab.ref)?.name ?? tab.title ?? "") : undefined}
           closed={tab => { if (tab.kind === "terminal" && tab.ref) void call({ op: "terminal-close", terminalId: tab.ref }); }} />}
         {!!current && detailsOpen && !panel.state.open && <OmpConversationDetails key={selected} call={call} detail={detail}
