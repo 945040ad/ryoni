@@ -5,26 +5,36 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, presence, resetComputer, ryokuStamp, saveComputerModel, taskTitle, watchComputer } from "./src/computer";
+import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
+import { ryokuStamp } from "./src/integrations/ryoku/computer";
+import { ownerSaidGo, riskWord, risk, yesOrNo } from "./src/computer-safety";
+import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
-presence.status = json => { pills.push(JSON.parse(json)); };
 
-// hands whose tools record their calls; `act` lets a test step in mid-action
-function fakeHands(ran: string[], act: Record<string, (params: any) => Promise<void> | void> = {}) {
+const button = (ref: string, name: string, y = 100): Control => ({ ref, role: "button", name, box: [80, y, 100, 30] });
+const screen = (controls: Control[], more: Partial<Look> = {}): Look => ({
+  windows: [{ id: "a1", app: "org.test.app", title: "Test", focused: true }], window: "a1", controls, width: 1280, height: 720, ...more });
+
+// hands on a pretend desktop: `on` steps in when a kind of step runs, `screens` are read in turn, the last one again
+function fakeHands(ran: string[], on: Partial<Record<Step["do"], (step: any) => Promise<void> | void>> = {}, screens: Look[] = [screen([button("e1", "Open"), { ref: "e2", role: "entry", name: "Name", box: [80, 200, 200, 30] }])]): ComputerHands {
+  let read = 0;
   return {
-    guide: async () => "Ryoku guide",
-    tools: async () => ["screenshot", "click", "type"].map(name => ({
-      name, label: name, description: name, parameters: { type: "object", properties: {} },
-      execute: async (_id: string, params: unknown) => {
-        await act[name]?.(params);
-        ran.push(`${name} ${JSON.stringify(params)}`);
-        return { content: name === "screenshot" ? [image] : [{ type: "text", text: `${name} ok` }], details: undefined };
-      },
-    })),
+    guide: async () => "Test desktop guide",
+    look: async () => structuredClone(screens[Math.min(read++, screens.length - 1)]),
+    act: async step => {
+      await on[step.do]?.(step);
+      ran.push(`${step.do} ${JSON.stringify("target" in step ? step.target : "text" in step ? step.text : "keys" in step ? step.keys : "")}`);
+      return "ok";
+    },
+    tools: async () => [],
+    status: async ({ pill, title, detail, say }) => { pills.push({ state: pill, title, detail, say }); },
   };
 }
+const act = (lines: string, id?: string) => fauxToolCall("act", { lines }, id ? { id } : undefined);
+const done = (summary: string) => fauxAssistantMessage([fauxToolCall("done", { summary })], { stopReason: "toolUse" });
+const turn = (...content: any[]) => fauxAssistantMessage(content, { stopReason: "toolUse" });
 
 function setup(responses: any[]) {
   resetComputer();
@@ -38,56 +48,26 @@ function setup(responses: any[]) {
 
 const said = (context: any) => JSON.stringify(context.messages);
 
-test("a computer task plans, acts, sees the result of each action and finishes", async () => {
-  const ran: string[] = [];
+test("a computer task sees the screen first, acts, sees the result and finishes", async () => {
+  const ran: string[] = [], prompts: string[] = [];
   const options = setup([
-    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Open Track 47" }] })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("click", { x: 10, y: 20 })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Open Track 47", done: true }] }), fauxToolCall("done", { summary: "Track 47 is playing." })], { stopReason: "toolUse" }),
+    (context: any) => { prompts.push(said(context)); return turn(fauxToolCall("plan", { steps: [{ text: "Play Track 47" }] }), act("click e4\nset e2 Ines \\\\ Co")); },
+    (context: any) => { prompts.push(said(context)); return turn(fauxToolCall("plan", { steps: [{ text: "Play Track 47", done: true }] }), fauxToolCall("done", { summary: "Track 47 is playing." })); },
   ]);
-  const result = await computerTask("Open Track 47", { ...options, hands: fakeHands(ran) });
+  const track = (name: string): Control => ({ ref: "e3", role: "label", name, box: [10, 104, 60, 20] });
+  const field: Control = { ref: "e2", role: "entry", name: "Name", box: [80, 200, 200, 30] };
+  const hands = fakeHands(ran, {}, [screen([track("Track 47"), button("e4", "Play"), field]), screen([track("Playing Track 47"), button("e4", "Play"), field])]);
+  const result = await computerTask("Play Track 47", { ...options, hands });
   assert.equal(result.state, "done");
   assert.equal(result.reply, "Track 47 is playing.");
-  // the click came back with a fresh screenshot, without a turn of its own
-  assert.deepEqual(ran, ['click {"x":10,"y":20}', 'screenshot {"max_edge":1280}']);
-  assert.equal(result.usage.turns, 3);
-  assert.ok(pills.some(pill => pill.state === "working" && pill.title === "Open Track 47" && pill.detail === "Clicking"));
-  assert.deepEqual(pills.at(-1), { state: "done", title: "Open Track 47", detail: "", say: "Track 47 is playing." });
-  const shared = JSON.parse(readFileSync(join(process.env.XDG_RUNTIME_DIR!, "ryoku-agent", "task.json"), "utf8"));
-  assert.equal(shared.state, "done");
-  assert.equal(shared.id, result.id);
-});
-
-test("omitted desktop tool fields may arrive as null, while required fields still validate", async () => {
-  const calls: unknown[] = [];
-  let snapshotWindow: unknown;
-  const options = setup([
-    (context: any) => {
-      snapshotWindow = getCurrentTools(context.messages).find(tool => tool.name === "ui_snapshot")?.parameters.properties.window;
-      return fauxAssistantMessage([fauxToolCall("ui_snapshot", { window: null })], { stopReason: "toolUse" });
-    },
-    fauxAssistantMessage([fauxToolCall("ui_act", { ref: null, do: "click" })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("ui_act", { ref: "e4", do: "click", value: null })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("done", { summary: "Ready" })], { stopReason: "toolUse" }),
-  ]);
-  const hands = {
-    guide: async () => "",
-    tools: async () => ["ui_snapshot", "ui_act"].map(name => ({
-      name, label: name, description: name,
-      parameters: { type: "object", additionalProperties: false,
-        properties: name === "ui_snapshot" ? { window: { type: "string" } }
-          : { ref: { type: "string" }, do: { type: "string", enum: ["click", "set"] }, value: { type: "string" } },
-        required: name === "ui_snapshot" ? [] : ["ref", "do"] },
-      execute: async (_id: string, args: unknown) => {
-        calls.push([name, args]);
-        return { content: [{ type: "text", text: "ok" }], details: undefined };
-      },
-    })),
-  };
-  const result = await computerTask("Press the button", { ...options, hands });
-  assert.equal(result.state, "done", result.reply);
-  assert.deepEqual(snapshotWindow, { anyOf: [{ type: "string" }, { type: "null" }] }, "provider-side validation accepts an omitted window");
-  assert.deepEqual(calls, [["ui_snapshot", {}], ["ui_act", { ref: "e4", do: "click" }]]);
+  assert.deepEqual(ran, ['click {"ref":"e4"}', 'set {"ref":"e2"}']);
+  assert.equal(result.usage.turns, 2);
+  assert.match(prompts[0], /Play Track 47\\n\\nThe screen now:.*Test desktop guide|Test desktop guide.*The screen now:/s);
+  assert.match(prompts[0], /e3 .{0,4}Track 47.{0,4} @40,114 \| e4 button/, "what is on one row reads as one line");
+  assert.match(prompts[1], /2 steps ran\..*Playing Track 47/s);
+  assert.ok(pills.some(pill => pill.state === "working" && pill.title === "Play Track 47" && pill.detail === "Clicking “Play”"));
+  assert.deepEqual(result.trail, ["Clicking “Play”", "Filling in “Name”"]);
+  assert.deepEqual(pills.at(-1), { state: "done", title: "Play Track 47", detail: "", say: "Track 47 is playing." });
 });
 
 test("cancelling during desktop tool discovery never sends the goal to the model", async () => {
@@ -116,7 +96,7 @@ test("a plain answer without done still ends the task", async () => {
   assert.equal(result.reply, "It is 4 pm, see the clock.");
   // a follow-up right after knows what "that" was
   await computerTask("is that right?", { ...options, hands: fakeHands([]) });
-  assert.match(prompt, /is that right\?\\n\\nEarlier tasks.*What time is it\? -> done: It is 4 pm/);
+  assert.match(prompt, /is that right\?\\n\\nEarlier tasks.*What time is it\? -> done: It is 4 pm.*The screen now/);
 });
 
 test("the owner's words reach a running task without starting over", async () => {
@@ -124,7 +104,7 @@ test("the owner's words reach a running task without starting over", async () =>
   const clicking = new Promise<void>(resolve => { release = resolve; });
   let heard = false;
   const options = setup([
-    fauxAssistantMessage([fauxToolCall("click", { x: 1, y: 1 })], { stopReason: "toolUse" }),
+    turn(act("click e1")),
     (context: any) => {
       heard = said(context).includes("The owner says: make it blue");
       return fauxAssistantMessage([fauxToolCall("done", { summary: "Made it blue." })], { stopReason: "toolUse" });
@@ -146,7 +126,7 @@ test("the owner's words reach a running task without starting over", async () =>
 
 test("an update waits for a desktop action and a saved pause, then can hand off the engine", async () => {
   const options = setup([
-    fauxAssistantMessage([fauxToolCall("click", {})], { stopReason: "toolUse" }),
+    turn(act("click e1")),
     fauxAssistantMessage([fauxToolCall("done", { summary: "Finished." })], { stopReason: "toolUse" }),
   ]);
   let release!: () => void, started!: () => void;
@@ -190,7 +170,7 @@ test("a paused task resumes from its plan and notes in a fresh context", async (
   let prompt = "";
   const options = setup([
     fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the video", done: true }, { text: "Fill the sheet" }] }),
-      fauxToolCall("note", { text: "best video: Tiny City, 41k views" }), fauxToolCall("click", { x: 5, y: 5 })], { stopReason: "toolUse" }),
+      fauxToolCall("note", { text: "best video: Tiny City, 41k views" }), act("click e1")], { stopReason: "toolUse" }),
     (context: any) => {
       prompt = said(context);
       return fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the video", done: true }, { text: "Fill the sheet", done: true }] }),
@@ -239,17 +219,18 @@ test("a question waits for the owner's answer, which carries the task on", async
   assert.equal(computerStatus()?.reply, "Posted.");
 });
 
-test("the owner's own typing makes an action wait, not fail", async () => {
-  let tries = 0;
+test("the owner's own typing holds a step back, and what they changed is read before going on", async () => {
+  let looks = 0, seen = "";
   const ran: string[] = [];
-  const options = setup([
-    fauxAssistantMessage([fauxToolCall("type", { text: "hello" })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("done", { summary: "Typed." })], { stopReason: "toolUse" }),
-  ]);
-  const hands = fakeHands(ran, { type: () => { if (++tries < 3) throw new Error("the owner is using the mouse or keyboard. Wait until they stop"); } });
+  const options = setup([turn(act("type hello\nkey ctrl+s")), (context: any) => { seen = said(context); return done("Left it to them."); }]);
+  const hands = fakeHands(ran, { type: () => { throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); } });
+  const look = hands.look;
+  hands.look = async (...args) => ({ ...await look(...args), ownerBusy: ++looks < 4 });
   const result = await computerTask("Type hello", { ...options, hands });
   assert.equal(result.state, "done");
-  assert.equal(tries, 3);
+  assert.deepEqual(ran, [], "a step aimed before they moved things is not run after");
+  assert.ok(looks >= 4, "waited until they stopped");
+  assert.match(seen, /used the mouse or keyboard just now.*Not run: key ctrl\+s/s);
   assert.ok(pills.some(pill => pill.detail?.includes("You have the mouse")));
 });
 
@@ -349,7 +330,7 @@ test("a resumed task whose model refuses hands over and keeps its goal", async (
   let prompt = "";
   const { models, model, ...options } = setup([
     fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the date", done: true }, { text: "Circle it" }] }),
-      fauxToolCall("click", { x: 5, y: 5 })], { stopReason: "toolUse" }),
+      act("click e1")], { stopReason: "toolUse" }),
     fauxAssistantMessage("", { stopReason: "error", errorMessage: '400 {"message":"Your credit balance is too low to access the API."}' }),
     (context: any) => { prompt = said(context); return fauxAssistantMessage([fauxToolCall("plan", { steps: [{ text: "Find the date", done: true }, { text: "Circle it", done: true }] }),
       fauxToolCall("done", { summary: "Circled 1991." })], { stopReason: "toolUse" }); },
@@ -384,7 +365,7 @@ test("a new context is told the goal, what the owner said, the plan, notes and r
   assert.match(text, /- use the dark screenshots/);
   assert.match(text, /- \[ \] Write the post/);
   assert.match(text, /home\.png/);
-  assert.match(text, /Look at the screen first/);
+  assert.match(text, /from what it shows now/);
   assert.equal(taskTitle({ goal: "Pitch Ryoni on X", plan: [{ text: "Open Ryoni", done: true }, { text: "Write the post", done: false }] }), "Write the post");
 });
 
@@ -455,7 +436,7 @@ test("an updated ryoku binary is noticed, so its server is opened again", () => 
 test("a dropped connection is waited out and the task carries on", async () => {
   let prompt = "";
   const options = setup([
-    fauxAssistantMessage([fauxToolCall("note", { text: "row 1 typed" }), fauxToolCall("click", { x: 1, y: 1 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("note", { text: "row 1 typed" }), act("click e1")], { stopReason: "toolUse" }),
     fauxAssistantMessage("", { stopReason: "error", errorMessage: "Connection error.: AggregateError (ETIMEDOUT)" }),
     (context: any) => { prompt = said(context); return fauxAssistantMessage([fauxToolCall("done", { summary: "Sheet filled." })], { stopReason: "toolUse" }); },
   ]);
@@ -477,4 +458,220 @@ test("the agent is told to draw inside apps with the mouse", async () => {
   assert.match(system, /shape tool.*two points/);
   assert.match(system, /pen or freedraw tool.*up to 40 points/);
   assert.match(system, /Never draw a signature/);
+});
+
+// The point of writing steps as lines: the owner sees the first one happen
+// while the model is still writing the last.
+test("a step runs as soon as its line is written", async () => {
+  const ran: string[] = [];
+  let atEnd: string[] | undefined;
+  const options = setup([turn(act("click e1\nset e2 Ines\nkey ctrl+s")), done("Saved.")]);
+  const stream = options.models.streamSimple.bind(options.models);
+  const models = { ...options.models, streamSimple: (...args: any[]) => {
+    const inner = stream(...args), events = inner[Symbol.asyncIterator].bind(inner);
+    inner[Symbol.asyncIterator] = async function* () {
+      for await (const event of { [Symbol.asyncIterator]: events } as any) {
+        yield event;
+        await new Promise(resolve => setTimeout(resolve, 2));
+        if (event.type === "toolcall_end") atEnd ??= [...ran];
+      }
+    };
+    return inner;
+  } };
+  await computerTask("Fill it in", { ...options, models: models as any, hands: fakeHands(ran) });
+  assert.deepEqual(ran, ['click {"ref":"e1"}', 'set {"ref":"e2"}', 'key "ctrl+s"'], "each once, in order");
+  assert.ok(atEnd!.length >= 2, `only ${atEnd!.length} had run when the call was complete`);
+});
+
+test("a step that fails stops the rest, and the model is told which", async () => {
+  const ran: string[] = [];
+  let seen = "";
+  const options = setup([turn(act("click e1\nclick e9\ntype hello")), (context: any) => { seen = said(context); return done("Stopped."); }]);
+  await computerTask("Try it", { ...options, hands: fakeHands(ran) });
+  assert.deepEqual(ran, ['click {"ref":"e1"}']);
+  assert.match(seen, /1 ran, then .{0,3}click e9.{0,3} failed: e9 is not on the screen.*Not run: type hello/s);
+});
+
+test("a name finds what an earlier line opened, and refs still mean the screen the model saw", async () => {
+  const ran: string[] = [];
+  const options = setup([turn(act('click e1\nclick "Export"\nclick e2')), done("Exported.")]);
+  // the menu pushed every ref along by one
+  await computerTask("Export it", { ...options, hands: fakeHands(ran, {}, [screen([button("e1", "File"), button("e2", "Close pane", 300)]),
+    screen([button("e1", "File"), { ref: "e2", role: "menu item", name: "Export" }, button("e3", "Close pane", 300)])]) });
+  assert.deepEqual(ran, ['click {"ref":"e1"}', 'click {"ref":"e2"}', 'click {"ref":"e3"}']);
+});
+
+test("the job is not called done before its last steps were seen", async () => {
+  let seen = "";
+  const options = setup([turn(act("click e1"), fauxToolCall("done", { summary: "Saved." })), (context: any) => { seen = said(context); return done("It says the disk is full."); }]);
+  const result = await computerTask("Save it", { ...options, hands: fakeHands([]) });
+  assert.match(seen, /have not seen what your last steps did/);
+  assert.equal(result.reply, "It says the disk is full.");
+});
+
+const mail = screen([{ ref: "e1", role: "entry", name: "Subject", box: [0, 0, 200, 20] }, button("e2", "Send"), button("e3", "Discard draft", 300)], { windows: [{ id: "m", app: "mail", title: "New message" }], window: "m" });
+
+test("sending waits for the owner's yes to that very step, whatever the model wrote", async () => {
+  const ran: string[] = [];
+  let turns = 0;
+  const options = setup([turn(act("set e1 Hello\nclick e2\nkey ctrl+w")), () => { turns++; return done("Sent."); }]);
+  const hands = fakeHands(ran, {}, [mail]);
+  const asked = await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
+  assert.equal(asked.state, "paused");
+  assert.equal(asked.question, "Press “Send” in New message?");
+  assert.equal(asked.approve, true);
+  assert.deepEqual(ran, ['set {"ref":"e1"}']);
+  assert.equal(await computerBusy(), false, "a question can wait through an update");
+  computerControl("resume");
+  assert.equal(computerStatus()?.question, asked.question, "carrying on is not a yes");
+  await assert.rejects(computerTask("yes", { ...options, wait: 0, expected: { id: asked.id!, state: "paused", question: "Another?" } }), /changed/);
+  computerControl("yes", { expected: { id: asked.id!, state: "paused", question: asked.question } });
+  await computerSettled();
+  assert.deepEqual(ran, ['set {"ref":"e1"}', 'click {"ref":"e2"}', 'key "ctrl+w"'], "the step itself runs, with no model turn between");
+  assert.equal(turns, 1);
+  assert.equal(computerStatus()?.reply, "Sent.");
+});
+
+test("a no, an instruction and a stop all leave the step undone", async () => {
+  for (const [answer, told] of [["no", /said no\. Do not try it another way/], ["yes but fix the subject first", /said: .{0,3}yes but fix the subject first.{0,3}\. The step was not run/]] as const) {
+    const ran: string[] = [];
+    let seen = "";
+    const options = setup([turn(act("click e2")), (context: any) => { seen = said(context); return done("Left it."); }]);
+    await computerTask("Write to Ines", { ...options, hands: fakeHands(ran, {}, [mail]), wait: 2000 });
+    await computerTask(answer, { ...options, wait: 2000 });
+    await computerSettled();
+    assert.deepEqual(ran, []);
+    assert.match(seen, told);
+  }
+  const ran: string[] = [];
+  const options = setup([turn(act("click e2"))]);
+  await computerTask("Write to Ines", { ...options, hands: fakeHands(ran, {}, [mail]), wait: 2000 });
+  assert.equal(computerControl("pause")?.question, undefined, "stopping takes the question away");
+  computerControl("cancel");
+  await computerSettled();
+  assert.deepEqual(ran, []);
+});
+
+test("a yes to the model's own question covers the step it was about, once", async () => {
+  const ran: string[] = [];
+  const options = setup([turn(fauxToolCall("ask", { question: "Shall I send it to Ines?" })), turn(act("click e2")), turn(act("click e2")), done("Sent.")]);
+  const hands = fakeHands(ran, {}, [mail]);
+  await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
+  const again = await computerTask("yes please", { ...options, hands, wait: 2000 });
+  assert.deepEqual(ran, ['click {"ref":"e2"}']);
+  assert.equal(again.question, "Press “Send” in New message?");
+  computerControl("cancel");
+  await computerSettled();
+});
+
+test("showing how never touches anything", async () => {
+  const ran: string[] = [];
+  let seen = "", system = "";
+  const options = setup([(context: any) => { system = said(context); return turn(act("scroll down 3\nclick e1")); }, (context: any) => { seen = said(context); return turn(fauxToolCall("watch", {})); }, done("That is how.")]);
+  const result = await computerTask("Show me how to open the menu", { ...options, hands: fakeHands(ran, {}, [screen([button("e1", "Open")]), screen([button("e1", "Open")]), screen([button("e1", "Open"), button("e2", "Print", 200)])]) });
+  assert.equal(result.mode, "show");
+  assert.match(system, /wants to be SHOWN how/);
+  assert.deepEqual(ran, ["scroll \"\""]);
+  assert.match(seen, /showing the owner how/);
+  assert.equal((await computerTask("Show me my photos", { ...setup([done("Here.")]), hands: fakeHands([]) })).mode, undefined);
+});
+
+test("steps read the way a person writes them", () => {
+  const same = (line: string, step: Step) => assert.deepEqual(parseStep(line), step, line);
+  same("click e12", { do: "click", target: { ref: "e12" } });
+  same('double "My file.txt"', { do: "click", target: { name: "My file.txt" }, count: 2 });
+  same('right 640,360 "the photo"', { do: "click", target: { at: [640, 360], label: "the photo" }, button: "right" });
+  same("set e4 one\\ntwo", { do: "set", target: { ref: "e4" }, text: "one\ntwo" });
+  same('set "Full name" ', { do: "set", target: { name: "Full name" }, text: "" });
+  same("type C:\\\\new", { do: "type", text: "C:\\new" });
+  same("key tab 3", { do: "key", keys: "tab", repeat: 3 });
+  same("scroll down", { do: "scroll", direction: "down", amount: 5, at: undefined });
+  same("drag 1,2 30,40 to 5,6", { do: "drag", path: [[1, 2], [30, 40], [5, 6]] });
+  same("open ryoku.dev", { do: "open", what: "ryoku.dev" });
+  for (const bad of ["", "click", "click the button", "drag 1,2", "press enter", "scroll sideways"]) assert.throws(() => parseStep(bad), /Steps: click/, bad);
+});
+
+test("a reading says only what changed, and lists what is scrolled away by its row", () => {
+  const rows = (playing: string): Look => screen([{ ref: "e1", role: "label", name: playing, box: [0, 0, 90, 20] },
+    ...[1, 2, 3].flatMap((n): Control[] => [{ ref: `e${n * 2}`, role: "label", name: `Track ${n}`, box: [0, 40 * n, 90, 20] }, { ref: `e${n * 2 + 1}`, role: "button", name: "Play", box: [100, 40 * n, 50, 20] }]),
+    { ref: "e8", role: "label", name: "Track 4", off: true }, { ref: "e9", role: "button", name: "Play", off: true }]);
+  assert.deepEqual(controlLines(rows("Nothing").controls).slice(-2), ["Scrolled out of view, their refs still work:", 'e8 "Track 4" | e9 button "Play"']);
+  assert.equal(lookText(rows("Track 2 plays"), rows("Nothing")), 'Changed, the rest is as before:\ne1 "Track 2 plays" @45,10');
+  assert.equal(lookText(rows("Nothing"), rows("Nothing")), "Its controls did not change.");
+});
+
+test("steps that send, pay, delete or sign in are caught by name, in the words of the button", () => {
+  const now = { look: screen([]) };
+  const asks = (control: Control, more = {}) => risk({ do: "click", target: { ref: "e1" } }, { ...now, ...more }, control)?.ask;
+  for (const name of ["Send", "Send now", "Delete permanently", "Buy now", "Pay 40 EUR", "Place your order", "Post", "Don't save", "Uninstall", "Enviar", "Löschen", "Supprimer", "Отправить", "删除", "送信", "Ѕеnd", "S\u200bend", "send_button", "ＤＥＬＥＴＥ"])
+    assert.ok(asks(button("e1", name)), name);
+  for (const name of ["Save member", "Play", "Postcards", "Settings", "Spending", "Forward", "Cancel", "Open"]) assert.equal(asks(button("e1", name)), undefined, name);
+  // naming a thing is not doing it
+  assert.equal(asks({ ref: "e1", role: "checkbox", name: "Send me the newsletter" }), undefined);
+  assert.equal(asks({ ref: "e1", role: "entry", name: "Post a reply" }), undefined);
+  assert.equal(asks({ ref: "e1", role: "link", name: "Re: how do I delete my old account and pay the last bill" }), undefined);
+  assert.equal(asks(button("e1", "Reply")), undefined, "opens a draft");
+  assert.ok(asks(button("e1", "Reply"), { typed: "Thanks!" }), "finishes one");
+  // a harmless name on a dangerous question
+  const dialog = screen([{ ref: "e5", role: "dialog", name: "" }, { ref: "e6", role: "label", name: "Delete Report 12? This cannot be undone." }, button("e7", "OK"), button("e8", "Cancel")]);
+  assert.match(asks(button("e7", "OK"), { look: dialog })!, /Press “OK” on “Delete Report 12\?/);
+  assert.equal(asks(button("e8", "Cancel"), { look: dialog }), undefined);
+  assert.ok(risk({ do: "key", keys: "enter" }, { look: dialog }));
+  assert.equal(riskWord("Nothing to see"), undefined);
+});
+
+test("Enter, Delete and secrets are judged by where the keys go", () => {
+  const at = (app: string, title = "x") => screen([], { windows: [{ id: "a1", app, title }] });
+  const enter = (app: string, more = {}) => risk({ do: "key", keys: "enter" }, { look: at(app), typed: "hello", ...more })?.ask;
+  assert.equal(enter("org.gnome.TextEditor"), undefined);
+  assert.equal(enter("discord"), "Send “hello” in x?");
+  assert.match(enter("kitty", { typed: "rm -rf ~/old" })!, /Run “rm -rf ~\/old”/);
+  assert.ok(enter("kitty", { typed: undefined }), "Enter alone repeats what is on the line");
+  assert.ok(enter("chromium", { focused: { role: "entry", name: "Write a message" } }));
+  assert.equal(enter("chromium", { focused: { role: "entry", name: "Search products" } }), undefined);
+  assert.ok(risk({ do: "type", text: "hi\n" }, { look: at("discord") }), "a line break presses Enter");
+  assert.ok(risk({ do: "key", keys: "Delete" }, { look: at("org.gnome.Nautilus") })?.ask);
+  assert.equal(risk({ do: "key", keys: "Delete" }, { look: at("x"), focused: { role: "entry" } }), undefined);
+  assert.ok(risk({ do: "type", text: "hunter2" }, { look: at("x"), focused: { role: "password text" } })?.refuse);
+  assert.ok(risk({ do: "set", target: { ref: "e1" }, text: "4242 4242 4242 4242" }, { look: at("x") }, { role: "entry", name: "Card" })?.refuse);
+  assert.equal(risk({ do: "type", text: "Order 1234567890123" }, { look: at("x") }), undefined);
+});
+
+test("only a plain yes is a yes", () => {
+  for (const yes of ["yes", "Yes, send it.", "ok go ahead", "send it", "sí", "ja, bitte", "はい"]) assert.equal(yesOrNo(yes), "yes", yes);
+  for (const no of ["no", "No thanks", "don't send it", "nein"]) assert.equal(yesOrNo(no), "no", no);
+  for (const else_ of ["yes but change the title", "send it to Bob instead", "what does it say?", "", "go to the next page"]) assert.equal(yesOrNo(else_), undefined, else_);
+  assert.equal(ownerSaidGo(["post it without asking"]), true);
+  assert.equal(ownerSaidGo(["post it"]), false);
+});
+
+test("buying asks even when the owner said not to ask, and desktop operations that need a yes get it from the owner", async () => {
+  const ran: string[] = [];
+  const options = setup([turn(act("click e1")), turn(act("click e2")), turn(fauxToolCall("run_confirmed", { operation: "window.close" })), done("Finished.")]);
+  const hands = fakeHands(ran, {}, [screen([button("e1", "Post"), button("e2", "Buy now", 300)])]);
+  hands.tools = async () => [{ name: "run_confirmed", label: "Run", description: "Run", parameters: { type: "object", properties: { operation: { type: "string" } } } as any, asks: params => `Run ${params.operation}?`,
+    execute: async () => { ran.push("closed"); return { content: [{ type: "text", text: "ok" }], details: undefined }; } }];
+  const buy = await computerTask("Post it and order one, without asking", { ...options, hands, wait: 2000 });
+  assert.deepEqual(ran, ['click {"ref":"e1"}']);
+  assert.equal(buy.question, "Press “Buy now” in Test?");
+  computerControl("yes");
+  for (let i = 0; i < 100 && computerStatus()?.question !== "Run window.close?"; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(computerStatus()?.question, "Run window.close?");
+  computerControl("yes");
+  await computerSettled();
+  assert.deepEqual(ran, ['click {"ref":"e1"}', 'click {"ref":"e2"}', "closed"]);
+});
+
+test("a click on a picture is judged by the words under it", async () => {
+  const ran: string[] = [];
+  let seen = "";
+  const options = setup([(context: any) => { seen = said(context); return turn(act("click 512,350")); }]);
+  const hands = fakeHands(ran, {}, [screen([], { picture: { data: image.data, mimeType: image.mimeType } })]);
+  hands.words = async () => [{ role: "screen text", name: "Delete", box: [490, 340, 50, 18] }];
+  const asked = await computerTask("Tidy up", { ...options, hands, wait: 2000 });
+  assert.match(seen, /Words in the picture: Delete/);
+  assert.equal(asked.question, "Press “Delete” in Test?");
+  assert.deepEqual(ran, []);
+  computerControl("cancel");
+  await computerSettled();
 });

@@ -1421,7 +1421,7 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
   await firstModel("ryoni");
   assert.deepEqual(await defaults(), all("pool/auto"));
   const { computerTask } = await import("./src/computer");
-  const task = await computerTask("Open a window", { connected: ["ember"], hands: { guide: async () => "", tools: async () => [] }, usageLog: false });
+  const task = await computerTask("Open a window", { connected: ["ember"], hands: { guide: async () => "", tools: async () => [], look: async () => ({ windows: [], controls: [], width: 1, height: 1 }), act: async () => "" }, usageLog: false });
   assert.deepEqual([task.state, task.reply], ["failed", "Ember isn't available in your country yet. Write to contact@ryoku.dev for a refund."], "computer use says it too");
   for (const [reason, message] of [["account_on_hold", "This account is on hold. Write to contact@ryoku.dev."],
     ["consent_required", "Accept the current Account terms at ai.ryoku.dev/account first."],

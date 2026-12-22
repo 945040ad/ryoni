@@ -1,0 +1,223 @@
+// What the desktop agent sees and does, in words no desktop owns: a reading of
+// the screen, and steps written one per line. The line form is freefall's idea
+// (MIT, see desktop/licenses/freefall-MIT.txt): a line can run while the model
+// is still writing the next one.
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+
+export type Point = [number, number];
+export interface Control { ref?: string; role: string; name?: string; value?: string; states?: string[]; box?: number[]; off?: boolean }
+/** `n` names it for the model: w3 stays w3 while the job lasts, whatever is in front. */
+export interface OpenWindow { id: string; app?: string; title?: string; focused?: boolean; n?: number }
+export interface Look {
+  windows: OpenWindow[];
+  window?: string;
+  controls: Control[];
+  note?: string;
+  width: number;
+  height: number;
+  picture?: { data: string; mimeType: string };
+  /** the owner is using the mouse or keyboard right now */
+  ownerBusy?: boolean;
+}
+
+export type Target = { ref: string } | { name: string } | { at: Point; label?: string };
+export type Step =
+  | { do: "click"; target: Target; button?: "left" | "right" | "middle"; count?: number }
+  | { do: "hover" | "focus"; target: Target }
+  | { do: "set"; target: Target; text: string }
+  | { do: "type"; text: string }
+  | { do: "key"; keys: string; repeat?: number }
+  | { do: "scroll"; direction: "up" | "down" | "left" | "right"; amount: number; at?: Point }
+  | { do: "drag"; path: Point[] }
+  | { do: "open"; what: string }
+  | { do: "window"; id: string }
+  | { do: "wait"; seconds: number };
+
+/** Thrown by hands the owner holds back: they are using the mouse or keyboard, or pressed stop. */
+export class HandsHeld extends Error {
+  constructor(readonly by: "busy" | "stopped", message: string) { super(message); }
+}
+
+/** A tool only one desktop has. `asks` returns the question the owner must answer yes to first. */
+export type HandTool = AgentTool<any> & { asks?: (params: any) => string | undefined };
+
+/**
+ * The hands on one kind of desktop. The loop, the safety rules and the UI are
+ * the same everywhere; reading the screen and moving the mouse are not.
+ */
+export interface ComputerHands {
+  /** What the model should know about this desktop, in a few lines. */
+  guide(): Promise<string>;
+  look(options: { window?: string; picture?: boolean; settle?: boolean; zoom?: number[] }, signal?: AbortSignal): Promise<Look>;
+  /** Run one step; names were already turned into refs. Throws when it could not, HandsHeld when the owner holds it back. */
+  act(step: Step, signal?: AbortSignal): Promise<string>;
+  /** The words in the newest picture, for windows that list no controls. */
+  words?(signal?: AbortSignal): Promise<Control[]>;
+  tools(): Promise<HandTool[]>;
+  /** Show the owner what is going on, outside Ryoni's own window. */
+  status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; updated: number }): Promise<unknown> | void;
+  /** The owner said carry on: lift a stop they put on the mouse and keyboard. */
+  resume?(): Promise<unknown>;
+}
+
+const buttons: Record<string, Pick<Extract<Step, { do: "click" }>, "button" | "count">> = {
+  click: {}, double: { count: 2 }, triple: { count: 3 }, right: { button: "right" }, middle: { button: "middle" },
+};
+export const stepHelp = "Steps: click|double|right|hover TARGET, set TARGET text, type text, key ctrl+s, scroll down 5, drag x,y x,y, open app-or-address, window w2, wait 1. TARGET is e12, \"Name\" or 640,360 \"what is there\".";
+
+const point = (text: string): Point | undefined => {
+  const match = /^\(?(\d{1,5}),(\d{1,5})\)?$/.exec(text);
+  return match ? [Number(match[1]), Number(match[2])] : undefined;
+};
+
+// the target at the start of `rest`, and what follows it
+function readTarget(rest: string): [Target, string] {
+  const quoted = /^"((?:[^"\\]|\\.)*)"\s*/.exec(rest) ?? /^“([^”]*)”\s*/.exec(rest);
+  if (quoted) return [{ name: quoted[1].replace(/\\(.)/g, "$1") }, rest.slice(quoted[0].length)];
+  const word = /^\S+/.exec(rest)?.[0] ?? "", after = rest.slice(word.length).trimStart();
+  if (/^\[?e\d+\]?$/.test(word)) return [{ ref: word.replace(/[[\]]/g, "") }, after];
+  const at = point(word);
+  if (at) return [{ at }, after];
+  throw new Error(`"${rest.slice(0, 60)}" is not a target. ${stepHelp}`);
+}
+
+const unescape = (text: string) => text.replace(/\\([nt\\])/g, (_all, c) => c === "n" ? "\n" : c === "t" ? "\t" : "\\");
+
+/** One line, as a step. Throws with what to write instead. */
+export function parseStep(line: string): Step {
+  const [, verb = "", rest = ""] = /^(\S+)\s*([\s\S]*)$/.exec(line.trim()) ?? [];
+  const word = verb.toLowerCase();
+  if (word in buttons) {
+    const [target, label] = readTarget(rest);
+    if ("at" in target && label) target.label = label.replace(/^["“]|["”]$/g, "");
+    return { do: "click", target, ...buttons[word] };
+  }
+  switch (word) {
+    case "hover": case "focus": return { do: word, target: readTarget(rest)[0] };
+    case "set": {
+      const [target, text] = readTarget(rest);
+      return { do: "set", target, text: unescape(text) };
+    }
+    case "type": if (rest) return { do: "type", text: unescape(rest) }; break;
+    case "key": {
+      const [keys, times] = rest.split(/\s+/);
+      if (keys) return { do: "key", keys, repeat: Math.min(50, Math.max(1, Number(/\d+/.exec(times ?? "")?.[0] ?? 1))) };
+      break;
+    }
+    case "scroll": {
+      const match = /^(up|down|left|right)(?:\s+(\d+))?(?:\s+(?:at\s+)?(\S+))?$/i.exec(rest);
+      if (match) return { do: "scroll", direction: match[1].toLowerCase() as "up", amount: Math.min(50, Math.max(1, Number(match[2] ?? 5))), at: point(match[3] ?? "") };
+      break;
+    }
+    case "drag": {
+      const path = rest.split(/\s+/).filter(p => p && !/^(to|->)$/i.test(p)).map(point);
+      if (path.length > 1 && path.length <= 40 && path.every(Boolean)) return { do: "drag", path: path as Point[] };
+      break;
+    }
+    case "open": if (rest) return { do: "open", what: rest.replace(/^["“]|["”]$/g, "") }; break;
+    case "window": if (rest) return { do: "window", id: rest.replace(/^"|"$/g, "") }; break;
+    case "wait": {
+      const seconds = Number.parseFloat(rest);
+      if (seconds > 0) return { do: "wait", seconds: Math.min(10, seconds) };
+    }
+  }
+  throw new Error(`"${line.slice(0, 80)}" is not a step. ${stepHelp}`);
+}
+
+const squash = (text = "") => text.replace(/\s+/g, " ").trim();
+const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
+export const textual = (role: string) => /^(entry|text|text box|search box|password text|terminal|document web|spin button)$/.test(role);
+const caption = (role: string) => role === "label" || role === "static" || role === "heading" || role === "screen text";
+
+/** The control a name means: an exact match before a partial one, something to press before a caption. */
+export function findControl(controls: Control[], name: string): Control | undefined {
+  const wanted = squash(name);
+  const exact = controls.filter(c => same(squash(c.name), wanted));
+  const found = exact.length ? exact : controls.filter(c => squash(c.name).toLowerCase().includes(wanted.toLowerCase()));
+  const presses = found.filter(c => !caption(c.role));
+  const best = presses.length ? presses : found;
+  if (best.length > 1 && !exact.length) return undefined; // two partial matches: a guess could press the wrong one
+  return best.find(c => !c.off) ?? best[0];
+}
+
+export function controlAt(controls: Control[], [x, y]: Point): Control | undefined {
+  const area = (c: Control) => c.box![2] * c.box![3];
+  return controls.filter(c => c.box && x >= c.box[0] && y >= c.box[1] && x < c.box[0] + c.box[2] && y < c.box[1] + c.box[3])
+    .sort((a, b) => area(a) - area(b))[0];
+}
+
+const shown = { on: 170, off: 120 };
+
+function controlText(c: Control) {
+  const parts = [c.ref, caption(c.role) && c.role !== "heading" ? "" : c.role, c.name ? JSON.stringify(squash(c.name).slice(0, 160)) : "",
+    c.value !== undefined && c.value !== "" ? `= ${JSON.stringify(squash(c.value).slice(0, 160))}` : textual(c.role) && c.role !== "document web" ? "= empty" : "",
+    c.states?.filter(s => s !== "editable").length ? `(${c.states.filter(s => s !== "editable").join(", ")})` : ""];
+  if (c.box) parts.push(`@${Math.round(c.box[0] + c.box[2] / 2)},${Math.round(c.box[1] + c.box[3] / 2)}`);
+  return parts.filter(Boolean).join(" ");
+}
+
+/** The lines of a reading: what is on one row of the window shares one line, so a button reads next to its label. */
+export function controlLines(controls: Control[]): string[] {
+  const rows: { y: number; text: string[] }[] = [], hidden: string[] = [];
+  let on = 0;
+  for (const c of controls) {
+    if (c.off) {
+      // a caption opens a row: "Track 47 | Play"
+      if (hidden.length >= shown.off) continue;
+      if (caption(c.role) || !hidden.length) hidden.push(controlText(c)); else hidden[hidden.length - 1] += ` | ${controlText(c)}`;
+      continue;
+    }
+    if (++on > shown.on) continue;
+    const y = c.box ? c.box[1] + c.box[3] / 2 : -1, row = rows.at(-1);
+    if (row && y >= 0 && Math.abs(row.y - y) < 7 && row.text.length < 8) row.text.push(controlText(c));
+    else rows.push({ y, text: [controlText(c)] });
+  }
+  const lines = rows.map(row => row.text.join(" | "));
+  if (on > shown.on) lines.push(`(${on - shown.on} more not listed)`);
+  if (hidden.length) lines.push("Scrolled out of view, their refs still work:", ...hidden);
+  return lines;
+}
+
+/** A reading as the model gets it. With the reading before it, only what changed. */
+export function lookText(look: Look, before?: Look): string {
+  const windowText = (w: OpenWindow, i: number) => `w${w.n ?? i + 1} ${JSON.stringify(squash(w.title || w.app || "untitled").slice(0, 90))}${w.app ? ` (${w.app})` : ""}`;
+  const front = look.windows.find(w => w.id === look.window), lines: string[] = [];
+  const open = (l: Look) => l.windows.map(windowText).sort().join("; ");
+  if (!look.windows.length) lines.push("No window is open.");
+  else if (!before || before.window !== look.window || open(before) !== open(look)) lines.push(`Windows: ${open(look)}`);
+  if (front && look.windows.length > 1) lines.push(`In front: ${windowText(front, look.windows.indexOf(front))}`);
+  const pixels = look.picture && !look.controls.length;
+  if (look.note && !pixels) lines.push(look.note);
+  const now = controlLines(look.controls);
+  if (before && before.window === look.window && now.length && before.controls.length) {
+    const old = new Set(controlLines(before.controls)), changed = now.filter(line => !old.has(line));
+    if (!changed.length && old.size === now.length) return [...lines, "Its controls did not change."].join("\n");
+    if (changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2) return [...lines, "Changed, the rest is as before:", ...changed].join("\n");
+  }
+  if (now.length) lines.push(`Its controls, ref role "name" = value (state) @centre, in a ${look.width}x${look.height} screen:`, ...now);
+  else if (front && pixels) lines.push(`It lists no controls. Click points of the ${look.width}x${look.height} picture.`);
+  return lines.join("\n");
+}
+
+const quote = (text: string, n: number) => { const line = squash(text); return `“${line.length > n ? `${line.slice(0, n - 1)}…` : line}”`; };
+
+/** What the owner reads while a step runs. */
+export function stepLabel(step: Step, control?: Control): string {
+  const name = control?.name || ("target" in step && "at" in step.target ? step.target.label : "") || "";
+  switch (step.do) {
+    case "click": {
+      const verb = step.count === 2 ? "Double-clicking" : step.button === "right" ? "Right-clicking" : "Clicking";
+      return name ? `${verb} ${quote(name, 40)}` : verb;
+    }
+    case "hover": return name ? `Pointing at ${quote(name, 40)}` : "Pointing";
+    case "focus": return name ? `Going to ${quote(name, 40)}` : "Going to a field";
+    case "set": return name ? `Filling in ${quote(name, 40)}` : "Filling in a field";
+    case "type": return `Typing ${quote(step.text, 32)}`;
+    case "key": return `Pressing ${step.keys}`;
+    case "scroll": return `Scrolling ${step.direction}`;
+    case "drag": return "Dragging";
+    case "open": return `Opening ${step.what.replace(/^https?:\/\//, "").slice(0, 40)}`;
+    case "window": return "Switching windows";
+    case "wait": return "Waiting";
+  }
+}

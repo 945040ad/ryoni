@@ -31,6 +31,7 @@
 - Ryoni uses **Orca**’s [tabs, switches, task status and Bot Home controls](https://github.com/stablyai/orca/tree/03d73f1932d9edb85841a0f37ae602948c528900) and [patterns for projects, bot conversations and connectors](https://github.com/stablyai/orca/tree/8fc87289a96d8103ec8fb0a9161a90b952abf11f). [MIT license](orca-MIT.txt)
 - The [inbox, task page and run handling](https://github.com/paperclipai/paperclip/tree/4ce71b873a55101cc0894818c9ce6a5577f5f27c) follow **Paperclip**. [MIT license](paperclip-MIT.txt)
 - Splitting a task into parts follows **Hermes Agent**’s [Kanban decomposer](https://github.com/NousResearch/hermes-agent). [MIT license](hermes-agent-MIT.txt)
+- Computer use follows [Freefall](https://github.com/walidboulanouar/freefall/tree/67d375713405aab12cea4bc5eadab121d822af71): steps written as short lines that run while the model is still writing, and its word lists for actions that need your yes. [MIT license](freefall-MIT.txt)
 - [xterm.js](https://github.com/xtermjs/xterm.js) draws the terminal. [MIT license](xterm-MIT.txt)
 - [highlight.js](https://github.com/highlightjs/highlight.js) colors code. [BSD license](highlightjs-BSD.txt)
 

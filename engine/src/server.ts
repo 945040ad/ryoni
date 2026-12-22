@@ -800,10 +800,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "computer-task": {
       if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
       const wait = request.wait === undefined ? Infinity : Math.max(0, Number(request.wait) || 0);
-      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, expected: request.expected, reviewedModels: request.reviewedModels }) });
+      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, expected: request.expected, reviewedModels: request.reviewedModels, mode: request.mode === "show" ? "show" : undefined }) });
     }
     case "computer-control": {
-      if (!["pause", "resume", "cancel"].includes(request.action)) throw new Error("Invalid action.");
+      if (!["pause", "resume", "cancel", "yes", "no"].includes(request.action)) throw new Error("Invalid action.");
       return result({ computerTask: computerControl(request.action, { expected: request.expected }) ?? null });
     }
     case "computer-status": return result({ computerTask: computerStatus() ?? null });

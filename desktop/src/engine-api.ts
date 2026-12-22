@@ -59,8 +59,8 @@ export type EngineRequest =
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
   // wait: ms to wait for the job to end before answering with its state
-  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[] }
-  | { op: "computer-control"; action: "pause" | "resume" | "cancel"; expected?: ComputerTarget }
+  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[]; mode?: "show" }
+  | { op: "computer-control"; action: "pause" | "resume" | "cancel" | "yes" | "no"; expected?: ComputerTarget }
   | { op: "computer-status" }
   // What agents use to read a page. Obscura's version when it is installed, else nothing.
   | { op: "agent-browser" }
@@ -134,6 +134,12 @@ export interface ComputerResult {
   title?: string;
   plan?: { text: string; done: boolean }[];
   question?: string;
+  // the question is whether one step may run: yes or no answers it
+  approve?: boolean;
+  // showing the owner how instead of doing it
+  mode?: "show";
+  // the last steps in plain words, newest last
+  trail?: string[];
   detail?: string;
   // the owner's words went to a job already under way
   steered?: boolean;
