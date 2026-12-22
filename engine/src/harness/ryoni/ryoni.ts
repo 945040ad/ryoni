@@ -106,13 +106,14 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // and work that arrives from a connector. So this must not send them to the switch.
   // Only the stable summary belongs in the instructions. The live desktop travels with each
   // turn, so a chat that reopens, or a desktop that moved, cannot rewrite this head section.
+  const shell = await installed("ryoku-shell");
   const desktopSummary = desktop ? await ryokuAgentSummary()
-    : !options.ephemeral && await installed("ryoku-shell")
+    : !options.ephemeral && shell
       ? "Ryoku desktop control is not part of this chat unless a message says otherwise. Never describe a desktop action, shortcut or helper as something you can do." : undefined;
   // The day is the one live thing in the head section: a chat that runs past midnight should search for the
   // year it is in now, so the prompt is rebuilt when the date changes and not before.
   const head = (day: string) => [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day),
+    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell, tool: desktop }),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && codingRules,
     options.builtins !== "none" && !lazyWeb && imageResearch(small || !full), desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");

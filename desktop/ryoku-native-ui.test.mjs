@@ -29,7 +29,10 @@ const fixture = looks => `
   const [mode, stored, savedVersion] = location.search.slice(1).split(",");
   const card = Boolean(savedVersion);
   const engine = async request => {
-    if (request.op === "ryoku-settings") (window.openedHub ??= []).push(request.page);
+    if (request.op === "ryoku-settings") {
+      if (stored === "refuses") throw new Error("Ryoku Settings did not open.");
+      (window.openedHub ??= []).push(request.page);
+    }
     return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode !== "dark" && stored !== "no-ryoport" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
   };
   const call = async request => {
@@ -130,6 +133,12 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
+      // No Ryoport here: the reason a page did not open used to be drawn inside its card, so the press looked dead.
+      await win.loadFile(__dirname + "/index.html", { search: "dark,refuses" });
+      await wait(500);
+      await read(() => [...document.querySelectorAll('[aria-label="Ryoku status"] button')].find(b => b.textContent === "Style")?.click());
+      await wait(150);
+      results.refused = await read(() => document.querySelector('[aria-label="Ryoku status"] [role="alert"]')?.textContent);
       // With the desktop's look followed, the search names the row that is on the page and lands on it.
       await win.loadFile(__dirname + "/index.html", { search: "dark" });
       await wait(500);
@@ -280,5 +289,6 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.follow.picker, false, "with the desktop followed there is no picker to hide behind a promise");
   assert.match(results.follow.line, /Following Ryoku/);
   assert.match(results.follow.line, /Ryoni uses your desktop’s light or dark\. Turn off Follow to pick one here\./);
+  assert.equal(results.refused, "The desktop action could not open.", "a page that did not open says so beside its button");
   assert.equal(results.unfollow, false, "the row gives the owner the choice here");
 });

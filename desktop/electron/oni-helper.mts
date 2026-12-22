@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { oniBrowserControls, oniNamedControls, oniNoCommand } from "./oni-browser-controls.mts";
+import { ryokuHere } from "./ryoku.mts";
 export { oniBrowserControls, oniBrowserInstruction, oniNamedControls, oniNoCommand } from "./oni-browser-controls.mts";
 
 export type OniSelection = { harness: "ryoni" | "pi" | "omp"; provider: string; model: string };
@@ -14,6 +15,7 @@ export type OniPreferences = OniSelection & {
   ember?: { ready: boolean; why: string; action?: "ember-sign-in" | "ember-plan" | "ember-account" };
 };
 export type OniChange = { enabled: boolean } | { browser: boolean } | OniSelection;
+// unavailable: its window and service are Ryoku's, so there is nothing to install here
 // missing: not installed; stopped: its service is off; outdated: too old for Ryoni
 // notice: the install finished but left something out, e.g. a shortcut already in use
 const browsers = ["zen", "firefox", "librewolf", "chromium", "google-chrome", "brave", "microsoft-edge", "vivaldi"];
@@ -35,7 +37,7 @@ export type OniAction = "exclusions" | "include" | "install" | "start" | "remove
 // foreign: a policy file that holds a Ryoku entry Ryoku never wrote. It is left as it
 // is, so the page says who can remove it and offers no button that prompts.
 export type OniStray = { id: string; path: string };
-export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; foreign?: OniStray[]; needsUpdate?: boolean };
+export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; unavailable?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; foreign?: OniStray[]; needsUpdate?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -113,6 +115,7 @@ function oniBrowserNotice(verb: "install" | "remove", row: OniBrowser | undefine
 }
 
 function setup(action: OniSetup): Promise<OniReply> {
+  if (action === "install" && !ryokuHere()) return Promise.resolve({ error: "Oni Helper works on a Ryoku desktop only.", missing: true, unavailable: true });
   const installer = bundled();
   if ((action === "install" || action === "update") && !installer)
     return Promise.resolve({ error: "This copy of Ryoni has no Oni Helper to install. Update Ryoni." });
@@ -215,7 +218,7 @@ function invoke(args: string[], patch?: unknown, timeout = 30_000): Promise<{ da
     const child = execFile(existsSync(installed) ? installed : "oni-helper", args, { timeout, maxBuffer: 65_536 }, (error, stdout, stderr) => {
       const outdated = { error: "This Oni Helper is older than Ryoni.", outdated: true };
       if (error) {
-        resolve({ failure: error.code === "ENOENT" ? { error: "Oni Helper isn’t installed on this computer yet.", missing: true }
+        resolve({ failure: error.code === "ENOENT" ? { error: "Oni Helper isn’t installed on this computer yet.", missing: true, unavailable: !ryokuHere() || undefined }
           : /usage: oni-helper/i.test(stderr + stdout) ? outdated
           : /start oni-helper\.service/i.test(stderr) ? { error: "Oni Helper is installed but not running.", stopped: true }
           : { error: stderr.trim().replace(/^oni-helper: /, "").slice(0, 300) || "Oni Helper didn’t respond. Try again." } });

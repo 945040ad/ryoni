@@ -800,7 +800,7 @@ export function App() {
       {editor?.type === "prompt-task" && <TaskComposer key={editor.source.id} workspace={workspace} call={call} focus
         botId={editor.botId} source={{ ...editor.source, close: closeEditor }}
         made={() => setEditor(current => current === editor ? undefined : current)} />}
-      {editor?.type === "choose-chat" && <ChooseChatBot bots={workspace.bots} exclude={editor.exclude} reply={editor.reply}
+      {editor?.type === "choose-chat" && <ChooseChatBot bots={host.status?.shell === false ? workspace.bots.filter(row => row.id !== doctorBotId) : workspace.bots} exclude={editor.exclude} reply={editor.reply}
         close={closeEditor} choose={addThread} create={startBot} project={editor.project}
         assign={editor.sourceChat ? async (owner, text, project) => {
           const result = await call({ op: "task-create", text, botId: owner.id, project, sourceChat: editor.sourceChat });

@@ -74,7 +74,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
     selectSection(renamed[id] ?? id);
   }
   const notify = workspace.preferences.chatAlerts ?? alertMode();
-  const [launchError, setLaunchError] = useState(false);
+  const [launchError, setLaunchError] = useState<"ryoku" | "ryoport">();
   const host = useRyokuHost();
   const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? (host.status?.shell ? "ryoku" : "general");
   const ryokuOpen = section === "ryoku" && !!host.status?.shell;
@@ -92,8 +92,10 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const emberRow = emberLine(!ryoni ? "unknown" : ember ? "on" : "off");
   const { theme, preferences: { sharedModel, ompAutoSettleDays } } = workspace;
   const openSettings = (page: RyokuPage) => {
-    void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(false), () => setLaunchError(true));
+    void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(undefined), () => setLaunchError("ryoku"));
   };
+
+  const launchFailed = <p className="field settings-row" role="alert">The desktop action could not open.</p>;
 
   return (
     <SettingsPage title="Settings" sections={destinations} selected={section} change={choose} close={close}
@@ -186,6 +188,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("style")}>Style</Button>
               <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("displays")}>Displays</Button>
             </div></div>}
+          {launchError === "ryoku" && launchFailed}
         </SettingsGroup>
         <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => setRyoku({ agentDesktop })}
           models={() => setSection("models")} check={() => openSettings("system-check")} />
@@ -197,14 +200,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
             <div className="row-actions">
               {ryoku?.isoSource && <Button type="button" size="sm" variant="ghost-muted" onClick={() => setRyoku({ isoSource: undefined })}>Use default</Button>}
               <Button type="button" size="sm" variant="secondary" onClick={() => {
-                void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) setRyoku({ isoSource: path }); }, () => setLaunchError(true));
+                void window.ryoni?.selectOmpDirectory("ryoku-source").then(path => { if (path) setRyoku({ isoSource: path }); }, () => setLaunchError("ryoport"));
               }}>Choose folder</Button>
             </div></div>}
           {host.machines && <div className="field settings-row"><span>Ryoport<small>Manage machines, server connections and containers.</small></span>
             <Button type="button" size="sm" variant="secondary" onClick={() => {
-              void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(false), () => setLaunchError(true));
+              void window.ryoni?.engine({ op: "ryoport-open" }).then(() => setLaunchError(undefined), () => setLaunchError("ryoport"));
             }}>Open Ryoport</Button></div>}
-          {launchError && <p className="field settings-row" role="alert">The desktop action could not open.</p>}
+          {launchError === "ryoport" && launchFailed}
         </SettingsGroup>}
       </TabsContent>}
       <TabsContent value="secrets" className="settings-fields"><AgentVault call={call} bots={workspace.bots}

@@ -4,6 +4,7 @@ import { ago } from "./lib/relative-time";
 /** Doctor's first screen. The check button sends a short message; nothing here runs a check itself. */
 export const doctorStart = {
   line: "Doctor checks this desktop and repairs it with you.",
+  away: "Doctor works on a Ryoku desktop, and Ryoku was not found here.",
   check: "Check my desktop",
   ask: "Describe what is wrong with this desktop",
   text: "Check this desktop and tell me what needs fixing.",

@@ -1,0 +1,124 @@
+// The real engine, once on a computer without Ryoku and once with it. Run with npm run test:boundary.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer, request as httpRequest } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+const root = await mkdtemp(join(tmpdir(), "ryoni-boundary-"));
+after(() => rm(root, { recursive: true, force: true }));
+await symlink(join(import.meta.dirname, "node_modules"), join(root, "node_modules"), "dir");
+createRequire(new URL("../desktop/package.json", import.meta.url))("esbuild").buildSync({
+  entryPoints: [join(import.meta.dirname, "src/server.ts")], outfile: join(root, "server.mjs"), bundle: true, platform: "node", format: "esm",
+  loader: { ".svg": "text" }, nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
+  banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" },
+});
+
+// Stands in for OMP: it writes down its start arguments and every prompt, and answers "Done".
+const omp = `#!${process.execPath}
+const note=value=>require("node:fs").appendFileSync(process.env.HOME+"/omp-calls", JSON.stringify(value)+"\\n");
+const send=value=>console.log(JSON.stringify(value)), args=process.argv.slice(2);
+if(args.includes("--version")) {console.log("1.0.0");process.exit(0)}
+if(args[0]==="config") {console.log(process.env.HOME+"/.omp/agent");process.exit(0)}
+const files=args.filter((arg,i)=>args[i-1]==="--append-system-prompt");
+note({told:files.map(file=>require("node:fs").readFileSync(file,"utf8"))});
+send({type:"ready",supportedProtocolVersions:[2]});
+require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
+  const req=JSON.parse(line), reply=data=>send({type:"response",success:true,id:req.id,data});
+  if(req.type==="get_state") return reply({sessionId:"fixture-"+process.pid,sessionFile:process.env.HOME+"/"+process.pid+".jsonl",model:{provider:"local",id:"fixture"}});
+  if(req.type!=="prompt") return reply({});
+  note({prompt:req.message});
+  reply({agentInvoked:true});
+  send({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"Done"}});
+  send({type:"message_end",message:{role:"assistant",stopReason:"stop",content:[{type:"text",text:"Done"}]}});
+  send({type:"prompt_result",id:req.id,status:"completed"});
+});`;
+
+const manifest = { version: 1, live: true, operations: [{ id: "window.focus", label: "Focus a window", access: "read", arguments: [] }] };
+const ryoku = {
+  "ryoku-shell": "", ryovm: "", ryoport: "console.log('1.0.0')",
+  ryoku: `if(process.argv[3]==="manifest") console.log(${JSON.stringify(JSON.stringify(manifest))}); else if(process.argv[3]!=="state") process.exit(1); else console.log("{}")`,
+};
+
+async function engine(t, programs, preferences) {
+  const home = await mkdtemp(join(root, "home-")), socketPath = join(home, "engine.sock"), asked = [];
+  await writeFile(join(home, "omp"), omp, { mode: 0o700 });
+  for (const [name, body] of Object.entries(programs)) await writeFile(join(home, name), `#!${process.execPath}\n${body}`, { mode: 0o700 });
+  const model = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    if (request.method !== "POST") { response.end(JSON.stringify({ data: [{ id: "fixture" }] })); return; }
+    asked.push(JSON.parse(body));
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const choice = delta => `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: delta.content ? null : "stop" }] })}\n\n`;
+    response.end(choice({ role: "assistant", content: "Done" }) + choice({}) + "data: [DONE]\n\n");
+  }).listen(0, "127.0.0.1");
+  await once(model, "listening");
+  const child = spawn(process.execPath, [join(root, "server.mjs")], { cwd: home, timeout: 60_000, stdio: ["ignore", 2, 2],
+    env: { HOME: home, TMPDIR: home, PATH: home, RYONI_ENGINE_HOME: home, RYONI_TUNNEL_SOCKET: socketPath } });
+  const stopped = once(child, "close");
+  t.after(async () => { model.close(); child.kill(); await stopped; });
+  const rpc = (op, data = {}) => new Promise((resolve, reject) => {
+    const request = httpRequest({ socketPath, method: "POST", path: "/rpc" }, response => {
+      let body = "";
+      response.on("data", chunk => { body += chunk; });
+      response.on("end", () => response.statusCode === 200 ? resolve(JSON.parse(body)) : reject(new Error(JSON.parse(body).error)));
+    });
+    request.on("error", reject);
+    request.end(JSON.stringify({ op, ...data }));
+  });
+  for (let i = 0; i < 1000 && !(await readdir(home)).includes("engine.sock"); i++) await delay(20);
+  if (preferences) for (let conflict = true; conflict;) {
+    const { workspace, revision } = await rpc("get");
+    workspace.preferences.ryoku = preferences;
+    ({ conflict } = await rpc("update", { workspace, revision }));
+  }
+  await rpc("harness-connect", { id: "ryoni", provider: "local", baseUrl: `http://127.0.0.1:${model.address().port}/v1`, model: "fixture", contextWindow: 65536 });
+  /** Everything one agent is told when the owner asks this in a new chat. */
+  const told = async (harness, text) => {
+    await mkdir(join(home, "project"), { recursive: true });
+    const { ompNewChat: { id: chatId } } = await rpc("omp-chat-new", { harness, cwd: join(home, "project") });
+    const calls = async () => (await readFile(join(home, "omp-calls"), "utf8").catch(() => "")).split("\n").filter(Boolean);
+    const heard = async () => harness === "omp" ? (await calls()).filter(line => line.startsWith('{"prompt"')).length : asked.length;
+    const before = await heard();
+    await rpc("omp-send", { chatId, text });
+    for (let i = 0; i < 500 && (await heard() === before || (await rpc("omp-chat", { chatId })).ompChat?.busy); i++) await delay(20);
+    assert.ok(await heard() > before, `${harness} was never asked`);
+    return harness === "omp" ? (await calls()).join("\n") : JSON.stringify([asked.at(-1).messages, asked.at(-1).tools]);
+  };
+  return { rpc, told };
+}
+
+const question = "In Ryoni, how do I use the browser and the desktop, and what can you do?";
+
+test("without Ryoku no agent is told about Ryoku tools, settings or shortcuts", { timeout: 60_000 }, async t => {
+  const { rpc, told } = await engine(t, {});
+  for (const harness of ["omp", "ryoni"]) {
+    const text = await told(harness, question);
+    assert.match(text, /You are in Ryoni/, `${harness} was read`);
+    assert.doesNotMatch(text, /ryoni_ryoku|ryoport|RyoSSH|Ryoku Settings|Ryoku desktop|Ryoku operation|Super \+ Alt|selection assistant/i, harness);
+  }
+  const { workspace } = await rpc("get");
+  assert.deepEqual(workspace.bots.map(bot => bot.id), ["controller"]);
+  await assert.rejects(rpc("doctor-start", {}), /Ryoku was not found here/);
+  assert.equal((await rpc("ryoku-native", { look: true })).ryokuNative.shell, false);
+});
+
+test("on Ryoku an agent hears about a tool only while its switch is on", { timeout: 60_000 }, async t => {
+  const off = await engine(t, ryoku, { native: true, machines: false, agentDesktop: false });
+  const quiet = await off.told("omp", question);
+  assert.doesNotMatch(quiet, /ryoni_ryoku|ryoni_ryoport/);
+  assert.match(quiet, /Ryoku desktop control is off/, "it still says why it cannot see the desktop");
+  const on = await engine(t, ryoku, { native: true, machines: true, agentDesktop: true });
+  for (const harness of ["omp", "ryoni"]) {
+    const text = await on.told(harness, question);
+    assert.match(text, /ryoni_ryoku/, harness);
+    assert.match(text, /ryoni_ryoport/, harness);
+  }
+  assert.deepEqual((await on.rpc("get")).workspace.bots.map(bot => bot.id), ["controller", "doctor"]);
+});

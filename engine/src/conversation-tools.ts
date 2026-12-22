@@ -15,6 +15,7 @@ import { OmpError } from "./harness/omp/client";
 import { botHarness } from "./harness/registry";
 import type { openStore } from "./store";
 import { updateStagedOmpChat } from "./chat/staged-chats";
+import { installed } from "./ryoku-native";
 
 type Origin = ConversationApproval["origin"] & { cwd: string; botId?: string };
 type Target = { id: string; title: string; kind: "project" | "bot"; cwd?: string; botId?: string; label: string };
@@ -53,6 +54,13 @@ const guide = {
   ryoku: "On a Ryoku desktop, desktop control adds local actions. Use the live desktop summary if this chat has one. Do not assume desktop control is on. For a slow or broken desktop, suggest the Doctor button next to Settings in Ryoni's left rail if present, or System check in Ryoku Settings.",
   settings: "Open Settings and use the search field. Ryoni has General, Chat, Voice and Models. The desktop group (Ryoku on Ryoku) has Ryoku, Oni Helper and Browser and computer. Agents has Other agents, Memory, Skills, Connectors and Secrets. Advanced has Code search (Prowl), Remote machines, OMP and About.",
 };
+/** The topics that read differently on a computer without Ryoku. */
+const guideElsewhere: Partial<typeof guide> = {
+  desktop: "Settings › Browser and computer controls agent browsing. Computer use and Oni Helper are not available on this computer.",
+  ryoku: "This computer is not running Ryoku, so there are no desktop actions, Ryoku Settings or Doctor here.",
+  settings: guide.settings.replace("The desktop group (Ryoku on Ryoku) has Ryoku, Oni Helper and Browser and computer.", "Desktop has Oni Helper and Browser and computer."),
+};
+const guideFor = (topic: keyof typeof guide, ryoku?: boolean) => !ryoku && guideElsewhere[topic] || guide[topic];
 const helpTopics: Record<Exclude<keyof typeof guide, "ryoku">, RegExp> = {
   bots: /\b(?:bots?|workers?|helpers?)\b/i,
   goals: /\b(?:goals?|assignments?|tasks?|teams?|schedules?)\b/i,
@@ -83,7 +91,7 @@ export function productContext(text: string, options: { ryoku?: boolean; persona
     abilities && abilitiesGuide,
     // The desktop help names the selection shortcut. A chat the engine knows is not connected
     // must not be handed words it will read as its own abilities. An unknown state keeps the help.
-    ...topics.filter(key => key !== "desktop" || options.desktop !== false).map(key => guide[key]),
+    ...topics.filter(key => key !== "desktop" || options.desktop !== false).map(key => guideFor(key, options.ryoku)),
     desktop && guide.ryoku].filter(Boolean).join("\n");
 }
 
@@ -112,9 +120,9 @@ function chatUrl(id: string, botId?: string) {
   return ryoniChatLink(botId ? { kind: "bot", id, botId } : { kind: "omp", id });
 }
 
-function productHelp(topic: unknown) {
+async function productHelp(topic: unknown) {
   if (typeof topic !== "string" || !Object.hasOwn(guide, topic)) throw new OmpError("Choose a Ryoni help topic.");
-  return JSON.stringify({ application: "Ryoni", topic, guide: guide[topic as keyof typeof guide] });
+  return JSON.stringify({ application: "Ryoni", topic, guide: guideFor(topic as keyof typeof guide, await installed("ryoku-shell")) });
 }
 
 /** Direct bot chats can explain the app and find teammates without disclosing other conversations. */

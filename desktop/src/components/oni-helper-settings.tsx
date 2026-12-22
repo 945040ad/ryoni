@@ -34,7 +34,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [refresh, setRefresh] = useState(0);
   const [open, setOpen] = useState<string>();
   // what is wrong when there are no preferences: not installed, stopped or too old
-  const [setup, setSetup] = useState<"missing" | "stopped" | "outdated">();
+  const [setup, setSetup] = useState<"missing" | "unavailable" | "stopped" | "outdated">();
   const [installing, setInstalling] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -89,7 +89,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       if (!live) return;
       if (!result?.preferences) {
         setPrefs(undefined);
-        setSetup(result?.missing ? "missing" : result?.stopped ? "stopped" : result?.outdated ? "outdated" : undefined);
+        setSetup(result?.unavailable ? "unavailable" : result?.missing ? "missing" : result?.stopped ? "stopped" : result?.outdated ? "outdated" : undefined);
         setError(result?.missing || result?.stopped || result?.outdated ? ""
           : result?.error || "Open the Ryoni desktop app to manage Oni Helper.");
         if (result?.missing) keepLeft(await window.ryoni?.oniHelper("system-status").catch(() => undefined));
@@ -223,6 +223,9 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
 
   const note = notice?.notice && <p className="oni-setup-note" data-tone={notice.noticeRole}
     role={notice.noticeRole === "error" ? "alert" : "status"}>{notice.notice}</p>;
+
+  if (!prefs && setup === "unavailable") return <SettingsGroup><div className="field settings-row"><span>Oni Helper works on a Ryoku desktop only.
+    <small>Its window and shortcut are part of Ryoku, which was not found on this computer.</small></span></div>{leftoverRows}{foreignRows}</SettingsGroup>;
 
   if (!prefs) return setup ? <SettingsGroup><section className="field settings-row oni-setup" aria-labelledby="oni-setup-title">
     <div>

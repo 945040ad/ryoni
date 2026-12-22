@@ -49,7 +49,7 @@ const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean; studio: string };
 type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, turn: () => number | undefined, signal: AbortSignal) => Promise<HostTool[]>;
-let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
+let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string | Promise<string>; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
@@ -93,7 +93,7 @@ export async function dropChatSession(chatId: string) {
   errors.delete(chatId);
 }
 
-export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string, tools: ChatTools, features: () => Promise<HostFeatures>,
+export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string | Promise<string>, tools: ChatTools, features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined, initialize: typeof saveInitialAccess) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
@@ -119,8 +119,8 @@ async function syncHostTools(session: Session) {
   }
 }
 
-function openNativeChat(cwd: string, access?: ProjectChatAccess, resume?: string, recovery?: InterruptedChat) {
-  const flags = conversationHost ? ["--append-system-prompt", conversationHost.preamble(cwd)] : [];
+async function openNativeChat(cwd: string, access?: ProjectChatAccess, resume?: string, recovery?: InterruptedChat) {
+  const flags = conversationHost ? ["--append-system-prompt", await conversationHost.preamble(cwd)] : [];
   flags.push(continuationConfig());
   if (resume) flags.push(`--resume=${resume}`);
   if (recovery?.goalId && recovery.agents.length && conversationHost) flags[1] += `\n${revivalContext(recovery.agents)}`;
@@ -447,10 +447,10 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   if (!exists && recovery) throw new OmpError("The interrupted conversation is no longer available.");
   // A startup resume pauses any journaled goal. Merely inspecting an imported chat must never run it.
   let resumed = !!exists;
-  const client = fresh ?? (harness === "omp" ? undefined : await openHarnessChat(entry, access, conversationHost?.preamble(entry.cwd, harness) ?? "")) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(error => {
+  const client = fresh ?? (harness === "omp" ? undefined : await openHarnessChat(entry, access, await conversationHost?.preamble(entry.cwd, harness) ?? "")) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(async error => {
     if (!exists || recovery) throw error;
     resumed = false;
-    return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", conversationHost.preamble(cwd)] : []),
+    return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", await conversationHost.preamble(cwd)] : []),
       ...(access ? ["--approval-mode", access === "full" ? "yolo" : "always-ask"] : [])], "interactive");
   });
   const session: Session = {

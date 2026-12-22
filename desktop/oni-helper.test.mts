@@ -15,6 +15,8 @@ after(async () => {
 });
 process.env.HOME = home;
 process.env.PATH = home;
+const ryokuShell = join(home, "ryoku-shell");
+await writeFile(ryokuShell, "", { mode: 0o700 });
 const bin = join(home, ".local", "bin");
 await mkdir(bin, { recursive: true });
 const helper = join(bin, "oni-helper");
@@ -119,6 +121,18 @@ test("a missing helper installs from the copy Ryoni carries, then answers", asyn
     assert.match(reply.notice ?? "", /did not add these shortcuts: SUPER \+ ALT \+ Space/);
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(helper); }
   await assert.rejects(oniHelper("install", { enabled: true }));
+});
+
+test("without Ryoku there is nothing to install", async () => {
+  await rm(ryokuShell);
+  try {
+    const status = await oniHelper("preferences");
+    assert.deepEqual([status.missing, status.unavailable], [true, true]);
+    const reply = await oniHelper("install");
+    assert.equal(reply.unavailable, true);
+    assert.match(reply.error ?? "", /Ryoku desktop only/);
+  } finally { await writeFile(ryokuShell, "", { mode: 0o700 }); }
+  assert.equal((await oniHelper("preferences")).unavailable, undefined);
 });
 
 test("startup updates an installed mismatched revision, not a missing or current helper", async () => {

@@ -361,7 +361,8 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.match(quickStart!, /optional/);
     assert.match(quickStart!, /New goal.*\/goal/);
     assert.doesNotMatch(quickStart!, /Nori|changelog|project-1234/);
-    assert.match(productContext("How do I turn on Oni Helper?")!, /Super \+ Alt \+ Space/);
+    assert.match(productContext("How do I turn on Oni Helper?", { ryoku: true })!, /Super \+ Alt \+ Space/);
+    assert.match(productContext("How do I turn on Oni Helper?")!, /Oni Helper are not available on this computer/);
     const models = productContext("How do Ryoni models work?")!;
     assert.match(models, /Ryoni Auto tries your free providers first/);
     assert.doesNotMatch(models, /\bpool\b/i);

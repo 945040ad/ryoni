@@ -145,7 +145,10 @@ export function Conversation(props: Props) {
   const remember = (text: string) => setMemory({ thread: thread?.id, text });
   const [changingAccess, setChangingAccess] = useState(false);
   const { bot, thread, tasks, target } = props;
+  const host = useRyokuHost();
   const doctor = bot.id === doctorBotId;
+  // It stays in the list after its owner leaves Ryoku, with the chats they had.
+  const doctorAway = doctor && host.status?.shell === false;
   // Doctor leads with the check it already has. Reading it is a file read; nothing runs here.
   const [lastCheck, setLastCheck] = useState("");
   useEffect(() => {
@@ -197,7 +200,7 @@ export function Conversation(props: Props) {
   const character = characterOf(bot);
   const call = props.call;
   const panel = useRightPanel(thread ? `bot-${thread.id}` : "");
-  const { machines } = useRyokuHost();
+  const { machines } = host;
   useVisualAutoOpen(panel, thread ? `bot-${thread.id}` : "", live?.streamActivity, props.visualBrowser?.openPanel !== false, props.approvedGuestView);
   const [home, setHome] = useState<{ bot: string; path?: string }>();
   const panelOpen = panel.state.open;
@@ -483,11 +486,11 @@ export function Conversation(props: Props) {
               <BotPortrait character={character} animate />
               <h2>{bot.id === controllerBotId && bot.name === "Controller" ? "What would you like to get done?" : bot.name}</h2>
               {bot.id === controllerBotId ? <p>Describe an outcome and Ryoni will find the right bot, follow its work and bring the result back here.</p>
-                : doctor ? <p>{doctorStart.line}</p> : bot.purpose && <p>{bot.purpose}</p>}
+                : doctor ? <p>{doctorAway ? doctorStart.away : doctorStart.line}</p> : bot.purpose && <p>{bot.purpose}</p>}
               {doctor && lastCheck && <p className="doctor-last">{lastCheck}</p>}
               {!thread ? <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button> :
                 <div className="bot-starter-actions">
-                  {doctor && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
+                  {doctor && !doctorAway && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
                     <StethoscopeIcon /> {doctorStart.check}</Button>}
                   {!doctor && (bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
                     : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>)}

@@ -52,6 +52,7 @@ import { busySkip, nextOccurrence, runOrigin, runnableTask, syncSchedule, unatte
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
+import { doctorStart } from "../../desktop/src/doctor-bot";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders, githubWatchFor } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
@@ -534,6 +535,7 @@ async function sendQueued(threadId: string) {
 async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true, queued?: string, extraContext?: string) {
   if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
   if (request.text.length > chatMessageLimit) throw new OmpError("A message can be at most 24,000 characters.");
+  if (request.op === "send" && request.botId === doctorBotId && !await doctorAvailable()) throw new OmpError(doctorStart.away);
   const text = request.text;
   const files = attachments(request.files);
   const sending = request.op === "send";
@@ -572,7 +574,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     }
     if (!reserved) return result({ threadId: setup.thread.id, draftThread: setup.thread });
     const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
-    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true })].filter(Boolean).join("\n\n") || undefined;
+    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: await installed("ryoku-shell") })].filter(Boolean).join("\n\n") || undefined;
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
     if (reserved) active.delete(reserved);
@@ -589,9 +591,9 @@ const conversationEnvironment = {
   nativeRequest: (request: OmpChatRequest) => chatRequest(request),
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
-exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
+exposeOmpConversationTools(async (cwd, harness) => harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() ? ryoportContext + "\n" : ""}${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, turn, signal) => [
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() && await ryoportAvailable() ? ryoportContext + "\n" : ""}${ryokuDesktopEnabled() && await ryokuAgentAvailable() ? ryokuAgentContext + "\n" : ""}${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
@@ -797,7 +799,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "draft": case "send": return createTurn(request);
     case "doctor-findings": return result({ doctorFindings: await doctorFindings() });
     case "doctor-start": {
-      if (!await doctorAvailable()) throw new OmpError("Doctor works on a Ryoku desktop, and Ryoku was not found here.");
+      if (!await doctorAvailable()) throw new OmpError(doctorStart.away);
       const { title, text } = await doctorRequest(request.about);
       const thread = await store.write(({ workspace }) => {
         const next = withDoctor(workspace, true) ?? workspace;
