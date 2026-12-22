@@ -29,10 +29,11 @@ let paid = new Map<string, PoolCatalogProvider>();
 export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; keyless?: boolean; models: PoolCatalogModel[] };
 export function setPaid(list: PaidMember[]) {
   paid = new Map(list.map(item => [item.id, { id: item.id, name: item.name, tier: "paid" as const, ryoni: item.id, subscription: item.subscription || undefined,
-    keyless: item.keyless || undefined, baseUrl: item.gateway === "ember" ? emberBase() : item.gateway ?? "", models: item.models }]));
+    keyless: item.keyless || undefined, baseUrl: item.gateway ?? "", models: item.models }]));
 }
 const catalogById = { get: (id: string) => free.get(id) ?? paid.get(id), has: (id: string) => free.has(id) || paid.has(id) };
-const validId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id);
+// Ember works in Ryoni and Ryoku only. The gateway serves any program here, so a file that names Ember loses it on read.
+const validId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) && id !== "ember";
 /** A subscription, a provider with no OpenAI-compatible endpoint, or one the owner marked: called directly, never through the gateway. */
 export const isDirect = (provider: PoolCatalogProvider, member?: Member) => provider.tier === "paid" && (!provider.baseUrl || !!provider.subscription || member?.direct === true);
 const file = () => join(dir, "pool.json");
@@ -61,7 +62,7 @@ export function readPool(): Config {
       direct: value.direct === true || undefined,
       models: (Array.isArray(value.models) ? value.models : []).filter((model): model is string => typeof model === "string" && model.length < 240) };
   }
-  const order = [...new Set([...(data.order ?? []).filter(validId), ...poolCatalog.map(item => item.id), ...paid.keys()])];
+  const order = [...new Set([...(data.order ?? []), ...poolCatalog.map(item => item.id), ...paid.keys()].filter(validId))];
   const config = { token: typeof data.token === "string" && data.token.length >= 32 ? data.token : `ryoni-pool-${randomBytes(24).toString("hex")}`, order, members };
   if (config.token !== data.token) writePrivate(file(), config);
   return config;
@@ -166,7 +167,7 @@ async function routesFor(tiers: PoolTier[], config = readPool()): Promise<Route[
     const key = provider.ryoni ? (member?.on ? await keyOf(provider.ryoni) : undefined) : provider.keyless && member?.on ? member.key ?? "" : member?.key;
     if (key === undefined) continue;
     const models = chosenModels(provider, member);
-    for (const model of models) routes.push({ provider: id === "ember" ? { ...provider, baseUrl: emberBase() } : provider, model, key });
+    for (const model of models) routes.push({ provider, model, key });
   }
   // rested routes go last, soonest back first, so a pool that is all resting still tries
   const now = Date.now(), restUntil = (route: Route) => resting(route)?.until ?? now;
@@ -224,8 +225,6 @@ async function refreshModels(id: string, force = false) {
     writePrivate(file(), fresh);
   } finally { discovering.delete(id); }
 }
-
-const emberBase = () => `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
 
 const capped = (body: Record<string, unknown>, cap?: number) => cap && Number(body.max_tokens) > cap ? { ...body, max_tokens: cap } : body;
 
@@ -727,6 +726,10 @@ function save(config: Config) {
   catch { throw new OmpError("Could not save your model providers. Check file permissions and disk space."); }
 }
 
+let changes = 0;
+/** Counts member changes, so a chat opened on what the pool offered before opens again. */
+export const poolRevision = () => changes;
+
 export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
   const config = readPool();
   if (request.op === "pool-set") {
@@ -750,6 +753,7 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
       config.members[provider.id] = member;
     }
     save(config);
+    changes++;
     // a new key or a provider just turned on: read what it offers today before the first request
     if (!request.forget && (request.key !== undefined || request.on)) await refreshModels(provider.id, request.key !== undefined).catch(() => undefined);
   } else if (request.op === "pool-order") {

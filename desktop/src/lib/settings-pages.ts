@@ -86,7 +86,7 @@ export const hidesColorMode = (machine: SettingsMachine) => machine.follow && ma
 /** The Ryoku page's Ember row: what is off, what turning it on gives, and the action that exists. */
 export function emberLine(state: "unknown" | "on" | "off") {
   if (state === "unknown") return { about: "Ryoni could not read the connection just now. Open Models and providers to try again.", action: "Models and providers" };
-  if (state === "on") return { about: "On. Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Models and providers" };
+  if (state === "on") return { about: "On. Choose Ryoku Ember in any model menu, no API key needed. It works in Ryoni and Ryoku only.", action: "Models and providers" };
   return { about: "Off. Turn it on and Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Turn it on in Models" };
 }
 

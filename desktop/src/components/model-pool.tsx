@@ -6,7 +6,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
-import { emberPlanPage } from "../harness/harness-api";
+import { emberPlanPage, ryoniProviders, type HarnessRequest } from "../harness/harness-api";
 import { ProviderCatalog } from "./provider-catalog";
 import { useHarnesses } from "../harness/use-harnesses";
 import "./model-pool.css";
@@ -15,8 +15,8 @@ const catalog = new Map(poolCatalog.map(item => [item.id, item]));
 const number = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat();
 let offered = new Map<string, PoolCatalogModel[]>();
-// the free providers come from the catalog; connected ones (keys, plans, Ember) from the pool's status
-const nameOf = (id: string) => catalog.get(id)?.name ?? learnedNames.get(id) ?? id;
+// the free providers come from the catalog; connected ones (keys, plans) from the pool's status
+const nameOf = (id: string) => catalog.get(id)?.name ?? learnedNames.get(id) ?? ryoniProviders[id as keyof typeof ryoniProviders] ?? id;
 const providerOf = (member: PoolMemberStatus): PoolCatalogProvider => catalog.get(member.id)
   ?? { id: member.id, name: member.name, tier: member.tier, baseUrl: member.gateway ? "gateway" : "", models: member.available, ryoni: member.id, subscription: member.subscription, keyless: member.keyless };
 const modelName = (provider: string, id?: string) => (offered.get(provider) ?? catalog.get(provider)?.models)?.find(model => model.id === id)?.name ?? id ?? "";
@@ -37,7 +37,6 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const { harnesses, request } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni");
   const [connecting, setConnecting] = useState(false);
-  const [emberNote, setEmberNote] = useState("");
   const change = useCallback(async (action: Parameters<typeof request>[0]) => { setConnecting(true); const ok = await request(action).catch(() => false); setConnecting(false); return ok; }, [request]);
   // a sign-in finished elsewhere shows up when this page opens
   useEffect(() => { void request({ op: "harnesses", refresh: true }); }, [request]);
@@ -98,13 +97,12 @@ export function ModelPool({ call }: { call: EngineCall }) {
   const lane = (tier: PoolTier) => pool.order.map(id => members.get(id)!).filter(member => member?.tier === tier);
   const live = pool.members.filter(member => member.state === "ready" || member.state === "cooling");
   const freeLive = live.filter(member => member.tier === "free");
-  const ember = ryoni?.connections?.includes("ember");
   const firstReply = pool.log.filter(entry => entry.ok).map(entry => entry.attempts.at(-1)!.ms);
   const typical = firstReply.length ? firstReply.sort((a, b) => a - b)[Math.floor(firstReply.length / 2)] : undefined;
 
   const lanes = (tier: PoolTier) => <section className="pool-lane" aria-label={tier === "free" ? "Free, no card" : "Paid"}>
     {tier === "paid" ? <div className="settings-section-heading"><h2>Paid</h2>
-      <p>Providers you pay for: a key, a plan or an account you already have. Pick a model from one of these, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
+      <p>Providers you pay for: a key or a plan you already have. Pick a model from one of these, or turn one on to let Ryoni Auto and Ryoni Paid use it.</p></div>
       : <><h3 className="pool-group">Free, no card</h3>
         <p className="pool-note">Tried from the top. Drag to change the order. One that fails rests for a while, then comes back. A row that says Add a key needs one from that provider.</p></>}
     <ol className="pool-cards">
@@ -143,16 +141,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
 
     {problem && <p className="pool-problem" role="alert">{problem}</p>}
 
-    {ryoni && !ember && <SettingsGroup><section className="field settings-row" aria-label="Ryoku Ember">
-      <div><h2>Ryoku Ember</h2>
-        <small>Use your Ryoku Account for chat, voice and computer use. No API key to paste.</small>
-        {emberNote && <p role="status" className="settings-attention">{emberNote}</p>}</div>
-      <div className="row-actions">
-        <Button size="sm" variant="outline" disabled={connecting} onClick={() => void change({ op: "harness-connect", id: "ryoni", provider: "ember" })
-          .then(ok => setEmberNote(ok ? "" : "Sign in to your Ryoku Account in Ryoku Settings first."))}>Use my Ryoku Account</Button>
-        <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ember gives you <ArrowSquareOutIcon /></Button>
-      </div>
-    </section></SettingsGroup>}
+    {ryoni && <EmberRow on={!!ryoni.connections?.includes("ember")} busy={connecting} change={change} />}
     {lane("paid").length > 0 && lanes("paid")}
     {adding(<>
       {!freeLive.length && <div className="pool-start">
@@ -177,6 +166,25 @@ export function ModelPool({ call }: { call: EngineCall }) {
 
     <Elsewhere pool={pool} />
   </div>;
+}
+
+/** Ember has its own row: it is a model to choose, never a provider the pool or another app can use. */
+export function EmberRow({ on, busy, change }: { on: boolean; busy: boolean; change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean> }) {
+  const [note, setNote] = useState("");
+  return <SettingsGroup><section className="field settings-row" aria-label="Ryoku Ember">
+    <div><h2>Ryoku Ember</h2>
+      <small>{on ? "On. Choose Ryoku Ember in any model menu. It works in Ryoni and Ryoku only, and is not part of Ryoni Auto, Free or Paid. If Auto or Paid has no provider at all, Ryoni answers with Ember."
+        : "Use your Ryoku Account for chat, voice and computer use. No API key to paste. It works in Ryoni and Ryoku only."}</small>
+      {note && <p role="status" className="settings-attention">{note}</p>}</div>
+    <div className="row-actions">
+      {on ? <Button size="sm" variant="ghost-destructive" aria-label="Turn off Ryoku Ember" disabled={busy}
+        onClick={() => void change({ op: "harness-disconnect", id: "ryoni", provider: "ember" })}>Turn off</Button> : <>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void change({ op: "harness-connect", id: "ryoni", provider: "ember" })
+          .then(ok => setNote(ok ? "" : "Sign in to your Ryoku Account in Ryoku Settings first."))}>Use my Ryoku Account</Button>
+        <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ember gives you <ArrowSquareOutIcon /></Button>
+      </>}
+    </div>
+  </section></SettingsGroup>;
 }
 
 // Ryoni on the left, the providers on the right, one wire each: the wire of the provider that
@@ -269,9 +277,8 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       {/* The two chips say how you pay and how Ryoni reaches it. They belong to the details, not the row. */}
       {paid && <span className="pool-badges">
         <span className="provider-badge" title={member.subscription ? "You pay a monthly plan for this provider"
-          : member.id === "ember" ? "Included with your Ryoku Account, no key"
           : provider.keyless ? "This provider needs no key" : "You pay this provider for what you use, with your own key"}>
-          {member.subscription ? "Plan" : member.id === "ember" ? "Account" : provider.keyless ? "No key" : "Key"}</span>
+          {member.subscription ? "Plan" : provider.keyless ? "No key" : "Key"}</span>
         <span className="provider-badge" data-direct={member.direct || undefined} title={member.direct
           ? "Ryoni calls it with its own client"
           : "Goes through Ryoni on this computer, so your other apps can use it too"}>

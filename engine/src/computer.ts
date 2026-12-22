@@ -12,6 +12,7 @@ import type { McpClient } from "@earendil-works/pi-mcp";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { changeProvider, connectedProviders, emberKey, selectedModel } from "./harness/ryoni/providers";
+import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
@@ -50,7 +51,8 @@ export function computerChoice(connected: string[], override = process.env.RYONI
 // key) before the first step hands the job to the next one
 export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel()) {
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
-  const pinned = provider && id && connected.includes(provider) ? [{ provider, id }] : [];
+  const pinned = provider && id && connected.includes(provider) ? [{ provider, id }]
+    : provider && emberStandsIn(provider, id) && connected.includes("ember") ? [{ provider: "ember", id: "ember" }] : [];
   return [...pinned, ...computerModels.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
 }
 const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;

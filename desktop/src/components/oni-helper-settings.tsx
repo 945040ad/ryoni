@@ -314,10 +314,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
             ? void update({ harness: "ryoni", provider: "pool", model: "auto" }) : navigate("models")}>{auto ? "Use Ryoni Auto" : "Set up providers"}</Button>
         </div>}
         {oniHarnesses.map(id => {
-          const { problem, destination, accepts } = oniChoice(catalog, id);
+          const { problem, destination, accepts, answers = accepts } = oniChoice(catalog, id);
           const model = current?.harness === id ? current : undefined;
           const selected = !!model;
-          const missing = model && accepts && !accepts(model.provider, model.id);
+          const missing = model && answers && !answers(model.provider, model.id);
           return <div key={id} className="harness-row field settings-row oni-choice" data-off={!!problem || undefined} data-selected={selected || undefined}>
             <div>
               <span className="harness-mark"><HarnessMark harness={id} size={18} /></span>

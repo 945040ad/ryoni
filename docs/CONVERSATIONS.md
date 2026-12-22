@@ -56,7 +56,7 @@ Each bot has a separate `MEMORY.md` in its workspace on the engine host. Renamin
 
 Ryoni omits personal bot notes from shared team and connector prompts. These controls govern what Ryoni adds automatically. Tools with file access can still read files. Editing or clearing a note leaves earlier chat messages and provider history intact. Keep passwords and keys out of messages and memory.
 
-No separate memory service is required. The selected model receives the notes included in its prompt. For local processing, choose a local model on a local workspace and check the tools and transcription settings you enable. **Ryoni Auto** can route requests among your configured providers.
+No separate memory service is required. The selected model receives the notes included in its prompt. For local processing, choose a local model on a local workspace and check the tools and transcription settings you enable. **Ryoni Auto** can route requests among your configured providers. **Ryoku Ember** is a separate model that works in Ryoni and Ryoku only.
 
 ## Browse together
 

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
+import { emberStandsIn, ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
 import { sdkModule } from "./sdk";
 import { fileCredentials } from "./signin-store";
 import { importPiSignIns } from "./signin";
@@ -11,7 +11,7 @@ import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
 import { record, string, list, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
-import { poolChain, poolConfigured, poolModelsFor, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
+import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
 import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { failover } from "./pool-direct";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
@@ -36,7 +36,7 @@ const providerId = (id: unknown): id is string => typeof id === "string" && /^[a
 const isCustom = (id: string) => id.startsWith("custom.");
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
-export const providerRevision = () => revision;
+export const providerRevision = () => revision + poolRevision();
 
 function validate(provider: string, value: unknown) {
   if (!providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
@@ -118,7 +118,7 @@ export function changeProvider(request: Change) {
 
 // Ember on the Ryoku Ember plan: one model, routed and paid for by the account server. The key is
 // this computer's, made by `ryoku-hub account ember` after the desktop signs in.
-const emberUrl = `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
+const emberUrl = () => `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
 
 // The desktop's Ryoku Account makes this computer's Ember key; nobody types or sees one.
 export function emberKey(): Promise<string> {
@@ -136,10 +136,9 @@ const accountKey = async () => {
   return cached.key;
 };
 
-// the pool's paid lane reaches the keys saved here; Ember's comes from the account each time
+// the pool's paid lane reaches the keys saved here, never Ember's
 setupPool(agentDir, async id => {
-  if (id === "ember") return readProviders().ember ? await accountKey() : undefined;
-  if (id === "local") return undefined;
+  if (id === "local" || id === "ember") return undefined;
   const config = readProviders();
   // a keyless custom server answers without a key; "" keeps it in the pool
   if (isCustom(id)) { const custom = config[id]; return custom && typeof custom === "object" ? (custom as Custom).apiKey ?? "" : undefined; }
@@ -185,7 +184,7 @@ export async function runtime(config: Providers = readProviders()) {
       models: extra.models.map(model => ({ id: model.id, name: model.name, input: model.image ? ["text", "image"] : ["text"], reasoning: model.reasoning,
         contextWindow: model.context, maxTokens: Math.min(model.output, Math.floor(model.context / 2)), cost: { input: model.cost.input, output: model.cost.output, cacheRead: 0, cacheWrite: 0 } })) });
   }
-  if (ember) models.registerProvider("ember", { baseUrl: emberUrl, api: "openai-completions", apiKey: ember,
+  if (ember) models.registerProvider("ember", { baseUrl: emberUrl(), api: "openai-completions", apiKey: ember,
     models: [{ id: "ember", name: "Ember", input: ["text", "image"], reasoning: false, contextWindow: 272_000, maxTokens: 16_384,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   // Charm Hyper speaks OpenAI's chat API; its Prism models as Charm lists them
@@ -200,7 +199,7 @@ export async function runtime(config: Providers = readProviders()) {
       models: custom.models.map(modelId => ({ id: modelId, name: modelId, input: ["text"], reasoning: false, contextWindow: custom.contextWindow,
         maxTokens: Math.min(16_384, Math.floor(custom.contextWindow / 2)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })) });
   }
-  feedPool(models, config, !!ember);
+  feedPool(models, config);
   const pool = await poolModelsFor();
   // one model in the picker; the gateway on loopback picks the provider behind it
   if (pool.length) models.registerProvider("pool", { baseUrl: await startPool(), api: "openai-completions", apiKey: readPool().token,
@@ -250,11 +249,13 @@ const preferred: Record<string, string> = { pool: "free", ember: "ember", anthro
 
 // Keys and sign-ins also serve the model pool's paid lane. Gateway: requests pass through Ryoni's
 // local OpenAI-compatible gateway. A subscription never does: its own client calls it directly.
+// Ember is no member, by name or by its address saved as a custom server: it works in Ryoni and Ryoku only.
 const gatewayBase: Record<string, string> = { anthropic: "https://api.anthropic.com/v1", google: "https://generativelanguage.googleapis.com/v1beta/openai",
   openai: "https://api.openai.com/v1", mistral: "https://api.mistral.ai/v1", xai: "https://api.x.ai/v1" };
-function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers, ember: boolean) {
+function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers) {
   const subscribed = new Set(signedIn());
-  const ids = [...new Set([...providerIds(config), ...subscribed])].filter(id => id !== "local" && id !== "pool" && (id !== "ember" || ember));
+  const ids = [...new Set([...providerIds(config), ...subscribed])].filter(id => !["local", "pool", "ember"].includes(id)
+    && !(isCustom(id) && (config[id] as Custom).baseUrl.startsWith(emberUrl())));
   setPaid(ids.map(id => {
     const custom = isCustom(id) ? config[id] as Custom : undefined;
     const listed = models.getModels(id), first = preferred[id];
@@ -263,7 +264,7 @@ function feedPool(models: Awaited<ReturnType<typeof runtime>>, config: Providers
     const compatible = custom ? custom.baseUrl : gatewayBase[id] ?? listed.find(model => model.api === "openai-completions")?.baseUrl;
     return { id, name: custom?.name ?? models.getProvider(id)?.name ?? ryoniProviders[id as keyof typeof ryoniProviders] ?? id, subscription: subscribed.has(id) && !keyed,
       keyless: custom ? !custom.apiKey : undefined,
-      gateway: id === "ember" ? "ember" : (keyed || custom) && compatible && !/[{}]/.test(compatible) ? compatible : undefined,
+      gateway: (keyed || custom) && compatible && !/[{}]/.test(compatible) ? compatible : undefined,
       models: sorted.map(model => ({ id: model.id, name: model.name, context: model.contextWindow })) };
   }));
 }
@@ -306,7 +307,8 @@ export async function probe(): Promise<HarnessProbe> {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
         provider, id: model.id, name: model.name, context: model.contextWindow,
-        default: provider === "pool" && model.id === "auto" || undefined,
+        // with no pool, Ember opens new chats before a key that bills per reply
+        default: (provider === "pool" ? model.id === "auto" : provider === "ember" && !connections.includes("pool")) || undefined,
         efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
       })).sort((a, b) => Number(b.id === first) - Number(a.id === first));
@@ -323,11 +325,14 @@ export const connectedProviders = (): string[] => [...new Set([...poolConfigured
 
 export async function selectedModel(choice?: Choice, effort?: string) {
   const config = readProviders();
-  const provider = connectedProviders().find(id => id === choice?.provider) as RyoniProvider | undefined;
-  if (!provider || !choice) throw new OmpError("Connect a provider in Settings › Models and choose a model.");
+  const connect = "Connect a provider in Settings › Models and choose a model.";
+  // whether the pool can serve is known only once the runtime has fed it
+  if (!choice || choice.provider !== "pool" && !connectedProviders().includes(choice.provider)) throw new OmpError(connect);
   const modelRuntime = await runtime(config);
-  const model = modelRuntime.getModel(provider, choice.id);
-  if (!model) throw new OmpError("Choose an available model for Ryoni.");
+  const ember = modelRuntime.getModel("ember", "ember");
+  const model = modelRuntime.getModel(choice.provider, choice.id) ?? (emberStandsIn(choice.provider, choice.id) ? ember : undefined);
+  if (!model) throw new OmpError(choice.provider === "pool" ? connect : "Choose an available model for Ryoni.");
+  const provider = model.provider as RyoniProvider;
   // a subscription signed in from Settings wins over a saved key
   const key = keyOf(config, provider);
   if (provider !== "local" && provider !== "ember" && provider !== "pool" && key && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, key);
@@ -338,7 +343,7 @@ export async function selectedModel(choice?: Choice, effort?: string) {
       await modelRuntime.setRuntimeApiKey(id, key).catch(() => undefined);
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => target.provider !== "pool" ? stream(target, context, options)
-      : failover({ target, context, options, stream, steps: poolChain(target.id), model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
+      : failover({ target, context, options, stream, steps: poolChain(target.id), hint: ember && "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan.", model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
   }
   else if (model.contextWindow < 32768) {
     // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as

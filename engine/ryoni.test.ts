@@ -162,7 +162,7 @@ type ModelStep = "answer" | "wait" | "boom" | { text: string } | { name: string;
 async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: number) {
   const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; tool_choice?: unknown; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
-    if (req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
+    if (!/^\/v1(\/ember)?\/chat\/completions$/.test(req.url ?? "")) { res.writeHead(404).end(); return; }
     let body = "";
     for await (const chunk of req) body += chunk;
     const n = requests.push(JSON.parse(body));
@@ -1200,6 +1200,86 @@ esac
   assert.equal(approval?.detail, "Set dock icon size\nSmaller");
   answerConversationApproval(approval.id, true);
   await refusal;
+});
+
+test("Ember stays out of the pool and answers for it only when nothing else can", { timeout: 60_000 }, async t => {
+  const { requests, baseUrl } = await localModel(t, ["answer"]);
+  const { agentDir, changeProvider, probe, selectedModel } = await import("./src/harness/ryoni/providers");
+  const { botHarnessModel } = await import("./src/harness/registry");
+  const { firstModel } = await import("./src/harness/open-chat");
+  const { workerModels } = await import("./src/worker-models");
+  const { poolRequest, stopPool } = await import("./src/harness/ryoni/pool");
+  const { poolCatalog } = await import("../desktop/src/harness/pool-api");
+  const kilo = poolCatalog.find(item => item.id === "kilo")!, kiloUrl = kilo.baseUrl;
+  kilo.baseUrl = "http://127.0.0.1:1";
+  const path = join(agentDir, "pool.json"), hub = join(root, "ryoku-hub"), openai = { op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only" } as const;
+  // earlier tests leave providers behind; this one starts with none and puts them back
+  const saved = join(agentDir, "providers.json"), before = await readFile(saved, "utf8").catch(() => "{}");
+  await writeFile(saved, "{}");
+  process.env.RYOKU_ACCOUNTS_URL = baseUrl.replace(/\/v1$/, "");
+  await writeFile(hub, `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  t.after(async () => {
+    stopPool();
+    delete process.env.RYOKU_ACCOUNTS_URL;
+    kilo.baseUrl = kiloUrl;
+    changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "ember" });
+    await writeFile(saved, before);
+    await Promise.all([rm(path, { force: true }), rm(hub, { force: true })]);
+    await harnessRequest({ op: "harnesses", refresh: true });
+  });
+  const auto = { provider: "pool", id: "auto" }, names = (row?: { provider: string; id: string }) => row && `${row.provider}/${row.id}`;
+  const refresh = () => harnessRequest({ op: "harnesses", refresh: true });
+
+  // Ember only, on a computer where it used to be switched on in the pool
+  await writeFile(path, JSON.stringify({ order: ["ember", "kilo"], members: { ember: { on: true, models: [] } } }));
+  await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "ember" });
+  assert.deepEqual(harnessModels("ryoni").map(names), ["ember/ember"], "no Ryoni Auto, Free or Paid is offered on Ember's account");
+  assert.equal(names(await firstModel("ryoni")), "ember/ember");
+  assert.equal(names((await selectedModel(auto)).model), "ember/ember", "a saved chat on Auto keeps answering");
+  assert.equal(names((await selectedModel({ provider: "pool", id: "paid" })).model), "ember/ember");
+  await assert.rejects(selectedModel({ provider: "pool", id: "free" }), /provider/, "Ryoni Free never spends a plan");
+  const shared = { harness: "ryoni", provider: "pool", model: "auto" } as const;
+  for (const model of ["auto", ""]) assert.equal(names(await botHarnessModel("ryoni", "pool", model)), "ember/ember", "bots and Controller keep answering");
+  assert.equal(await botHarnessModel("ryoni", "pool", "free"), undefined);
+  assert.equal(names((await workerModels(shared)).defaultModel), "ember/ember", "Controller sees the model its bots really use");
+
+  const chat = (id: string) => openChatClient(harnessAdapter("ryoni"), { chat: { id, cwd: root, path: join(root, `${id}.jsonl`) },
+    model: auto, instructions: "Brief.", access: "full", models: () => harnessModels("ryoni"), remember() {} });
+  const client = await chat("ember-stand-in");
+  try { assert.equal(await client.prompt("Hello."), "Turn complete."); } finally { await client.close(); }
+  assert.deepEqual(requests.map(row => row.model), ["ember"], "asked straight from Ryoni, not through the gateway");
+  assert.match(await readFile(join(root, "ember-stand-in.jsonl"), "utf8"), /"responseModel":"pool:ember\/ember"/, "the reply says Ember gave it");
+
+  // a key the owner never put in the pool is not spent for them, and Ember opens new chats
+  changeProvider(openai);
+  await refresh();
+  assert.equal(names(await firstModel("ryoni")), "ember/ember");
+  assert.equal(names((await selectedModel(auto)).model), "ember/ember");
+  assert.equal(names((await selectedModel({ provider: "openai", id: harnessModels("ryoni").find(row => row.provider === "openai")!.id })).model)?.split("/")[0], "openai", "an explicit choice is kept");
+
+  // Ember's own address typed in as a custom server stays out too
+  changeProvider({ op: "harness-connect", id: "ryoni", provider: "custom.sneaky", baseUrl: `${baseUrl}/ember`, models: ["ember"], apiKey: "emb_fixture_device_key" });
+  await probe();
+  assert.ok(!(await poolRequest({ op: "pool" })).pool!.members.some(item => /ember|sneaky/.test(item.id)));
+
+  // a free provider joins: Auto is the pool again, open chats notice, and Ember is still there to pick
+  const { providerRevision } = await import("./src/harness/ryoni/providers");
+  const opened = providerRevision();
+  await poolRequest({ op: "pool-set", provider: "kilo", on: true, models: ["kilo-auto/free"] });
+  assert.notEqual(providerRevision(), opened, "a chat Ember stood in for reopens on the pool");
+  await refresh();
+  assert.equal(names(await firstModel("ryoni")), "pool/auto");
+  assert.equal(names((await selectedModel(auto)).model), "pool/auto");
+  assert.equal(names(await botHarnessModel("ryoni", "pool", "auto")), "pool/auto");
+  assert.equal(names((await selectedModel({ provider: "ember", id: "ember" })).model), "ember/ember");
+
+  // the pool cannot answer: the chat says where Ember is and does not spend the plan unasked
+  const { modelRuntime, model } = await selectedModel(auto);
+  let said = "";
+  for await (const event of modelRuntime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }, { maxRetries: 0 }))
+    if (event.type === "error") said = event.error.errorMessage ?? "";
+  assert.match(said, /Kilo Gateway could not be reached.*Ryoku Ember is not part of Ryoni Auto, Free or Paid/s);
+  assert.equal(requests.length, 1);
 });
 
 test("new Ryoni chats prefer Auto over Free without overriding explicit picks", async t => {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { harnessIds, harnessNames, isHarness, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
+import { emberStandsIn, harnessIds, harnessNames, isHarness, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
 import { engineHome } from "../paths";
 import type { HarnessAdapter } from "./adapter";
 import { acp, acpRegistry, addAgent, readAgents, removeAgent } from "./acp/acp";
@@ -75,8 +75,9 @@ export async function readyModels(id: HarnessId, signal?: AbortSignal) { return 
 
 /** Resolve a bot’s provider default within that provider, even if another provider is listed first. */
 export async function botHarnessModel(id: HarnessId, provider: string, model: string, signal?: AbortSignal) {
-  const rows = (await readyModels(id, signal)).filter(row => row.provider === provider);
-  return model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0];
+  const all = await readyModels(id, signal), rows = all.filter(row => row.provider === provider);
+  return (model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0])
+    ?? (emberStandsIn(provider, model) ? all.find(row => row.provider === "ember") : undefined);
 }
 
 export function usableHarness(value: unknown): HarnessId {

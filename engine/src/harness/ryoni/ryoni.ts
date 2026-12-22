@@ -264,8 +264,11 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   });
   // show_picks draws its own cards. The others only help if the model reads what they found.
   const feedBack = new Set(["web_search", "web_images", "web_read"]);
+  // Ember standing in for an empty pool says so under the reply, as any pool route does
+  const routed = options.model?.provider === "pool" && model.provider === "ember" ? "pool:ember/ember" : undefined;
   const observe = sessionEvents({
     ...events,
+    usage: used => events.usage(routed ? { ...used, routed } : used),
     step: () => { writer.step(); events.step(); },
     delta: (kind, block, said) => {
       if (kind !== "text") return events.delta(kind, block, said);

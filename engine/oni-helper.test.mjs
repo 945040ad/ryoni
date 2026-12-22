@@ -390,6 +390,13 @@ test("ryoni connects Ember from the Ryoku Account on the first ask and never sav
     assert.equal(seen[0].model, "ember");
     assert.equal(seen[0].authorization, "Bearer emb_fixture_device_key");
     assert.deepEqual(JSON.parse(saved), { ember: "account" });
+    // Oni Helper left on Ryoni Auto: nothing is in the pool, so Ember answers directly
+    const auto = await ryoni({ ...text, harness: "ryoni", provider: "pool", model: "auto" }, { ember: "account" }, extra);
+    assert.equal(auto.code, 0, JSON.stringify(auto.frames));
+    assert.deepEqual([seen[1].path, seen[1].model], ["/v1/ember/chat/completions", "ember"]);
+    const free = await ryoni({ ...text, harness: "ryoni", provider: "pool", model: "free" }, { ember: "account" }, extra);
+    assert.equal(free.frames.at(-1).code, "unavailable", "Ryoni Free never spends a plan");
+    assert.equal(seen.length, 2);
   } finally { server.close(); }
 });
 

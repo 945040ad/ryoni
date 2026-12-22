@@ -71,6 +71,12 @@ test("Ryoni offers Ember before any provider is connected, and keeps the user's 
   const choice = oniChoice({ harnesses: [ryoni] }, "ryoni");
   assert.equal(choice.accepts?.("anthropic", "claude-sonnet-4-6"), true);
   assert.equal(choice.accepts?.("anthropic", "missing"), false);
+  // Ember is not the pool: Auto is not offered on it, but a saved Auto that Ember answers is not called unavailable
+  const only = oniChoice({ harnesses: [{ ...ryoni, models: [{ provider: "ember", id: "ember" }] }] }, "ryoni");
+  assert.equal(only.accepts?.("pool", "auto"), false);
+  assert.equal(only.answers?.("pool", "auto"), true);
+  assert.equal(only.answers?.("pool", "free"), false);
+  assert.equal(choice.answers?.("pool", "auto"), false);
   assert.equal(oniChoice({ harnesses: [{ ...ryoni, enabled: false }] }, "ryoni").accepts, undefined);
 });
 

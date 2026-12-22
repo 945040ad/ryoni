@@ -1,6 +1,7 @@
 import type { OniPreferences, OniReply, OniStray } from "../../electron/oni-helper.mjs";
 import type { AgentProvider } from "../engine-api";
 import type { HarnessStatus } from "../harness/harness-api";
+import { emberStandsIn } from "../harness/harness-api.ts";
 
 export type OniCatalog = { harnesses?: HarnessStatus[]; providers?: AgentProvider[] | null };
 
@@ -33,7 +34,9 @@ export function oniChoice(catalog: OniCatalog | undefined, id: "ryoni" | "pi" | 
   if (id === "ryoni") {
     // An explicit choice remains saved even while its account is unavailable.
     const ember = (provider: string, model: string) => provider === "ember" && model === "ember";
-    return { accepts: (provider: string, model: string) => ember(provider, model) || row.models.some(item => item.provider === provider && item.id === model) };
+    const accepts = (provider: string, model: string) => ember(provider, model) || row.models.some(item => item.provider === provider && item.id === model);
+    return { accepts, answers: (provider: string, model: string) => accepts(provider, model)
+      || emberStandsIn(provider, model) && row.models.some(item => item.provider === "ember") };
   }
   if (row.signedIn === false) return { problem: "Sign in to Pi to see your models.", destination: "harnesses" };
   if (!row.models.length) return { problem: "Pi has no available models.", destination: "harnesses" };

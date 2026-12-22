@@ -5,6 +5,10 @@ export const harnessNames: Record<HarnessId, string> = {
   omp: "OMP", ryoni: "Ryoni", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", pi: "Pi", "little-coder": "little-coder", acp: "ACP agents",
 };
 
+/** Ember is never in the pool. Connected, it still answers a choice of Ryoni Auto or Paid that has
+ *  no provider left. Ryoni Free stays without: it promises never to use a plan. */
+export const emberStandsIn = (provider: string, id: string) => provider === "pool" && id !== "free";
+
 // what the plan behind the Ember provider gives, for people who have no plan yet
 export const emberPlanPage = "https://ai.ryoku.dev/pricing";
 export const ryoniProviders: Record<string, string> = {

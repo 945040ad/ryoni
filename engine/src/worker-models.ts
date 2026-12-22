@@ -4,7 +4,7 @@ import { OmpError, openOmp, ompModels, type OmpModel } from "./harness/omp/clien
 import { botModelSelection, modelEffort } from "./harness/omp/models/connections";
 import { engineHome } from "./paths";
 import { knownHarnesses, readyModels } from "./harness/registry";
-import { harnessNames, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
+import { emberStandsIn, harnessNames, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
 
 interface ModelInfo extends OmpModel {
   harness?: HarnessId;
@@ -76,6 +76,7 @@ export async function workerModels(shared: ModelSelection, cwd = engineHome, que
     const provider = choice.provider === "auto" ? current?.provider : choice.provider;
     const id = choice.provider === "auto" ? current?.id : choice.model;
     const row = models.find(m => (m.harness ?? "omp") === (choice.harness ?? "omp") && m.provider === provider && (!id || m.id === id))
+      ?? (choice.harness === "ryoni" && emberStandsIn(choice.provider, choice.model) ? models.find(m => m.harness === "ryoni" && m.provider === "ember") : undefined)
       ?? (choice.provider === "auto" && current ? modelInfo(current) : undefined);
     return row && { ...row, thinkingLevel: choice.thinkingLevel ?? row.defaultEffort };
   };

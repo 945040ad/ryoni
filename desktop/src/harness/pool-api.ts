@@ -83,7 +83,7 @@ export function routeParts(id: string): RouteParts | undefined {
   const provider = poolCatalog.find(item => item.id === providerId);
   const name = provider?.name ?? learnedNames.get(providerId) ?? ryoniProviders[providerId as keyof typeof ryoniProviders] ?? providerId;
   // pool.ts takes its free members from this catalog and nothing else: any other member is one of
-  // the owner's own accounts, and only those pay per reply.
+  // the owner's own accounts, and only those pay per reply. Ember left the pool; old chats name it.
   const cost = provider ? "free" : providerId === "ember" ? "your plan" : "paid key";
   // A one-model route, or one whose model is the provider itself (Ember), says it all with the name.
   const named = provider?.models.length === 1 ? undefined

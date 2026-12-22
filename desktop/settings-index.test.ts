@@ -43,10 +43,22 @@ test("a row with no app behind it is not offered", () => {
 test("the Ryoku page says what Ember is off or on for", () => {
   assert.deepEqual(emberLine("off"), { about: "Off. Turn it on and Ryoni answers with your Ryoku Account, so there is no API key to paste.", action: "Turn it on in Models" });
   assert.equal(emberLine("on").action, "Models and providers");
+  assert.match(emberLine("on").about, /Ryoni and Ryoku only/);
   assert.match(emberLine("unknown").about, /could not read/);
   for (const state of ["on", "off", "unknown"] as const) {
     assert.doesNotMatch(emberLine(state).about, /Not connected to Ryoni/, "never says Ryoni is not connected from inside Ryoni");
   }
+});
+
+test("Models shows Ember on its own, says where it works, and can turn it off", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { EmberRow } = await import("./src/components/model-pool");
+  const html = (on: boolean) => renderToStaticMarkup(createElement(EmberRow, { on, busy: false, change: async () => true }));
+  for (const on of [true, false]) assert.match(html(on), /works in Ryoni and Ryoku only/);
+  assert.match(html(false), /Use my Ryoku Account/);
+  assert.match(html(true), /not part of Ryoni Auto, Free or Paid/);
+  assert.match(html(true), /Turn off/);
 });
 
 test("Doctor's last check reads as an age, then as a date, never as 'Dec 11 ago'", async () => {

@@ -409,6 +409,10 @@ test("the computer model follows Ryoni's connected providers", () => {
   // Ember works the desktop when nothing the owner connected can, and never ahead of it
   assert.deepEqual(computerChoice(["ember"]), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["ember", "anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+  // Ryoni Auto with nothing left in the pool is answered by Ember, not by a paid key the owner did not pick
+  assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/auto"), { provider: "ember", id: "ember" });
+  assert.deepEqual(computerChoice(["pool", "ember"], "pool/auto"), { provider: "pool", id: "auto" });
+  assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/free"), { provider: "anthropic", id: "claude-haiku-5-5" });
 });
 
 // The owner picks the computer model in Ryoni Settings; RYONI_COMPUTER_MODEL

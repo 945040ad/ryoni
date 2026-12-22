@@ -12,9 +12,11 @@ type Stream = (model: Model<Api>, context: Context, options?: ModelsSimpleStream
 export const opens = (event: AssistantMessageEvent) =>
   event.type === "text_delta" && !!event.delta || event.type === "toolcall_start" || event.type === "done";
 
-export function failover({ target, context, options, stream, steps, model, create }: {
+export function failover({ target, context, options, stream, steps, model, create, hint }: {
   target: Model<Api>; context: Context; options?: ModelsSimpleStreamOptions; stream: Stream; steps: ChainStep[];
   model: (provider: string, id: string) => Model<Api> | undefined; create: () => AssistantMessageEventStream;
+  /** what else the person can do, added when every step failed */
+  hint?: string;
 }): AssistantMessageEventStream {
   const out = create();
   // the chat keeps its pool model; responseModel says who answered, as the gateway's first chunk does
@@ -83,7 +85,7 @@ export function failover({ target, context, options, stream, steps, model, creat
     const reason = options?.signal?.aborted ? "aborted" : "error";
     const error = reason === "aborted" ? failure("Cancelled.", reason) : last ? label(last.error, last.step)
       : failure("No provider is ready for Ryoni Auto. Add one in Settings › Models.");
-    out.push({ type: "error", reason, error });
+    out.push({ type: "error", reason, error: hint && reason === "error" ? { ...error, errorMessage: `${error.errorMessage ?? "No reply."} ${hint}` } : error });
     out.end();
   })();
   return out;

@@ -1,6 +1,6 @@
 // The model pool against fake providers: a failing provider is skipped without the chat seeing it.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { modelLabel, poolCatalog, routeLabel, routeParts } from "../desktop/src/
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
-import { leftFromHeaders, opened, poolAvoid, poolChain, poolForceClear, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
+import { leftFromHeaders, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
 
 type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
 async function fake(handler: Handler) {
@@ -241,7 +241,7 @@ assert.match(text.split("\n")[0], /"model":"pool:groq\/[^"]+","choices":\[\]/, "
 assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · GPT-OSS 120B · free", "a free route says which model answered and that it cost nothing");
 assert.equal(routeLabel("pool:kilo/kilo-auto/free"), "Kilo Gateway · free", "a one-model route does not repeat itself");
 assert.equal(routeLabel("pool:deepseek/deepseek-flash"), "DeepSeek · deepseek-flash · paid key", "a route outside the free catalog is one of the owner's keys");
-assert.equal(routeLabel("pool:ember/ember"), "Ryoku Ember · your plan", "Ember is the plan, not a key the owner pays per reply");
+assert.equal(routeLabel("pool:ember/ember"), "Ryoku Ember · your plan", "an old chat Ember answered through the pool still says so");
 assert.equal(modelLabel("pool", "auto"), "Ryoni Auto", "the pool model a chat chose is not a route that answered");
 // The reply line cuts the middle part, so the model and the cost stay separate.
 assert.deepEqual(routeParts("pool:groq/openai/gpt-oss-120b"), { provider: "Groq", model: "GPT-OSS 120B", cost: "free" });
@@ -564,6 +564,50 @@ served = await serve("free", monthlyBody, new AbortController().signal, ["cohere
 assert.deepEqual(served.attempts.map(item => [item.provider, item.status]), [["cerebras", 200]]);
 assert.equal(monthly.hits.length, 1);
 monthly.close();
+
+// 8. Ember works in Ryoni and Ryoku only: a pool.json that lists it loads, keeps everyone else, and never routes to it
+const ember = await fake((_, response) => sse(response, "Ember answered"));
+process.env.RYOKU_ACCOUNTS_URL = ember.url.replace(/\/v1$/, "");
+const poolFile = join(dir, "pool.json"), prior = JSON.parse(readFileSync(poolFile, "utf8"));
+writeFileSync(poolFile, JSON.stringify({ ...prior, order: ["ember", "deepseek", "groq", "cerebras"],
+  members: { ember: { on: true, models: ["ember"] }, deepseek: { on: true, models: ["deepseek-flash"] }, groq: { key: "gsk_kept_key", on: false, models: ["kept"] } } }));
+setupPool(dir, async id => id === "ember" ? "emb_fixture_key" : "sk-test-key");
+setPaid([{ id: "ember", name: "Ember", subscription: false, gateway: ember.url, models: [{ id: "ember", name: "Ember", context: 272_000 }] }]);
+const old = readPool();
+assert.equal(old.token, prior.token, "other tools keep their key");
+assert.deepEqual(old.order.slice(0, 3), ["deepseek", "groq", "cerebras"]);
+assert.ok(!old.order.includes("ember"));
+assert.deepEqual(Object.keys(old.members), ["deepseek", "groq"]);
+assert.deepEqual([old.members.groq.key, old.members.groq.on, old.members.groq.models], ["gsk_kept_key", false, ["kept"]]);
+await poolRequest({ op: "pool-set", provider: "ember", on: true }).catch(() => undefined);
+await poolRequest({ op: "pool-order", order: ["ember", "deepseek"] });
+assert.ok(!(await poolRequest({ op: "pool" })).pool!.members.some(item => item.id === "ember"), "Settings never lists it");
+assert.equal(poolConfigured(), false);
+assert.deepEqual(await poolModelsFor(), []);
+assert.ok(!JSON.stringify(poolChain("auto")).includes("ember"));
+const gateway = await startPool(), headers = { authorization: `Bearer ${old.token}`, "content-type": "application/json" };
+for (const model of ["ember", "ember/ember", "pool/ember", "ryoni/ember", "auto", "paid", "free", "auto~ember", "paid~ember", "pool/paid~ember,deepseek"]) {
+  const reply = await fetch(`${gateway}/chat/completions`, { method: "POST", headers, body: JSON.stringify({ model, stream: true, messages: [{ role: "user", content: "hi" }] }) });
+  assert.ok(reply.status === 404 || reply.status === 503, `${model} answered ${reply.status}`);
+  await reply.text();
+}
+for (const model of ["ember", "paid", "auto", "claude-sonnet-5-5"]) {
+  const reply = await fetch(`${gateway}/messages`, { method: "POST", headers, body: JSON.stringify({ model, max_tokens: 20, messages: [{ role: "user", content: "hi" }] }) });
+  assert.ok(!reply.ok, `${model} answered ${reply.status}`);
+  await reply.text();
+}
+await poolRequest({ op: "pool-test", provider: "ember" });
+assert.equal(ember.hits.length, 0, "no request on the gateway ever reaches Ember");
+ember.close();
+delete process.env.RYOKU_ACCOUNTS_URL;
+
+// 9. when nobody in the pool can answer, a person with Ember is told where it is, and it is never used unasked
+const told = [];
+for await (const event of failover({ target, context: { messages: [] }, stream: stream as never, hint: "Choose Ryoku Ember.",
+  steps: [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5" }],
+  model: (provider, id) => ({ ...(target as object), provider, id }) as never, create: createAssistantMessageEventStream })) told.push(event);
+assert.equal(told.length, 1);
+assert.equal(told[0].type === "error" && told[0].error.errorMessage, "rate limited Choose Ryoku Ember.");
 
 stopPool();
 for (const item of [limited, good, broken, picky, empty, small, roomy, last, tooler]) item.close();
