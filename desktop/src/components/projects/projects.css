@@ -102,9 +102,9 @@
   width: min(285px, calc(100vw - 18px));
   padding: 4px;
   transform-origin: var(--transform-origin);
-  transition: opacity 115ms ease, scale 115ms ease;
+  transition: scale 115ms ease;
 }
-.omp-project-popover[data-starting-style], .omp-project-popover[data-ending-style] { opacity: 0; scale: .98; }
+.omp-project-popover[data-starting-style], .omp-project-popover[data-ending-style] { scale: .98; }
 .omp-project-sources {
   position: fixed;
   inset: min(17vh, 128px) auto auto 50%;

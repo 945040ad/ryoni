@@ -39,3 +39,11 @@ test("chat settings buttons only accept exact page IDs", () => {
 test("Ryoku look polling is only an 18-second fallback", () => {
   assert.equal(nativePollMs, 18_000);
 });
+
+test("pop-up lists do not fade over the page", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("./src/components/projects/projects.css", import.meta.url), "utf8");
+  const popover = css.split("\n").filter(line => line.includes(".omp-project-popover"));
+  assert.ok(popover.length > 0);
+  assert.ok(!popover.some(line => /opacity/.test(line)), "the project list stays solid:\n" + popover.join("\n"));
+});
