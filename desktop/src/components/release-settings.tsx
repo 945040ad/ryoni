@@ -7,6 +7,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { AboutCredits } from "./about-credits";
 import { DesktopUpdateSettings } from "./desktop-updates";
 import "./release-settings.css";
+import { useRyokuHost } from "../integrations/ryoku/use-ryoku-native";
 
 export type RuntimeInfo = {
   version: string; source?: string; omp?: string; prowl?: string; automatic: boolean; pending: boolean;
@@ -49,6 +50,7 @@ const startingPoints = [
 type WelcomePath = typeof steps[number]["id"] | typeof startingPoints[number]["id"] | "skip";
 
 export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => void; replay: boolean }) {
+  const { status } = useRyokuHost();
   function enter(path: WelcomePath) {
     rememberWelcome();
     finish(path);
@@ -73,7 +75,7 @@ export function Welcome({ finish, replay }: { finish: (path: WelcomePath) => voi
         </div>
         <footer>
           <div className="welcome-other"><span>Other starting points</span>
-            {startingPoints.map(({ id, title, icon: Icon }) =>
+            {startingPoints.filter(({ id }) => id !== "oni-helper" || status?.shell).map(({ id, title, icon: Icon }) =>
               <Button key={id} variant="ghost-muted" size="sm" onClick={() => enter(id)}><Icon aria-hidden="true" />{title}</Button>)}
           </div>
           <div className="welcome-skip">
