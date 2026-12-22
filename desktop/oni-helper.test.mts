@@ -599,3 +599,11 @@ else process.exit(1);
   assert.doesNotMatch(oniBrowserInstruction(row), /^Ready/);
   assert.match(oniBrowserInstruction({ ...row, update: false }), /^Ready/);
 });
+
+test("one verb for the browser restart step, in the row and in the helper's notice", () => {
+  const row = { id: "chromium", name: "Chromium", gecko: false, default: true, registered: true, installed: false, connected: false,
+    pending: true, signed: false };
+  assert.equal(oniBrowserInstruction(row), "Restart Chromium to load Ryoku. Confirm the extension when prompted.");
+  assert.equal(oniBrowserInstruction({ ...row, id: "zen", name: "Zen", gecko: true }),
+    "Restart Zen to load Ryoku. Then open the Ryoku menu in Zen and turn on Help with selections.");
+});

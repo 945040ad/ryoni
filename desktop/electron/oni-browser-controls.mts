@@ -49,7 +49,8 @@ export function oniBrowserInstruction(row: OniBrowser) {
   if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
   if (row.state === "awaiting-selection") return "Waiting for a selection. Select text on a web page to check that Oni receives it.";
   if (row.state === "palette-only") return `Palette only. Open the Ryoku menu in ${row.name} and turn on Help with selections.`;
-  if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
+  // The same words the helper's own Connect notice uses (browser/register.py).
+  if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? `Then open the Ryoku menu in ${row.name} and turn on Help with selections.` : "Confirm the extension when prompted."}`;
   if (row.installed) return `Open or restart ${row.name} to reconnect.`;
   // A system Firefox or Zen is registered with the host but has no add-on yet.
   if (row.automatic) return `${row.name} is connected to Oni but has no Ryoku extension. Press Connect to add it.`;
