@@ -247,6 +247,11 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     const file = input.path ?? input.file_path;
     if (typeof file === "string" && file.trim() && file.length <= 4096 && !/[\p{Cc}\p{Cf}]/u.test(file)) activity.resultFile = file;
   }
+  if (name === "read" || name === "write" || name === "edit") {
+    const file = input.path ?? input.file_path;
+    // The full path, unshortened: a result file outside the chat folder opens only if the bot touched it.
+    if (typeof file === "string" && file.trim() && file.length <= 4096 && !/[\p{Cc}\p{Cf}]/u.test(file)) activity.touched = file;
+  }
   if (name === "bash") activity.summary = summary(input.command, 400);
   if (name === "read" || name === "edit" || name === "write") activity.summary = summary(input.path ?? input.file_path);
   if (name === "grep" || name === "find") activity.summary = summary(input.pattern ?? input.query);
@@ -316,7 +321,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error,
     exit: value.exit ?? current.exit,
-    picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile, gallery: value.gallery ?? current.gallery,
+    picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile, touched: value.touched ?? current.touched, gallery: value.gallery ?? current.gallery,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
     prowl: value.prowl && { ...current.prowl, ...value.prowl },

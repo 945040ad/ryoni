@@ -167,6 +167,24 @@ test("file handoff uses fixed Ryoku roles and stays in the chat folder", async (
   } finally { process.env.PATH = programs; }
 });
 
+test("a file outside the chat folder opens only when the bot read or wrote it", async () => {
+  const { resultFile, touchedFiles } = await import("./src/result-file");
+  const folder = join(root, "chat-folder");
+  const elsewhere = join(root, "elsewhere");
+  await mkdir(folder);
+  await mkdir(join(elsewhere, ".dot"), { recursive: true });
+  const found = join(elsewhere, "found.md"), untouched = join(elsewhere, "untouched.md"), hidden = join(elsewhere, ".dot", "x.md");
+  for (const file of [found, untouched, hidden]) await writeFile(file, "x");
+  await symlink(found, join(elsewhere, "link.md"));
+  const touched = touchedFiles([{ activity: [{ touched: found }, { children: [{ touched: hidden }, { touched: join(elsewhere, "link.md") }] }] }]);
+  assert.equal(await resultFile(folder, found, touched), await realpath(found));
+  assert.equal(await resultFile(folder, found), undefined, "nothing touched, nothing opens");
+  assert.equal(await resultFile(folder, untouched, touched), undefined, "never touched");
+  assert.equal(await resultFile(folder, hidden, touched), undefined, "dot folder");
+  assert.equal(await resultFile(folder, join(elsewhere, "link.md"), touched), undefined, "a link out");
+  assert.equal(await resultFile(folder, elsewhere, new Set([elsewhere])), undefined, "folders are not files");
+});
+
 test("Doctor is added once, and stays away after the owner deletes it", async () => {
   assert.equal(await doctorAvailable(), true);
   const first = withDoctor(initialWorkspace())!;

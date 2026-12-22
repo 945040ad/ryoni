@@ -97,6 +97,13 @@ test("a saved file result keeps its path after the tool completes", () => {
   ], "fixture");
   assert.equal(reply.activity?.[0].state, "complete");
   assert.equal(reply.activity?.[0].resultFile, path);
+  assert.equal(reply.activity?.[0].touched, path);
+  const [reading] = nativeTranscript([
+    { role: "assistant", content: [{ type: "toolCall", id: "read-1", name: "read", arguments: { path: "/srv/notes/a.md" } }] },
+    { role: "toolResult", toolName: "read", toolCallId: "read-1", content: [{ type: "text", text: "x" }] },
+  ], "fixture");
+  assert.equal(reading.activity?.[0].touched, "/srv/notes/a.md");
+  assert.equal(reading.activity?.[0].resultFile, undefined, "a read file gets no action buttons");
 });
 
 test("lineage includes only validated OMP descendants and pages backwards without duplicates", async t => {

@@ -35,6 +35,7 @@ export function FileResultActions({ path }: { path: string }) {
   return <div className="row-actions omp-file-result-actions">
     <Button type="button" variant="ghost" size="xs" onClick={() => void open("files")}>Show in Files</Button>
     <Button type="button" variant="ghost" size="xs" onClick={() => void open("editor")}>Open</Button>
+    {path.startsWith("/") && <code className="omp-file-result-path">{path}</code>}
     {failed && <OpenFailedNote path={path} />}
   </div>;
 }

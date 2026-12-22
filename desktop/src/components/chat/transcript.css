@@ -262,6 +262,7 @@ summary.omp-agent-line:is(:hover, :focus-visible) { background: var(--hover); }
 .omp-file-result-actions { flex-wrap: wrap; }
 .omp-file-result-failed { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
 .omp-file-result-failed code { min-width: 0; overflow-wrap: anywhere; }
+.omp-file-result-path { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .omp-tool-screenshots .chat-image-sent img { max-width: min(210px, 44vw); max-height: 116px; }
 
 .omp-live-response[data-writing] .message-body .omp-native-response:last-child > :last-child::after {

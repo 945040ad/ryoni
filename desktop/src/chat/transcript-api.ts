@@ -113,6 +113,8 @@ export interface OmpActivity {
   images?: ChatImageRef[];
   shown?: ShownMedia;
   resultFile?: string;
+  /** A file the bot read or wrote, whole path. */
+  touched?: string;
   children?: OmpActivity[];
 }
 
