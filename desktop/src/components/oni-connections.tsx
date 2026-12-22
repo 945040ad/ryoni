@@ -1,6 +1,7 @@
 import { ArrowsClockwiseIcon, ArrowUpRightIcon, CaretRightIcon, GlobeHemisphereWestIcon, PlugsConnectedIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import { oniBrowserControls, oniBrowserInstruction, type OniAction, type OniBrowser } from "../../electron/oni-helper.mjs";
+import { oniBrowserControls, oniBrowserInstruction } from "../../electron/oni-browser-controls.mjs";
+import type { OniAction, OniBrowser } from "../../electron/oni-helper.mjs";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
 

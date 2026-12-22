@@ -1,4 +1,4 @@
-import type { OniPreferences } from "../../electron/oni-helper.mjs";
+import type { OniPreferences, OniReply, OniStray } from "../../electron/oni-helper.mjs";
 import type { AgentProvider } from "../engine-api";
 import type { HarnessStatus } from "../harness/harness-api";
 
@@ -38,4 +38,17 @@ export function oniChoice(catalog: OniCatalog | undefined, id: "ryoni" | "pi" | 
   if (row.signedIn === false) return { problem: "Sign in to Pi to see your models.", destination: "harnesses" };
   if (!row.models.length) return { problem: "Pi has no available models.", destination: "harnesses" };
   return { accepts: (provider: string, model: string) => row.models.some(item => item.provider === provider && item.id === model) };
+}
+
+// The leftover rows one page shows: system browsers Ryoku recorded a policy for, and
+// the ones that hold an entry Ryoku never wrote (a line, no button).
+export type OniLeft = { held: string[]; foreign: OniStray[] };
+
+// A reply about one browser sets that browser and keeps the rest; a full read replaces
+// the lists, because it read every browser.
+export function oniKeepLeft(current: OniLeft, reply: Pick<OniReply, "left" | "foreign">, only?: string): OniLeft {
+  const held = reply.left ?? [], foreign = reply.foreign ?? [];
+  if (!only) return { held: [...new Set(held)], foreign };
+  return { held: [...new Set(current.held.filter(id => id !== only).concat(held.filter(id => id === only)))],
+    foreign: current.foreign.filter(f => f.id !== only).concat(foreign.filter(f => f.id === only)) };
 }

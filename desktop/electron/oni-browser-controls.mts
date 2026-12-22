@@ -1,0 +1,56 @@
+// Pure words and rules for a browser row, shared by the page and the main process.
+import type { OniBrowser } from "./oni-helper.mjs";
+
+// The controls a browser row really shows, in the order the page shows them. Both the
+// buttons and the sentence under them are picked from this one answer, so a notice
+// cannot point at a step the owner cannot press.
+const oniControls = ["Check again", "Disconnect", "Connect", "Install", "Open"];
+
+export function oniBrowserControls(row?: OniBrowser): string[] {
+  if (!row || row.reason) return [];
+  // A row nobody could read is not an invitation to install: the one thing that
+  // finishes it is another read, and that read is the person's own command.
+  if (row.unknown === true) return ["Check again"];
+  const connect = !row.registered || (!row.installed && !!row.automatic);
+  const manual = row.registered && !row.connected && !row.installed && !row.automatic;
+  return [
+    ...(row.registered && !connect ? ["Disconnect"] : []),
+    ...(connect ? ["Connect"] : []),
+    ...(manual ? ["Open"] : []),
+  ];
+}
+
+// The helper ends its browser lines with the terminal verb. Where the row shows the
+// control that runs it, saying both is the step twice.
+export const oniNoCommand = (line: string) => line
+  .replace(/\s*Run `?ryoku browser remove [a-z-]+`? to take it back\./gi, "")
+  .replace(/,?\s*or run `?ryoku browser remove [a-z-]+`?\./gi, ".")
+  .replace(/\.\.+/g, ".");
+
+// The controls a sentence points at. The guard test and the notice chooser both use
+// this, so they read the same words the same way.
+export function oniNamedControls(line: string) {
+  return oniControls.filter(name => new RegExp(String.raw`\bpress ${name}\b`, "i").test(line));
+}
+
+// One sentence per state, and only what the helper really saw. It lives beside the
+// controls it may name, so a row never tells the owner to press something the page
+// does not show.
+export function oniBrowserInstruction(row: OniBrowser) {
+  if (row.reason) return row.reason;
+  if (row.unknown === true)
+    return `${row.name} was not read, so it may still hold the Ryoku extension. Press Check again to read it again.`;
+  if (!row.registered)
+    return row.automatic ? `Install the signed Ryoku extension in ${row.name}.` : "Connect this browser to the desktop.";
+  if (row.state === "ready") return "Ready. Oni received a selection from this browser.";
+  if (row.state === "helper-off") return "Helper off. Turn on Oni Helper and Show on browser selections to use it here.";
+  if (row.state === "awaiting-selection") return "Connected. Select text on a web page to check that Oni receives it.";
+  if (row.state === "palette-only") return `Palette only. Open the Ryoku menu in ${row.name} and turn on Help with selections.`;
+  if (row.pending) return `Restart ${row.name} to load Ryoku. ${row.gecko ? "Allow selections in the Ryoku menu." : "Approve the extension if prompted."}`;
+  if (row.installed) return `Open or restart ${row.name} to reconnect.`;
+  // A system Firefox or Zen is registered with the host but has no add-on yet.
+  if (row.automatic) return `${row.name} is connected to Oni but has no Ryoku extension. Press Connect to add it.`;
+  if (row.signed && row.gecko)
+    return "Open the signed extension to approve installation. Sends: your selected text · site name.";
+  return row.gecko ? "Choose Load Temporary Add-on, then select this manifest." : "Enable Developer mode, then choose Load unpacked.";
+}

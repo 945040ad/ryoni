@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { oniKeepLeft, type OniLeft } from "./oni-helper-catalog";
 import { OniConnections } from "./oni-connections";
 import type { OniAction, OniChange, OniExclusion, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
@@ -37,7 +38,11 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [installing, setInstalling] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole" | "left">>();
+  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole">>();
+  // Ryoku's own answer for the system browsers that still hold a policy. These rows
+  // live here rather than in the last notice, so an install, another sentence or
+  // re-opening this page cannot hide a policy that is still on the machine.
+  const [left, setLeft] = useState<OniLeft>({ held: [], foreign: [] });
   const [cleaning, setCleaning] = useState("");
   // Ryoni carries a newer helper than the installed one and the start update
   // did not finish: the row below is the way to end it.
@@ -49,6 +54,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   }, []);
   const [checking, setChecking] = useState(false);
   const revision = useRef(0);
+  // One answer merged into the rows: a reply about one browser keeps the others.
+  const keepLeft = useCallback((reply?: Pick<OniReply, "left">, only?: string) => {
+    if (reply) setLeft(current => oniKeepLeft(current, reply, only));
+  }, []);
   const check = useCallback(async (action: OniAction = "integrations", browser?: string) => {
     const checkId = ++revision.current;
     setChecking(true);
@@ -83,6 +92,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         setSetup(result?.missing ? "missing" : result?.stopped ? "stopped" : result?.outdated ? "outdated" : undefined);
         setError(result?.missing || result?.stopped || result?.outdated ? ""
           : result?.error || "Open the Ryoni desktop app to manage Oni Helper.");
+        if (result?.missing) keepLeft(await window.ryoni?.oniHelper("system-status").catch(() => undefined));
         return;
       }
       setSetup(undefined);
@@ -99,7 +109,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     }
     void load();
     return () => { live = false; };
-  }, [call, refresh, remote]);
+  }, [call, refresh, remote, keepLeft]);
 
   async function update(patch?: OniChange) {
     if (pending || installing) return false;
@@ -164,6 +174,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       setIntegration(undefined);
       setSetup("missing");
       setNotice(result);
+      keepLeft(result);
     } else setError(result?.error || "Oni Helper was not removed. Try again.");
   }
 
@@ -175,15 +186,20 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     const reply = await window.ryoni?.oniHelper("system-remove", id).catch(() => undefined);
     setCleaning("");
     if (!reply) { setError("Oni Helper did not answer. Try again."); return; }
-    const left = (notice?.left ?? []).filter(entry => entry !== id).concat(reply.left ?? []);
-    setNotice({ notice: reply.notice, noticeRole: reply.noticeRole, left });
+    // A foreign entry has its own line, so its sentence is not said twice.
+    setNotice(reply.foreign?.some(f => f.id === id) ? undefined : { notice: reply.notice, noticeRole: reply.noticeRole });
+    keepLeft(reply, id);
   }
 
   // One row per system browser that still holds the extension after the removal.
-  const leftoverRows = (notice?.left ?? []).map(id => <div key={id} className="field settings-row" data-tone="danger">
+  const leftoverRows = left.held.map(id => <div key={id} className="field settings-row" data-tone="danger">
     <span>{systemNames[id]}<small>Ryoku's system setup added this one, so taking it back asks for an administrator's password.</small></span>
     <Button size="sm" variant="outline" aria-label={`Take the Ryoku extension out of ${systemNames[id]}`}
       disabled={!!pending || installing || removing || !!cleaning} onClick={() => void takeBack(id)}>{cleaning === id ? "Taking back…" : "Take it back"}</Button>
+  </div>);
+
+  const foreignRows = left.foreign.map(({ id, path }) => <div key={`foreign-${id}`} className="field settings-row" data-tone="danger">
+    <span>{systemNames[id]}<small>{`Ryoku did not write the policy in ${path}. Only the administrator can remove it.`}</small></span>
   </div>);
 
   const removeControls = <>
@@ -192,7 +208,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       <Button size="sm" variant="outline" aria-label="Remove Oni Helper"
         disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
     </div>
-    {leftoverRows}
+    {leftoverRows}{foreignRows}
     <Overlay aboveSettings open={confirmRemove} close={() => { if (!removing) setConfirmRemove(false); }}
       title="Remove Oni Helper?"
       description="This removes its service, shortcuts and browser connections. Settings and saved excerpts stay on this computer."
@@ -219,7 +235,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     <Button size="sm" disabled={installing || removing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
       {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
-  </section>{setup === "missing" ? leftoverRows : removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
+  </section>{setup === "missing" ? <>{leftoverRows}{foreignRows}</> : removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
     <span role="alert">{error}</span>
     <Button variant="outline" size="sm" onClick={retry}>Try again</Button>
   </div> : <SettingsSkeleton />}</SettingsGroup>;

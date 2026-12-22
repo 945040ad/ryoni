@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
 import { oniBrowserControls, oniBrowserInstruction, oniHelper, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
-import { oniChoice, oniEmberRow } from "./src/components/oni-helper-catalog.ts";
+import { oniChoice, oniEmberRow, oniKeepLeft } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
 const previous = { HOME: process.env.HOME, PATH: process.env.PATH };
@@ -339,6 +339,8 @@ else process.exit(1);
     assert.equal(reply.missing, true);
     assert.match(reply.notice ?? "", /Firefox still holds/);
     assert.match(reply.notice ?? "", /Zen may still hold/);
+    // Each of these has a Take it back button, so the terminal command is not said too.
+    assert.doesNotMatch(reply.notice ?? "", /ryoku browser remove|Run /);
     assert.deepEqual(reply.left, ["firefox", "zen"]);
     // One verb answers for one browser; the page keeps the others on the list.
     let done = await oniHelper("system-remove", "firefox");
@@ -351,6 +353,54 @@ else process.exit(1);
     await assert.rejects(oniHelper("system-remove", "brave"));
     await assert.rejects(oniHelper("system-remove", undefined));
   } finally { delete process.env.RYONI_ONI_HELPER; }
+});
+
+// The rows lived in the last notice, so an install, a later notice or reopening
+// Settings hid a policy that was still on the machine. They come from Ryoku's own read
+// now, which the page asks for when it opens.
+test("the leftover rows come from Ryoku's own read", async () => {
+  await writeFile(join(home, "ryoku"), `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "browser status firefox") console.log('{"available":true,"installed":false,"held":true}');
+else if (args === "browser status zen") console.log('{"available":true,"installed":false,"held":false}');
+else process.exit(1);
+`, { mode: 0o755 });
+  assert.deepEqual(await oniHelper("system-status"), { left: ["firefox"], foreign: [] });
+  // No Ryoku here is no leftover: the read says nothing and the page shows nothing.
+  await rm(join(home, "ryoku"));
+  assert.deepEqual(await oniHelper("system-status"), { left: [], foreign: [] });
+  await assert.rejects(oniHelper("system-status", "firefox"));
+  // One browser answering does not hide the other one the page already knew about, and
+  // a fresh read is the whole answer.
+  const none = { held: [], foreign: [] };
+  assert.deepEqual(oniKeepLeft({ ...none, held: ["zen", "firefox"] }, { left: [] }, "zen"), { ...none, held: ["firefox"] });
+  assert.deepEqual(oniKeepLeft({ ...none, held: ["firefox", "zen"] }, { left: ["zen"] }), { ...none, held: ["zen"] });
+});
+
+// A policy Ryoku did not write is one plain line: no button, so no password prompt
+// that changes nothing, whether the uninstaller named it or the page read it on load.
+test("a policy Ryoku did not write gets a line and no button", async () => {
+  const path = "/usr/lib/firefox/distribution/policies.json";
+  const bundle = join(home, "bundle-foreign");
+  await mkdir(bundle);
+  await writeFile(join(bundle, "install.sh"), "");
+  await writeFile(join(bundle, "uninstall.sh"), `#!/bin/sh
+echo "Firefox still holds the Ryoku extension that Ryoku's system setup added. Run ryoku browser remove firefox to take it back." >&2
+`);
+  await writeFile(join(home, "ryoku"), `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "browser status firefox") console.log(JSON.stringify({ available: true, held: false, foreign: ${JSON.stringify(path)} }));
+else if (args === "browser status zen") console.log('{"available":true,"held":false}');
+else process.exit(1);
+`, { mode: 0o755 });
+  process.env.RYONI_ONI_HELPER = bundle;
+  try {
+    const reply = await oniHelper("remove");
+    assert.deepEqual(reply.left, []);
+    assert.deepEqual(reply.foreign, [{ id: "firefox", path }]);
+    assert.deepEqual(await oniHelper("system-status"), { left: [], foreign: [{ id: "firefox", path }] });
+  } finally { delete process.env.RYONI_ONI_HELPER; }
+  assert.deepEqual(oniKeepLeft({ held: [], foreign: [] }, { foreign: [{ id: "firefox", path }] }), { held: [], foreign: [{ id: "firefox", path }] });
 });
 
 test("a status read that did not answer is read again, not installed over", async () => {

@@ -4,7 +4,9 @@
     "module": "NodeNext",
     "strict": true,
     "skipLibCheck": true,
-    "outDir": "dist-electron"
+    "outDir": "dist-electron",
+    "rewriteRelativeImportExtensions": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["electron"]
 }

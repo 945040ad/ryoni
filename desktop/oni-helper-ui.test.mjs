@@ -276,16 +276,27 @@ const installFixture = `
   let state = { missing: true };
   window.__stale = true;
   window.__installs = 0;
+  // What Ryoku's own read says the system browsers still hold, kept on the machine
+  // across a re-opened page the way a policy file is.
+  window.__left = [];
   let release;
   window.__release = () => release && release();
   window.ryoni = {
     currentEnvironment: () => null,
-    oniHelper: async (action) => {
+    oniHelper: async (action, patch) => {
       if (action === "preferences") return { ...state, needsUpdate: window.__stale };
       if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
-      if (action === "remove") return { missing: true, left: ["firefox", "zen"],
-        notice: "Oni Helper is off this account. Firefox still holds the Ryoku extension." };
-      if (action === "system-remove") return { notice: "Firefox no longer holds the Ryoku extension.", left: [] };
+      if (action === "system-status") return { left: window.__left.slice(), foreign: window.__foreign ?? [] };
+      if (action === "remove") {
+        state = { missing: true };
+        window.__left = ["firefox", "zen"];
+        return { missing: true, left: ["firefox", "zen"],
+          notice: "Oni Helper is off this account. Firefox still holds the Ryoku extension." };
+      }
+      if (action === "system-remove") {
+        window.__left = window.__left.filter(id => id !== patch);
+        return { notice: "Firefox no longer holds the Ryoku extension.", left: [] };
+      }
       if (action === "install") {
         window.__installs++;
         await new Promise(r => { release = r; });
@@ -298,11 +309,18 @@ const installFixture = `
   };
   const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, models: [] }] });
   const section = { id: "oni-helper", label: "Oni Helper", description: "Ask about selected text.", icon: GearIcon };
-  createRoot(document.getElementById("root")).render(<TooltipProvider>
-    <SettingsPage title="Settings" selected={section.id} sections={[section]} change={() => {}} close={() => {}}>
-      <TabsContent value={section.id} className="settings-fields"><OniHelperSettings call={call} navigate={() => {}} /></TabsContent>
-    </SettingsPage>
-  </TooltipProvider>);
+  // Re-opening Settings is a fresh component over the same machine, so the leftover
+  // rows have to come from the read and not from what a render remembered.
+  window.__mount = () => {
+    window.__root?.unmount();
+    window.__root = createRoot(document.getElementById("root"));
+    window.__root.render(<TooltipProvider>
+      <SettingsPage title="Settings" selected={section.id} sections={[section]} change={() => {}} close={() => {}}>
+        <TabsContent value={section.id} className="settings-fields"><OniHelperSettings call={call} navigate={() => {}} /></TabsContent>
+      </SettingsPage>
+    </TooltipProvider>);
+  };
+  window.__mount();
 `;
 
 test("install shows progress, runs once, and reports failures and skipped shortcuts", async t => {
@@ -369,12 +387,23 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         removeButton.click();
         const confirm = await el("[data-app-modal].settings-confirm-popup");
         [...confirm.querySelectorAll("button")].find(b => b.textContent === "Remove Oni Helper").click();
-        const left = await el('[aria-label="Take the Ryoku extension out of Firefox"]');
+        await el('[aria-label="Take the Ryoku extension out of Firefox"]');
         const leftRows = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
-        left.click();
-        for (let i = 0; i < 200 && document.querySelectorAll(".settings-row[data-tone=danger]").length > 1; ++i) await wait(25);
-        const after = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
-        return { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows: leftRows, after };
+        // Re-opening the page is a fresh component: the rows have to come from the read.
+        window.__mount();
+        await wait(250);
+        const again = { rows: [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent) };
+        const take = await el('[aria-label="Take the Ryoku extension out of Firefox"]');
+        take.click();
+        for (let i = 0; i < 200 && document.querySelector('[aria-label="Take the Ryoku extension out of Firefox"]'); ++i) await wait(25);
+        again.after = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
+        // A policy Ryoku did not write is a line with no button that prompts.
+        window.__left = []; window.__foreign = [{ id: "zen", path: "/opt/zen/distribution/policies.json" }];
+        window.__mount();
+        await wait(250);
+        const stray = { rows: [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent),
+          button: !!document.querySelector('[aria-label="Take the Ryoku extension out of Zen"]') };
+        return { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows, again, stray };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -384,7 +413,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
   const { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
-    emptyText, emptyRole, emptyInk, emptyWeight, leftRows, after } = JSON.parse(output.trim());
+    emptyText, emptyRole, emptyInk, emptyWeight, leftRows, again, stray } = JSON.parse(output.trim());
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");
@@ -404,5 +433,12 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.equal(leftRows.length, 2, "only one leftover browser was named");
   assert.ok(leftRows.some(line => line.includes("Firefox")), "Firefox is missing from the leftover rows");
   assert.ok(leftRows.some(line => line.includes("Zen")), "Zen is missing from the leftover rows");
-  assert.deepEqual(after, [leftRows[1]], "a row stayed after the read said it was clear");
+  // Re-opening Settings reads Ryoku again: the rows are the machine's, not the last
+  // notice's, and one browser answering does not drop the other.
+  assert.match(again.rows.join(" "), /Firefox/, "the leftover row did not survive re-opening Settings");
+  assert.match(again.rows.join(" "), /Zen/, "the other leftover was dropped by one browser answering");
+  assert.deepEqual(again.after, [again.rows[1]], "a row stayed after the read said it was clear");
+  assert.equal(stray.rows.length, 1);
+  assert.match(stray.rows[0], /Zen.*Ryoku did not write.*policies\.json.*administrator/);
+  assert.equal(stray.button, false, "a policy Ryoku cannot take back offered a password prompt");
 });
