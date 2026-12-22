@@ -36,6 +36,15 @@ test("if one pick has a picture, every pick gets a well from the first paint", (
   assert.match(placeholder, /not checked/u);
 });
 
+test("only a product card says its price is not listed", () => {
+  const [product, article] = cards([
+    { name: "Sony WH-1000XM5", why: "Good noise cancelling.", url: "https://93.184.216.34/xm5", product: true },
+    { name: "Best headphones 2026", why: "A review.", url: "https://93.184.216.35/best" },
+  ]);
+  assert.match(product, /Price not listed/u);
+  assert.doesNotMatch(article, /Price not listed/u, "an article card has no price line at all");
+});
+
 test("a set with no pictures uses compact rows", () => {
   const [first, second] = cards([
     { name: "Keychron C2 Pro", why: "Hot swappable.", url: "https://example.org/c2" },
@@ -74,11 +83,6 @@ test("pick buttons describe the price, provenance and unchecked warning", () => 
   assert.doesNotMatch(facts(checked), /not checked/u);
   assert.match(facts(unchecked), /about 20\.00.*not checked/u);
   assert.doesNotMatch(unchecked, /Prices from the model/u);
-});
-
-test("a pick without a price says it was not listed", () => {
-  const [card] = cards([{ name: "A board from a round-up", why: "The article covers several boards." }]);
-  assert.match(card, /price not listed/iu, "an absent price is visible rather than borrowed");
 });
 
 test("pick names and reasons wrap without moving the site mark", () => {

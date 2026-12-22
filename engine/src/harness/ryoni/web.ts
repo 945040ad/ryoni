@@ -368,6 +368,8 @@ export function productFacts(html: string) {
   return facts;
 }
 
+const genericImage = /(?:^|[/_.-])(?:stock|placeholder|default|dummy|logo|banner|sprite|blank)(?:[/_.-]|$)/iu;
+
 /** Everything one page read can add to a result: the listing facts and where its pictures are. */
 export function pageFacts(html: string) {
   const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
@@ -380,7 +382,9 @@ export function pageFacts(html: string) {
   const image = metaContent(html, ["og:image:secure_url", "og:image", "twitter:image"]);
   const icon = iconLink(html);
   if (site) facts.site = site;
-  if (image) facts.image = image;
+  // An article's lead picture is often a stock photo. Only a page that prices a product, with a
+  // picture that is not a placeholder or logo, speaks for what a card shows.
+  if (image && (facts.price !== undefined || (facts.products ?? 0) > 0) && !genericImage.test(image)) facts.image = image;
   if (icon) facts.icon = icon;
   return facts;
 }

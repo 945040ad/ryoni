@@ -34,6 +34,8 @@ export interface OmpPick {
   /** Missing when the page is not one the chat may open. The card still shows. */
   url?: string;
   price?: number;
+  /** The page behind the card prices a product. Only then does a missing price show a note. */
+  product?: boolean;
   /** How the price on the card is known: "model" when only the model gave one, else the page's host. */
   priceSource?: string;
   /** When the engine read that price, ISO 8601. The same provenance a page card carries. */

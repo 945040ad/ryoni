@@ -32,7 +32,7 @@ function PickCard({ pick, well, modelNote }: { pick: OmpPick; well: boolean; mod
       <span className="omp-pick-name">{pick.name}</span>
       <span className="omp-pick-facts" id={`${id}-facts`}>
         {cost ? <strong className={remembered ? "omp-pick-guess" : undefined}>{remembered ? `about ${cost}` : cost}</strong>
-          : <span className="omp-pick-note">Price not listed</span>}
+          : pick.product && <span className="omp-pick-note">Price not listed</span>}
         {remembered && !modelNote && <span className="omp-pick-note">not checked</span>}
         {pick.rating !== undefined && <span className="omp-pick-rating"><Star size={11} aria-hidden="true" />{pick.rating.toFixed(1)}</span>}
       </span>

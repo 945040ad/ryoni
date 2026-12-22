@@ -11,6 +11,13 @@ import { listingKey } from "./web";
 const shopping = /\b(buy|cheap(?:er|est)?|deals?|restaurants?|caf[eé]s?|hotels?|near me|(?:under|below|less than|up to)\s*[$€£]?\s*\d)/iu;
 const most = 5;
 
+/** Derived cards must be products with a price their own page listed. Articles stay as sources. */
+export function pricedOnly(details: Record<string, unknown>) {
+  const picks = (Array.isArray(details.picks) ? details.picks : []).map(record)
+    .filter(pick => pick.product === true && typeof pick.price === "number" && pick.priceSource !== "model");
+  return picks.length < 2 ? undefined : { ...details, picks };
+}
+
 export function pickWatch() {
   let seen = new Map<string, { name: string; why: string }>(), reads = new Map<string, { name: string; why: string }>(), called = false;
   const keep = (into: Map<string, { name: string; why: string }>, url: unknown, name: unknown, why: unknown) => {

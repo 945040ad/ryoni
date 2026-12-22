@@ -24,6 +24,8 @@ export interface ListedPick {
   readAt?: string;
   currency?: string;
   rating?: number;
+  /** The page behind this card prices a product, so a missing price is worth saying. */
+  product?: boolean;
   badge?: string;
   image?: ChatImageRef;
   /** The site's own icon, when an earlier search in this session cached one for that host. */
@@ -50,6 +52,7 @@ function matchesProduct(pick: ListedPick, facts: PageFact) {
   return facts.products === 1 || (!!theirs && (!!mine && (theirs.includes(mine) || mine.includes(theirs))));
 }
 
+const isProduct = (facts: PageFact) => facts.price !== undefined || (facts.products ?? 0) > 0;
 const usePage = (pick: ListedPick, facts: PageFact) => (facts.products ?? 0) <= 1 || matchesProduct(pick, facts);
 const usePrice = (pick: ListedPick, facts: PageFact) => pick.price === undefined || matchesProduct(pick, facts);
 
@@ -111,6 +114,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         if (known.favicon) pick.favicon = known.favicon;
         if ((cited.get(at) ?? 0) > 1) return;
         if (usePage(pick, known)) {
+          if (isProduct(known)) pick.product = true;
           if (known.image) {
             pick.image = known.image;
             if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
@@ -131,6 +135,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
             ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) };
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           if (usePage(pick, known)) {
+            if (isProduct(known)) pick.product = true;
             const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
             if (image) {
               pick.image = image;

@@ -6,7 +6,7 @@ import {
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
-import { useContext, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, isValidElement, memo, useEffect, useMemo, useState, type ElementType, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
@@ -15,7 +15,7 @@ import { CopyControl, MessageCode } from "./message-code";
 import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
-import { citedSources, citesIn, linksOwnAnswer, readSources } from "../../lib/answer-sources";
+import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources } from "../../lib/answer-sources";
 import { actionPhrase, commandExit, commandPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
@@ -531,6 +531,11 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
         : <MessageLink {...props} />;
     },
   }) };
+  // A link to a page this turn never read or searched is shown as plain text, not as a source.
+  if (sources?.length) {
+    const Link = components.a as ElementType;
+    components.a = props => props.href && !isTurnPage(props.href, sources) ? <>{props.children}</> : <Link {...props} />;
+  }
   return <div className="message-content omp-native-response">
     <Markdown remarkPlugins={[gfm]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
       urlTransform={(url, key) => {

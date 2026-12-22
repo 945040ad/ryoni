@@ -34,6 +34,14 @@ export function citedSources(rows: readonly OmpActivity[]): OmpSource[] {
   return [...found.values()];
 }
 
+const pageKey = (url: string) => {
+  try { const u = new URL(url); return `${u.hostname.replace(/^www\./u, "")}${u.pathname.replace(/\/+$/u, "")}${u.search}`.toLowerCase(); } catch { return url; }
+};
+
+/** A web link in an answer is only safe to offer when this turn read or searched that page. */
+export const isTurnPage = (url: string, sources: readonly OmpSource[]) =>
+  !/^https?:\/\//iu.test(url) || sources.some(source => pageKey(source.url) === pageKey(url));
+
 /** The pages the agent opened, which are the ones a fact with no named site can still be traced to. */
 export const readSources = (sources: readonly OmpSource[], most = 4) => sources.filter(source => source.opened).slice(0, most);
 

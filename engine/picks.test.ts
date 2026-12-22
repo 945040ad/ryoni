@@ -94,14 +94,14 @@ test("a pick keeps its price, rating, badge and the picture its page gave", asyn
   const [first, second] = shown(result).picks;
   const { image, priceSource, readAt, ...facts } = first;
   assert.deepEqual(facts, { name: "Keychron C2 Pro", url: "https://93.184.216.34/board",
-    why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", rating: 4.4, badge: "Best value" });
+    why: "Hot swappable and wireless under the budget.", product: true, price: 74.5, currency: "USD", rating: 4.4, badge: "Best value" });
   assert.equal(priceSource, "93.184.216.34");
   assert.match(String(readAt), /^\d{4}-\d{2}-\d{2}T/u, "and says when the page was read");
   assert.match(image!.id, /^[a-f0-9]{64}$/u);
   assert.equal(image!.mimeType, "image/png");
   assert.equal(image!.name, "Pick image for 93.184.216.34");
   assert.deepEqual({ ...second, image: undefined }, { name: "Royal Kludge RK84", url: "https://93.184.216.35/board",
-    why: "Hot swappable and wireless under the budget.", price: 74.5, currency: "USD", priceSource: "93.184.216.35",
+    why: "Hot swappable and wireless under the budget.", product: true, price: 74.5, currency: "USD", priceSource: "93.184.216.35",
     readAt: second.readAt, image: undefined },
     "a price of zero, a four letter currency and a rating above five are dropped, and the page’s own price fills the gap");
   assert.ok(second.image && second.image.id !== image!.id, "different page pictures are not changed");
@@ -385,7 +385,7 @@ test("picks drop a shared image, keep a unique one and never restore a duplicate
       return html(picture("unrelated", undefined, undefined, "A house in summer") + picture("stock", "https://images.shutterstock.com/board")
         + picture("ad", "https://www.googleadservices.com/click")
         + picture("stock-cdn", undefined, "https://media.gettyimages.com/board.png")
-        + picture("banner-resized", undefined, "https://93.184.216.34/banner.png")
+        + picture("banner-resized", undefined, "https://93.184.216.34/shared.png")
         + picture("banner") + picture("gamma")
         + picture("fallback", undefined, "https://cdn.example/shared-product.png")
         + picture(name === "Alpha Board" ? "alpha-own" : "beta-own", undefined, "https://cdn.example/shared-product.png")
@@ -398,8 +398,8 @@ test("picks drop a shared image, keep a unique one and never restore a duplicate
       return pictureBytes(tile === "gamma" ? 81 : tile === "fallback" ? 82 : tile === "alpha-safe" ? 83 : 84);
     }
     if (url.pathname === "/gamma.png") return pictureBytes(81);
-    if (url.pathname === "/banner.png") return new Response(png, { headers: { "content-type": "image/png" } });
-    return html(`<meta property="og:image" content="/${url.pathname === "/gamma" ? "gamma" : "banner"}.png">`);
+    if (url.pathname === "/shared.png") return new Response(png, { headers: { "content-type": "image/png" } });
+    return html(`<meta property="product:price:amount" content="5"><meta property="og:image" content="/${url.pathname === "/gamma" ? "gamma" : "shared"}.png">`);
   };
   const result = await run({ title: "Boards", items: [pick({ name: "Alpha Board", url: a }),
     pick({ name: "Beta Board", url: b }), pick({ name: "Gamma Board", url: c })] },

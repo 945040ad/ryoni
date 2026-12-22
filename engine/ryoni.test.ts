@@ -434,13 +434,20 @@ const ask = async (t: TestContext, id: string, question: string) => {
     picks: (frame.result as { details?: { picks?: { name: string; url: string; price?: number }[] } })?.details?.picks }));
 };
 
-test("a shopping answer that skipped show_picks still gets cards from the results it read", { timeout: 30_000 }, async t => {
+test("derived cards keep only products whose own page listed a price, and need two", async () => {
+  const { pricedOnly } = await import("./src/harness/ryoni/derived-picks");
+  const shop = (n: number) => ({ name: `Model ${n}`, url: `https://93.184.216.3${n}/p`, product: true, price: 99, priceSource: "93.184.216.3" + n });
+  const article = { name: "Best headphones", url: "https://93.184.216.39/best" };
+  assert.deepEqual((pricedOnly({ title: "x", picks: [shop(1), article, shop(2)] })?.picks as unknown[]).length, 2, "the article is left out");
+  assert.equal(pricedOnly({ title: "x", picks: [shop(1), article] }), undefined, "one product is not a list");
+  assert.equal(pricedOnly({ title: "x", picks: [shop(1), { ...shop(2), priceSource: "model" }] }), undefined, "a price nobody checked does not count");
+  assert.equal(pricedOnly({ title: "x", picks: [article, { ...article, url: "https://93.184.216.38/b" }] }), undefined, "articles only: no cards");
+});
+
+test("a shopping turn that read only articles draws no pick cards", { timeout: 30_000 }, async t => {
   shopSearch(t, ["https://93.184.216.34/a", "https://93.184.216.35/b", "https://93.184.216.36/c"]);
-  const ended = await ask(t, "skipped-picks", "Best headphones under 200 euros in Germany");
-  const cards = ended.find(row => row.name === "show_picks")?.picks;
-  assert.deepEqual(cards?.map(card => card.url), ["https://93.184.216.34/a", "https://93.184.216.35/b", "https://93.184.216.36/c"],
-    `cards from the search results: ${JSON.stringify(ended.map(row => row.name))}`);
-  assert.ok(cards!.every(card => card.price === undefined), "no price unless the pick's own page listed one");
+  const ended = await ask(t, "article-picks", "Best headphones under 200 euros in Germany");
+  assert.ok(!ended.some(row => row.name === "show_picks"), "review articles stay sources, not picks");
 });
 
 test("a turn where the model drew its own cards owes none, and one result alone is not a list", async () => {

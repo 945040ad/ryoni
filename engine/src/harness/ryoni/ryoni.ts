@@ -18,7 +18,7 @@ import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, load
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
-import { pickWatch } from "./derived-picks";
+import { pickWatch, pricedOnly } from "./derived-picks";
 import { showPicksTool } from "./picks";
 import { showImageTool, webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
@@ -299,11 +299,14 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const items = watch.items(ownerText), tool = writable.get("show_picks");
     if (items.length < 2 || !tool || stopWrites.signal.aborted) return;
     const id = "ryoni-derived-picks", args = { title: "From the pages I read", items };
-    events.toolStart({ id, name: "show_picks", args });
     const signal = AbortSignal.any([AbortSignal.timeout(writeRun), stopWrites.signal]);
     const result = await tool.execute(id, args as never, signal, undefined, undefined as never).catch(() => undefined);
-    events.toolEnd(id, result ? { content: result.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],
-      details: record(parseMasked(JSON.stringify(result.details ?? {}))), isError: false } : { content: text("No cards this time."), details: {}, isError: true });
+    // Cards only for products whose page listed a price. A turn that read articles shows its sources instead.
+    const details = pricedOnly(record(result?.details));
+    if (!result || !details || stopWrites.signal.aborted) return;
+    events.toolStart({ id, name: "show_picks", args });
+    events.toolEnd(id, { content: result.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],
+      details: record(parseMasked(JSON.stringify(details))), isError: false });
   }
   const stale = () => revision !== providerRevision() || harnessOff("ryoni");
   async function turn(message: string, images: ChatImageBlock[], ownerText: string) {
