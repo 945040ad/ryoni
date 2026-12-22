@@ -14,7 +14,7 @@ const { ompSourceUrl } = await import("../desktop/src/chat/transcript-api");
 const { applyTranscriptEvent } = await import("./src/chat/transcript");
 const { trimImageCache } = await import("./src/chat-images");
 const { engineHome } = await import("./src/paths");
-const { locale, pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool, PageRegistry } = await import("./src/harness/ryoni/web");
+const { locale, pageFacts, parseDuckDuckGo, parseExa, plainText, privateAddress, publicUrl, webSearchTool, PageRegistry } = await import("./src/harness/ryoni/web");
 assert.equal(engineHome, home, "engine modules resolve their home after the test sets it");
 
 // A real DuckDuckGo HTML answer: one ad, one direct link and one wrapped in the uddg redirect.
@@ -109,6 +109,12 @@ test("Exa's MCP text gives the same fields", () => {
   assert.equal(found[0].snippet, "The Keychron C2 Pro often starts below $55.");
   assert.equal(found[1].snippet, "A full size board with a knob.");
   assert.deepEqual(parseExa("no results here", 8), []);
+});
+
+test("a snippet drops markdown heading marks from the page it quotes", () => {
+  const found = parseExa("Title: Firefox releases\nURL: https://93.184.216.34/ff\nHighlights: ## 162.0 Firefox Release Notes\n\n### Fixed\nA crash.\n---\n", 8);
+  assert.equal(found[0].snippet, "162.0 Firefox Release Notes Fixed A crash.");
+  assert.equal(plainText("Costs C# 12 and #1 pick"), "Costs C# 12 and #1 pick", "a hash inside a word or number stays");
 });
 
 test("a result page gives its site name, product price, rating and icon", () => {

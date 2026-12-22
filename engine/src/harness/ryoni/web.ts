@@ -62,6 +62,9 @@ export function plainText(value: string, limit = 300) {
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
 
+/** A search snippet quotes a page's markdown, and "## 162.0 Notes" reads as noise there. */
+const snippetText = (value: string) => plainText(value.replace(/^[ \t]*#{1,6}[ \t]+/gmu, ""));
+
 export function attribute(tag: string, name: string) {
   const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>"']+))`, "i").exec(tag);
   const value = match?.[1] ?? match?.[2] ?? match?.[3];
@@ -88,7 +91,7 @@ export function parseDuckDuckGo(html: string, limit: number): WebSource[] {
     const title = anchor ? plainText(anchor[2], 180) : "";
     if (!url || !title || seen.has(url)) continue;
     const snippet = /<(?:a|div|td)\b[^>]*\bresult__snippet\b[^>]*>([\s\S]*?)<\/(?:a|div|td)>/i.exec(block);
-    found.push({ url, title, ...(snippet?.[1] && { snippet: plainText(snippet[1]) || undefined }) });
+    found.push({ url, title, ...(snippet?.[1] && { snippet: snippetText(snippet[1]) || undefined }) });
     seen.add(url);
   }
   return found;
@@ -102,7 +105,7 @@ export function parseExa(payload: string, limit: number): WebSource[] {
     const url = publicUrl(/^URL:\s*(\S+)\s*$/m.exec(block)?.[1] ?? "")?.href;
     const title = plainText(/^Title:\s*(.+)\s*$/m.exec(block)?.[1] ?? "", 180);
     if (!url || !title || seen.has(url)) continue;
-    const snippet = plainText((block.split(/\n(?:Text|Highlights):\s*/)[1] ?? "").replace(/\n---\s*$/, ""));
+    const snippet = snippetText((block.split(/\n(?:Text|Highlights):\s*/)[1] ?? "").replace(/\n---\s*$/, ""));
     found.push({ url, title, ...(snippet && { snippet }) });
     seen.add(url);
   }

@@ -1125,6 +1125,8 @@ test("a reachable desktop that was never connected reads as off", async t => {
   assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
   assert.match(ryokuDesktopOff, /offer to turn it on/);
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
+  assert.match(ryokuDesktopOff, /only when the request needs the desktop/, "a shopping answer gets no desktop aside");
+  assert.match(ryokuDesktopOff, /Otherwise do not mention it/);
   // The three states each get their own line, and only a watched chat is asked to offer anything.
   assert.equal(ryokuDesktopNote("on", true), undefined);
   assert.equal(ryokuDesktopNote(undefined, true), undefined);
