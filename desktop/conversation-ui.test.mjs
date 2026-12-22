@@ -1537,6 +1537,11 @@ async function check(capture) {
     assert.match(drawer.text, /Scout is paused\. Resume it to run this now\./, "the drawer says why Run now is off");
     assert.equal(drawer.buttons.find(b => b.t === "Run now").d, true);
     assert.ok(drawer.buttons.some(b => b.t === "Resume"), "and offers the way on");
+    // The drawer's actions keep off the window's edge.
+    const inset = await read(() => { const last = [...document.querySelectorAll(".overlay-footer button")].at(-1).getBoundingClientRect();
+      const sheet = document.querySelector(".overlay-content[data-side]").getBoundingClientRect();
+      return { right: sheet.right - last.right, bottom: sheet.bottom - last.bottom }; });
+    assert.ok(inset.right >= 20 && inset.bottom >= 16, "the drawer footer is off the edge: " + JSON.stringify(inset));
     await picture("task-run-paused");
     await click('.overlay-heading [aria-label="Close"]');
     await until(() => !document.querySelector(".task-detail"));

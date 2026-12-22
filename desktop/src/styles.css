@@ -264,6 +264,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .overlay-content[data-side][data-state=open] { animation: drawer-in 185ms cubic-bezier(.2,.75,.3,1); }
 .overlay-content[data-side][data-state=closed] { animation: drawer-out 140ms ease-in; }
 .overlay-heading, .overlay-body, .overlay-footer { padding: 14px 16px; }
+/* A drawer sits on the window's edge, so its actions get the dialog's own inset instead of hugging that edge. */
+.overlay-content[data-side] :is(.overlay-heading, .overlay-body, .overlay-footer) { padding-inline: min(var(--lithic-size-dialog-padding, 24px), 24px); }
+.overlay-content[data-side] > .overlay-footer { padding-block: 16px 20px; }
 .overlay-content[data-side] > .overlay-body { flex: 1; }
 .overlay-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .overlay-heading h2 { font-weight: 650; font-size: 17px; line-height: 24px; }
