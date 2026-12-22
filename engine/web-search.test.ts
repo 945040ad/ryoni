@@ -382,6 +382,11 @@ test("the region code fills the half the model left out and refuses a guess", ()
   assert.equal(locale("gb", "en"), "uk-en", "DuckDuckGo spells the United Kingdom uk");
   assert.equal(locale("zz"), undefined, "an unknown country is no region at all");
   assert.equal(locale("de", "qq"), "de-de", "an unknown language falls back to the country's own");
+  // DuckDuckGo spells these by country, not by the language the country speaks.
+  for (const [region, language, kl] of [["jp", undefined, "jp-jp"], ["kr", undefined, "kr-kr"], ["no", undefined, "no-no"],
+    ["tw", undefined, "tw-tzh"], ["hk", undefined, "hk-tzh"], [undefined, "ja", "jp-jp"], [undefined, "ko", "kr-kr"],
+    [undefined, "nb", "no-no"], [undefined, "sv", "se-sv"], [undefined, "uk", "ua-uk"]] as const)
+    assert.equal(locale(region, language), kl, `${region ?? language}`);
 });
 
 test("the region code fills the half the model left out and refuses a guess", () => {

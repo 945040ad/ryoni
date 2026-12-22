@@ -548,8 +548,8 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
  */
 const byCountry: Record<string, string> = { de: "de", at: "de", ch: "de", be: "nl", nl: "nl", fr: "fr", lu: "fr",
   it: "it", es: "es", pt: "pt", ie: "en", gb: "en", uk: "en", us: "en", ca: "en", au: "en", nz: "en", in: "en",
-  se: "sv", no: "nb", dk: "da", fi: "fi", pl: "pl", cz: "cs", sk: "sk", hu: "hu", ro: "ro", bg: "bg", gr: "el",
-  tr: "tr", ru: "ru", ua: "uk", jp: "ja", kr: "ko", cn: "zh", tw: "zh", hk: "zh", mx: "es", ar: "es", br: "pt" };
+  se: "sv", no: "no", dk: "da", fi: "fi", pl: "pl", cz: "cs", sk: "sk", hu: "hu", ro: "ro", bg: "bg", gr: "el",
+  tr: "tr", ru: "ru", ua: "uk", jp: "jp", kr: "kr", cn: "zh", tw: "tzh", hk: "tzh", mx: "es", ar: "es", br: "pt" };
 const byLanguage: Record<string, string> = { de: "de", nl: "nl", fr: "fr", it: "it", es: "es", pt: "pt", en: "us",
   sv: "se", no: "no", nb: "no", da: "dk", fi: "fi", pl: "pl", cs: "cz", sk: "sk", hu: "hu", ro: "ro", bg: "bg",
   el: "gr", tr: "tr", ru: "ru", uk: "ua", ja: "jp", ko: "kr", zh: "cn" };
@@ -562,7 +562,7 @@ export function locale(region?: unknown, language?: unknown) {
   const country = known(cc, byCountry), spoken = known(lang, byLanguage);
   // A language the country does not use is a mistake, so the country's own language wins.
   if (country) return `${country}-${byCountry[country]}`;
-  return spoken ? `${byLanguage[spoken]}-${spoken}` : undefined;
+  return spoken ? `${byLanguage[spoken]}-${byCountry[byLanguage[spoken]]}` : undefined;
 }
 
 async function searchDuckDuckGo(query: string, limit: number, signal: AbortSignal, region?: string) {
