@@ -6,7 +6,7 @@ import {
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
-import { useContext, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
@@ -390,6 +390,9 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
   return rows;
 }
 
+/** Set inside an opened Worked for fold, whose own summary already says what the steps were. */
+const InsideFold = createContext(false);
+
 /** The steps of a finished turn, behind one row. */
 export function WorkedFor({ ms, items, failed = 0, children }: { ms: number; items: readonly OmpActivity[]; failed?: number; children: ReactNode }) {
   const { activity } = useContext(ReadingContext);
@@ -397,7 +400,7 @@ export function WorkedFor({ ms, items, failed = 0, children }: { ms: number; ite
     {!!(items.length || failed) && <small>{labelsForActivity(items, failed)}</small>}</>;
   if (!children) return <div className="flex flex-wrap items-baseline gap-x-3 py-1 ps-1 text-[13px] text-muted-foreground">{label}</div>;
   return <details className="turn-fold" open={activity === "expanded" || undefined}><summary><ChevronRight size={13} />{label}</summary>
-    <div className="turn-fold-body">{children}</div></details>;
+    <div className="turn-fold-body"><InsideFold value>{children}</InsideFold></div></details>;
 }
 
 function AgentBatch({ rows, chatId }: { rows: OmpActivity[]; chatId?: string }) {
@@ -420,6 +423,7 @@ function AgentBatch({ rows, chatId }: { rows: OmpActivity[]; chatId?: string }) 
 }
 
 export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivity[]; chatId?: string }) {
+  const folded = useContext(InsideFold);
   if (!items?.length) return null;
   const at = items.findIndex(row => row.shown), shown = items[at]?.shown;
   if (shown) return <>
@@ -443,11 +447,12 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
   const visible = grouped ? foreground.filter(row => row.kind !== "subagent") : foreground;
   return <>
     {complete.length === 1 && <OmpTranscriptActivity items={complete} chatId={chatId} />}
-    {complete.length > 1 && <details className="omp-activity-group">
+    {complete.length > 1 && folded && <OmpTranscriptActivity items={complete} chatId={chatId} />}
+    {complete.length > 1 && !folded && <details className="omp-activity-group">
       <summary><ChevronRight size={13} /><ListChecks size={13} /><span>{labelsForActivity(complete)}</span></summary>
       <div className="omp-activity-group-body"><OmpTranscriptActivity items={complete} chatId={chatId} nested /></div>
     </details>}
-    {prowl.length > 1 ? <details className="omp-activity-group omp-prowl-group">
+    {prowl.length > 1 && !folded ? <details className="omp-activity-group omp-prowl-group">
       <summary><ChevronRight size={13} /><ProwlMark /><span>{prowl.length} lookups</span></summary>
       <div className="omp-activity-group-body"><OmpTranscriptActivity items={prowl} nested /></div>
     </details> : <OmpTranscriptActivity items={prowl} />}
