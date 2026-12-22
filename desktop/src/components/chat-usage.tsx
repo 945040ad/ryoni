@@ -1,4 +1,4 @@
-import { Tooltip } from "@base-ui/react/tooltip";
+import { Popover } from "@base-ui/react/popover";
 import { CoinsIcon as Coins } from "@phosphor-icons/react";
 import type { ChatUsage } from "../usage-api";
 import "./chat-usage.css";
@@ -14,12 +14,13 @@ export function ChatUsageBadge({ usage }: { usage?: ChatUsage }) {
   const totals = usage?.totals;
   const amount = totals ? price(totals.cost) : "—";
   const current = usage?.contextTokens === undefined ? "Unavailable" : `${tokens.format(usage.contextTokens)}${usage.contextLimit ? ` / ${tokens.format(usage.contextLimit)}` : ""}`;
-  return <Tooltip.Root>
-    <Tooltip.Trigger className="chat-usage-badge" aria-label={totals ? `Conversation usage. Recorded cost ${amount}` : "Conversation usage"}>
+  // Hover still previews it, but a chip that reads as a button must also answer a click or Enter.
+  return <Popover.Root>
+    <Popover.Trigger openOnHover className="chat-usage-badge" aria-label={totals ? `Conversation usage. Recorded cost ${amount}` : "Conversation usage"}>
       <Coins size={13} /><span>{amount}</span>
-    </Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Positioner className="chat-usage-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={10}>
-      <Tooltip.Popup className="chat-usage-popover">
+    </Popover.Trigger>
+    <Popover.Portal><Popover.Positioner className="chat-usage-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={10}>
+      <Popover.Popup className="chat-usage-popover" aria-label="Conversation usage">
         <strong>Conversation usage</strong>
         <dl>
           <div><dt>Recorded cost</dt><dd>{totals ? amount : "Unavailable"}</dd></div>
@@ -31,7 +32,7 @@ export function ChatUsageBadge({ usage }: { usage?: ChatUsage }) {
             <div><dt>Cache read / write</dt><dd>{tokens.format(totals.cacheRead)} / {tokens.format(totals.cacheWrite)}</dd></div>
           </>}
         </dl>
-      </Tooltip.Popup>
-    </Tooltip.Positioner></Tooltip.Portal>
-  </Tooltip.Root>;
+      </Popover.Popup>
+    </Popover.Positioner></Popover.Portal>
+  </Popover.Root>;
 }
