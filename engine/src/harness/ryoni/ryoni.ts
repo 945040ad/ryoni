@@ -3,10 +3,8 @@ import { dirname, join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ChatImageBlock } from "../../chat-images";
-import { studioChatReadTools } from "../../integrations/ryoku/card-studio-tools";
 import { maskSecrets, parseMasked } from "../../secret-mask";
-import { ryokuAgentContext, ryokuAgentSummary } from "../../integrations/ryoku/ryoku-agent";
-import { ryokuHere } from "../../integrations/ryoku/ryoku-native";
+import { desktop as findDesktop } from "../../desktop";
 import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "../adapter";
 import { harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
@@ -106,17 +104,17 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // and work that arrives from a connector. So this must not send them to the switch.
   // Only the stable summary belongs in the instructions. The live desktop travels with each
   // turn, so a chat that reopens, or a desktop that moved, cannot rewrite this head section.
-  const shell = await ryokuHere();
-  const desktopSummary = desktop ? await ryokuAgentSummary()
-    : !options.ephemeral && shell
+  const ryoku = await findDesktop();
+  const desktopSummary = desktop ? await ryoku?.summary()
+    : !options.ephemeral && ryoku
       ? "Ryoku desktop control is not part of this chat unless a message says otherwise. Never describe a desktop action, shortcut or helper as something you can do." : undefined;
   // The day is the one live thing in the head section: a chat that runs past midnight should search for the
   // year it is in now, so the prompt is rebuilt when the date changes and not before.
   const head = (day: string) => [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell, tool: desktop }),
+    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell: !!ryoku, tool: desktop }),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && codingRules,
-    options.builtins !== "none" && !lazyWeb && imageResearch(small || !full), desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
+    options.builtins !== "none" && !lazyWeb && imageResearch(small || !full), desktopSummary, desktop && !options.persona && ryoku?.guide].filter(Boolean).join("\n");
   let clock = "", prompt = "";
   const system = () => {
     const day = today();
@@ -226,7 +224,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
-    if ((full || hostTool) && options.access !== "full" && !studioChatReadTools.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
+    if ((full || hostTool) && options.access !== "full" && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });

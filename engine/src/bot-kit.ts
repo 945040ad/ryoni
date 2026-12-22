@@ -1,5 +1,6 @@
 import type { Bot } from "../../desktop/src/model";
-import type { ScreenUse } from "./integrations/ryoku/ryoku-agent";
+
+export type ScreenUse = "allow" | "ask" | "off";
 
 type BotRun = "chat" | "asked" | "unattended" | "connector" | "team" | "controller";
 type Kit = {
@@ -48,3 +49,7 @@ export function botKit(run: BotRun, permission: Bot["permission"], desktopForBot
     access: !approvalUi || full ? "full" : "ask", screen: "off", changes: false,
   };
 }
+
+/** How a bot without desktop tools should go about a task. */
+export const plainLadder = (kit: Pick<Kit, "shell" | "web">) =>
+  [kit.shell && "Use bash and file reads for system facts and files.", kit.web && "Use web tools for the web."].filter(Boolean).join(" ");

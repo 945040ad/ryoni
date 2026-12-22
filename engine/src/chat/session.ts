@@ -20,7 +20,8 @@ import { projectDirectory } from "../projects/projects";
 import { engineHome } from "../paths";
 import { approveOwnTool, installHostTools, type HostTool } from "./host-tools";
 import { mentionBlock, turnContext } from "../attachment-context";
-import { forgetRyokuDesktopTurn, ryokuDesktopTurn } from "../integrations/ryoku/ryoku-agent";
+import { desktop, forgetDesktop } from "../desktop";
+import type { RyokuFeatures } from "../integrations/ryoku";
 import { pendingConversationApprovals } from "../conversation-approvals";
 import { updateStagedOmpChat } from "./staged-chats";
 import { nativeChatUsage, savedChatUsage } from "../harness/omp/usage/usage";
@@ -47,7 +48,7 @@ const redirects = new Map<string, OmpChat>();
 const storedEvents = new Map<string, Message[]>();
 const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
-type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoport: boolean; ryokuDesktop: boolean; studio: string };
+type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoku?: RyokuFeatures };
 type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, turn: () => number | undefined, signal: AbortSignal) => Promise<HostTool[]>;
 let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string | Promise<string>; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
@@ -457,7 +458,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
     entry, harness, client, events: storedEvents.get(entry.id) ?? [], touched: Date.now(), detached: false, bound: !!fresh || resumed || harness !== "omp", recovering: !!recovery, childPaths: new Map(), childLive: new Map(), owners: new Map(), loaded: false, pending: false,
     detail: { messages: [], busy: false, connected: true, dialogs: [] }, subagents: new Set(), roster: new Map(), access,
   };
-  if (harness === "omp" && !resumed) forgetRyokuDesktopTurn(`omp:${entry.id}`);
+  if (harness === "omp" && !resumed) forgetDesktop(`omp:${entry.id}`);
   storedEvents.delete(entry.id);
   storedEvents.set(entry.id, session.events);
   if (storedEvents.size > 20) storedEvents.delete(storedEvents.keys().next().value!);
@@ -472,7 +473,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
     if (frame.type === "agent_start" && !session.interrupting) session.stopped = false;
     if (frame.type === "subagent_event" && frame.payload) childEvent(session, frame.payload as Parameters<typeof childEvent>[1]);
     if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") {
-      forgetRyokuDesktopTurn(`omp:${session.entry.id}`);
+      forgetDesktop(`omp:${session.entry.id}`);
       const tokens = (frame.result as { tokensBefore?: unknown } | undefined)?.tokensBefore;
       if (typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0) session.beforeCompaction = tokens;
       refreshUsage(session, true);
@@ -593,7 +594,7 @@ async function changeHarness(chatId: string, harness: HarnessId, model?: OmpChat
     await new ChatWriter(entry.path, entry).append("model_change", { model: `${model.provider}/${model.id}` });
   }
   await updateChatHarness(chatId, { harness, model: model ?? (harness === "omp" ? undefined : await firstModel(harness)), effort: undefined });
-  forgetRyokuDesktopTurn(`omp:${chatId}`);
+  forgetDesktop(`omp:${chatId}`);
   errors.delete(chatId);
 }
 
@@ -702,12 +703,12 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   void (async () => {
     try {
       const synced = await syncHostTools(session).then(() => true, () => false);
-      const desktop = synced && !command ? await ryokuDesktopTurn(`omp:${chatId}`, !!session.hostDesktop) : undefined;
+      const seen = synced && !command ? await (await desktop())?.turn(`omp:${chatId}`, !!session.hostDesktop) : undefined;
       controller.signal.throwIfAborted();
       session.unsentDraft = undefined;
-      await session.client.turn(turnContext(text, [desktop?.block, mentionBlock(modelContext)]),
+      await session.client.turn(turnContext(text, [seen?.block, mentionBlock(modelContext)]),
         controller.signal, blocks.length ? blocks : undefined);
-      desktop?.accepted();
+      seen?.accepted();
     }
     catch (error) {
       if (!controller.signal.aborted && session.interruptions === interruptions) {
@@ -975,7 +976,7 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
         await client.request("set_session_name", { name });
       } else if (request.action === "clear") {
         await client.request("clear_context");
-        forgetRyokuDesktopTurn(`omp:${chatId}`);
+        forgetDesktop(`omp:${chatId}`);
         session.events.length = 0;
         session.roster.clear();
         session.subagents.clear();
@@ -986,7 +987,7 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
         if (request.action === "navigate" && !entryId) throw new OmpError("Select a point in the conversation.");
         const result = await client.request<{ cancelled?: boolean; editorText?: string }>(request.action === "fork" ? "fork" : "navigate_tree", { entryId });
         if (result.cancelled) throw new OmpError(`${harnessNames[session.harness]} canceled this change.`);
-        forgetRyokuDesktopTurn(`omp:${chatId}`);
+        forgetDesktop(`omp:${chatId}`);
         if (typeof result.editorText === "string") {
           session.detail.replacement = displayUserText(result.editorText).trim();
           session.detail.replacementVersion = (session.detail.replacementVersion ?? 0) + 1;

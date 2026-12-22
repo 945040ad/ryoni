@@ -95,6 +95,7 @@ async function script(name, main) {
   await writeFile(join(root, name), body, { mode: 0o700 });
 }
 
+await writeFile(join(root, "ryoku-shell"), "", { mode: 0o700 });
 await script("ryoku-hub", () => {
   const args = process.argv.slice(2);
   if (args[0] !== "studio" || args[1] !== "mcp") process.exit(1);

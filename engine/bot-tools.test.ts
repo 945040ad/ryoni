@@ -73,6 +73,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 });
 `, { mode: 0o700 });
 
+// Ryoku is here, so a bot with its tool hears how to use it.
+await writeFile(join(root, "ryoku-shell"), "", { mode: 0o700 });
 const { agentReply } = await import("./src/agent");
 const { botKit, botRun } = await import("./src/bot-kit");
 const { botClientStats, stopBotClients } = await import("./src/bot-session");

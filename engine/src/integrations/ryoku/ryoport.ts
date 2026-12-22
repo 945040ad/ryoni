@@ -16,7 +16,7 @@ import { confirmTarget, previewTarget, runTarget, ryoportInventory, targetPlan }
 import { guardMachineStorage, guestCommand, guestLogin, machineIdentity, nativeMachine, runGuestCommand, type GuestCommand, type NativeMachine } from "./ryoport-guest";
 
 const isoDirectory = join(engineHome, "iso-builds");
-const checkout = process.env.RYONI_RYOKU_SOURCE || fileURLToPath(new URL("../../../../../", import.meta.url));
+const checkout = () => process.env.RYONI_RYOKU_SOURCE || fileURLToPath(new URL("../../../../../", import.meta.url));
 const jobs = new Map<string, RyoportJob>();
 const renamedTargets = new Set<string>();
 const jobFile = join(engineHome, "ryoport-jobs.json");
@@ -62,7 +62,7 @@ const exists = (path: string) => access(path).then(() => true, () => false);
 function json<T>(args: string[]) { return localCommand("ryovm", args, 6500).then(value => JSON.parse(value) as T); }
 
 async function buildStatus(source?: string): Promise<RyoportBuild> {
-  const directory = await realpath(source ?? checkout).catch(() => undefined);
+  const directory = await realpath(source ?? checkout()).catch(() => undefined);
   if (!directory || !await exists(join(directory, "installation", "iso", "build.sh")) || !await exists(join(directory, ".git"))) {
     return { available: false, reason: "Choose a Ryoku source checkout in Settings › Ryoku." };
   }

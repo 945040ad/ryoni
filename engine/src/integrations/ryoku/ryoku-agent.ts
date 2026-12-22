@@ -4,13 +4,11 @@ import { ryokuPages, type RyokuLook } from "../../../../desktop/src/ryoku-native
 import { approveConversationAction } from "../../conversation-approvals";
 import { OmpError } from "../../harness/omp/client";
 import type { HostTool } from "../../chat/host-tools";
+import type { ScreenUse } from "../../bot-kit";
 import { localCommand } from "../../commands";
 import { ryokuHere, ryokuNative } from "./ryoku-native";
 
-export type ScreenUse = "allow" | "ask" | "off";
-
-export function toolLadder(kit: { desktop: boolean; shell: boolean; web: boolean; screen: ScreenUse }): string {
-  if (!kit.desktop) return [kit.shell && "Use bash and file reads for system facts and files.", kit.web && "Use web tools for the web."].filter(Boolean).join(" ");
+export function toolLadder(kit: { shell: boolean; web: boolean; screen: ScreenUse }): string {
   const steps = [
     "Ryoku: search with ryoni_ryoku and run a matching operation. For Ryotunes, pass one song or artist string to music.play. It opens the app, plays a match and checks playback.",
     kit.shell && "When search finds no operation, use bash or read a file. Super+K reference commands run with bash. Never type commands into a terminal window.",
@@ -37,19 +35,18 @@ export const ryokuDesktopOffUnattended = "Ryoku desktop control is off, so you c
  * invent around: it listed selection shortcuts and the palette while nothing on the screen was visible.
  * "unreachable" is the switch on with the desktop service silent.
  */
-export async function ryokuDesktopState(enabled: boolean, shell = true) {
-  if (!shell) return undefined;
+export async function ryokuDesktopState(enabled: boolean) {
   if (!enabled) return "off";
   return await ryokuAgentAvailable() ? "on" : "unreachable";
 }
 
 /** The one line a turn gets for the desktop state, or none. A run nobody watches is never asked to offer anything. */
-export function ryokuDesktopNote(state: Awaited<ReturnType<typeof ryokuDesktopState>>, attended: boolean) {
+export function ryokuDesktopNote(state: Awaited<ReturnType<typeof ryokuDesktopState>> | undefined, attended: boolean) {
   if (state === "unreachable") return ryokuDesktopDown;
   return state === "off" ? attended ? ryokuDesktopOff : ryokuDesktopOffUnattended : undefined;
 }
 
-export const ryokuAgentContext = toolLadder({ desktop: true, shell: true, web: true, screen: "allow" });
+export const ryokuAgentContext = toolLadder({ shell: true, web: true, screen: "allow" });
 
 const id = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const sections = ["all", "windows", "workspaces", "outputs", "keyboard", "apps"];

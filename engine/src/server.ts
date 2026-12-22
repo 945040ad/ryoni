@@ -15,7 +15,7 @@ import { ryoniChatLink } from "../../desktop/src/chat-links-api";
 import { assignmentSource, moveFlow, openingChoice, taskContext } from "./task-flow";
 import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatNotifications } from "./chat-notifications";
-import { ryokuResultFile } from "./integrations/ryoku/ryoku-result-file";
+import { desktop, withoutDesktop } from "./desktop";
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
@@ -47,7 +47,6 @@ import { sourceControl } from "./source-control";
 import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
 import { installed } from "./commands";
-import { ryokuHere, watchRyokuLook } from "./integrations/ryoku/ryoku-native";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { busySkip, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
@@ -75,11 +74,6 @@ import { fullImage } from "./harness/ryoni/images";
 import { attachmentContext, localAttachmentPath, savePastedText } from "./attachment-context";
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
-import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./integrations/ryoku/ryoport";
-import { cardStudioTools, studioStamp } from "./integrations/ryoku/card-studio-tools";
-import { ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentTool, ryokuDesktopNote, ryokuDesktopState, ryokuSettingsContext } from "./integrations/ryoku/ryoku-agent";
-import { watchMachine } from "./integrations/ryoku/ryoport-console";
-import { doctorAvailable, doctorContext, doctorFindings, doctorRequest, doctorTool, withDoctor } from "./integrations/ryoku/doctor";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
 import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
@@ -106,10 +100,7 @@ const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "
   : "";
 const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
 const visualContext = "Keep research in the chat: search it, read the best results there, and use a headless web tool for a page that needs clicks or a form, so the answers land in the conversation instead of a panel. Use the ryoni_browser tool, which the user can watch, only for browser work they ask to watch or take over, for a page that needs them to sign in, or when they agree to open a site that blocked automated reading. If the user takes control, wait for another request before using the visual browser again.";
-const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines === true;
-const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
-const ryoportSource = () => store.read().workspace.preferences.ryoku?.isoSource;
-const ryoportContext = ryoportGuide;
+const ryokuSwitches = () => store.read().workspace.preferences.ryoku;
 const engineChatAlerts = await installed("notify-send");
 const alerts = chatNotifications(engineChatAlerts, () => store.read().workspace.preferences.chatAlerts);
 if (engineChatAlerts) {
@@ -294,11 +285,10 @@ async function nativeChat(request: HarnessChatRequest) {
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
   const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
     ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
-  const ryoku = request.op === "omp-send" && await ryokuHere();
   // Ryoni has to know it cannot see the screen, or it describes shortcuts it has never looked at.
-  const desktop = ryoku ? await ryokuDesktopState(ryokuDesktopEnabled()) : undefined;
+  const ryoku = request.op === "omp-send" ? await (await desktop())?.message(ryokuSwitches) : undefined;
   const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked,
-    productContext(request.text, { ryoku, desktop: desktop && desktop === "on" }), ryoku && ryokuSettingsContext, ryokuDesktopNote(desktop, true)].filter(Boolean).join("\n\n") : undefined;
+    productContext(request.text, { ryoku: !!ryoku, desktop: ryoku?.reachable }), ryoku?.text].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
   if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
     await writeNativeDraft(request.chatId, "", false, request.text);
@@ -381,9 +371,6 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     try {
       const manager = bot.id === controllerBotId;
       const codeIntelligence = !manager && (!work || handed) && prowlEnabled() && bot.capabilities.includes("knowledge") && await prowlAvailable();
-      const machines = !manager && direct && ryoportEnabled() && await ryoportAvailable();
-      const desktop = !manager && !work?.inbound && ryokuDesktopEnabled() && await ryokuAgentAvailable();
-      const doctor = bot.id === doctorBotId && !work?.inbound && await doctorAvailable();
       const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
       // A secret is only useful to a bot that can run commands.
       const secrets = direct && !manager && profile.permission !== "read-only";
@@ -394,25 +381,15 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const connectorTarget = { kind: "bot" as const, id: bot.id };
       const kit = botKit(botRun(manager, !!work?.inbound, direct, false, !work), profile.permission);
       const screen = unattended(work) ? "off" : kit.screen;
-      const desktopTools = desktop ? [ryokuAgentTool(() => turnOrigin, ryokuDesktopEnabled, () => {
-        const { workspace } = store.read();
-        const currentBot = workspace.bots.find(row => row.id === bot.id);
-        const currentThread = workspace.threads.find(row => row.id === origin.id && row.botId === bot.id);
-        // An unattended run gains nothing by changing the desktop: nobody is there to undo it.
-        return !kit.changes || screen === "off" || !currentBot || (currentThread?.permission ?? currentBot.permission) === "read-only";
-      }, { screen: () => screen, shell: kit.shell })] : [];
-      // A scheduled check has nobody to approve a repair, so it only looks and reports.
-      const doctorTools = doctor ? [doctorTool(() => turnOrigin, () => {
-        const { workspace } = store.read();
-        const permission = workspace.threads.find(row => row.id === origin.id)?.permission ?? workspace.bots.find(row => row.id === bot.id)?.permission;
-        return screen === "off" || !permission || permission === "read-only";
-      })] : [];
-      const ownTools = [...doctorTools, ...desktopTools];
-      const shell = await ryokuHere();
-      const desktopContext = [doctor && doctorContext,
-        direct && shell && ryokuSettingsContext,
-        // A chat that could take the desktop but has it switched off has to say so instead of inventing.
-        !manager && !work?.inbound && ryokuDesktopNote(await ryokuDesktopState(ryokuDesktopEnabled(), shell), direct)].filter(Boolean).join("\n");
+      const ryoku = await (await desktop())?.botRun({ manager, inbound: !!work?.inbound, direct, doctor: bot.id === doctorBotId }, ryokuSwitches, () => turnOrigin, {
+        changes: kit.changes, shell: kit.shell, screen,
+        permission: () => {
+          const { workspace } = store.read();
+          const current = workspace.bots.find(row => row.id === bot.id);
+          return current && (workspace.threads.find(row => row.id === origin.id && row.botId === bot.id)?.permission ?? current.permission);
+        },
+      });
+      const ownTools = ryoku?.tools ?? [];
       const watch = turnOrigin.fullAccess && !manager && githubWatchFor(bot.purpose);
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...(watch ? [githubOpenTool(watch, data => { githubItems = data; })] : []),
@@ -429,13 +406,13 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
           : direct && store.read().workspace.sharedChats?.[origin.id]?.length ? [sharedChatTool(conversationEnvironment, () => ({ ...turnOrigin, cwd }))] : []),
         ...(codeIntelligence ? [prowlTool(() => cwd, prowlEnabled)] : []),
         ...(direct && !manager && browserPreferences().agent ? [visualBrowserTool(() => `bot-${origin.id}`, browserPreferences)] : []),
-        ...(machines ? [ryoportTool(() => ({ ...turnOrigin, cwd }), ryoportEnabled, ryoportSource)] : []),
+        ...ryoku?.machines(cwd) ?? [],
         ...ownTools,
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, keep: true, ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${machines ? ryoportContext + "\n" : ""}${desktopContext}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: desktop || doctor || machines || browserPreferences().agent ||
+        direct ? { ownerChat, keep: true, ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoku?.context ?? ""}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: ryoku?.interactive || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : { context: desktopContext, interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true });
+          : { context: ryoku?.context ?? "", interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true });
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
     // A routine that reached its bot mid-turn skips with a note; the owner's own turn still fails.
@@ -536,7 +513,7 @@ async function sendQueued(threadId: string) {
 async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft" }>, focus = true, queued?: string, extraContext?: string) {
   if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
   if (request.text.length > chatMessageLimit) throw new OmpError("A message can be at most 24,000 characters.");
-  if (request.op === "send" && request.botId === doctorBotId && !await doctorAvailable()) throw new OmpError(doctorStart.away);
+  if (request.op === "send" && request.botId === doctorBotId && !await desktop()) throw new OmpError(doctorStart.away);
   const text = request.text;
   const files = attachments(request.files);
   const sending = request.op === "send";
@@ -575,7 +552,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     }
     if (!reserved) return result({ threadId: setup.thread.id, draftThread: setup.thread });
     const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
-    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: await ryokuHere() })].filter(Boolean).join("\n\n") || undefined;
+    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: !!await desktop() })].filter(Boolean).join("\n\n") || undefined;
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
     if (reserved) active.delete(reserved);
@@ -592,9 +569,14 @@ const conversationEnvironment = {
   nativeRequest: (request: OmpChatRequest) => chatRequest(request),
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
+async function ryokuGuides() {
+  const ryoku = await desktop();
+  const guides = ryoku?.guides(await ryoku.available(ryokuSwitches));
+  return guides ? guides + "\n" : "";
+}
 exposeOmpConversationTools(async (cwd, harness) => harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() && await ryoportAvailable() ? ryoportContext + "\n" : ""}${ryokuDesktopEnabled() && await ryokuAgentAvailable() ? ryokuAgentContext + "\n" : ""}${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, turn, signal) => [
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${await ryokuGuides()}${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoku }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(() => getChat().cwd),
@@ -608,16 +590,11 @@ exposeOmpConversationTools(async (cwd, harness) => harness === "ryoni"
   ...(prowl && getChat().cwd !== homedir() ? [prowlTool(() => getChat().cwd, prowlEnabled)] : []),
   ...(visualBrowser ? [visualBrowserTool(() => `omp-${getChat().id}`, browserPreferences)] : []),
   ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title, cwd: getChat().cwd })) : []),
-  ...(ryoport ? [ryoportTool(() => ({ ...getChat(), kind: "project" }), ryoportEnabled, ryoportSource)] : []),
-  ...(ryokuDesktop ? [ryokuAgentTool(() => ({ ...getChat(), kind: "project" }), ryokuDesktopEnabled, undefined,
+  ...(ryoku ? await (await desktop())?.chatTools(ryoku, ryokuSwitches, () => ({ ...getChat(), kind: "project" }), getChat().harness === "ryoni",
     // Looking at the screen reads whatever is in front: a chat without Full access asks once per turn.
-    { screen: () => localOrigin(getChat()).fullAccess ? "allow" : "ask", shell: true, turn })] : []),
-  ...(ryokuDesktop && getChat().harness === "ryoni"
-    ? await cardStudioTools(undefined, signal, ryokuDesktopEnabled).then(studio => studio.tools.map(tool => ({ ...tool, instructions: studio.instructions })), () => []) : []),
+    { screen: () => localOrigin(getChat()).fullAccess ? "allow" : "ask", turn }, signal) ?? [] : []),
 ], async () => ({ prowl: prowlEnabled() && await prowlAvailable(), visualBrowser: browserPreferences().agent,
-  connectors: true, ryoport: ryoportEnabled() && await ryoportAvailable(),
-  // A Hub installed or updated since the chat opened lists its tools again.
-  ryokuDesktop: ryokuDesktopEnabled() && await ryokuAgentAvailable(), studio: studioStamp() }),
+  connectors: true, ryoku: await (await desktop())?.available(ryokuSwitches) }),
 chatId => store.read().workspace.ompChatAccess?.[chatId],
 (chatId, permission) => store.write(({ workspace }) => ({
   workspace: { ...workspace, ompChatAccess: { ...workspace.ompChatAccess, [chatId]: permission } }, result: undefined,
@@ -714,11 +691,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "team-save": case "team-delete": case "team-keep": case "team-send": case "team-goal": case "team-control": return result(await teams.handle(request));
     case "task-create": case "task-answer": case "task-stop": case "task-archive": case "task-resume": case "task-seen": case "task-done": case "task-delete": case "task-assign":
       return result({ taskId: await flows.handle(request) });
-    case "ryoku-agent-info": return result({ ryokuAgentInfo: await ryokuAgentInfo() });
-    case "ryoku-agent-reference": return result({ ryokuCommandReference: await ryokuAgentReference() });
+    case "ryoku-agent-info": case "ryoku-agent-reference": case "doctor-findings":
     case "ryoku-native": case "ryoku-settings": case "ryoport-fleet": case "ryoport-open": case "ryoport-run": case "ryoport-screen": case "ryoport-input": case "ryoport-ports":
     case "ryoport-installers": case "ryoport-guest": case "ryoport-inventory": case "ryoport-preview": case "ryoport-confirm":
-      return result(await ryoportRequest(request, ryoportEnabled(), ryoportSource()));
+      return result(await (await desktop())?.handle(request, ryokuSwitches) ?? withoutDesktop(request.op));
     case "visual-browser-inspect": case "visual-browser-state": case "visual-browser-action":
       return result(await visualBrowserRequest(request, browserPreferences()));
     case "omp-prompt-history": {
@@ -798,12 +774,12 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ conflict: !applied });
     }
     case "draft": case "send": return createTurn(request);
-    case "doctor-findings": return result({ doctorFindings: await doctorFindings() });
     case "doctor-start": {
-      if (!await doctorAvailable()) throw new OmpError(doctorStart.away);
-      const { title, text } = await doctorRequest(request.about);
+      const ryoku = await desktop();
+      if (!ryoku) throw new OmpError(doctorStart.away);
+      const { title, text } = await ryoku.doctorRequest(request.about);
       const thread = await store.write(({ workspace }) => {
-        const next = withDoctor(workspace, true) ?? workspace;
+        const next = ryoku.withDoctor(workspace, true) ?? workspace;
         // A second press while Doctor works on the same thing returns to it.
         const working = next.threads.find(row => row.botId === doctorBotId && active.has(row.id) && row.messages.some(message => message.text === text));
         const thread = working ?? { ...newThread(doctorBotId), title };
@@ -856,7 +832,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       const task = thread ? workspace.tasks.find(item => item.threadId === thread.id && item.botId === thread.botId) : undefined;
       const folder = bot ? task?.flow?.project ?? bot.project ?? await openBotHome(bot.id)
         : request.chatId ? (await findOmpChat(request.chatId).catch(() => undefined))?.cwd : undefined;
-      return result({ ryokuResultFile: await ryokuResultFile(folder, request.path, request.action) });
+      return result({ ryokuResultFile: await (await desktop())?.resultFile(folder, request.path, request.action) ?? false });
     }
     case "shown-path": {
       const thread = request.threadId && store.read().workspace.threads.find(item => item.id === request.threadId);
@@ -1001,7 +977,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
 async function busy() {
   const chats = await ompChatActivity();
   return active.size > 0 || Object.values(chats).some(chat => chat.working || chat.attention) ||
-    pendingConversationApprovals().length > 0 || ryoportBusy() || await terminalsBusy() || await computerBusy() || chatTrashBusy();
+    pendingConversationApprovals().length > 0 || (await desktop())?.busy() || await terminalsBusy() || await computerBusy() || chatTrashBusy();
 }
 
 // An update from Ryoku Hub or a terminal replaces this file but leaves the running engine, and a
@@ -1084,7 +1060,11 @@ const server = createServer(async (request, response) => {
     response.once("close", () => { unwatch(); holdTerminal(liveTerminal[1], false); });
     return;
   }
-  if (liveChat || liveBrowser || liveMachine || pulse || path === "/computer-live" || path === "/ryoku-look-live") {
+  const liveLook = path === "/ryoku-look-live";
+  const ryoku = liveLook || liveMachine ? await desktop() : undefined;
+  // Without Ryoku there is nothing to stream, and the window goes back to asking now and then.
+  if ((liveLook || liveMachine) && !ryoku || response.destroyed) { response.writeHead(404).end(); return; }
+  if (liveChat || liveBrowser || liveMachine || pulse || path === "/computer-live" || liveLook) {
     response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
     response.flushHeaders();
     let last = "";
@@ -1095,10 +1075,10 @@ const server = createServer(async (request, response) => {
     response.on("drain", flush);
     function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
     if (pulse) { response.once("close", watchPulse(send)); return; }
-    if (path === "/ryoku-look-live") { response.once("close", watchRyokuLook(send)); return; }
+    if (liveLook) { response.once("close", ryoku!.watchLook(send)); return; }
     if (path === "/computer-live") { response.once("close", watchComputer(send)); return; }
     if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
-    if (liveMachine) { response.once("close", watchMachine(liveMachine[1], ryoportEnabled, send)); return; }
+    if (liveMachine) { response.once("close", ryoku!.watchMachine(liveMachine[1], ryokuSwitches, send)); return; }
     const threadId = liveChat![2];
     const watch = liveChat![1] === "bot" || store.read().workspace.threads.some(thread => thread.id === threadId) ? watchBotLive : watchOmpChat;
     const unwatch = watch(threadId, send);
@@ -1113,7 +1093,8 @@ const server = createServer(async (request, response) => {
   }
 });
 await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
-if (await doctorAvailable()) await store.write(({ workspace }) => ({ workspace: withDoctor(workspace), result: undefined }));
+const ryoku = await desktop();
+if (ryoku) await store.write(({ workspace }) => ({ workspace: ryoku.withDoctor(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); });
 watchBotClients(id => store.read().workspace.threads.some(thread => thread.id === id));

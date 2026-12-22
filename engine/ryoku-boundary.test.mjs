@@ -94,6 +94,16 @@ async function engine(t, programs, preferences) {
   return { rpc, told };
 }
 
+test("only desktop.ts reaches the Ryoku code", async () => {
+  const source = join(import.meta.dirname, "src");
+  const inside = [];
+  for (const file of await readdir(source, { recursive: true })) {
+    if (!file.endsWith(".ts") || file.startsWith("integrations/") || file === "desktop.ts") continue;
+    if (/^import (?!type ).*integrations\/ryoku/m.test(await readFile(join(source, file), "utf8"))) inside.push(file);
+  }
+  assert.deepEqual(inside, []);
+});
+
 const question = "In Ryoni, how do I use the browser and the desktop, and what can you do?";
 
 test("without Ryoku no agent is told about Ryoku tools, settings or shortcuts", { timeout: 60_000 }, async t => {
@@ -106,7 +116,10 @@ test("without Ryoku no agent is told about Ryoku tools, settings or shortcuts", 
   const { workspace } = await rpc("get");
   assert.deepEqual(workspace.bots.map(bot => bot.id), ["controller"]);
   await assert.rejects(rpc("doctor-start", {}), /Ryoku was not found here/);
-  assert.equal((await rpc("ryoku-native", { look: true })).ryokuNative.shell, false);
+  assert.deepEqual((await rpc("ryoku-native", { look: true })).ryokuNative, { shell: false });
+  assert.equal((await rpc("doctor-findings")).doctorFindings, undefined);
+  await assert.rejects(rpc("ryoport-fleet"), /needs a Ryoku desktop/);
+  await assert.rejects(rpc("ryoku-settings", { page: "displays" }), /needs a Ryoku desktop/);
 });
 
 test("on Ryoku an agent hears about a tool only while its switch is on", { timeout: 60_000 }, async t => {

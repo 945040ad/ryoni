@@ -1189,7 +1189,6 @@ test("a reachable desktop that was never connected reads as off", async t => {
   await rm(cli);
   forgetRyokuManifest();
   assert.equal(await ryokuDesktopState(true), "unreachable", "a switch that is on over a silent service is not off: there is nothing to turn on");
-  assert.equal(await ryokuDesktopState(false, false), undefined, "with no Ryoku desktop there is nothing to offer");
   assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
   assert.match(ryokuDesktopOff, /offer to turn it on/);
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
@@ -1630,8 +1629,8 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   forgetRyokuDesktop();
   // The engine passes this seam at startup; a test has to stand in for it.
   let desktop = true;
-  const features = async () => ({ prowl: false, visualBrowser: false, connectors: false, ryoport: false, ryokuDesktop: desktop, studio: "" });
-  exposeOmpConversationTools(() => "Fixture instructions.", async (_chat, { ryokuDesktop }) => ryokuDesktop ? [
+  const features = async () => ({ prowl: false, visualBrowser: false, connectors: false, ryoku: { machines: false, desktop, studio: "" } });
+  exposeOmpConversationTools(() => "Fixture instructions.", async (_chat, { ryoku }) => ryoku?.desktop ? [
     { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: {}, run: async () => "ok" },
   ] : [], features, () => "full", async () => {});
   const { model, requests } = await localModel(t, ["answer", "answer", "answer", "answer"]);
@@ -1955,6 +1954,9 @@ test("desktop and machine tools ask in a chat without full access", { timeout: 3
 });
 
 test("an Ask chat approves Studio edits but not reads", async t => {
+  await writeFile(join(root, "ryoku"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  t.after(() => rm(join(root, "ryoku"), { force: true }));
+  await fakeRyoku(t);
   const names = ["studio_guide", "studio_schema", "studio_library", "studio_get", "studio_templates", "studio_list", "studio_check", "studio_render", "studio_edit"];
   const { model } = await localModel(t, [...names.map(name => ({ name, args: {} })), "answer"], 65_536);
   const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "studio-gate", cwd: root, path: join(root, "studio-gate.jsonl") },

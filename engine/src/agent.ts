@@ -18,8 +18,8 @@ import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 import { mentionBlock, turnContext } from "./attachment-context";
-import { forgetRyokuDesktopTurn, ryokuDesktopTurn, toolLadder } from "./integrations/ryoku/ryoku-agent";
-import { botKit, botRun } from "./bot-kit";
+import { desktop, forgetDesktop } from "./desktop";
+import { botKit, botRun, plainLadder } from "./bot-kit";
 import { acquireBotClient, closeBotClient, releaseBotClient, syncBotHostTools } from "./bot-session";
 
 const storageTool = {
@@ -54,7 +54,8 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const directory = await botSessionDirectory(home, thread.id);
   live?.signal.throwIfAborted();
   const tools = toolsForHome?.(cwd) ?? [];
-  const ladder = (run === "chat" || run === "asked" || run === "unattended") && toolLadder({ ...kit, desktop: tools.some(tool => tool.name === "ryoni_ryoku") });
+  const ryoku = tools.some(tool => tool.name === "ryoni_ryoku") ? await desktop() : undefined;
+  const ladder = (run === "chat" || run === "asked" || run === "unattended") && (ryoku ? ryoku.ladder(kit) : plainLadder(kit));
   const prompt = [context, visual?.context, ladder].filter(Boolean).join("\n\n");
   const harness = choice.harness ?? "omp";
   const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
@@ -75,7 +76,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const stop = AbortSignal.any([canceled.signal, ...(live ? [live.signal] : [])]);
   const desktopKey = `bot:${thread.id}`;
   const unsubscribe = client.subscribe(frame => {
-    if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") forgetRyokuDesktopTurn(desktopKey);
+    if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") forgetDesktop(desktopKey);
     live?.frame(frame);
   });
   const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
@@ -108,16 +109,16 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     const history = fresh ? earlier.filter(message => !message.preview && !message.failed && (message.text || message.images?.length)).slice(-12)
       .map(message => `${message.role === "user" ? "User" : "Ryoni"}: ${messageTextWithImages(message).slice(0, 1500)}`).join("\n") : "";
     // The live desktop rides the turn, where the harness takes its per-turn context.
-    if (fresh) forgetRyokuDesktopTurn(desktopKey);
-    const desktop = await ryokuDesktopTurn(desktopKey, tools.some(tool => tool.name === "ryoni_ryoku"));
-    const expanded = turnContext(text, [desktop?.block, mentionBlock(modelContext)]);
+    if (fresh || !ryoku) forgetDesktop(desktopKey);
+    const seen = await ryoku?.turn(desktopKey, true);
+    const expanded = turnContext(text, [seen?.block, mentionBlock(modelContext)]);
     const message = text.trimStart().startsWith("/") ? `User message: ${expanded}` : expanded;
     const said = history ? `Earlier Ryoni conversation for context:\n${history}\n\nCurrent message:\n${expanded}` : message;
     await visual?.team?.beforePrompt(model.provider);
     stop.throwIfAborted();
     live?.phase("Waiting for model");
     const reply = await client.prompt(said, stop, images?.length ? images : undefined);
-    desktop?.accepted();
+    seen?.accepted();
     const answer = reply || (scan && reviewedStorage ? await scan : undefined);
     if (requireStorage && !reviewedStorage) throw new OmpError("The model did not run the Downloads tool. Choose a model that supports tool calls and try again.");
     if (!answer) throw new OmpError("The model finished without a reply. Try a different model in Bot settings.");
