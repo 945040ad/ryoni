@@ -672,6 +672,8 @@ export function App() {
     <PendingNotes approvals={conversationApprovals}>
     <DesktopTasks enabled={!!host.status?.shell && !environment}>
     <div className="app-shell" data-chat-size={workspace.preferences.reading?.size} data-chat-activity={workspace.preferences.reading?.activity}>
+      {(activity === "omp" || showingChat) && <button type="button" className="skip-link"
+        onClick={() => document.querySelector<HTMLElement>(".composer-group .ProseMirror, .composer-group textarea")?.focus()}>Skip to message box</button>}
       <ActivityRail activity={activity} waiting={waiting} onSelect={next => selectActivity(next === "bots" && bot ? "chats" : next)} environment={environment?.name}
         openEnvironments={() => setEditor({ type: "settings", section: "environments" })}
         openDoctor={doctor ? () => openBotChat(doctor) : undefined}

@@ -2204,6 +2204,28 @@ async function check(capture) {
     }
   }
 
+  // Real key and mouse input, so :focus-visible follows the keyboard the way it does for a person.
+  const press = async (keyCode, modifiers = []) => {
+    web.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+    web.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+    await wait(70);
+  };
+  // The message box is a few keys away, not twenty.
+  async function composerReach() {
+    win.setContentSize(1380, 900);
+    web.focus();
+    await load("empty-goal,lithic-dark");
+    await read(() => document.activeElement?.blur());
+    let tabs = 0;
+    while (tabs < 8 && !(await read(() => !!document.activeElement.closest(".composer-group")))) {
+      await press("Tab");
+      tabs++;
+      if (await read(() => document.activeElement.matches(".skip-link"))) await press("Enter");
+    }
+    assert.ok(await read(() => !!document.activeElement.closest(".composer-group")), "the message box takes focus");
+    assert.ok(tabs <= 5, "reached the message box in " + tabs + " Tab presses");
+  }
+
   // Deleting a chat has to be reachable from the row itself, and reversible.
   async function deleteChats(look) {
     win.setContentSize(1440, 900);
@@ -2430,6 +2452,7 @@ async function check(capture) {
   await replyAttribution();
   await turnSpacing();
   await nativeStyles();
+  await composerReach();
   // Last: this scenario leaves a chat with no project on screen.
   await chatFolderChip();
   await companionOffer();
