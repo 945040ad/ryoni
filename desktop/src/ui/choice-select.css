@@ -39,9 +39,10 @@
   box-shadow: 0 6px 17px color-mix(in srgb, var(--scrim) 58%, transparent);
   outline: none;
   transform-origin: var(--transform-origin);
-  transition: opacity 100ms ease, scale 100ms ease;
+  /* The list is a solid surface from its first frame: a fade would show the form through it. */
+  transition: scale 100ms ease;
 }
-.choice-select-popup[data-starting-style], .choice-select-popup[data-ending-style] { opacity: 0; scale: .98; }
+.choice-select-popup[data-starting-style], .choice-select-popup[data-ending-style] { scale: .98; }
 .choice-select-list { max-height: min(295px, max(32px, calc(var(--available-height) - 10px))); overflow: auto; overscroll-behavior: contain; }
 .choice-select-option {
   display: grid;

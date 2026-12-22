@@ -1584,6 +1584,26 @@ async function check(capture) {
     await picture("task-run-ready");
   }
 
+  // A drop-down list is a solid surface above the form, from its first frame.
+  async function solidMenu() {
+    win.setContentSize(1260, 840);
+    for (const name of ["lithic-dark", "material-light"]) {
+      await load("calendar," + name);
+      await click('.activity-rail [aria-label="Schedule"]');
+      await click(".calendar-toolbar-actions > button:last-child");
+      await find("#routine-editor");
+      await click('#routine-editor [aria-label="Repeat"]');
+      await find(".choice-select-popup");
+      const popup = await read(() => { const el = document.querySelector(".choice-select-popup"); const style = getComputedStyle(el);
+        return { opacity: style.opacity, fade: style.transitionProperty, fill: style.backgroundColor, behind: document.elementFromPoint(el.getBoundingClientRect().left + 8, el.getBoundingClientRect().top + 8)?.closest(".choice-select-popup") !== null }; });
+      assert.equal(popup.opacity, "1", name + " the list is opaque " + JSON.stringify(popup));
+      assert.ok(!popup.fade.includes("opacity"), name + " it does not fade in over the form: " + popup.fade);
+      assert.ok(!/rgba\(.*, 0(\.\d+)?\)$/.test(popup.fill) && popup.fill !== "rgba(0, 0, 0, 0)", name + " the fill is solid " + popup.fill);
+      assert.equal(popup.behind, true, name + " the list is on top");
+      await key("Escape");
+    }
+  }
+
   // A weekly routine is named once in the month, and a paused one is a quiet chip with a pause mark.
   async function calendarChips() {
     win.setContentSize(1260, 840);
@@ -2296,6 +2316,7 @@ async function check(capture) {
   await draftLabel();
   await pausedRun();
   await calendarChips();
+  await solidMenu();
   await scheduleMarker();
   await actionChip();
   await agentFailure();
