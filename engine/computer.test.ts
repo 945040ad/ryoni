@@ -989,3 +989,19 @@ test("a press that may have gone out is not made again", async () => {
   await computerSettled();
   assert.equal(tries, 1);
 });
+
+test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
+  const window = { id: "a1", app: "org.test.app", title: "Test", focused: true };
+  const lines = ["Checksum " + "a".repeat(60_000) + " ok then", "a ".repeat(30_000), "1 ".repeat(30_000), "a_".repeat(30_000), "pay".repeat(20_000), " ".repeat(60_000) + "x", "enter your ".repeat(6_000) + "!", "1:".repeat(30_000),
+    "https://example.com/" + "4f9a".repeat(15) + " is the address of the file you want"];
+  for (const line of lines) {
+    const words: Control[] = [{ role: "screen text", name: line, box: [80, 80, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 100, 50, 14] }, { role: "screen text", name: line, box: [80, 120, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 140, 50, 14] }];
+    const began = performance.now(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
+    for (const step of ["type hello", "key enter", "key a", "click 90,107 \"x\"", "key delete"]) risk(parseStep(step), now, words[1], line);
+    rowOf(words, words[1]);
+    riskWord(line);
+    yesOrNo(line, `Press “${line}” in Test?`);
+    cardNumber(line);
+    assert.ok(performance.now() - began < 1000, `${line.slice(0, 30)} took ${Math.round(performance.now() - began)} ms`);
+  }
+});

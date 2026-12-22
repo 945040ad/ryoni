@@ -91,7 +91,7 @@ export const breaks = /[\n\r\v\f\u0085\u2028\u2029]/;
 const searches = /^(?:type to |quick |web )?(?:search|find|filter|address and search|address bar|go to|suche|buscar|recherch|cerca|поиск|搜索|検索|검색)|or enter address$/i;
 const endsInSearch = /\bsearch(?: bar| box| field)?$/i;
 // the label of a field, not a line that mentions one
-const passwords = /^(?=(?:\S+\s*){1,7}$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
+const passwords = /^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
 /** What stands around a control, so that Delete on one row is told from Delete on the next. */
 export function rowOf(controls: Control[], control: Control): { count: number; texts: string[]; name?: string } {
   const twin = (c: Control) => c.role === control.role && c.name === control.name, twins = controls.filter(twin), count = twins.length;
@@ -126,7 +126,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const ask = (what: string): Risk => ({ ask: `${what} in ${where}?`, act: what });
   const listed = now.look.controls.some(c => c.role !== "screen text");
   const inChat = chatApp.test(front?.app ?? "") || browserApp.test(front?.app ?? "") && webChat.test(front?.title ?? "");
-  const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && passwords.test(c.name ?? ""));
+  const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && passwords.test(c.name ?? ""));
   // a picture does not say where the text went, only what is written around it
   const maySend = !listed && (now.unread || inChat || now.look.controls.some(c => /^(?:type|write|send|reply|message|say|comment)\b/i.test(c.name ?? "") || messageField.test(c.name ?? "") && (c.name ?? "").length < 40));
   const inTerminal = terminalApp.test(front?.app ?? "") || now.focused?.role === "terminal";
