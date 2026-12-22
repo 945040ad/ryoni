@@ -91,6 +91,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
   const deferred = !options.ephemeral && (tiny || (small || pooled) && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => name !== panelTool && !pinned.includes(name)) : [];
+  // A 4K window cannot carry the web tools and their guidance and still leave a reply, so they wait behind load_tool too.
+  const lazyWeb = tiny && !options.ephemeral && options.builtins !== "none";
   const desktop = host.some(t => t.name === "ryoni_ryoku");
   // Some chats never get desktop control whatever the owner chose: the Controller,
   // and work that arrives from a connector. So this must not send them to the switch.
@@ -100,10 +102,10 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     : !options.ephemeral && await installed("ryoku-shell")
       ? "Ryoku desktop control is not part of this chat unless a message says otherwise. Never describe a desktop action, shortcut or helper as something you can do." : undefined;
   const prompt = [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length, host.some(t => t.name === "ryoni_ryoport"), !!obscura),
+    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && codingRules,
-    options.builtins !== "none" && imageResearch, desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
+    options.builtins !== "none" && !lazyWeb && imageResearch, desktopSummary, desktop && !options.persona && ryokuAgentContext].filter(Boolean).join("\n");
   const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.
@@ -156,6 +158,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (!options.persona) customTools.push(...interactiveTools(events));
   }
 
+  if (lazyWeb) deferred.push(...customTools.filter(tool => pageTools.includes(tool.name)).map(tool => tool.name));
   if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name, ...(panelRequested ? [panelTool] : [])])));
 
   const sessions = join(agentDir, "sessions");

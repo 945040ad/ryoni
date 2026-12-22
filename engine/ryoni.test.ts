@@ -838,6 +838,32 @@ test("an approved edit keeps adjacent credentials out of native patch metadata",
   } finally { await client.close(); }
 });
 
+test("a 4K window keeps its reply room with the full tool set and a long AGENTS.md", async t => {
+  const cwd = join(root, "tiny-project");
+  await mkdir(cwd, { recursive: true });
+  await writeFile(join(cwd, "AGENTS.md"), "Follow the fixture rules.\n" + "Example project rule.\n".repeat(300) + "End of rules.");
+  const { model, requests, baseUrl } = await localModel(t, ["answer"], 4096);
+  // The connection outlives the test, so later tests would keep the 4K window.
+  t.after(() => harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example" }));
+  // What the engine sends a Ryoni chat besides the harness prompt.
+  const [{ ryoniContext }, { secretContext }] = await Promise.all([import("./src/conversation-tools"), import("./src/secret-requests")]);
+  const instructions = `${ryoniContext}\n${secretContext}\n<ryoni-memory>\n${"A saved note about the owner. ".repeat(40)}\n</ryoni-memory>`;
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions, access: "full",
+    chat: { id: "tiny-full", cwd, path: join(root, "tiny-full.jsonl") }, models: () => [model], remember() {} });
+  try {
+    // Without ryoni_ryoku: reading the desktop would cache a missing manifest for the tests after this one.
+    await client.request("set_host_tools", { tools: laneHost.filter(tool => tool.name !== "ryoni_ryoku") });
+    await client.prompt("Check this project.");
+    const [first] = requests;
+    // pi-ai drops the reply to one token once the request leaves under 512 of the window.
+    assert.equal(first.max_tokens ?? first.max_completion_tokens, 512);
+    const names = first.tools!.map(tool => tool.function.name);
+    for (const name of ["web_search", "web_images", "show_picks", "web_read"]) assert.ok(!names.includes(name), `${name} waits behind load_tool`);
+    const load = first.tools!.find(tool => tool.function.name === "load_tool") as unknown as { function: { parameters: { properties: { name: { enum: string[] } } } } };
+    for (const name of ["web_search", "web_read", "show_picks", "web_images"]) assert.ok(load.function.parameters.properties.name.enum.includes(name), name);
+  } finally { await client.close(); }
+});
+
 test("small local requests leave usable output room with the real provider adapter", async t => {
   for (const window of [4096, 8192, 32768]) {
     const { model, requests } = await localModel(t, ["answer"], window);

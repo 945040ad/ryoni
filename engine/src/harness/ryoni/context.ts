@@ -33,6 +33,7 @@ const brief = new Map([
   ["write", "Create or overwrite the entire file."], ["bash", "Run a shell command in the workspace."],
   ["ryoni_prowl", "Search project code. Start with context, then find or references."],
   ["task", "Run up to three read-only reviews in parallel on this model."],
+  ["ryoni_secret", "Ask the user for a password, token or key in a private card. You get a temporary file path, never the value."],
 ]);
 
 // Project only the request. Keep the complete call/result pairs and leave saved history untouched.
