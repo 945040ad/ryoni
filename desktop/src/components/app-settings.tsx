@@ -22,14 +22,14 @@ import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
-import { followsDesktop, patchRyokuPreferences, ryokuChangeConsent, ryoportConsent, type RyokuPage, type RyokuPreferences } from "../ryoku-native-api";
-import { useRyokuHost } from "../use-ryoku-native";
+import { followsDesktop, patchRyokuPreferences, ryokuChangeConsent, ryoportConsent, type RyokuPage, type RyokuPreferences } from "../integrations/ryoku/ryoku-native-api";
+import { useRyokuHost } from "../integrations/ryoku/use-ryoku-native";
 import { Switch } from "../ui/switch";
 import { alertMode, setAlertMode, type AlertMode } from "../use-notifications";
 import { playBoth } from "../lib/alert-sounds";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
-import { RyokuAgentSettings } from "./ryoku-agent-settings";
+import { RyokuAgentSettings } from "../integrations/ryoku/ryoku-agent-settings";
 import { RecentlyDeleted } from "./recently-deleted";
 
 const OmpSettingsPanel = lazy(() => import("../harness/omp/settings-page").then(module => ({ default: module.OmpSettingsPanel })));

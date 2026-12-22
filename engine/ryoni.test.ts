@@ -2248,7 +2248,7 @@ test("the Ryoni prompt says to use the given facts first and to take the quiet p
 });
 
 test("Doctor reads its findings and says a first guess before it checks that guess", { timeout: 20_000 }, async t => {
-  const { newDoctor } = await import("../desktop/src/doctor-bot");
+  const { newDoctor } = await import("../desktop/src/integrations/ryoku/doctor-bot");
   const { model, requests } = await localModel(t, ["answer"]);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: newDoctor().systemPrompt, persona: true, builtins: "none",
     chat: { id: "doctor-order", cwd: root, path: join(root, "doctor-order.jsonl") }, models: () => [model], remember() {} });

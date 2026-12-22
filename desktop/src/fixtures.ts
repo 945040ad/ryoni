@@ -4,7 +4,7 @@ import { chatMessageLimit, controllerBotId, defaultPreferences, isAlertMode, new
 import { isHarness } from "./harness/harness-api";
 import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
-import { followsDesktop } from "./ryoku-native-api";
+import { followsDesktop } from "./integrations/ryoku/ryoku-native-api";
 
 const diskId = "demo:disk";
 const diskTask = "downloads-pass";

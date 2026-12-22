@@ -6,7 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect
 import { RemoteFolderPicker } from "./components/remote-folder-picker";
 import { rememberWelcome, showWelcome, Welcome } from "./components/release-settings";
 import { AppSettings } from "./components/app-settings";
-import { RyokuCompanionCard } from "./components/ryoku-companion-card";
+import { RyokuCompanionCard } from "./integrations/ryoku/ryoku-companion-card";
 import { BotCanvas } from "./components/bot-canvas";
 import { BotHome } from "./components/bot-home";
 import { BotSettingsPanel } from "./components/bot-settings";
@@ -43,7 +43,7 @@ import { DesktopTasks } from "./components/computer-task";
 import { SpeechProvider } from "./components/read-aloud";
 import { readLastView, saveLastView, writeRecovery } from "./chat-recovery";
 import { useWorkspace } from "./use-workspace";
-import { RyokuHost, useRyokuNative } from "./use-ryoku-native";
+import { RyokuHost, useRyokuNative } from "./integrations/ryoku/use-ryoku-native";
 import { dayKey, weekday } from "./lib/calendar";
 import {
   controllerBotId, doctorBotId, newBot, newRoutine, newThread, replaceById,

@@ -5,7 +5,7 @@ import type { OmpLiveState } from "./chat/chat-api";
 import type { RyoniLaunchTarget } from "./chat-links-api";
 import type { BotFilesReply } from "./bot-files-api";
 import type { VisualBrowserReply } from "./visual-browser-api";
-import type { RyoportConsole } from "./ryoku-native-api";
+import type { RyoportConsole } from "./integrations/ryoku/ryoku-native-api";
 import type { TerminalFrame } from "./workspace-tools-api";
 import type { RemoteVoiceStatus, VoiceOptions, VoiceStatus } from "../electron/voice.mjs";
 import type { CloudVoiceModel, CloudVoiceProvider } from "../electron/cloud-voice.mjs";
@@ -41,7 +41,7 @@ declare global {
       engine(request: EngineRequest): Promise<EngineResponse>;
       watchOmpChat(chatId: string, receive: (state?: OmpLiveState) => void, kind?: "bot"): () => void;
       watchWorkspace(receive: (state?: import("./task-flow-api").WorkspacePulse) => void): () => void;
-      watchRyokuLook?(receive: (status?: import("./ryoku-native-api").RyokuNativeStatus) => void): () => void;
+      watchRyokuLook?(receive: (status?: import("./integrations/ryoku/ryoku-native-api").RyokuNativeStatus) => void): () => void;
       watchComputer(receive: (task?: import("./engine-api").ComputerResult | null) => void): () => void;
       watchVisualBrowser(scope: string, receive: (state?: VisualBrowserReply & { error?: string }) => void): () => void;
       watchMachine(name: string, receive: (state?: { screen?: RyoportConsole; error?: string }) => void): () => void;

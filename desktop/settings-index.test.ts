@@ -64,7 +64,7 @@ test("Models shows Ember on its own, says where it works, and can turn it off", 
 });
 
 test("Doctor's last check reads as an age, then as a date, never as 'Dec 11 ago'", async () => {
-  const { doctorSaved } = await import("./src/doctor-bot");
+  const { doctorSaved } = await import("./src/integrations/ryoku/doctor-bot");
   const now = Date.now(), hour = 3_600_000;
   assert.equal(doctorSaved({ at: now - 2 * hour, checks: 3, open: 2 }), "Last check: 2 of 3 need you, 2h ago.");
   const old = doctorSaved({ at: now - 10 * 24 * hour, checks: 20, open: 0 });

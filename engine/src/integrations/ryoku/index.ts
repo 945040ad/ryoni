@@ -1,7 +1,7 @@
 import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
 import type { Bot } from "../../../../desktop/src/model";
-import type { RyokuAgentReply, RyokuAgentRequest } from "../../../../desktop/src/ryoku-agent-api";
-import type { RyokuPreferences, RyoportReply, RyoportRequest } from "../../../../desktop/src/ryoku-native-api";
+import type { RyokuAgentReply, RyokuAgentRequest } from "../../../../desktop/src/integrations/ryoku/ryoku-agent-api";
+import type { RyokuPreferences, RyoportReply, RyoportRequest } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import type { HostTool } from "../../chat/host-tools";
 import type { ScreenUse } from "../../bot-kit";
 import { cardStudioTools, isStudioRequest, studioChatReadTools, studioStamp } from "./card-studio-tools";

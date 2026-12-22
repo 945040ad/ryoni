@@ -1,10 +1,10 @@
 import { ArrowSquareOutIcon, ArrowsClockwiseIcon, CheckCircleIcon, CheckIcon, CubeIcon, HardDrivesIcon, KeyIcon, LinkBreakIcon,
   MagnifyingGlassIcon, MonitorIcon, PulseIcon, PushPinIcon, StackIcon, TerminalWindowIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import type { RyoportContainer, RyoportInventory, RyoportPreview, RyoportResult, RyoportServer, RyoportTargetAction } from "../ryoku-native-api";
-import { Button } from "../ui/button";
-import { Overlay } from "../ui/overlay";
-import { TabsContent } from "../ui/tabs";
+import type { RyoportContainer, RyoportInventory, RyoportPreview, RyoportResult, RyoportServer, RyoportTargetAction } from "./ryoku-native-api";
+import { Button } from "../../ui/button";
+import { Overlay } from "../../ui/overlay";
+import { TabsContent } from "../../ui/tabs";
 import { errorText, request } from "./machine-requests";
 import "./machine-targets.css";
 

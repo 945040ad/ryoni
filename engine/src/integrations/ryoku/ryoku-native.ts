@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
-import { isRyokuPage, nativePollMs, type RyokuLook, type RyokuNativeStatus } from "../../../../desktop/src/ryoku-native-api";
+import { isRyokuPage, nativePollMs, type RyokuLook, type RyokuNativeStatus } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { installed, localCommand, openDesktopApp } from "../../commands";
 import { OmpError } from "../../harness/omp/client";
 

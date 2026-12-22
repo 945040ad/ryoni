@@ -1,10 +1,10 @@
 import { ArrowClockwiseIcon, CaretRightIcon, CheckIcon, ClipboardIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import type { EngineCall } from "../engine-api";
-import type { RyokuAgentManifest, RyokuAgentOperation, RyokuCommandReference } from "../ryoku-agent-api";
-import { Button } from "../ui/button";
-import { ChoiceSelect } from "../ui/choice-select";
-import { SettingsSkeleton } from "../ui/skeleton";
+import type { EngineCall } from "../../engine-api";
+import type { RyokuAgentManifest, RyokuAgentOperation, RyokuCommandReference } from "./ryoku-agent-api";
+import { Button } from "../../ui/button";
+import { ChoiceSelect } from "../../ui/choice-select";
+import { SettingsSkeleton } from "../../ui/skeleton";
 import "./ryoku-command-catalog.css";
 
 const desktopGroup = "ryoku-desktop";

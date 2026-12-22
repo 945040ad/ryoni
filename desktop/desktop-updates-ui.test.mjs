@@ -11,7 +11,7 @@ const fixture = `
   import { createRoot } from "react-dom/client";
   import { DesktopUpdateSettings, RailUpdate } from "./src/components/desktop-updates";
   import "./src/styles.css";
-  import "./src/ryoku-native.css";
+  import "./src/integrations/ryoku/ryoku-native.css";
   const listeners = new Set();
   let state = { kind: "hub", current: "0.1.16", latest: "0.1.24", automatic: true, lastCheck: Date.now(),
     phase: "installing", stage: "authorization", startedAt: Date.now(), size: 0, received: 0 };

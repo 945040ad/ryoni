@@ -49,7 +49,7 @@ import { OmpDialogView } from "./dialog";
 import { SecretCard } from "../secret-card";
 import { ShownContext } from "../shown-media";
 import { AgentContext, agentLabel } from "./agent-context";
-import { useRyokuHost } from "../../use-ryoku-native";
+import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
 import { toggleSidebar } from "../../lib/sidebar-frame";
 import { panelTab, type PanelKind, type PanelTab } from "../../lib/panel-state";
 import { RightPanel, useRightPanel, type PanelChoice } from "../right-panel";

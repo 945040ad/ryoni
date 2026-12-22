@@ -10,11 +10,11 @@ import { build } from "vite";
 
 const fixture = `
   import { createRoot } from "react-dom/client";
-  import { MachineWorkspace } from "./src/components/machine-workspace";
+  import { MachineWorkspace } from "./src/integrations/ryoku/machine-workspace";
   import { TooltipProvider } from "./src/ui/tooltip";
   import "./src/styles.css";
   import "./src/components/visual-workspace.css";
-  import "./src/ryoku-native.css";
+  import "./src/integrations/ryoku/ryoku-native.css";
   window.requests = [];
   window.inventory = {
     servers: [{ alias: "atlas", group: "Production", pinned: true, port: 22, tags: ["Web", "API"] },

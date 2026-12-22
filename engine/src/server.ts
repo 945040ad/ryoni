@@ -52,7 +52,7 @@ import { busySkip, nextOccurrence, runOrigin, runnableTask, syncSchedule, unatte
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
-import { doctorStart } from "../../desktop/src/doctor-bot";
+import { doctorStart } from "../../desktop/src/integrations/ryoku/doctor-bot";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders, githubWatchFor } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";

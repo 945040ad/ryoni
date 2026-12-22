@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdtemp, open, readFile, realpath, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
-import type { RyoportConsole, RyoportInput } from "../../../../desktop/src/ryoku-native-api";
+import type { RyoportConsole, RyoportInput } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { OmpError } from "../../harness/omp/client";
 import { runHome } from "../../paths";
 import { localCommand } from "../../commands";

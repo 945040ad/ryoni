@@ -14,8 +14,8 @@ const { answerConversationApproval, pendingConversationApprovals } = await impor
 const { answerSecretRequest } = await import("./src/secret-requests");
 const { initialWorkspace, normalizeWorkspace } = await import("../desktop/src/fixtures");
 const { doctorBotId, ryoniDefault } = await import("../desktop/src/model");
-const { doctorSaved, doctorStart, newDoctor } = await import("../desktop/src/doctor-bot");
-const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent, ryokuChangeConsent } = await import("../desktop/src/ryoku-native-api");
+const { doctorSaved, doctorStart, newDoctor } = await import("../desktop/src/integrations/ryoku/doctor-bot");
+const { followsDesktop, defaultRyokuPreferences, patchRyokuPreferences, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent, ryokuChangeConsent } = await import("../desktop/src/integrations/ryoku/ryoku-native-api");
 after(() => rm(root, { recursive: true, force: true }));
 
 // Stands in for `ryoku doctor`: one finding, whose repair wants the password "open sesame".

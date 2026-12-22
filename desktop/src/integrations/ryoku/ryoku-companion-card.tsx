@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import type { EngineCall } from "../engine-api";
-import type { Workspace } from "../model";
-import { patchRyokuPreferences, ryokuChangeConsent, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent } from "../ryoku-native-api";
-import { useRyokuHost } from "../use-ryoku-native";
-import { Button } from "../ui/button";
+import type { EngineCall } from "../../engine-api";
+import type { Workspace } from "../../model";
+import { patchRyokuPreferences, ryokuChangeConsent, ryokuCompanionOffer, ryokuDesktopConsent, ryoportConsent } from "./ryoku-native-api";
+import { useRyokuHost } from "./use-ryoku-native";
+import { Button } from "../../ui/button";
 import "./ryoku-companion-card.css";
 
 export function RyokuCompanionCard({ workspace, change, call }: {

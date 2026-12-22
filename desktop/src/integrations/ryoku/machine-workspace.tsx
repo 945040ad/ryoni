@@ -1,14 +1,14 @@
 import { ArrowSquareOutIcon, CheckCircleIcon, CircleNotchIcon, ComputerTowerIcon, CubeIcon, DiscIcon, DownloadSimpleIcon, GlobeIcon, HardDrivesIcon, KeyboardIcon, WarningCircleIcon,
   PlayIcon, PlusIcon, SquareIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { RyoportConsole, RyoportInput, RyoportInstaller, RyoportJob, RyoportOperation, RyoportReply } from "../ryoku-native-api";
-import { ChoiceSelect } from "../ui/choice-select";
-import { Button } from "../ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import type { RyoportConsole, RyoportInput, RyoportInstaller, RyoportJob, RyoportOperation, RyoportReply } from "./ryoku-native-api";
+import { ChoiceSelect } from "../../ui/choice-select";
+import { Button } from "../../ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/tabs";
 import { MachineTargets } from "./machine-targets";
 import { request, errorText } from "./machine-requests";
 import { InstallerFields, MachineSettings } from "./machine-management";
-import "../ui/transfer-progress.css";
+import "../../ui/transfer-progress.css";
 import "./machine-workspace.css";
 
 type Fleet = NonNullable<RyoportReply["ryoportFleet"]>;

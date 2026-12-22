@@ -1,5 +1,5 @@
-import { doctorBotId, newBot, type Bot } from "./model";
-import { ago } from "./lib/relative-time";
+import { doctorBotId, newBot, type Bot } from "../../model";
+import { ago } from "../../lib/relative-time";
 
 /** Doctor's first screen. The check button sends a short message; nothing here runs a check itself. */
 export const doctorStart = {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultRyokuPreferences, followsDesktop, nativePollMs, ryokuSettingsLink } from "./src/ryoku-native-api.ts";
+import { defaultRyokuPreferences, followsDesktop, nativePollMs, ryokuSettingsLink } from "./src/integrations/ryoku/ryoku-native-api.ts";
 
 test("launch links pick views or saved conversations, never message text", async () => {
   const { parseLaunchLink } = await import("./electron/chat-links-api.mts");
@@ -59,7 +59,7 @@ test("the home pane slides in only when motion is allowed", async () => {
 test("a tab panel a reader tabs onto shows where focus is", async () => {
   const { readFileSync } = await import("node:fs");
   // Radix panels take Tab so the arrow keys can scroll them; hiding the ring fails WCAG 2.4.7.
-  for (const file of ["src/styles.css", "src/ryoku-native.css"]) {
+  for (const file of ["src/styles.css", "src/integrations/ryoku/ryoku-native.css"]) {
     const css = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.doesNotMatch(css, /(tabpanel|tabs-content)[^{}]*\):focus-visible\s*\{\s*outline:\s*none/, file + " removes the panel focus ring");
   }

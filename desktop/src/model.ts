@@ -7,8 +7,8 @@ import type { ComposerMentionOption, SharedChat } from "./composer-mentions-api"
 import type { VisualBrowserPreferences } from "./visual-browser-api";
 import type { HarnessId } from "./harness/harness-api";
 import type { TaskFlow } from "./task-flow-api";
-import type { RyokuPreferences } from "./ryoku-native-api";
-import { defaultRyokuPreferences } from "./ryoku-native-api";
+import type { RyokuPreferences } from "./integrations/ryoku/ryoku-native-api";
+import { defaultRyokuPreferences } from "./integrations/ryoku/ryoku-native-api";
 
 export const chatMessageLimit = 24_000;
 

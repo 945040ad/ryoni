@@ -19,11 +19,11 @@ const fixture = looks => `
   import { useState } from "react";
   import { createRoot } from "react-dom/client";
   import { initialWorkspace } from "./src/fixtures";
-  import { RyokuCompanionCard } from "./src/components/ryoku-companion-card";
+  import { RyokuCompanionCard } from "./src/integrations/ryoku/ryoku-companion-card";
   import { AppSettings } from "./src/components/app-settings";
   import { OmpAnswerBody } from "./src/components/chat/transcript";
   import { TooltipProvider } from "./src/ui/tooltip";
-  import { RyokuHost, useRyokuNative } from "./src/use-ryoku-native";
+  import { RyokuHost, useRyokuNative } from "./src/integrations/ryoku/use-ryoku-native";
   import "./src/styles.css";
   window.addEventListener("error", e => { window.__error = String(e.error?.stack ?? e.message); });
   const [mode, stored, savedVersion] = location.search.slice(1).split(",");

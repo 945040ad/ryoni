@@ -1,13 +1,13 @@
 import { ClipboardIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
-import type { EngineCall, EngineResponse } from "../engine-api";
-import { modelLabel } from "../harness/pool-api";
-import type { RyokuAgentInfo } from "../ryoku-agent-api";
-import { ryokuChangeConsent, ryokuDesktopConsent } from "../ryoku-native-api";
-import { Button } from "../ui/button";
-import { SettingsGroup } from "../ui/settings-group";
-import { Switch } from "../ui/switch";
-import { ModelPicker } from "./chat/model-picker";
+import type { EngineCall, EngineResponse } from "../../engine-api";
+import { modelLabel } from "../../harness/pool-api";
+import type { RyokuAgentInfo } from "./ryoku-agent-api";
+import { ryokuChangeConsent, ryokuDesktopConsent } from "./ryoku-native-api";
+import { Button } from "../../ui/button";
+import { SettingsGroup } from "../../ui/settings-group";
+import { Switch } from "../../ui/switch";
+import { ModelPicker } from "../../components/chat/model-picker";
 import { RyokuCommandCatalog } from "./ryoku-command-catalog";
 
 type ComputerSettings = NonNullable<EngineResponse["computerSettings"]>;

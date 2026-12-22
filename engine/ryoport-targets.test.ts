@@ -133,7 +133,7 @@ test("agent requests show the command and need owner approval even on full-acces
   // This is the read the consent has to name: it shares saved server names and ports with no card.
   assert.match(String(inventory), /"alias":"atlas","port":2222/);
   assert.equal(pendingConversationApprovals().length, 0, "an inventory read asks for nothing");
-  const { ryoportConsent } = await import("../desktop/src/ryoku-native-api");
+  const { ryoportConsent } = await import("../desktop/src/integrations/ryoku/ryoku-native-api");
   assert.equal(ryoportConsent, "Chats can read your saved SSH servers (names and ports), virtual machines and containers when they need them.");
   for (const allow of [false, true]) {
     const pending = tool.run({ action: "connect", name: "atlas" }, signal);

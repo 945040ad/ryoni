@@ -10,7 +10,7 @@ import { useContext, isValidElement, memo, useEffect, useMemo, useState, type Re
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
-import { ryokuSettingsLink } from "../../ryoku-native-api";
+import { ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { CopyControl, MessageCode } from "./message-code";
 import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";

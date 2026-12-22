@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { useRyokuHost } from "../../use-ryoku-native";
+import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
 import { Button } from "../../ui/button";
 import { ShownContext } from "../shown-media";
 

@@ -4,11 +4,11 @@ import { parseRyoniChatLink } from "../../chat-links-api";
 import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
-import { ryokuPages, ryokuSettingsLink } from "../../ryoku-native-api";
-import { useRyokuHost } from "../../use-ryoku-native";
+import { ryokuPages, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
+import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
 import { Button } from "../../ui/button";
 import { useState } from "react";
-import type { RyokuPage } from "../../ryoku-native-api";
+import type { RyokuPage } from "../../integrations/ryoku/ryoku-native-api";
 
 export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
   const host = useRyokuHost();

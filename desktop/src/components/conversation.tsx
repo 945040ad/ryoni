@@ -34,7 +34,7 @@ import { LiveTurnStatus } from "./live-turn-status";
 import { ConversationApprovalNotice } from "./conversation-approval";
 import { panelKinds, RightPanel, useRightPanel, type PanelChoice } from "./right-panel";
 import { agentBrowserTab, useVisualAutoOpen, VisualSurface } from "./visual-workspace";
-import { useRyokuHost } from "../use-ryoku-native";
+import { useRyokuHost } from "../integrations/ryoku/use-ryoku-native";
 import { panelTab, type PanelKind } from "../lib/panel-state";
 import { FilesPanel } from "./files-panel";
 import type { ConversationApproval } from "../conversation-tools-api";
@@ -48,7 +48,7 @@ import {
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelLabel } from "../harness/pool-api";
 import { botAccess, chatMessageLimit, controllerBotId, doctorBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
-import { doctorSaved, doctorStart } from "../doctor-bot";
+import { doctorSaved, doctorStart } from "../integrations/ryoku/doctor-bot";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { RouteLabel } from "../ui/route-label";

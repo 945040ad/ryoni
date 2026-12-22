@@ -3,7 +3,7 @@ import { access, mkdir, readdir, readFile, realpath, rename, rm, stat, statfs, w
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
-import { machineFields, type RyoportBuild, type RyoportImage, type RyoportInstaller, type RyoportJob, type RyoportMachineField, type RyoportOperation, type RyoportReply, type RyoportRequest } from "../../../../desktop/src/ryoku-native-api";
+import { machineFields, type RyoportBuild, type RyoportImage, type RyoportInstaller, type RyoportJob, type RyoportMachineField, type RyoportOperation, type RyoportReply, type RyoportRequest } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { engineHome } from "../../paths";
 import { installed, localCommand } from "../../commands";
 import { openRyokuSettings, openRyoport, ryokuNative } from "./ryoku-native";

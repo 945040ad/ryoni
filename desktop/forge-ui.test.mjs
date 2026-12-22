@@ -14,7 +14,7 @@ const fixture = `
   import { TooltipProvider } from "./src/ui/tooltip";
   import { SourceControlView } from "./src/components/source-control-view";
   import "./src/styles.css";
-  import "./src/ryoku-native.css";
+  import "./src/integrations/ryoku/ryoku-native.css";
   const root = "/sandbox/studio";
   const repositories = ["", "/backend/queue", "/backend/api", "/backend/payments", "/backend-old/site", "/frontend", "/frontend/web", "/mirrors/queue"]
     .map(path => {

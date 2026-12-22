@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { RyoportContainer, RyoportInventory, RyoportPreview, RyoportResult, RyoportServer, RyoportTargetAction } from "../../../../desktop/src/ryoku-native-api";
+import type { RyoportContainer, RyoportInventory, RyoportPreview, RyoportResult, RyoportServer, RyoportTargetAction } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { OmpError } from "../../harness/omp/client";
 import { shellEnvironment } from "../../harness/omp/environment";
 import { localCommand, openDesktopApp } from "../../commands";

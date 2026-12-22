@@ -1,10 +1,10 @@
 import { KeyIcon, PencilSimpleIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { machineFields, type RyoportGuest, type RyoportInstaller, type RyoportMachine, type RyoportMachineField,
-  type RyoportOperation } from "../ryoku-native-api";
-import { ChoiceSelect } from "../ui/choice-select";
-import { Button } from "../ui/button";
-import { Overlay } from "../ui/overlay";
+  type RyoportOperation } from "./ryoku-native-api";
+import { ChoiceSelect } from "../../ui/choice-select";
+import { Button } from "../../ui/button";
+import { Overlay } from "../../ui/overlay";
 
 type Field = RyoportMachineField | "rename" | "resize";
 
