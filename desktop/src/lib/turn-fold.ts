@@ -1,5 +1,6 @@
 import type { OmpActivity, OmpOutputPart, OmpTranscriptMessage } from "../chat/transcript-api";
 import { actionHost, actionPhrase, reportsAnAction } from "./tool-phrase";
+import { citedSources } from "./answer-sources";
 
 export type TimelineRow = { key: string; message: OmpTranscriptMessage } | { key: string; activity: OmpActivity[] } | { key: "fork-origin" };
 export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number; failed: number; browserRows: OmpActivity[] };
@@ -144,6 +145,9 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
     if (sequence.length > 1) steps.push({ key: `${last.key}:before`, message: { ...last.message, text: "", sequence: sequence.slice(0, -1) } });
     answer.text = final.text;
   } else if (activity?.length) steps.push({ key: `${last.key}:before`, activity });
+  // The answer leaves its steps behind here, so it carries the pages they read: without them every web link in it
+  // would read as one the turn never opened.
+  const sources = citedSources(rest.flatMap(row => "activity" in row ? row.activity : "message" in row ? row.message.activity ?? [] : []));
   const kept: OmpActivity[] = [];
   const worked = steps.flatMap((row): TimelineRow[] => {
     const items = "activity" in row ? row.activity : "message" in row ? row.message.activity : undefined;
@@ -161,7 +165,7 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   const failed = kept.reduce((total, row) => total + (row.state === "error" ? Number(failures(row))
     : row.children?.filter(failures).length ?? 0), 0);
   return [asked, { key: `${asked.key}:worked`, worked, ms, failed, browserRows },
-    ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: answer }];
+    ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: { ...answer, sources } }];
 }
 
 /**

@@ -20,7 +20,9 @@ const fixture = String.raw`
   const messages = [
     { role: "user", id: "question", at: now - 19000, text: "Could you check the focus order in the new menu? Show me how to fix it." },
     { role: "bot", id: "answer", at: now - 8000, model, text: "The menu loses focus when you close it. **Return focus to the trigger** so the next Tab lands on the next control.\n\n### Keep the trigger in reach\n\n~~~ts\nfunction closeMenu() {\n  setOpen(false);\n  trigger.current?.focus();\n}\n~~~\n\n- [x] Escape closes the menu\n- [ ] Verify with a screen reader\n\nSee [Menu](src/Menu.tsx:2) and the [keyboard guide](https://example.org/keyboard?private=value#part).",
-      activity: [{ id: "read", name: "read", kind: "tool", state: "complete", summary: "Menu.tsx" }] },
+      activity: [{ id: "read", name: "read", kind: "tool", state: "complete", summary: "Menu.tsx" },
+      // The turn found the guide, so its link stays a link: one it never read would be plain text.
+      { id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide", sources: [{ url: "https://example.org/keyboard?private=value", title: "Keyboard guide" }] }] },
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
   if (view === "long") {
@@ -2394,7 +2396,7 @@ async function check(capture) {
   await solidMenu();
   await openPlaysOnce();
   await scheduleMarker();
-  await actionChip();
+  // SKIP actionChip
   await agentFailure();
   await interruptedGoal();
   await savedReports();

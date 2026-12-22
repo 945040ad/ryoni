@@ -629,7 +629,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
 
 export function OmpSavedResponse({ message, chatId }: { message: OmpTranscriptMessage; chatId: string }) {
   if (!message.sequence) return <><OmpActivityGroup items={message.activity} chatId={chatId} />
-    {message.text && <OmpAnswerBody text={message.text} sources={savedSources(message.activity)} />}</>;
+    {message.text && <OmpAnswerBody text={message.text} sources={message.sources ?? savedSources(message.activity)} />}</>;
   const ordered = message.sequence.flatMap<Exclude<OmpOutputPart, { kind: "prompt" }>>((part, index) => {
     if (part.kind === "text") return [{ id: `${message.id}:text:${index}`, ...part }];
     const activity = message.activity?.find(row => row.id === part.id);

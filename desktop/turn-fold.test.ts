@@ -40,6 +40,15 @@ test("a finished turn keeps its answer, and what failed or was shown", () => {
   assert.deepEqual(foldTurns(running), running, "the running turn is left as it is");
 });
 
+test("a folded answer keeps the pages its steps read, so their links stay links", () => {
+  const search = { ...tool("find", "complete", "web_search"), sources: [{ url: "https://example.org/guide", title: "Guide" }] };
+  const rows: TimelineRow[] = [row("ask", "user", 1_000), row("done", "bot", 9_000, { endedAt: 11_000, activity: [tool("read"), search] })];
+  const answer = foldTurns(rows).at(-1);
+  assert.ok(answer && "message" in answer);
+  assert.equal(answer.message.activity, undefined, "the steps moved under Worked for");
+  assert.deepEqual(answer.message.sources?.map(source => source.url), ["https://example.org/guide"]);
+});
+
 test("text written before the last tool call is a step too", () => {
   const rows = [row("ask", "user", 1_000), row("Looking done", "bot", 3_000, { activity: [tool("read")],
     sequence: [{ kind: "text", text: "Looking" }, { kind: "activity", id: "read" }, { kind: "text", text: "done" }] })];

@@ -127,6 +127,8 @@ export interface OmpTranscriptMessage extends Message {
   promptId?: string;
   /** When OMP finished writing the message. `at` is when it started. */
   endedAt?: number;
+  /** Set when the turn's steps were folded away from the answer: the pages those steps read. */
+  sources?: OmpSource[];
 }
 
 // An `sk-` prefix alone is not a key: it also starts product names like SK hynix.
