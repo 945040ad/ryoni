@@ -344,7 +344,11 @@ input[type=checkbox] { accent-color: var(--focus); width: 14px; height: 14px; }
 .chat-bot-choice strong { font-weight: 620; font-size: 13px; }
 .chat-bot-choice small, .chat-bot-list > p { color: var(--muted); font-size: 12px; line-height: 1.5; }
 
-.status-announcement { position: fixed; inset: auto 16px 16px auto; z-index: 26; pointer-events: none; }
+.status-announcement { position: fixed; inset: auto 16px 16px auto; z-index: 26; display: grid; justify-items: end; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
+.status-announcement > .start-notice { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+/* This one stays until it is answered, so the page ends above it and Send is never underneath. */
+.app-shell:has(.start-notice) { padding-bottom: 56px; }
+.app-shell:has(.start-notice) > .status-announcement { bottom: 7px; }
 .status-announcement > div { padding: 8px 11px; border: 1px solid var(--edge); background: var(--surface); border-radius: 7px; color: var(--ink); font-size: 12px; box-shadow: 0 5px 16px #0002; animation: arrive 160ms ease-out; }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes disappear { to { opacity: 0; } }

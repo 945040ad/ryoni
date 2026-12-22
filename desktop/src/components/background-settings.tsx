@@ -32,6 +32,6 @@ export function BackgroundSettings() {
       <Switch aria-label="Start Ryoni at sign-in" checked={!!status?.enabled} disabled={!status?.available || pending}
         pending={pending ? "saving" : undefined} onCheckedChange={value => void change(value)} />
     </div>
-    <div className="settings-row field" data-setting="service-status"><span>Service status</span><small role="status">{error || (!status?.available ? "User service unavailable" : status.running ? "Running" : "Not started at sign-in")}</small></div>
+    <div className="settings-row field" data-setting="service-status"><span>Service status</span><small role="status">{error || (!status?.available ? "User service unavailable" : status.running ? "Running" : status.enabled ? "Starts at your next sign-in" : "Not started at sign-in")}</small></div>
   </SettingsGroup>;
 }

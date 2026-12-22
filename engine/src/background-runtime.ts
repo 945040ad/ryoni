@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { setTimeout as wait } from "node:timers/promises";
+import type { StartNotice } from "../../desktop/src/bot-automation-api";
 import { engineRequest } from "./transport";
 import { engineHome, handoffPath, runHome, supervisorPath } from "./paths";
 
@@ -19,9 +20,11 @@ export async function recordSupervisor() {
   if (supervisor && unitName.test(supervisor)) await writeFile(supervisorPath, supervisor, { mode: 0o600 });
 }
 
+/** The unit starts the engine of this account's own home, never one started on another folder. */
+const accountEngine = () => engineHome === join(userInfo().homedir, ".local/state", "ryoku", "ryoni-engine");
+
 export async function supervisorStarting() {
-  const standardHome = join(userInfo().homedir, ".local/state", "ryoku", "ryoni-engine");
-  const supervisor = await readFile(supervisorPath, "utf8").catch(() => engineHome === standardHome ? unit : "");
+  const supervisor = await readFile(supervisorPath, "utf8").catch(() => accountEngine() ? unit : "");
   if (!unitName.test(supervisor)) return false;
   const state = await systemctl("show", supervisor, "--property=ActiveState", "--value").then(result => result.stdout.trim(), () => "");
   return ["active", "activating", "reloading", "deactivating"].includes(state);
@@ -34,6 +37,47 @@ async function backgroundStatus() {
     systemctl("is-active", unit).then(() => true, () => false),
   ]);
   return { available: manager, enabled, running };
+}
+
+function unitFile() {
+  const file = process.env.RYONI_RUNTIME_UNIT;
+  if (!file || !isAbsolute(file)) throw new Error("The Ryoni service file could not be found.");
+  return file;
+}
+
+// Present once Start at sign-in was turned on or off here, by the person or by their first
+// schedule. From then on it only changes when they change it.
+const chosenPath = join(engineHome, "start-at-sign-in-chosen");
+const choose = () => writeFile(chosenPath, "", { mode: 0o600 });
+
+let notice: StartNotice | undefined;
+export const startNotice = () => notice;
+export function dismissStartNotice() { notice = undefined; }
+
+/** For the next sign-in only. This session's engine and its work carry on untouched. */
+export async function setStartAtSignIn(on: boolean) {
+  if (!accountEngine()) throw new Error("This copy of Ryoni cannot start at sign-in.");
+  await (on ? systemctl("enable", unitFile()) : systemctl("disable", unit))
+    .catch(() => { throw new Error("Could not change Start at sign-in."); });
+  await choose();
+  notice = undefined;
+}
+
+let checking = Promise.resolve();
+/** A schedule only runs while the engine does, so the first one keeps Ryoni running from sign-in on. */
+export const startWithSchedules = () => checking = checking.then(checkStart);
+
+async function checkStart() {
+  const status = accountEngine() ? await backgroundStatus() : { available: false, enabled: false };
+  // A second schedule leaves a line nobody has answered yet.
+  if (status.enabled) { if (notice !== "on") notice = undefined; return; }
+  const chosen = await access(chosenPath).then(() => true, () => false);
+  if (!status.available) {
+    if (!chosen) notice = "unavailable";
+    await choose().catch(() => undefined);
+  } else {
+    notice = !chosen && await setStartAtSignIn(true).then(() => true, () => false) ? "on" : "off";
+  }
 }
 
 async function releaseRuntime() {
@@ -72,16 +116,18 @@ export async function backgroundRuntime(action?: string) {
   if (!status.available) throw new Error("The systemd user manager is unavailable on this device.");
   if (action === "disable") {
     if (status.enabled) await systemctl("disable", unit);
+    await choose();
+    await engineRequest({ op: "start-at-sign-in" }).catch(() => undefined);
     return backgroundStatus();
   }
-  const file = process.env.RYONI_RUNTIME_UNIT;
-  if (!file || !isAbsolute(file)) throw new Error("The Ryoni service file could not be found.");
+  const file = unitFile();
   await mkdir(runHome, { recursive: true, mode: 0o700 });
   await writeFile(handoffPath, "", { flag: "wx", mode: 0o600 }).catch(() => { throw new Error("A background service change is already in progress."); });
   try {
     if (!status.running) await releaseRuntime();
     try { await systemctl("enable", "--now", file); }
     catch { throw new Error("Could not enable the Ryoni user service."); }
+    await choose();
     for (let attempt = 0; attempt < 50; attempt++) {
       try { await engineRequest({ op: "get" }); return await backgroundStatus(); }
       catch (error) { if (!absent(error)) throw error; }
