@@ -937,18 +937,23 @@ test("a 4K window keeps its reply room with the full tool set and a long AGENTS.
     { name: "load_tool", args: { name: "web_read" } }, "answer"], 4096);
   // The connection outlives the test, so later tests would keep the 4K window.
   t.after(() => harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example" }));
-  // What the engine sends a Ryoni chat besides the harness prompt.
-  const [{ ryoniContext }, { secretContext }] = await Promise.all([import("./src/conversation-tools"), import("./src/secret-requests")]);
-  const instructions = `${ryoniContext}\n${secretContext}\n<ryoni-memory>\n${"A saved note about the owner. ".repeat(40)}\n</ryoni-memory>`;
+  // What the engine sends a Ryoni chat besides the harness prompt, and the two host tools the smoke chat has.
+  const [{ ryoniContext, ryoniHarnessContext }, { secretContext, secretTool }, { memoryContext }, { prowlTool }] = await Promise.all([
+    import("./src/conversation-tools"), import("./src/secret-requests"), import("./src/shared-memory"), import("./src/prowl")]);
+  const instructions = `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`;
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions, access: "full",
     chat: { id: "tiny-full", cwd, path: join(root, "tiny-full.jsonl") }, models: () => [model], remember() {} });
   try {
     // Without ryoni_ryoku: reading the desktop would cache a missing manifest for the tests after this one.
-    await client.request("set_host_tools", { tools: laneHost.filter(tool => tool.name !== "ryoni_ryoku") });
+    const real = [secretTool(() => ({ kind: "project", id: "tiny-full", title: "Tiny", cwd })), prowlTool(() => cwd, () => true)];
+    await client.request("set_host_tools", { tools: [...laneHost.filter(tool => !["ryoni_ryoku", "ryoni_secret", "ryoni_prowl"].includes(tool.name)), ...real] });
     await client.prompt("Check this project.");
     const [first] = requests;
     // pi-ai drops the reply to one token once the request leaves under 512 of the window.
     assert.equal(first.max_tokens ?? first.max_completion_tokens, 512);
+    // The release smoke adds a 630 byte desktop note to the message. 10100 bytes of request is about 2800 tokens, which leaves
+    // 270 tokens of margin before 512 stops fitting.
+    assert.ok(JSON.stringify(first).length <= 9500, `${JSON.stringify(first).length} bytes in the first request`);
     const names = first.tools!.map(tool => tool.function.name);
     for (const name of ["web_search", "web_images", "show_image", "show_picks", "web_read"]) assert.ok(!names.includes(name), `${name} waits behind load_tool`);
     const load = first.tools!.find(tool => tool.function.name === "load_tool") as unknown as { function: { parameters: { properties: { name: { enum: string[] } } } } };

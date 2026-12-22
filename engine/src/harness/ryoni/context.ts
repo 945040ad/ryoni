@@ -36,6 +36,14 @@ const brief = new Map([
   ["ryoni_secret", "Ask the user for a password, token or key in a private card. You get a temporary file path, never the value."],
 ]);
 
+// A 4K window cannot afford the per-field notes: the names and types carry the schema.
+function bare(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(bare);
+  if (!schema || typeof schema !== "object") return schema;
+  return Object.fromEntries(Object.entries(schema).filter(([key, value]) => key !== "description" || typeof value !== "string")
+    .map(([key, value]) => [key, bare(value)]));
+}
+
 // Project only the request. Keep the complete call/result pairs and leave saved history untouched.
 function compactTools(messages: Message[], window: number): Message[] {
   const reads = new Map<string, string>();
@@ -52,7 +60,7 @@ function compactTools(messages: Message[], window: number): Message[] {
     const message = messages[i];
     if (window < 8192 && message.role === "system" && message.toolsAdded) {
       result[i] = { ...message, toolsAdded: message.toolsAdded.map(tool =>
-        brief.has(tool.name) ? { ...tool, description: brief.get(tool.name)! } : tool) };
+        ({ ...tool, description: brief.get(tool.name) ?? tool.description, parameters: bare(tool.parameters) as typeof tool.parameters })) };
     }
     if (message.role !== "toolResult") continue;
     const key = message.toolName === "read" && !message.isError && reads.get(message.toolCallId);
@@ -82,7 +90,7 @@ export function projectNotes(instructions: string, window: number) {
 // Keep the original path and explicitly ask for the missing rules before editing.
 export function projectFiles(files: { path: string; content: string }[], window: number) {
   if (!files.length) return files;
-  const limit = Math.max(512, Math.floor(window / (window < 8192 ? 4 : 2) / files.length));
+  const limit = Math.max(512, Math.floor(window / (window < 8192 ? 8 : 2) / files.length));
   return files.map(({ path, content }) => ({
     path, content: Buffer.byteLength(content) > limit
       ? `Partial project instructions. Read the rest from this file in ranges before editing.\n${excerpt(content, limit)}` : content,

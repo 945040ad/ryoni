@@ -58,7 +58,7 @@ import type { OmpChatReply, OmpChatRequest, HarnessChatRequest, LocalChatRequest
 import type { OmpTranscriptMessage } from "../../desktop/src/chat/transcript-api";
 import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/chat/thread-state";
 import { answerConversationApproval, onApprovalChange, pendingConversationApprovals } from "./conversation-approvals";
-import { productContext, ryoniContext, conversationToolContext, conversationTools, sharedChatTool, workerWorkspaceTool } from "./conversation-tools";
+import { productContext, ryoniContext, ryoniHarnessContext, connectorContext, conversationToolContext, conversationTools, sharedChatTool, workerWorkspaceTool } from "./conversation-tools";
 import { composerMentions, describeComposerMentions, shareChats } from "./composer-mentions";
 import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
@@ -103,7 +103,6 @@ const rtkContext = () => process.env.RYONI_RTK && process.env.RTK_DISABLED !== "
   : "";
 const browserPreferences = () => store.read().workspace.preferences.visualBrowser ?? defaultVisualBrowser;
 const visualContext = "Keep research in the chat: search it, read the best results there, and use a headless web tool for a page that needs clicks or a form, so the answers land in the conversation instead of a panel. Use the ryoni_browser tool, which the user can watch, only for browser work they ask to watch or take over, for a page that needs them to sign in, or when they agree to open a site that blocked automated reading. If the user takes control, wait for another request before using the visual browser again.";
-const connectorContext = "Use ryoni_connected_apps to discover permitted connectors, Agent Vault services and Composio accounts for this conversation. Never ask for or inspect tokens. Vault actions require explicit owner approval. Controller can use ryoni_connector_access to request changing a worker's grants.";
 const ryoportEnabled = () => store.read().workspace.preferences.ryoku?.machines === true;
 const ryokuDesktopEnabled = () => store.read().workspace.preferences.ryoku?.agentDesktop === true;
 const ryoportSource = () => store.read().workspace.preferences.ryoku?.isoSource;
@@ -590,7 +589,7 @@ const conversationEnvironment = {
   sendBotMessage: async (botId: string, threadId: string, text: string) => { await createTurn({ op: "send", botId, threadId, text }, false); },
 };
 exposeOmpConversationTools((cwd, harness) => harness === "ryoni"
-  ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\nUse ryoni_browser only for requested browser work. Pause when the user takes over. Use task for temporary reviewers. For a new bot with an explicit first assignment use ryoni_bots create with prompt. Put an owner decision needed before work in question.`
+  ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`
   : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${ryoportEnabled() ? ryoportContext + "\n" : ""}${ryokuAgentContext}\n${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoport, ryokuDesktop }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
