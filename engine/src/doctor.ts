@@ -10,7 +10,8 @@ import { doctorBotId, type Workspace } from "../../desktop/src/model";
 import type { HostTool } from "./chat/host-tools";
 import { approveConversationAction } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
-import { installed, localCommand, openRyokuSettings } from "./ryoku-native";
+import { localCommand } from "./commands";
+import { openRyokuSettings, ryokuHere } from "./ryoku-native";
 import { askPassword } from "./secret-requests";
 
 interface Finding { id: string; name: string; status: string; detail: string; remedy?: string }
@@ -41,7 +42,7 @@ export const withDoctor = (workspace: Workspace, again = false): Workspace | und
   return { ...workspace, doctorAdded: true, bots: here ? workspace.bots : [...workspace.bots, newDoctor()] };
 };
 
-export const doctorAvailable = () => installed("ryoku");
+export const doctorAvailable = ryokuHere;
 
 /** The last check Ryoku saved, as numbers a screen can show. Reading it never runs a check. */
 export async function doctorFindings() {

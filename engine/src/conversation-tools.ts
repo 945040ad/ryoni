@@ -15,7 +15,7 @@ import { OmpError } from "./harness/omp/client";
 import { botHarness } from "./harness/registry";
 import type { openStore } from "./store";
 import { updateStagedOmpChat } from "./chat/staged-chats";
-import { installed } from "./ryoku-native";
+import { ryokuHere } from "./ryoku-native";
 
 type Origin = ConversationApproval["origin"] & { cwd: string; botId?: string };
 type Target = { id: string; title: string; kind: "project" | "bot"; cwd?: string; botId?: string; label: string };
@@ -122,7 +122,7 @@ function chatUrl(id: string, botId?: string) {
 
 async function productHelp(topic: unknown) {
   if (typeof topic !== "string" || !Object.hasOwn(guide, topic)) throw new OmpError("Choose a Ryoni help topic.");
-  return JSON.stringify({ application: "Ryoni", topic, guide: guideFor(topic as keyof typeof guide, await installed("ryoku-shell")) });
+  return JSON.stringify({ application: "Ryoni", topic, guide: guideFor(topic as keyof typeof guide, await ryokuHere()) });
 }
 
 /** Direct bot chats can explain the app and find teammates without disclosing other conversations. */

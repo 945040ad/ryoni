@@ -6,7 +6,7 @@ import type { ChatImageBlock } from "../../chat-images";
 import { studioChatReadTools } from "../../card-studio-tools";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { ryokuAgentContext, ryokuAgentSummary } from "../../ryoku-agent";
-import { installed } from "../../ryoku-native";
+import { ryokuHere } from "../../ryoku-native";
 import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "../adapter";
 import { harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
@@ -106,7 +106,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // and work that arrives from a connector. So this must not send them to the switch.
   // Only the stable summary belongs in the instructions. The live desktop travels with each
   // turn, so a chat that reopens, or a desktop that moved, cannot rewrite this head section.
-  const shell = await installed("ryoku-shell");
+  const shell = await ryokuHere();
   const desktopSummary = desktop ? await ryokuAgentSummary()
     : !options.ephemeral && shell
       ? "Ryoku desktop control is not part of this chat unless a message says otherwise. Never describe a desktop action, shortcut or helper as something you can do." : undefined;

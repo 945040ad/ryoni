@@ -46,7 +46,8 @@ import { ompLibrary } from "./harness/omp/library/library";
 import { sourceControl } from "./source-control";
 import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
-import { installed, watchRyokuLook } from "./ryoku-native";
+import { installed } from "./commands";
+import { ryokuHere, watchRyokuLook } from "./ryoku-native";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { busySkip, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
@@ -293,7 +294,7 @@ async function nativeChat(request: HarnessChatRequest) {
     ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
   const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
     ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
-  const ryoku = request.op === "omp-send" && await installed("ryoku-shell");
+  const ryoku = request.op === "omp-send" && await ryokuHere();
   // Ryoni has to know it cannot see the screen, or it describes shortcuts it has never looked at.
   const desktop = ryoku ? await ryokuDesktopState(ryokuDesktopEnabled()) : undefined;
   const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked,
@@ -407,7 +408,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         return screen === "off" || !permission || permission === "read-only";
       })] : [];
       const ownTools = [...doctorTools, ...desktopTools];
-      const shell = await installed("ryoku-shell");
+      const shell = await ryokuHere();
       const desktopContext = [doctor && doctorContext,
         direct && shell && ryokuSettingsContext,
         // A chat that could take the desktop but has it switched off has to say so instead of inventing.
@@ -574,7 +575,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     }
     if (!reserved) return result({ threadId: setup.thread.id, draftThread: setup.thread });
     const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
-    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: await installed("ryoku-shell") })].filter(Boolean).join("\n\n") || undefined;
+    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: await ryokuHere() })].filter(Boolean).join("\n\n") || undefined;
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
     if (reserved) active.delete(reserved);

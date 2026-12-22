@@ -30,7 +30,7 @@ desktop-file-validate "$XDG_DATA_HOME/applications/ryoku-ryoni.desktop"
 printf '%s' '{"op":"prowl-overview","refresh":true}' | "$engine" rpc | jq -e '
   any(.prowlOverview.projects[]; .name == "example" and .indexed and .policy.memory == true)'
 expected='["controller"]'
-if [[ -x $(type -P ryoku) ]]; then expected='["controller","doctor"]'; fi
+if [[ -x $(type -P ryoku-shell) ]]; then expected='["controller","doctor"]'; fi
 "$engine" get | jq -e --argjson bots "$expected" '(.workspace.bots | map(.id)) == $bots and .workspace.tasks == [] and .workspace.routines == []'
 printf '%s' '{"op":"omp-library","kind":"skills"}' | "$engine" rpc > "$work/library.json"
 jq -e --arg preset "$(cut -d' ' -f2- skills/preset)" '

@@ -11,6 +11,7 @@ import { isCloudVoiceProvider, listCloudVoiceModels, transcribeCloud, type Cloud
 import { cloudVoiceCredential, getCloudVoiceKey, setCloudVoiceCredential } from "./voice-credentials.mjs";
 import { signInToOpenRouter } from "./openrouter-voice-sign-in.mjs";
 import { canReadAloud, speechWave } from "./read-aloud.mjs";
+import { ryokuHere } from "./ryoku.mjs";
 
 export type VoiceModel = { id: string; label: string; detail?: string; size?: string; installed: boolean };
 export type VoiceStatus = { ready: boolean; reason?: string; activeModel?: string; gpu?: string; engine?: "ryoku" | "whisper"; models: VoiceModel[]; whisper?: boolean; selected?: string };
@@ -32,6 +33,7 @@ const exec = promisify(execFile);
 const audioLimit = 18 * 1024 * 1024;
 
 async function nativeInventory(): Promise<Inventory | undefined> {
+  if (!ryokuHere()) return undefined;
   try { await exec("ryoku-dictate", ["--version"], { timeout: 3000 }); }
   catch { return undefined; }
   try {

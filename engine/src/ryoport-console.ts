@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { RyoportConsole, RyoportInput } from "../../desktop/src/ryoku-native-api";
 import { OmpError } from "./harness/omp/client";
 import { runHome } from "./paths";
-import { localCommand } from "./ryoku-native";
+import { localCommand } from "./commands";
 
 export const machineName = /^[a-z0-9][a-z0-9_.-]{0,62}$/i;
 const qcodes = /^(?:[a-z0-9]|f[1-9]|f1[0-2]|esc|tab|ret|backspace|delete|insert|home|end|pgup|pgdn|up|down|left|right|spc|shift|ctrl|alt|meta_l|minus|equal|dot|slash|comma|semicolon|apostrophe|backslash|bracket_left|bracket_right|grave_accent)$/;

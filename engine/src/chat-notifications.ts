@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { parseRyoniChatLink, ryoniChatLink, type RyoniChatLink } from "../../desktop/src/chat-links-api";
 import type { AlertMode } from "../../desktop/src/model";
-import { openDesktopApp } from "./ryoku-native";
+import { openDesktopApp } from "./commands";
 
 export function chatNotifications(enabled: boolean, mode: () => AlertMode | undefined) {
   const pending = new Map<string, ReturnType<typeof execFile>>();

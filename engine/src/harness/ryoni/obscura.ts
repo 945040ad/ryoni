@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
-import { localCommand } from "../../ryoku-native";
+import { localCommand } from "../../commands";
 
 // Obscura is Ryoku's own light browser engine: it renders a page without Chromium, so reading one
 // costs seconds instead of a browser window. It is always spawned with an argument array, never a

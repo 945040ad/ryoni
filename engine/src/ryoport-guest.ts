@@ -7,7 +7,7 @@ import { isAbsolute, join, relative } from "node:path";
 import type { RyoportGuest, RyoportMachine } from "../../desktop/src/ryoku-native-api";
 import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
-import { localCommand } from "./ryoku-native";
+import { localCommand } from "./commands";
 
 export type NativeMachine = Omit<RyoportMachine, "spice"> & {
   spice?: string; ssh?: string; sshReady?: boolean; sshUser?: string; burn?: boolean; conf: string; dir: string;

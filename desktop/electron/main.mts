@@ -13,6 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, shell, type WebContents } from "electron";
 import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
+import { ryokuHere } from "./ryoku.mjs";
 import { oniHelper, oniQuestionBody, updateOniOnStart, type OniReply } from "./oni-helper.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
@@ -125,6 +126,8 @@ app.commandLine.appendSwitch("class", "ryoku-ryoni");
 // computer use would find this window empty. Build the tree, which costs
 // some speed, only while the owner allows computer use.
 function ryokuComputerUse(): boolean {
+  // The setting outlives a removed Ryoku.
+  if (!ryokuHere()) return false;
   try {
     const conf = readFileSync(join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ryoku", "agent.conf"), "utf8");
     return /^\s*computer_use\s*=\s*true\s*$/m.test(conf);
@@ -383,7 +386,7 @@ if (!app.requestSingleInstanceLock()) {
   // Prowl for the terminal is the Ryoku app "prowl"; Ryoni's own copy needs nothing installed
   ipcMain.handle("ryoni:terminal-prowl", async (event, action: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent || (action !== "status" && action !== "install")) throw new Error("Prowl request denied.");
-    const ryokuHost = existsSync("/usr/bin/pkexec") && existsSync("/usr/bin/ryoku-host");
+    const ryokuHost = ryokuHere() && existsSync("/usr/bin/pkexec") && existsSync("/usr/bin/ryoku-host");
     if (action === "install" && ryokuHost) await new Promise<void>((resolve, reject) =>
       execFile("/usr/bin/pkexec", ["/usr/bin/ryoku-host", "apps", "ryoku", "install", "prowl"], { maxBuffer: 4 << 20 }, error => error ? reject(new Error("Prowl did not install.")) : resolve()));
     return { installed: existsSync("/usr/bin/prowl"), ryokuHost };

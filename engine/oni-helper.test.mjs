@@ -630,6 +630,7 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
   t.after(() => { release(); model.close(); });
   await symlink(join(root, "codex"), join(home, "codex"));
   await writeFile(join(home, "ryoku"), "#!" + process.execPath + '\nif (process.argv[3] === "manifest") console.log(JSON.stringify({ version:1, operations:[], live:require("node:fs").existsSync(process.env.HOME+"/live") }));', { mode: 0o700 });
+  await writeFile(join(home, "ryoku-shell"), "", { mode: 0o700 });
   const env = { HOME: home, TMPDIR: home, PATH: home, RYONI_ENGINE_HOME: home, RYONI_TUNNEL_SOCKET: socketPath, QML_IMPORT_PATH: "/fixture/qml" };
   const engine = spawn(process.execPath, [join(root, "server.mjs")], { env, cwd: home, timeout: 60_000 });
   const stopped = once(engine, "close");

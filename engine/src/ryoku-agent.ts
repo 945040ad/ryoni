@@ -4,7 +4,8 @@ import { ryokuPages, type RyokuLook } from "../../desktop/src/ryoku-native-api";
 import { approveConversationAction } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
-import { localCommand, ryokuNative } from "./ryoku-native";
+import { localCommand } from "./commands";
+import { ryokuHere, ryokuNative } from "./ryoku-native";
 
 export type ScreenUse = "allow" | "ask" | "off";
 
@@ -110,7 +111,7 @@ function catalog(refresh = false) {
 }
 
 export async function ryokuAgentAvailable() {
-  return (await catalog())?.info.live === true;
+  return await ryokuHere() && (await catalog())?.info.live === true;
 }
 
 /** Drop the cached desktop manifest, for a test that swapped the command on PATH. */

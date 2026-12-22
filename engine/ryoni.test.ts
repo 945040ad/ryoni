@@ -25,7 +25,12 @@ assert.equal(homedir(), root);
 webTestHome(root);
 process.on("exit", () => { replaceEnv(env); rmSync(root, { recursive: true, force: true }); });
 
-function assertFakeRyoku() {
+/** A Ryoku desktop is one with ryoku-shell, so a stand-in for `ryoku` comes with one. */
+async function fakeRyoku(t: { after(fn: () => unknown): void }) {
+  const { forgetRyokuNative } = await import("./src/ryoku-native");
+  await writeFile(join(root, "ryoku-shell"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  forgetRyokuNative();
+  t.after(async () => { await rm(join(root, "ryoku-shell"), { force: true }); forgetRyokuNative(); });
   assert.equal(process.env.PATH, root, "tests must not see the host PATH");
   assert.equal(execFileSync("/bin/sh", ["-c", "command -v ryoku"], { encoding: "utf8" }).trim(), join(root, "ryoku"));
 }
@@ -1150,8 +1155,8 @@ test("Ryoni lists the live desktop groups in plain words", async t => {
   const cli = join(root, "ryoku"), shell = join(root, "ryoku-shell");
   await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(info)}'\n`, { mode: 0o700 });
   await writeFile(shell, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
-  t.after(() => Promise.all([rm(cli), rm(shell)]));
-  assertFakeRyoku();
+  t.after(() => Promise.all([rm(cli), rm(shell, { force: true })]));
+  await fakeRyoku(t);
   for (const desktop of [true, false]) {
     const { model, requests } = await localModel(t, ["answer"]);
     const chat = { id: `desktop-${desktop}`, cwd: root, path: join(root, `desktop-${desktop}.jsonl`) };
@@ -1177,7 +1182,7 @@ test("a reachable desktop that was never connected reads as off", async t => {
   await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(manifest)}'\n`, { mode: 0o700 });
   await writeFile(shell, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   t.after(async () => { await Promise.all([rm(cli, { force: true }), rm(shell, { force: true })]); forgetRyokuManifest(); });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuManifest();
   assert.equal(await ryokuDesktopState(false), "off", "the desktop is there to look at, so the switch is the only reason it is quiet");
   assert.equal(await ryokuDesktopState(true), "on", "connected, so the desktop may be described");
@@ -1217,7 +1222,7 @@ if [ "$2" = manifest ]; then printf x >> '${calls}'; /bin/sleep 3.4; printf '%s\
 `, { mode: 0o700 });
   t.after(() => Promise.all([rm(cli), rm(calls, { force: true })]));
   await rm(calls, { force: true });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   const at = Date.now();
   assert.equal((await ryokuAgentInfo())?.manifest.live, true);
   assert.equal(await ryokuAgentSummary(), expected);
@@ -1231,7 +1236,7 @@ test("a hung desktop manifest does not hold the first token", async t => {
   const { ryokuAgentInfo, ryokuAgentSummary } = await import("./src/ryoku-agent");
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\nexec /bin/sleep 3\n`, { mode: 0o700 });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   const pending = ryokuAgentInfo();
   t.after(async () => { await pending; await rm(cli); });
   const at = Date.now();
@@ -1253,7 +1258,7 @@ case "$2" in
 esac
 `, { mode: 0o700 });
   t.after(() => rm(cli));
-  assertFakeRyoku();
+  await fakeRyoku(t);
   const tool = ryokuAgentTool(() => ({ id: "dock-test", title: "Test chat", kind: "project" }), () => true);
   const args = { operation: "dock.size", args: ["smaller"] };
   const signal = AbortSignal.timeout(3000);
@@ -1565,7 +1570,7 @@ test("the desktop line is sent with the turn and only when it changed", async t 
   await writeFile(join(root, "room.json"), JSON.stringify(room(apps)));
   t.after(async () => { await rm(cli); await rm(join(root, "room.json")); forgetRyokuDesktop(); });
   forgetRyokuDesktop();
-  assertFakeRyoku();
+  await fakeRyoku(t);
   assert.equal(await ryokuDesktopTurn("chat-a", false), undefined, "a chat without desktop control says nothing");
   const turn = await ryokuDesktopTurn("chat-a", true);
   const block = turn?.block;
@@ -1604,7 +1609,7 @@ test("a bot turn carries the desktop line on every harness", async t => {
   const thread = { id: "desktop-thread", botId: "desktop-bot", title: "Front app", messages: [], draft: "", files: [] };
   const tool = { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: { type: "object" }, run: async () => "ok" };
   // One call site covers both harnesses: agent.ts builds the turn for every bot chat.
-  assertFakeRyoku();
+  await fakeRyoku(t);
   const reply = await agentReply(bot, { harness: "ryoni", provider: model.provider, model: model.id }, thread, "What app is in front?",
     false, () => [tool], undefined, undefined, false, true);
   assert.equal(reply.text, "Turn complete.");
@@ -1621,7 +1626,7 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) printf '%s\\n' '${JSON.stringify(state)}' ;;\nesac\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); forgetRyokuDesktop(); await stopOmpChats(); });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuDesktop();
   // The engine passes this seam at startup; a test has to stand in for it.
   let desktop = true;
@@ -1650,7 +1655,7 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
   assert.doesNotMatch(instructions(first), /Ryoku desktop right now/);
   assert.doesNotMatch(turn(await sent("And the wallpaper?")), /ryoku-desktop/, "the desktop the chat already has is not said again");
   await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) printf '%s\\n' '${JSON.stringify(state).replace('"zen"', '"kitty"')}' ;;\nesac\n`, { mode: 0o700 });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuDesktop();
   const moved = await sent("What app is in front now?");
   desktop = false;
@@ -1691,7 +1696,7 @@ test("Stop before the desktop read lands and Clear both let the next turn get fa
   const cli = join(root, "ryoku"), calls = join(root, "stop-facts-calls");
   await writeFile(cli, `#!/bin/sh\nif [ "$2" = state ]; then\n  : > '${calls}'\n  /bin/sleep 0.6\n  printf '%s\\n' '{"workspaces":[{"id":"2","active":true}]}'\nfi\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); await rm(calls, { force: true }); forgetRyokuDesktop(); stopOmpChats(); });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuDesktop();
   exposeOmpConversationTools(() => "Fixture instructions.", async () => [
     { name: "ryoni_ryoku", label: "Ryoku desktop", description: "Fixture desktop tool.", parameters: {}, run: async () => "ok" },
@@ -1731,7 +1736,7 @@ test("Stop before the desktop read lands and Clear both let the next turn get fa
   await t.test("retry after Stop sends the desktop", () => assert.match(JSON.stringify(requests[0].messages), /<ryoku-desktop>/));
   // Change the facts before Clear so its regression is independent of whether Stop lost a mark.
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"workspaces":[{"id":"3","active":true}]}'\n`, { mode: 0o700 });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuDesktop();
   await ompChatRequest({ op: "omp-send", chatId, text });
   await idle();
@@ -1790,12 +1795,12 @@ test("a malformed desktop reply expires and is read again", async t => {
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf 'not json\\n'\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); forgetRyokuDesktop(); forgetRyokuNative(); });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuDesktop();
   forgetRyokuNative();
   assert.equal(await ryokuDesktopFacts(), undefined);
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"workspaces":[{"id":"2","active":true}]}'\n`, { mode: 0o700 });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   assert.equal(await ryokuDesktopFacts(), undefined, "failed reads use the same cache window");
   const future = Date.now() + 16_000;
   t.mock.method(Date, "now", () => future);
@@ -1821,7 +1826,7 @@ test("a slow desktop read costs one turn, then reaches the next one", { timeout:
     forgetRyokuDesktop(); forgetRyokuNative();
   });
   forgetRyokuDesktop(); forgetRyokuNative();
-  assertFakeRyoku();
+  await fakeRyoku(t);
   const at = Date.now();
   assert.equal(await ryokuDesktopFacts(), undefined, "a desktop that answers late is not waited on");
   const waited = Date.now() - at;
@@ -1850,7 +1855,7 @@ test("a desktop change asks first and clears the old facts", async t => {
   await writeFile(cli, `#!/bin/sh\ncase "$2" in\n  state) echo state >> '${calls}'; printf '%s\\n' '${JSON.stringify(state)}' ;;\n  preview) printf '%s\\n' '${JSON.stringify(change)}' ;;\n  run) echo '{"ok":true}' ;;\nesac\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli, { force: true }); await rm(calls, { force: true }); forgetRyokuDesktop(); });
   forgetRyokuDesktop();
-  assertFakeRyoku();
+  await fakeRyoku(t);
   const before = await ryokuDesktopFacts();
   assert.match(before ?? "", /^Ryoku desktop right now:/);
   const signal = AbortSignal.timeout(3000);
@@ -1880,7 +1885,7 @@ esac
 `, { mode: 0o700 });
   t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
   forgetRyokuDesktop();
-  assertFakeRyoku();
+  await fakeRyoku(t);
   // A full-access bot in a routine run: the engine passes the unattended flag here.
   const tool = ryokuAgentTool(() => ({ id: "unattended", title: "Nightly check", kind: "bot" }), () => true, () => true);
   const signal = AbortSignal.timeout(3000);
@@ -1898,7 +1903,7 @@ test("an Ask routine on Ryoni reads desktop state without an approval", async t 
   const cli = join(root, "ryoku");
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"focusedOutput":"fixture"}'\n`, { mode: 0o700 });
   t.after(async () => { await rm(cli); forgetRyokuDesktop(); });
-  assertFakeRyoku();
+  await fakeRyoku(t);
   forgetRyokuDesktop();
   const { model, requests } = await localModel(t, [{ name: "ryoni_ryoku", args: { action: "state" } }, "answer"]);
   const bot = { ...newBot(), id: "desktop-routine", permission: "ask" as const, harness: "ryoni" as const, provider: model.provider, model: model.id };

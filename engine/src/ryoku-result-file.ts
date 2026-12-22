@@ -1,12 +1,13 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { OmpError } from "./harness/omp/client";
-import { installed, openDesktopApp } from "./ryoku-native";
+import { installed, openDesktopApp } from "./commands";
+import { ryokuHere } from "./ryoku-native";
 
 export async function ryokuResultFile(folder: string | undefined, file: unknown, action: unknown) {
   if (action !== "check" && action !== "files" && action !== "editor") throw new OmpError("Choose Files or Editor.");
   if (!folder || typeof file !== "string" || !file.trim() || file.length > 4096 || /[\p{Cc}\p{Cf}]/u.test(file)
-    || !await installed("ryoku-shell") || !await installed("ryoku-app")) return false;
+    || !await ryokuHere() || !await installed("ryoku-app")) return false;
   const base = await realpath(folder).catch(() => undefined);
   if (!base) return false;
   const visible = (path: string) => {

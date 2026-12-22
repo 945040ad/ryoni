@@ -10,6 +10,7 @@ import {
   releasePage, updateRoot, type Installation, type Release,
 } from "./desktop-release.mjs";
 import { followHubUpdate, hubUpdateError, type HubStage } from "./hub-update.mjs";
+import { ryokuHere } from "./ryoku.mjs";
 import { sourceCopy } from "./source-copy.mjs";
 
 const run = promisify(execFile);
@@ -28,7 +29,7 @@ export function registerDesktopUpdates(renderer: string, getWindow: () => Browse
   const base = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "ryoni");
   const frontend = realpathSync(dirname(app.getAppPath()));
   const root = updateRoot(frontend);
-  const kind = installation(root, base, existsSync(pkexec) && existsSync(host));
+  const kind = installation(root, base, ryokuHere() && existsSync(pkexec) && existsSync(host));
   const stable = kind === "user" ? join(base, "app") : root;
   const file = join(app.getPath("userData"), "desktop-updates.json");
   const state: UpdateState = { kind, current: app.getVersion(), automatic: kind === "user" || kind === "hub",
