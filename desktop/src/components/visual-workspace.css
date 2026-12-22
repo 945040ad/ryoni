@@ -120,6 +120,7 @@
 .visual-workspace[data-expanded] .visual-captures .chat-image-message { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
 /* A docked panel opens and closes by width, so the chat beside it moves with it. */
 .visual-workspace.right-panel:not([data-floating]) { overflow: clip; overflow-clip-margin: 6px; animation: panel-open var(--layout-move) var(--layout-curve) both; }
+.visual-workspace.right-panel[data-still]:not([data-floating]) { animation: none; }
 .visual-workspace.right-panel[data-leaving] { pointer-events: none; animation: panel-close var(--layout-move) var(--layout-curve) both; }
 @keyframes panel-open { from { flex-basis: 0; opacity: 0; } }
 @keyframes panel-close { to { flex-basis: 0; opacity: 0; } }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { closeTab, moveTab, panelTab, replaceTab, showTab, type PanelState } from "./src/lib/panel-state";
+import { switchScope } from "./src/lib/use-exit";
 import { parsePatch, splitLines } from "./src/lib/patch";
 
 const patch = `diff --git a/a.ts b/a.ts
@@ -36,4 +37,15 @@ test("panel tabs open once, close to a neighbour and keep their place", () => {
   assert.equal(closeTab(closeTab(state, diff.id), files.id).tabs.length, 0);
   assert.equal(moveTab(state, files.id, diff.id).tabs[0].id, files.id);
   assert.deepEqual(replaceTab(state, files.id, panelTab("terminal", "one")).tabs.map(tab => tab.kind), ["diff", "terminal"]);
+});
+
+test("switching chats neither plays the panel's exit nor replays its entrance", () => {
+  const a = { scope: "a", mounted: true, still: false };
+  // B is closed while A's panel is still mounted: it must go at once.
+  assert.deepEqual(switchScope(a, "b", false), { scope: "b", mounted: false, still: false });
+  // B is open too: the remounted panel appears without the open move.
+  assert.deepEqual(switchScope(a, "b", true), { scope: "b", mounted: true, still: true });
+  // Same chat: nothing changes, and closing it clears the carried flag so the next open animates.
+  assert.equal(switchScope(a, "a", true), a);
+  assert.equal(switchScope({ scope: "b", mounted: true, still: true }, "b", false).still, false);
 });

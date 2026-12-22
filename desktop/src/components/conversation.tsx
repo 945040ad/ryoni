@@ -205,7 +205,7 @@ export function Conversation(props: Props) {
   useVisualAutoOpen(panel, thread ? `bot-${thread.id}` : "", live?.streamActivity, props.visualBrowser?.openPanel !== false, props.approvedGuestView);
   const [home, setHome] = useState<{ bot: string; path?: string }>();
   const panelOpen = panel.state.open;
-  const sidePanel = useExit(!!thread && panelOpen);
+  const sidePanel = useExit(!!thread && panelOpen, thread?.id ?? "");
   useEffect(() => {
     if (bot.project || (!panelOpen && !messages?.length) || home?.bot === bot.id) return;
     let mounted = true;
@@ -608,7 +608,7 @@ export function Conversation(props: Props) {
         </form>
       </div>
     </div>
-    {thread && sidePanel.mounted && <RightPanel key={thread.id} leaving={sidePanel.leaving} onDockChange={props.onDockChange} panel={panel} waiting={!!asked} choices={panelChoices} launch={launchPanel}
+    {thread && sidePanel.mounted && <RightPanel key={thread.id} leaving={sidePanel.leaving} still={sidePanel.still} onDockChange={props.onDockChange} panel={panel} waiting={!!asked} choices={panelChoices} launch={launchPanel}
       closed={tab => { if (tab.kind === "terminal" && tab.ref) void call({ op: "terminal-close", terminalId: tab.ref }); }}
       render={(tab, { mini, resizing, active }) => {
         if (tab.kind === "terminal") return <Suspense fallback={null}><TerminalPanel key={tab.ref} call={call} id={tab.ref ?? ""} restart={() => void openTerminal(tab.id)}
