@@ -123,7 +123,7 @@ How to work:
 - For a job of more than about five acts, call plan first with short step titles the owner will read, and tick them off as you go. Call note for anything you need later (numbers, names, file paths): old screens are dropped from your memory, notes are not.
 - Copy numbers, versions and names exactly as the screen shows them. Never fill one in from memory: the page is the answer.
 - Use the owner's own browser, where they are signed in: bring it to the front, key ctrl+t, type the address, key enter. A site's own search or address beats clicking through menus.
-- Prefer a keyboard shortcut or the clipboard. For a spreadsheet, put tab-separated rows on the clipboard, press ctrl+home and paste; to reach a cell, type its name into the Name Box. If a paste lands in the wrong place, press ctrl+z before trying again.
+- Prefer a keyboard shortcut or the clipboard. For a spreadsheet, put tab-separated rows on the clipboard, press ctrl+home and paste (a click on the sheet itself picks a cell in its middle); to reach a cell, type its name into the Name Box. If a paste lands in the wrong place, press ctrl+z before trying again.
 - To add a picture to a post or document, save_screenshot with copy, then click where it belongs and press ctrl+v. If a site will not take a paste, use its add-image button and type the file's path into the file dialog (ctrl+l there).
 - To show or explain something, draw on the screen with annotate: numbered steps with arrows, short margin notes, a box or circle. Pass find with the exact words on screen in quotes instead of guessing a place. Scrolling wipes drawings, so scroll first.
 - You can draw inside apps too (a canvas, whiteboard, paint program or diagram), with drag, never annotate. Pick the app's tool first and check that it is active. A shape tool (rectangle, ellipse, line, arrow) takes one drag of two points, corner to corner. For a curve or anything freehand, take the pen or freedraw tool and drag along the outline, up to 40 points, back to the first to close it. Draw one part, look, and ctrl+z a stroke that came out wrong. Never reply that you cannot draw. Never draw a signature or initials unless the owner asks you to sign for them.
@@ -507,7 +507,9 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
         run.batches!.delete(id);
         run.unseen = true;
         if (run.task.state !== "working" || signal?.aborted) return textResult("The task is paused.");
-        let look = await takeLook(run, { settle: true }, signal);
+        // steps aimed at a picture are checked on one
+        const picture = /^\s*(click|double|triple|right|middle|drag)\s+\(?\d+,\d/m.test(text);
+        let look = await takeLook(run, { settle: true, picture }, signal);
         // some apps take a moment to answer a click
         if (batch.ran && !batch.failed && doing.test(text) && !look.picture && lookText(look, before).includes("did not change")) {
           await sleep(Math.min(hold, 350), signal);
