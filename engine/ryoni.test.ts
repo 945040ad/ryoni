@@ -842,7 +842,8 @@ test("a 4K window keeps its reply room with the full tool set and a long AGENTS.
   const cwd = join(root, "tiny-project");
   await mkdir(cwd, { recursive: true });
   await writeFile(join(cwd, "AGENTS.md"), "Follow the fixture rules.\n" + "Example project rule.\n".repeat(300) + "End of rules.");
-  const { model, requests, baseUrl } = await localModel(t, ["answer"], 4096);
+  const { model, requests, baseUrl } = await localModel(t, [{ name: "load_tool", args: { name: "web_search" } },
+    { name: "load_tool", args: { name: "web_read" } }, "answer"], 4096);
   // The connection outlives the test, so later tests would keep the 4K window.
   t.after(() => harnessRequest({ op: "harness-connect", id: "ryoni", provider: "local", baseUrl, model: "example" }));
   // What the engine sends a Ryoni chat besides the harness prompt.
@@ -861,6 +862,9 @@ test("a 4K window keeps its reply room with the full tool set and a long AGENTS.
     for (const name of ["web_search", "web_images", "show_picks", "web_read"]) assert.ok(!names.includes(name), `${name} waits behind load_tool`);
     const load = first.tools!.find(tool => tool.function.name === "load_tool") as unknown as { function: { parameters: { properties: { name: { enum: string[] } } } } };
     for (const name of ["web_search", "web_read", "show_picks", "web_images"]) assert.ok(load.function.parameters.properties.name.enum.includes(name), name);
+    // A second web tool joins the first instead of replacing it.
+    const last = requests[2].tools!.map(tool => tool.function.name);
+    assert.ok(last.includes("web_search") && last.includes("web_read"), last.join(","));
   } finally { await client.close(); }
 });
 

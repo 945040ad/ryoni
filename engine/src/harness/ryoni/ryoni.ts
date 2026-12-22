@@ -92,7 +92,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const deferred = !options.ephemeral && (tiny || (small || pooled) && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => name !== panelTool && !pinned.includes(name)) : [];
   // A 4K window cannot carry the web tools and their guidance and still leave a reply, so they wait behind load_tool too.
-  const lazyWeb = tiny && !options.ephemeral && options.builtins !== "none";
+  const lazyWeb = tiny && !options.ephemeral && !options.persona && options.builtins !== "none";
   const desktop = host.some(t => t.name === "ryoni_ryoku");
   // Some chats never get desktop control whatever the owner chose: the Controller,
   // and work that arrives from a connector. So this must not send them to the switch.
@@ -159,7 +159,12 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   }
 
   if (lazyWeb) deferred.push(...customTools.filter(tool => pageTools.includes(tool.name)).map(tool => tool.name));
-  if (deferred.length) customTools.push(loadTool(deferred, name => session.setActiveToolsByName([...initial, name, ...(panelRequested ? [panelTool] : [])])));
+  // Loaded web tools stay on together, so a search, read, then picks turn does not drop the search.
+  const web = new Set<string>();
+  if (deferred.length) customTools.push(loadTool(deferred, name => {
+    if (pageTools.includes(name)) web.add(name);
+    session.setActiveToolsByName([...initial, ...web, ...(web.has(name) ? [] : [name]), ...(panelRequested ? [panelTool] : [])]);
+  }));
 
   const sessions = join(agentDir, "sessions");
   if (!options.ephemeral) await mkdir(sessions, { mode: 0o700, recursive: true });
