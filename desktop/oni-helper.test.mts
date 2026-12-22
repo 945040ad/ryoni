@@ -582,3 +582,20 @@ test("a browser that has sent no selection yet is waiting, not connected", () =>
   assert.match(oniBrowserInstruction(row), /^Waiting for a selection\. Select text on a web page/);
   assert.doesNotMatch(oniBrowserInstruction({ ...row, state: "ready" }), /^Waiting/);
 });
+
+test("a browser whose add-on is too old to write is not called Ready", async () => {
+  await writeFile(helper, `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args.startsWith("shortcuts ")) console.log(JSON.stringify({ available: true, ready: true, keys: "SUPER + ALT + Space" }));
+else if (args === "browser status") console.log(JSON.stringify({ connected: { chromium: true }, states: { chromium: "ready" },
+  write: { chromium: "update needed" }, notes: { chromium: "The Ryoku add-on needs an update." }, preferences: { enabled: true, browser: true } }));
+else if (args === "browser list") console.log(JSON.stringify({ browsers: [{ id: "chromium", name: "Chromium", family: "chromium", registered: true, installed: true, available: true }] }));
+else process.exit(1);
+`, { mode: 0o700 });
+  const row = (await oniHelper("integrations")).browsers?.[0];
+  assert.ok(row);
+  assert.equal(row.update, true);
+  assert.match(oniBrowserInstruction(row), /^Update the Ryoku browser extension/);
+  assert.doesNotMatch(oniBrowserInstruction(row), /^Ready/);
+  assert.match(oniBrowserInstruction({ ...row, update: false }), /^Ready/);
+});

@@ -25,7 +25,7 @@ export type OniBrowser = {
   connected: boolean; pending: boolean; signed: boolean; unpacked?: string; reason?: string;
   // automatic: the hands-off install is open for this browser, so Connect runs it
   // unknown: Ryoku could not say what this browser holds, so nothing may call it clear
-  automatic?: boolean; unknown?: boolean; state?: typeof browserStates[number];
+  automatic?: boolean; unknown?: boolean; update?: boolean; state?: typeof browserStates[number];
 };
 export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
@@ -251,6 +251,7 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
   const states = status.data?.states as Record<string, unknown> | undefined;
   const features = status.data?.features as Record<string, unknown> | undefined;
   const prefs = status.data?.preferences as Record<string, unknown> | undefined;
+  const write = status.data?.write as Record<string, unknown> | undefined;
   const rows: OniBrowser[] = [];
   if (Array.isArray(list.data?.browsers)) for (const row of list.data.browsers) {
     if (!row || row.available !== true || !browsers.includes(row.id) || typeof row.name !== "string") continue;
@@ -260,7 +261,7 @@ async function integrations(repair: boolean, command: string[] = ["list"], bound
     rows.push({ id: row.id, name: row.name.slice(0, 60), gecko: row.family === "firefox", default: row.default === true,
       registered: row.registered === true, installed: row.installed === true, connected: connected?.[row.id] === true, state,
       reason: typeof row.reason === "string" && row.reason ? row.reason.slice(0, 300) : undefined,
-      automatic: row.automatic === true, unknown: row.unknown === true,
+      automatic: row.automatic === true, unknown: row.unknown === true, update: write?.[row.id] === "update needed" || undefined,
       pending: row.pending === true, signed: row.signed === true,
       unpacked: !row.signed && row.registered && !row.installed && typeof row.path === "string" ? row.path.slice(0, 4096) : undefined });
   }
