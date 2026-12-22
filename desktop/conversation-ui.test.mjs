@@ -2508,7 +2508,7 @@ async function check(capture) {
   await solidMenu();
   await openPlaysOnce();
   await scheduleMarker();
-  // SKIP actionChip
+  await actionChip();
   await agentFailure();
   await interruptedGoal();
   await savedReports();
