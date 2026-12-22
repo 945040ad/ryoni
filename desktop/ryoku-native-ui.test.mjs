@@ -1,5 +1,5 @@
-// Run with node --test ryoku-native-ui.test.mjs in an isolated virtual display. Needs Go.
-// RYONI_CAPTURE=<dir> also saves a picture of each look there.
+// Run with node --test ryoku-native-ui.test.mjs in an isolated virtual display.
+// RYONI_CAPTURE=<dir> also saves a picture of each palette there.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,13 +9,11 @@ import { test } from "node:test";
 import electron from "electron";
 import { build } from "vite";
 
-// the desktop's look as the shipped reader resolves it, from empty config and cache folders
-const look = (home, mode, design = "material") => JSON.parse(execFileSync("go", ["run", "./cmd/lithic-desktop-json"], {
-  cwd: join(import.meta.dirname, "../native"), encoding: "utf8",
-  env: { ...process.env, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, ...(design ? { LITHIC_DESIGN: design } : {}), LITHIC_MODE: mode },
-}));
+const colours = (dark, surface, accent, design = "lithic") => ({ design, dark, reduceMotion: false, surface, accent });
+const palettes = { lithic: colours(true, "#161514", "#ce5e32"), dark: colours(true, "#161514", "#ce5e32"), light: colours(false, "#f0eeec", "#ce5e32"),
+  wallpaper: colours(false, "#f9f9ff", "#415f91", "material") };
 
-const fixture = looks => `
+const fixture = palettes => `
   import { useState } from "react";
   import { createRoot } from "react-dom/client";
   import { initialWorkspace } from "./src/fixtures";
@@ -33,7 +31,7 @@ const fixture = looks => `
       if (stored === "refuses") throw new Error("Ryoku Settings did not open.");
       (window.openedHub ??= []).push(request.page);
     }
-    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode !== "dark" && stored !== "no-ryoport" ? "1.0" : undefined, look: request.look ? ${JSON.stringify(looks)}[mode] : undefined } };
+    return { ryokuNative: { shell: stored !== "no-shell", ryoport: mode !== "dark" && stored !== "no-ryoport" ? "1.0" : undefined, colours: request.look ? ${JSON.stringify(palettes)}[mode] : undefined } };
   };
   const call = async request => {
     if (request.op === "harnesses") return { harnesses: [{ id: "ryoni", connections: ["ember"], models: [] }] };
@@ -69,11 +67,11 @@ const fixture = looks => `
   createRoot(document.getElementById("root")).render(<Harness />);
 `;
 
-test("Ryoni wears the desktop's Material look by default and its own when turned off", async t => {
+test("Ryoni wears the desktop's colours by default and its own when turned off", async t => {
   const home = await mkdtemp(join(tmpdir(), "ryoku-native-"));
   t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
   const entry = join(import.meta.dirname, "ryoku-native-test-entry.tsx");
-  const source = fixture({ dark: look(home, "dark"), light: look(home, "light"), lithic: look(home, "dark", ""), "lithic-light": look(home, "light", "") });
+  const source = fixture(palettes);
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "ryoku-native-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? source : null }],
@@ -91,7 +89,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       const web = win.webContents;
       const read = fn => web.executeJavaScript("(" + fn.toString() + ")()");
       const results = {};
-      for (const name of ["dark", "light", "lithic", "lithic-light", "dark,off"]) {
+      for (const name of ["dark", "light", "wallpaper", "dark,off"]) {
         await win.loadFile(__dirname + "/index.html", { search: name });
         await wait(600);
         results[name] = await read(() => {
@@ -109,7 +107,6 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             chatButtons,
             section: document.querySelector('h1')?.textContent,
             connected: status.textContent.includes('On. New chats open on Ryoku Ember'),
-            follows: status.querySelector('#ryoku-look').getAttribute('aria-checked') === 'true',
             control: document.querySelector('#ryoku-agent-desktop')?.getAttribute('aria-checked') === 'true',
             ryoport: document.querySelector('#ryoport-integration')?.getAttribute('aria-checked') ?? null,
             controlDisabled: document.querySelector('#ryoku-agent-desktop')?.disabled,
@@ -122,13 +119,15 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
             catalogCount: document.querySelector('.ryoku-catalog-count')?.textContent,
             groupFill: getComputedStyle(document.querySelector('[data-slot="settings-group"]')).backgroundColor,
             pageFill: getComputedStyle(document.querySelector(".settings-modal-popup")).backgroundColor,
-            look: document.documentElement.dataset.ryokuLook ?? null,
+            colours: document.documentElement.dataset.ryokuColours ?? null,
+            dark: document.documentElement.classList.contains("dark"),
+            accent: getComputedStyle(document.documentElement).getPropertyValue("--ryoku-accent"),
             corner: getComputedStyle(button).borderTopLeftRadius,
             moves: getComputedStyle(button).transitionDuration,
           };
         });
         results[name].saved = await read(() => {
-          document.querySelector('#ryoku-look')?.click();
+          document.querySelector('#ryoku-agent-desktop')?.click();
           return window.saved;
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
@@ -139,39 +138,43 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
       await read(() => [...document.querySelectorAll('[aria-label="Ryoku status"] button')].find(b => b.textContent === "Style")?.click());
       await wait(150);
       results.refused = await read(() => document.querySelector('[aria-label="Ryoku status"] [role="alert"]')?.textContent);
-      // With the desktop's look followed, the search names the row that is on the page and lands on it.
+      // With the desktop's colours on, light or dark is the desktop's too: the search finds the one row there is.
       await win.loadFile(__dirname + "/index.html", { search: "dark" });
       await wait(500);
       results.inputRing = await read(() => { const input = document.querySelector('input[aria-label="Search settings"]'); input.focus();
         const css = getComputedStyle(input.closest('.settings-search-field')); return { style: css.outlineStyle, width: css.outlineWidth }; });
-      web.insertText("dark mode");
+      web.insertText("accent");
       await wait(150);
       results.followOutlines = await read(() => document.querySelectorAll('.settings-modal-popup [data-variant="outline"]').length);
       results.follow = { result: await read(() => document.querySelector(".settings-search-results [data-found]")?.textContent) };
-      await read(() => [...document.querySelectorAll(".settings-search-results button")].find(b => b.textContent.includes("Color mode"))?.click());
+      await read(() => [...document.querySelectorAll(".settings-search-results button")].find(b => b.textContent.includes("Colors"))?.click());
       await wait(250);
       Object.assign(results.follow, await read(() => {
-        const row = document.querySelector('[data-setting="color-mode"]');
+        const row = document.querySelector('[data-setting="ryoku-colors"]');
         return { pulsed: !!row?.classList.contains("settings-search-target-pulse"), line: row?.innerText ?? "",
           cleared: document.querySelector('input[aria-label="Search settings"]').value,
           picker: !!document.querySelector('[aria-label="Color mode"]'), page: document.querySelector("h1")?.textContent };
       }));
-      await read(() => [...document.querySelectorAll('[data-setting="color-mode"] button')].find(b => b.textContent === "Pick light or dark")?.click());
-      await wait(200);
+      // The list opens on the row's own key, then the second name is Ryoni.
+      await read(() => document.querySelector('[data-setting="ryoku-colors"] [aria-label="Colors"]').focus());
+      for (const keyCode of ["Down", "Down", "Return"]) {
+        for (const type of keyCode === "Return" ? ["keyDown", "char", "keyUp"] : ["keyDown", "keyUp"]) web.sendInputEvent({ type, keyCode });
+        await wait(250);
+      }
       results.unfollow = await read(() => window.saved?.preferences?.ryoku?.native);
       for (const [name, query, answer, shot] of [
         ["accept", "light,host,1", "Turn on"], ["decline", "light,host,2", "Not now"], ["elsewhere", "dark,no-shell,2"],
         ["unavailable", "dark,host,2"], ["machinesOnly", "light,no-agent,2", "Turn on"], ["desktopOnly", "light,no-ryoport,2", "Turn on"],
         ["settings", "light,settings,2"],
-        ["cardMaterial", "light,follow,1", undefined, "card-material-light"], ["cardLithic", "lithic,follow,1", undefined, "card-lithic-dark"],
+        ["cardLight", "wallpaper,follow,1", undefined, "card-light"], ["cardDark", "lithic,follow,1", undefined, "card-dark"],
       ]) {
         await win.loadFile(__dirname + "/index.html", { search: query });
-        // A shot has to wait for the desktop look, which the native status reader reports after its first poll.
+        // A shot has to wait for the desktop's colours, which the native status reader reports after its first poll.
         await wait(shot ? 1600 : 400);
         const card = '[aria-label="Connect chats to Ryoku"]';
         const inspect = () => document.querySelector('[aria-label="Connect chats to Ryoku"]')?.textContent;
         const before = await read(inspect);
-        const seen = await read(() => document.documentElement.dataset.ryokuLook ?? null);
+        const seen = await read(() => getComputedStyle(document.documentElement).getPropertyValue("--ryoku-accent"));
         if (shot && ${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/" + shot + ".png", (await web.capturePage()).toPNG());
         if (name === "settings") await read(() => document.querySelector("#ryoport-integration")?.click());
         if (answer) await web.executeJavaScript("[...document.querySelectorAll(" + JSON.stringify(card + " button") + ")].find(button => button.textContent === " + JSON.stringify(answer) + ")?.click()");
@@ -179,7 +182,7 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         const saved = await read(() => JSON.parse(sessionStorage.getItem("workspace")));
         await win.loadFile(__dirname + "/index.html", { search: query });
         await wait(400);
-        results[name] = { before, after: await read(inspect), look: seen,
+        results[name] = { before, after: await read(inspect), accent: seen,
           saved: saved && [saved.ryokuDefaults, saved.ryokuInvite, saved.preferences.ryoku] };
         await read(() => sessionStorage.clear());
       }
@@ -201,6 +204,35 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
         const card = document.querySelector('[aria-label="Connect chats to Ryoku"]');
         return { open: !!card?.querySelector("details")?.open, shown: card?.innerText.includes("Full access") };
       });
+      results.weak = await read(() => {
+        const root = document.documentElement, probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const paint = (over, name) => { probe.fillStyle = getComputedStyle(root).getPropertyValue("--" + name); if (over) probe.fillRect(0, 0, 1, 1);
+          else { probe.clearRect(0, 0, 1, 1); probe.fillRect(0, 0, 1, 1); } return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const light = rgb => rgb.map(part => part / 255).map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, i) => sum + part * [.2126, .7152, .0722][i], 0);
+        const ratio = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + .05) / (low + .05); };
+        const weak = [];
+        const check = where => {
+          const need = (ink, ground, least, over) => { const under = over ? (paint(false, over), paint(true, ground)) : paint(false, ground);
+            const got = ratio(paint(false, ink), under); if (got < least) weak.push(where + " " + ink + " on " + ground + " " + got.toFixed(2)); };
+          for (const ground of ["paper", "rail", "surface", "raised"]) { need("ink", ground, 7); need("muted", ground, 4.5); need("focus", ground, 3); }
+          for (const ground of ["paper", "rail", "surface"]) { need("subtle", ground, 4.5); need("signal", ground, 4.5); }
+          need("signal", "signal-wash", 4.5, "surface");
+          need("on-action", "action", 4.5);
+        };
+        for (const dark of [true, false]) {
+          root.classList.toggle("dark", dark);
+          delete root.dataset.ryokuColours;
+          check((dark ? "dark" : "light") + " own");
+          root.dataset.ryokuColours = "";
+          for (let hue = 0; hue < 360; hue += 30) for (const strength of [0, 45, 100]) for (const tone of [10, 45, 60, 80, 95]) {
+            const colour = (h, s, l) => { probe.fillStyle = "hsl(" + h + " " + s + "% " + l + "%)"; return probe.fillStyle; };
+            root.style.setProperty("--ryoku-surface", colour(hue, strength, dark ? 8 : 96));
+            root.style.setProperty("--ryoku-accent", colour(hue, strength, tone));
+            check([dark ? "dark" : "light", hue, strength, tone].join(" "));
+          }
+        }
+        return weak;
+      });
       console.log(JSON.stringify(results));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
@@ -209,10 +241,14 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
     timeout: 60_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
-  // Material's button is a pill (capped at 20) and its corner moves on the style's press time
-  const { section, connected, follows, hub, chatButtons, look: design, corner, moves } = results.dark;
-  assert.deepEqual({ section, connected, follows, hub, chatButtons, design, corner, moves }, { section: "Ryoku desktop", connected: true, follows: true,
-    hub: ["displays", "style", "keyboard"], chatButtons: ["Open Keyboard"], design: "material", corner: "20px", moves: "0.175s, 0.15s, 0.15s" });
+  const { section, connected, hub, chatButtons } = results.dark;
+  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["displays", "style", "keyboard"], chatButtons: ["Open Keyboard"] });
+  // The colours are the desktop's. The shape is Ryoni's, the same with them and without.
+  assert.deepEqual(["dark", "light", "wallpaper", "dark,off"].map(name => [results[name].colours, results[name].dark, results[name].accent]),
+    [["", true, "#ce5e32"], ["", false, "#ce5e32"], ["", false, "#415f91"], [null, true, ""]]);
+  for (const name of ["light", "wallpaper", "dark,off"]) {
+    assert.deepEqual([results[name].corner, results[name].moves], [results.dark.corner, results.dark.moves], `${name} keeps Ryoni's own button`);
+  }
   assert.equal(results.dark.control, false, "unavailable desktop control looks off");
   // Ryoport is not on this machine, so the Ryoku page has no dead switch for it and no word about it.
   assert.equal(results.dark.ryoport, null, "no Ryoport, no row");
@@ -220,19 +256,13 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.dark.controlDisabled, true);
   assert.equal(results.dark.catalog, false, "the command list waits behind its heading");
   assert.equal(results.dark.catalogCount, "Not available here", "a catalogue that did not load says so, not Checking forever");
-  assert.equal(results.dark.saved.ryokuDefaults, 1);
-  assert.deepEqual(results.dark.saved.preferences.ryoku, { native: false, machines: true, agentDesktop: true });
-  assert.equal(results.light.look, "material");
-  assert.equal(results.lithic.look, "lithic", "the reader's own default is the Lithic look");
-  // Lithic's light paper is one tone, so a Settings group steps off it instead of being a ruled list.
-  assert.notEqual(results["lithic-light"].groupFill, results["lithic-light"].pageFill, "lithic-light Settings groups have a fill of their own");
+  assert.equal(results.light.saved.ryokuDefaults, 1);
+  assert.deepEqual(results.light.saved.preferences.ryoku, { native: true, machines: true, agentDesktop: false });
   assert.equal(results.light.control, true);
   assert.equal(results.light.catalogCount, "0 commands", "the summary counts what is inside");
   assert.equal(results.light.ryoport, "true");
   assert.match(results.light.ryoportReason, /Ryoport 1\.0/);
   assert.equal(results.light.controlDisabled, false);
-  assert.equal(results["dark,off"].look, null);
-  assert.equal(results["dark,off"].follows, false);
   for (const name of ["accept", "decline"]) {
     assert.match(results[name].before ?? "",
       /look.*displays.*workspace number.*apps open on it.*no window titles.*read window titles.*ask to look at your screen.*saved SSH servers.*virtual machines and containers.*asks first.*Full access/i,
@@ -260,10 +290,9 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.ok(results.machinesOnly.before.includes(machines), "Settings and the Ryoport-only card explain the same disclosure");
   assert.deepEqual(results.desktopOnly.saved, [1, 1, { native: true, machines: false, agentDesktop: true }]);
   assert.ok(results.settings.before, "the card was offered before the Settings toggle");
-  // Both companion cards carry the same disclosure, in the look the owner's desktop really has.
-  for (const [name, design] of [["cardMaterial", "material"], ["cardLithic", "lithic"]]) {
+  for (const [name, accent] of [["cardLight", "#415f91"], ["cardDark", "#ce5e32"]]) {
     assert.match(String(results[name].before), /Chats see your look, displays, workspace number and the apps open on it/, `${name} shows the desktop consent`);
-    assert.equal(results[name].look, design, `${name} was taken in the ${design} look`);
+    assert.equal(results[name].accent, accent, `${name} wears the desktop's accent`);
   }
   assert.equal(results.settings.after, undefined, "a Settings choice hides the companion card");
   assert.deepEqual(results.settings.saved, [1, 1, { native: true, machines: true, agentDesktop: false }]);
@@ -281,14 +310,13 @@ test("Ryoni wears the desktop's Material look by default and its own when turned
   assert.equal(results.offer.ring, "solid", "a focused summary draws the ring");
   assert.equal(results.inputRing.style, "solid", "a focused search field draws the ring");
   assert.deepEqual(results.offerOpened, { open: true, shown: true }, "opening it reads what a chat may look at");
-  // The search promised a picker that the followed desktop hides. It now names the row and lands on it.
-  assert.equal(results.follow.result, "Color mode: follows your desktop");
+  assert.equal(results.follow.result, "Colors");
   assert.equal(results.follow.page, "General");
   assert.equal(results.follow.pulsed, true, "clicking a result pulses its row, the same as Enter");
   assert.equal(results.follow.cleared, "", "the query clears once it lands");
-  assert.equal(results.follow.picker, false, "with the desktop followed there is no picker to hide behind a promise");
-  assert.match(results.follow.line, /Following Ryoku/);
-  assert.match(results.follow.line, /Ryoni uses your desktop’s light or dark\. Turn off Follow to pick one here\./);
+  assert.equal(results.follow.picker, false, "the desktop's colours bring its light or dark, so there is no mode to pick");
+  assert.match(results.follow.line, /Your desktop’s accent, light or dark as your desktop is\./);
   assert.equal(results.refused, "The desktop action could not open.", "a page that did not open says so beside its button");
   assert.equal(results.unfollow, false, "the row gives the owner the choice here");
+  assert.deepEqual(results.weak, [], "text and rings stay readable whatever the wallpaper is");
 });

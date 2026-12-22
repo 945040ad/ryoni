@@ -2,7 +2,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--native-panel-radius, var(--radius-lg));
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 /* The card opens like every other one: a title row, its control at the right.

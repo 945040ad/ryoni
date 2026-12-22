@@ -58,42 +58,58 @@ test("Settings opens allowed pages through the shell, including from Doctor", as
   assert.equal(await readFile(log, "utf8"), "hub open style\nhub open displays\nStore args:0\n");
 });
 
-test("one desktop watcher pushes to two readers and polls only after it dies", async t => {
-  const { createRyokuLookWatch, forgetRyokuNative } = await import("./src/integrations/ryoku/ryoku-native");
-  const dir = join(root, "bin");
-  const path = join(dir, "look"), log = join(root, "look.log"), fixture = join(root, "look.json");
-  const look = (design: string) => JSON.stringify({ design, dark: true, reduceMotion: false, variables: {} });
-  await writeFile(join(dir, "ryoku-shell"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  await writeFile(join(dir, "ryoport"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  await writeFile(fixture, look("fluent"));
-  await writeFile(path, `#!/bin/sh
-if [ "$1" = --watch ]; then
-  printf 'watch\\n' >> '${log}'
-  printf '%s\\n' '${look("lithic")}' '${look("material")}'
-else
-  printf 'poll\\n' >> '${log}'
-  IFS= read -r line < '${fixture}' || :
-  printf '%s\\n' "$line"
-fi
-`, { mode: 0o755 });
+test("the desktop's colours come from the files its shell writes, and a change reaches two readers", async t => {
+  const { createRyokuWatch, forgetRyokuNative } = await import("./src/integrations/ryoku/ryoku-native");
+  const { ryokuColours } = await import("./src/integrations/ryoku/ryoku-colours");
+  const base = join(root, "colours"), config = join(base, "config/ryoku"), cache = join(base, "cache/ryoku");
+  await Promise.all([config, cache].map(folder => mkdir(folder, { recursive: true })));
+  const before = [process.env.XDG_CONFIG_HOME, process.env.XDG_CACHE_HOME];
+  process.env.XDG_CONFIG_HOME = join(base, "config");
+  process.env.XDG_CACHE_HOME = join(base, "cache");
+  t.after(() => ["XDG_CONFIG_HOME", "XDG_CACHE_HOME"].forEach((key, i) => { if (before[i] === undefined) delete process.env[key]; else process.env[key] = before[i]; }));
+  const put = (name: string, value: unknown) => writeFile(join(name === "colors" ? cache : config, `${name}.json`), typeof value === "string" ? value : JSON.stringify(value));
+
+  // No file yet, or a broken one, is Ryoku as it ships: its signature colours, dark.
+  const shipped = await ryokuColours();
+  assert.deepEqual({ ...shipped, accent: "" }, { design: "lithic", dark: true, reduceMotion: false, surface: "#161514", accent: "" });
+  await put("shell", "{ not json");
+  assert.deepEqual(await ryokuColours(), shipped);
+
+  await put("matugen", { mode: "light" });
+  assert.deepEqual(await ryokuColours(), { ...shipped, dark: false, surface: "#f0eeec" });
+
+  // Colours from the wallpaper: the palette the desktop made of it, light or dark by its own surface.
+  await put("shell", { theme: { design: "material", colours: "wallpaper", motion: { reduce: true } } });
+  await put("colors", { surface: "#fbf8ff", primary: "#4A5A92ff" });
+  assert.deepEqual(await ryokuColours(), { design: "material", dark: false, reduceMotion: true, surface: "#fbf8ff", accent: "#4a5a92" });
+  // A named palette wins over the picture.
+  await put("shell", { theme: { design: "material", colours: "wallpaper" }, themePalette: { surface: "#1a1b26", primary: "#7aa2f7" } });
+  assert.deepEqual(await ryokuColours(), { design: "material", dark: true, reduceMotion: false, surface: "#1a1b26", accent: "#7aa2f7" });
+  // With the wallpaper switched off, the picture's palette must not leak in.
+  await put("shell", { theme: { colours: "wallpaper" } });
+  await put("theme", { followWallpaper: false });
+  assert.equal((await ryokuColours()).surface, "#161514");
+
+  await writeFile(join(root, "bin/ryoku-shell"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await writeFile(join(root, "bin/ryoport"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   forgetRyokuNative();
-  const watch = createRyokuLookWatch(path, 20);
-  const next = (first: string, second?: string) => new Promise<void>(resolve => {
-    const stop = watch(status => {
-      if (status.look?.design === first) resolve();
-      if (second && status.look?.design === second) void writeFile(fixture, look(first));
-    });
-    t.after(stop);
-  });
-  const seen: string[] = [];
-  t.after(watch(status => { if (status.look) seen.push(status.look.design); }));
-  await next("adwaita", "fluent");
-  assert.deepEqual(seen, ["lithic", "material", "fluent", "adwaita"]);
-  assert.match(await readFile(log, "utf8"), /^watch\n(?:poll\n){2,}$/);
-  let missing = false;
-  t.after(createRyokuLookWatch(join(dir, "missing-look"), 20)(status => { missing = status.shell && status.look === undefined; }));
-  for (let i = 0; !missing && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.ok(missing, "a missing executable falls back without dropping shell status");
+  const watch = createRyokuWatch(60_000);
+  const seen: string[][] = [[], []];
+  for (const list of seen) t.after(watch(status => { if (status.colours) list.push(status.colours.surface); }));
+  const until = async (surface: string) => { for (let i = 0; seen.some(list => list.at(-1) !== surface) && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 20)); };
+  await until("#161514");
+  await put("theme", { followWallpaper: true });
+  await until("#fbf8ff");
+  assert.deepEqual(seen.map(list => list.at(-1)), ["#fbf8ff", "#fbf8ff"], "the slow check is a minute away, so the file change told them");
+});
+
+test("light or dark follows the system until someone has picked", () => {
+  const load = (theme: "dark" | "light", preferences: object) => normalizeWorkspace({ ...initialWorkspace(), theme, preferences } as never)!.preferences.systemTheme;
+  assert.equal(load("dark", {}), true, "dark was only the default");
+  assert.equal(load("light", {}), false);
+  assert.equal(load("dark", { ryoku: { native: false, machines: false, agentDesktop: false } }), false, "dark picked over Ryoku's look");
+  assert.equal(load("dark", { systemTheme: false }), false);
+  assert.equal(load("light", { systemTheme: true }), true);
 });
 
 test("engine chat notifications are plain, clickable and respect alert settings", async t => {
@@ -260,7 +276,7 @@ test("the card only offers off switches available on this host", () => {
 
 test("the desktop consent names what the turn shares and what chats can read", async () => {
   const { describeRyokuDesktop, isScreenControl } = await import("./src/integrations/ryoku/ryoku-agent");
-  const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, variables: {} }, {
+  const line = describeRyokuDesktop({ design: "lithic", dark: true, reduceMotion: false, surface: "#161514", accent: "#ce5e32" }, {
     outputs: [{ name: "fixture", width: 1920, height: 1200, activeWorkspace: "2", focused: true }],
     workspaces: [{ id: "2", output: "fixture", active: true }],
     windows: [1, 2, 3, 4, 5].map(i => ({ workspace: "2", appId: `app-${i}`, focusOrder: i, title: `Private title ${i}` })),

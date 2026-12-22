@@ -62,12 +62,10 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
     plugins: [{ name: "forge-test", resolveId: id => id === entry ? entry : null, load: id => id === entry ? fixture : null }],
     build: { outDir: home, lib: { entry, name: "ForgeTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
   });
-  if (process.env.RYONI_CAPTURE) execFileSync("go", ["build", "-o", join(home, "look"), "./cmd/lithic-desktop-json"], { cwd: join(import.meta.dirname, "../native") });
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root" style="display:flex;height:100vh"></div><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), `
     const { app, BrowserWindow } = require("electron");
     const { writeFileSync } = require("node:fs");
-    const { execFileSync } = require("node:child_process");
     app.whenReady().then(async () => {
       const win = new BrowserWindow({ width: 1060, height: 700, webPreferences: { backgroundThrottling: false } });
       await win.loadFile(__dirname + "/index.html");
@@ -210,18 +208,18 @@ test("GitHub map scopes both lists, details and chat to a folder and keeps sibli
       });
       if (process.env.RYONI_CAPTURE) writeFileSync(process.env.RYONI_CAPTURE + "/projects.png", (await win.webContents.capturePage()).toPNG());
       if (process.env.RYONI_CAPTURE) {
-        for (const design of ["lithic", "material", "fluent", "adwaita"]) for (const mode of ["dark", "light"]) {
-          const look = JSON.parse(execFileSync(__dirname + "/look", [], { env: { HOME: __dirname, LITHIC_DESIGN: design, LITHIC_MODE: mode } }));
-          await win.webContents.executeJavaScript("window.look=" + JSON.stringify(look));
+        for (const [name, palette] of Object.entries({ "ryoku-dark": [true, "#161514", "#ce5e32"], "ryoku-light": [false, "#f0eeec", "#ce5e32"], "wallpaper-dark": [true, "#191113", "#ffb1c8"], "wallpaper-light": [false, "#f9f9ff", "#415f91"] })) {
+          await win.webContents.executeJavaScript("window.palette=" + JSON.stringify(palette));
           await run(() => {
-            const root = document.documentElement;
-            root.dataset.ryokuLook = look.design;
+            const root = document.documentElement, [dark, surface, accent] = window.palette;
+            root.dataset.ryokuColours = "";
+            root.classList.toggle("dark", dark);
+            root.style.setProperty("--ryoku-surface", surface);
+            root.style.setProperty("--ryoku-accent", accent);
             root.dataset.ryokuReducedMotion = "true";
-            root.classList.toggle("dark", look.dark);
-            for (const [key, value] of Object.entries(look.variables)) root.style.setProperty(key, value);
           });
           await new Promise(resolve => setTimeout(resolve, 450));
-          writeFileSync(process.env.RYONI_CAPTURE + "/" + design + "-" + mode + ".png", (await win.webContents.capturePage()).toPNG());
+          writeFileSync(process.env.RYONI_CAPTURE + "/" + name + ".png", (await win.webContents.capturePage()).toPNG());
         }
       }
       win.setSize(470, 690);

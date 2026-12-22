@@ -3,11 +3,23 @@ import type { EngineCall } from "../../engine-api";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { emberLine } from "../../lib/settings-pages";
 import { Button } from "../../ui/button";
+import { ChoiceSelect } from "../../ui/choice-select";
 import { SettingsGroup } from "../../ui/settings-group";
 import { Switch } from "../../ui/switch";
 import { RyokuAgentSettings } from "./ryoku-agent-settings";
 import { followsDesktop, ryokuChangeConsent, ryoportConsent, type RyokuPage, type RyokuPreferences } from "./ryoku-native-api";
 import { useRyokuHost } from "./use-ryoku-native";
+
+/** Settings › General, on a Ryoku desktop: whose colours Ryoni wears. */
+export function RyokuColoursRow({ ryoku, change }: { ryoku?: RyokuPreferences; change: (patch: Partial<RyokuPreferences>) => void }) {
+  const follow = followsDesktop(ryoku);
+  return <label className="field settings-row" data-setting="ryoku-colors">
+    <span>Colors<small>{follow ? "Your desktop’s accent, light or dark as your desktop is." : "Ryoni’s own, light or dark as you choose below."}</small></span>
+    <ChoiceSelect aria-label="Colors" value={follow ? "ryoku" : "ryoni"} onValueChange={value => change({ native: value === "ryoku" })}>
+      <option value="ryoku">Ryoku</option><option value="ryoni">Ryoni</option>
+    </ChoiceSelect>
+  </label>;
+}
 
 /** Settings › Ryoku. Only drawn on a Ryoku desktop. */
 export function RyokuSettings({ call, ryoku, change, openModels }: {
@@ -22,7 +34,6 @@ export function RyokuSettings({ call, ryoku, change, openModels }: {
   useEffect(() => { void request({ op: "harnesses" }).catch(() => false); }, [request]);
   const ryoni = harnesses.find(row => row.id === "ryoni");
   const emberRow = emberLine(!ryoni ? "unknown" : ryoni.connections?.includes("ember") ? "on" : "off");
-  const follow = followsDesktop(ryoku);
   const openSettings = (page: RyokuPage) => {
     void window.ryoni?.engine({ op: "ryoku-settings", page }).then(() => setLaunchError(undefined), () => setLaunchError("ryoku"));
   };
@@ -30,9 +41,6 @@ export function RyokuSettings({ call, ryoku, change, openModels }: {
 
   return <>
     <SettingsGroup aria-label="Ryoku status">
-      <div className="field settings-row" data-setting="ryoku-look"><label htmlFor="ryoku-look">Follow Ryoku appearance<small>{!follow
-        ? "Ryoni uses its own look." : host.status?.look ? "Ryoni follows the desktop’s style, colors and motion." : "On. The desktop look is not available yet."}</small></label>
-        <Switch id="ryoku-look" checked={follow} onCheckedChange={native => change({ native })} /></div>
       <div className="field settings-row"><span>Ryoku Ember<small>{emberRow.about}</small></span>
         <Button size="sm" variant="secondary" onClick={openModels}>{emberRow.action}</Button></div>
       {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>

@@ -53,15 +53,11 @@ test("Ryoport browses locally and requires confirmation of a target-specific com
     build: { outDir: home, lib: { entry, name: "RyoportTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
   });
   const capture = process.env.RYONI_CAPTURE;
-  if (capture) {
-    await mkdir(capture, { recursive: true });
-    execFileSync("go", ["build", "-o", join(home, "look"), "./cmd/lithic-desktop-json"], { cwd: join(import.meta.dirname, "../native") });
-  }
+  if (capture) await mkdir(capture, { recursive: true });
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root" style="height:100vh"></div><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), `
     const { app, BrowserWindow } = require("electron");
     const { writeFileSync } = require("node:fs");
-    const { execFileSync } = require("node:child_process");
     const { setTimeout: wait } = require("node:timers/promises");
     app.whenReady().then(async () => {
       const win = new BrowserWindow({ width: 420, height: 690, webPreferences: { backgroundThrottling: false } });
@@ -118,19 +114,17 @@ test("Ryoport browses locally and requires confirmation of a target-specific com
       });
       await capture("expanded");
       win.setContentSize(420, 690);
-      for (const design of process.env.RYONI_CAPTURE ? ["lithic", "material", "fluent", "adwaita"] : []) {
-        for (const mode of ["dark", "light"]) {
-          const look = JSON.parse(execFileSync(__dirname + "/look", [], { env: { HOME: __dirname, LITHIC_DESIGN: design, LITHIC_MODE: mode } }));
-          await web.executeJavaScript("window.look=" + JSON.stringify(look));
-          await run(() => {
-            const root = document.documentElement;
-            root.dataset.ryokuLook = look.design;
-            root.dataset.ryokuReducedMotion = "true";
-            root.classList.toggle("dark", look.dark);
-            for (const [key, value] of Object.entries(look.variables)) root.style.setProperty(key, value);
-          });
-          await capture(design + "-" + mode);
-        }
+      for (const [name, palette] of process.env.RYONI_CAPTURE ? Object.entries({ "ryoku-dark": [true, "#161514", "#ce5e32"], "ryoku-light": [false, "#f0eeec", "#ce5e32"], "wallpaper-dark": [true, "#191113", "#ffb1c8"], "wallpaper-light": [false, "#f9f9ff", "#415f91"] }) : []) {
+        await web.executeJavaScript("window.palette=" + JSON.stringify(palette));
+        await run(() => {
+          const root = document.documentElement, [dark, surface, accent] = window.palette;
+          root.dataset.ryokuColours = "";
+          root.classList.toggle("dark", dark);
+          root.style.setProperty("--ryoku-surface", surface);
+          root.style.setProperty("--ryoku-accent", accent);
+          root.dataset.ryokuReducedMotion = "true";
+        });
+        await capture(name);
       }
       win.setContentSize(320, 635);
       const result = await run(async () => {

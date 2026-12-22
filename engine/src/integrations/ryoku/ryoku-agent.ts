@@ -1,6 +1,6 @@
 import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
 import type { RyokuAgentAccess, RyokuAgentInfo, RyokuAgentManifest, RyokuCommandReference } from "../../../../desktop/src/integrations/ryoku/ryoku-agent-api";
-import { ryokuPages, type RyokuLook } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
+import { ryokuPages, type RyokuColours } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { approveConversationAction } from "../../conversation-approvals";
 import { OmpError } from "../../harness/omp/client";
 import type { HostTool } from "../../chat/host-tools";
@@ -129,7 +129,7 @@ const number = (value: unknown) => typeof value === "number" && Number.isFinite(
  * "make my bar smaller" work without a description. Window titles and workspace names stay out:
  * they carry whatever a person typed or opened. Counts are real, the lists are short.
  */
-export function describeRyokuDesktop(look: RyokuLook | undefined, state?: RyokuSessionState): string | undefined {
+export function describeRyokuDesktop(look: RyokuColours | undefined, state?: RyokuSessionState): string | undefined {
   const bits: string[] = [];
   const design = text(look?.design);
   if (design) bits.push(`${design[0].toUpperCase()}${design.slice(1)} look, ${look?.dark ? "dark" : "light"}`);
@@ -187,7 +187,7 @@ async function readDesktopFacts() {
     localCommand("ryoku", ["agent", "state"], 900).then(output => JSON.parse(output) as RyokuSessionState).catch(() => undefined),
     ryokuNative(true).catch(() => undefined),
   ]);
-  return describeRyokuDesktop(native?.look, state);
+  return describeRyokuDesktop(native?.colours, state);
 }
 
 /**

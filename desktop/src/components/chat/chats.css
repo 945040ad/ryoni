@@ -177,54 +177,23 @@
 
 .omp-chat-notice { position: relative; flex: 0 0 0; height: 0; align-self: stretch; z-index: 11; }
 .omp-chat-toast {
-  --chat-toast-life: 5000;
-  --chat-toast-in: 300ms;
-  --chat-toast-out: 220ms;
-  --chat-toast-curve: var(--lithic-motion-curve, cubic-bezier(.2, 0, 0, 1));
   position: absolute; inset-inline-end: 12px; bottom: 8px;
   display: flex; align-items: center; gap: 8px; overflow: hidden;
   width: max-content; max-width: min(560px, calc(100% - 24px)); min-height: 48px;
   padding: 8px 8px 8px 16px; font-size: 14px; line-height: 20px;
-  color: var(--lithic-paint-snackbar-ink, var(--ink)); background: var(--lithic-paint-snackbar, var(--surface));
-  border: 1px solid var(--lithic-paint-snackbar-stroke, var(--edge)); border-radius: var(--lithic-corner-snackbar, var(--control-radius));
-  box-shadow: 0 var(--lithic-shadow-snackbar-drop, 0px) var(--lithic-shadow-snackbar-blur, 0px)
-    rgb(0 0 0 / var(--lithic-shadow-snackbar-alpha, 0%)); transform-origin: bottom center;
-  animation: chat-toast-enter var(--chat-toast-in) var(--chat-toast-curve) both;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--edge); border-radius: var(--control-radius);
+  box-shadow: 0 10px 28px -14px var(--scrim); transform-origin: bottom center;
+  animation: chat-toast-enter 300ms cubic-bezier(.2, 0, 0, 1) both;
 }
-.omp-chat-toast[data-leaving] { pointer-events: none; animation: chat-toast-leave var(--chat-toast-out) ease-in both; }
+.omp-chat-toast[data-leaving] { pointer-events: none; animation: chat-toast-leave 220ms ease-in both; }
 .omp-chat-toast-text { overflow-wrap: anywhere; }
-.omp-chat-toast [data-slot="button"] { color: var(--lithic-paint-snackbar-action, var(--ink)); }
-.omp-chat-toast [data-slot="button"].omp-chat-toast-close, .omp-chat-toast-drain { display: none; }
-:root[data-ryoku-look="lithic"] .omp-chat-toast-drain {
-  position: absolute; display: block; background: currentColor; inset: auto 0 0; height: 2px; transform-origin: left;
-}
-:root[data-ryoku-look="material"] .omp-chat-toast {
-  --chat-toast-life: 4000; --chat-toast-in: 250ms; --chat-toast-out: 75ms;
-  --chat-toast-from: scale(.8); --chat-toast-exit: scale(.8);
-  max-width: min(600px, calc(100% - 24px)); padding-block: 0;
-}
-:root[data-ryoku-look="material"] .omp-chat-toast[data-action] { --chat-toast-life: 10000; }
-:root[data-ryoku-look="material"] .omp-chat-toast-text { padding-block: 13px; }
-:root[data-ryoku-look="fluent"] .omp-chat-toast {
-  --chat-toast-from: translateY(24px); --chat-toast-exit: none; --chat-toast-curve: cubic-bezier(0, 0, 0, 1);
-  --chat-toast-in: 250ms; --chat-toast-out: 167ms;
-  min-width: min(292px, calc(100% - 24px)); padding: 12px 16px;
-}
-:root[data-ryoku-look="adwaita"] .omp-chat-toast {
-  --chat-toast-from: translateY(100%); --chat-toast-exit: scale(.95); --chat-toast-out: 300ms; --chat-toast-curve: ease;
-  inset-inline: 0; margin-inline: auto; min-height: 46px; padding: 5px 6px 5px 18px;
-}
-:root[data-ryoku-look="adwaita"] .omp-chat-toast[data-action] { min-width: min(450px, calc(100% - 24px)); }
-:root[data-ryoku-look="adwaita"] .omp-chat-toast-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-ryoku-look="adwaita"] .omp-chat-toast [data-slot="button"] { min-height: 34px; }
-:root[data-ryoku-look="adwaita"] .omp-chat-toast [data-slot="button"].omp-chat-toast-close { display: inline-flex; border-radius: var(--lithic-corner-snackbar); }
+.omp-chat-toast [data-slot="button"] { color: var(--ink); }
 @keyframes chat-toast-enter {
-  from { opacity: 0; transform: var(--chat-toast-from, translateY(8px) scaleY(.94)); }
-  75% { transform: var(--chat-toast-settle, none); }
+  from { opacity: 0; transform: translateY(8px) scaleY(.94); }
   to { opacity: 1; transform: none; }
 }
-:root[data-ryoku-look="lithic"] .omp-chat-toast { --chat-toast-settle: translateY(-2px); }
-@keyframes chat-toast-leave { to { opacity: 0; transform: var(--chat-toast-exit, translateY(6px) scaleY(.94)); } }
+@keyframes chat-toast-leave { to { opacity: 0; transform: translateY(6px) scaleY(.94); } }
 @media (prefers-reduced-motion: reduce) {
   .omp-chat-toast, .omp-chat-toast[data-leaving] { animation-duration: .01ms; }
 }

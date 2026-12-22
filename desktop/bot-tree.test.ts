@@ -44,7 +44,6 @@ test("A bot that starts working keeps its column, and a moved team stays where i
   assert.equal(moved.x, -600);
   assert.deepEqual(moved.teams.t0, layoutCanvas(staff([9, 4]), 64, views[1]).teams.t0);
   assert.match(routePath(moved.teams.t1.route), /^M336 32L[^N]*$/);
-  assert.ok(!routePath(moved.teams.t1.route, 10, true).includes("Q"));
 });
 
 test("Both worker creation paths can draw from a complete set of distinct portraits", () => {

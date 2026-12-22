@@ -119,7 +119,7 @@
 .reading-sizes button { padding: 5px 11px; border-radius: var(--control-radius); color: var(--muted); font-size: 13px; }
 .reading-sizes button:hover { color: var(--ink); }
 .reading-sizes button[aria-pressed=true] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 3px var(--line); }
-.reading-thread.reading-preview { min-height: 0; width: 100%; padding: 18px 22px; border: 1px solid var(--line); border-radius: var(--native-panel-radius, var(--radius-xl)); }
+.reading-thread.reading-preview { min-height: 0; width: 100%; padding: 18px 22px; border: 1px solid var(--line); border-radius: var(--radius-xl); }
 .reading-preview .message-body { max-width: 58ch; }
 .reading-preview .turn-fold-body { color: var(--muted); }
 .settings-page .icon-grid { width: min(100%, 440px); }

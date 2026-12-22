@@ -1482,7 +1482,7 @@ test("new Ryoni chats prefer Auto over Free without overriding explicit picks", 
 
 test("the desktop line names the focused display, its workspace and the apps in front", async () => {
   const { describeRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
-  const look = { design: "lithic", dark: true, reduceMotion: false, variables: {} } as const;
+  const look = { design: "lithic", dark: true, reduceMotion: false, surface: "#161514", accent: "#ce5e32" } as const;
   // Hyprland-shaped state: windows in creation order, one active workspace per output, the
   // focused display listed second, and a workspace the owner named by hand.
   const workspaceId = "Acme job interview prep";
@@ -1538,7 +1538,7 @@ test("the desktop line names the focused display, its workspace and the apps in 
 
 test("the desktop line caps its apps and its length", async () => {
   const { describeRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
-  const look = { design: "material", dark: true, reduceMotion: false, variables: {} } as const;
+  const look = { design: "material", dark: true, reduceMotion: false, surface: "#161514", accent: "#ce5e32" } as const;
   // Real app ids are short. The 48-character filter drops anything longer, so a fixture that
   // means to test the caps has to pass it.
   const name = (i: number) => `OUT-${i}-${"x".repeat(40)}`;
@@ -1797,10 +1797,11 @@ test("a malformed desktop reply expires and is read again", async t => {
   await fakeRyoku(t);
   forgetRyokuDesktop();
   forgetRyokuNative();
-  assert.equal(await ryokuDesktopFacts(), undefined);
+  const looks = "Ryoku desktop right now: Lithic look, dark.";
+  assert.equal(await ryokuDesktopFacts(), looks, "the look comes from the desktop's files, so it is still there");
   await writeFile(cli, `#!/bin/sh\n[ "$2" = state ] && printf '%s\\n' '{"workspaces":[{"id":"2","active":true}]}'\n`, { mode: 0o700 });
   await fakeRyoku(t);
-  assert.equal(await ryokuDesktopFacts(), undefined, "failed reads use the same cache window");
+  assert.equal(await ryokuDesktopFacts(), looks, "failed reads use the same cache window");
   const future = Date.now() + 16_000;
   t.mock.method(Date, "now", () => future);
   assert.match(await ryokuDesktopFacts() ?? "", /workspace 2/, "a bad state reply must not poison later reads");

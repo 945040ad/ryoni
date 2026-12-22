@@ -71,7 +71,6 @@
 .task-now { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--muted); font-size: 13px; }
 .task-now > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-now .task-clock { align-self: auto; }
-:root[data-ryoku-look] .task-composer { border-radius: min(var(--native-panel-radius), 18px); }
 
 .workspace-content:has(.tasks-page) { container-type: inline-size; }
 @container (max-width: 760px) {

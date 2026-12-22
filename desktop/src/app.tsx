@@ -69,7 +69,7 @@ type Editor = BotEditor
 export function App() {
   const { workspace, live, setWorkspace, active, error, engineChatAlerts, conversationApprovals, call } = useWorkspace();
   const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
-  const host = useRyokuNative(workspace.preferences.ryoku, workspace.theme);
+  const host = useRyokuNative(workspace.preferences.ryoku, workspace.preferences.systemTheme ? "system" : workspace.theme);
   const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
   const [environment] = useState(() => window.ryoni?.currentEnvironment());
   const [goalView, setGoalView] = useState<GoalView>();

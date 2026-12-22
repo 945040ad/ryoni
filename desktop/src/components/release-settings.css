@@ -4,7 +4,7 @@
 }
 .ry-welcome section {
   display: grid; grid-template-columns: 41% 1fr; width: min(100%, 850px); overflow: hidden;
-  background: var(--surface); border: 1px solid var(--edge); border-radius: var(--native-panel-radius, var(--radius-xl));
+  background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius-xl);
   box-shadow: 0 14px 70px -30px color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .welcome-orbit {

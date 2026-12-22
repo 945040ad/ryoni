@@ -57,8 +57,8 @@ export function layoutCanvas(teams: CanvasTeam[], controllerHeight: number, view
     height: Math.max(controllerHeight, ...boxes.map(box => box.y + box.height)) - top };
 }
 
-/** An SVG path with its corners rounded, or cut at 45° for a style that cuts its corners. */
-export function routePath(points: Point[], corner = 10, cut = false) {
+/** An SVG path with its corners rounded. */
+export function routePath(points: Point[], corner = 10) {
   return points.map((point, i) => {
     const before = points[i - 1], after = points[i + 1];
     if (!before) return `M${point.x} ${point.y}`;
@@ -67,6 +67,6 @@ export function routePath(points: Point[], corner = 10, cut = false) {
       const far = Math.abs(to.x - point.x) + Math.abs(to.y - point.y), step = Math.min(corner, far / 2);
       return far ? `${point.x + (to.x - point.x) / far * step} ${point.y + (to.y - point.y) / far * step}` : `${point.x} ${point.y}`;
     };
-    return `L${toward(before)}${cut ? "L" : `Q${point.x} ${point.y} `}${toward(after)}`;
+    return `L${toward(before)}Q${point.x} ${point.y} ${toward(after)}`;
   }).join("");
 }

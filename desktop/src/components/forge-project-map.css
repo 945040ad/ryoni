@@ -1,8 +1,8 @@
 .forge-projects {
   --panel: clamp(318px, 40cqi, 540px);
-  --map-shape: var(--native-card-radius, var(--control-radius));
-  --move: var(--lithic-motion-spatial, 280ms) var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1));
-  --wash: var(--lithic-motion-effects, 160ms) var(--lithic-motion-curve-tint, ease-out);
+  --map-shape: var(--control-radius);
+  --move: 280ms cubic-bezier(.2,0,0,1);
+  --wash: 160ms ease-out;
   --canvas: color-mix(in srgb, var(--raised) 45%, var(--paper));
   --lift: 0 3px 12px color-mix(in srgb, var(--scrim) 25%, transparent);
   position: relative; flex: 1; min-height: 0; overflow: clip;

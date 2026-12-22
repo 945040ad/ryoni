@@ -17,7 +17,7 @@
 .target-rows { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; overflow: auto; max-height: clamp(116px, 30vh, 280px); scrollbar-width: thin; }
 .target-rows > button {
   display: flex; text-align: start; align-items: center; width: 100%; min-width: 0; gap: 9px; padding: 8px 10px;
-  border-radius: var(--lithic-corner-row, var(--control-radius)); cursor: pointer;
+  border-radius: var(--control-radius); cursor: pointer;
 }
 .target-rows > button:hover { background: var(--hover); }
 .target-rows > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -32,8 +32,8 @@
 .target-rows > button > small { text-transform: capitalize; }
 .target-rows > button > small[data-running] { color: var(--success); }
 .target-detail {
-  min-width: 0; align-self: start; overflow: hidden; border: 1px solid var(--native-card-stroke, var(--edge));
-  border-radius: var(--native-panel-radius, var(--control-radius)); background: var(--surface);
+  min-width: 0; align-self: start; overflow: hidden; border: 1px solid var(--edge);
+  border-radius: var(--control-radius); background: var(--surface);
 }
 .target-route {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; padding: 18px 5px 12px;

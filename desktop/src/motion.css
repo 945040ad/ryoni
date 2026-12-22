@@ -6,20 +6,13 @@
   background: transparent !important;
   transition: none !important;
 }
-:root[data-ryoku-look=fluent] .selection-track:not([data-travel]) :is(.rail-action[aria-current=page], .omp-thread-row[data-current], .bot-sidebar-card[data-active], [data-slot=tabs-trigger][data-state=active]) {
-  background-image: linear-gradient(var(--signal), var(--signal));
-  background-size: 3px 19px;
-  background-repeat: no-repeat;
-  background-position: 1px center;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-ryoku-reduced-motion]) {
-    --ease-response: var(--lithic-motion-curve-tint, cubic-bezier(.2, 0, 0, 1));
-    --ease-move: var(--lithic-motion-curve-mark, cubic-bezier(.18, .8, .25, 1));
-    --response-in: var(--lithic-motion-hover-in, 105ms);
-    --response-out: var(--lithic-motion-hover-out, 155ms);
-    --control-press: var(--lithic-motion-press, 80ms);
+    --ease-response: cubic-bezier(.2, 0, 0, 1);
+    --ease-move: cubic-bezier(.18, .8, .25, 1);
+    --response-in: 105ms;
+    --response-out: 155ms;
+    --control-press: 80ms;
   }
   :root:not([data-ryoku-reduced-motion], [data-context-drag]) {
     & :is(.omp-thread-row, .bot-sidebar-card, .bot-sidebar-thread, .bot-sidebar-fold, .omp-thread-shelf-toggle,
@@ -51,8 +44,6 @@
     & .bot-message.omp-live-response { animation: ryoni-reveal 140ms var(--ease-move); }
     & .sidebar[data-expanded] { animation: ryoni-sidebar-in 185ms var(--ease-move); }
     & .home-pane { animation: ryoni-pane-in 180ms var(--ease-move); }
-  }
-  :root:not([data-ryoku-reduced-motion], [data-ryoku-look=adwaita], [data-context-drag]) {
     & .bot-sidebar-open .bot-portrait, & .bot-starters .bot-portrait { transition: scale 200ms var(--ease-move); }
     & .bot-sidebar-open:hover .bot-portrait, & .bot-starters button:hover .bot-portrait { scale: 1.045; }
   }

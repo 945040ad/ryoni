@@ -1079,7 +1079,7 @@ const server = createServer(async (request, response) => {
     response.on("drain", flush);
     function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
     if (pulse) { response.once("close", watchPulse(send)); return; }
-    if (liveLook) { response.once("close", ryoku!.watchLook(send)); return; }
+    if (liveLook) { response.once("close", ryoku!.watch(send)); return; }
     if (path === "/computer-live") { response.once("close", watchComputer(send)); return; }
     if (liveBrowser) { response.once("close", watchVisualBrowser(liveBrowser[1], send)); return; }
     if (liveMachine) { response.once("close", ryoku!.watchMachine(liveMachine[1], ryokuSwitches, send)); return; }

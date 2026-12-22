@@ -61,6 +61,8 @@ export interface Preferences {
   preferRtk?: boolean;
   visualBrowser?: VisualBrowserPreferences;
   ryoku?: RyokuPreferences;
+  /** Light or dark as the system is. `theme` keeps the last pick for when it is off. */
+  systemTheme?: boolean;
 }
 
 export const defaultPreferences: Preferences = {

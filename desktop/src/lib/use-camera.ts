@@ -26,7 +26,7 @@ export function useCamera(viewport: RefObject<HTMLElement | null>, world: RefObj
     const layer = world.current, pane = viewport.current;
     if (!layer || !pane) return;
     if (glide && reducedMotion()) glide = 0;
-    layer.style.transition = glide ? `transform ${glide}ms var(--lithic-motion-curve-move, cubic-bezier(.2,0,0,1))` : "";
+    layer.style.transition = glide ? `transform ${glide}ms cubic-bezier(.2,0,0,1)` : "";
     // Kept only while it moves. A layer that stays promoted keeps its old pixels and its text goes soft.
     layer.style.willChange = "transform";
     layer.style.transform = `translate(${Math.round(next.x)}px,${Math.round(next.y)}px) scale(${next.k})`;

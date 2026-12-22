@@ -58,15 +58,11 @@ test("Settings keeps navigation light and opens search results and legacy links"
     build: { outDir: home, lib: { entry, name: "SettingsTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
   });
   const capture = process.env.RYONI_CAPTURE;
-  if (capture) {
-    await mkdir(capture, { recursive: true });
-    execFileSync("go", ["build", "-o", join(home, "look"), "./cmd/lithic-desktop-json"], { cwd: join(import.meta.dirname, "../native") });
-  }
+  if (capture) await mkdir(capture, { recursive: true });
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), `
     const { app, BrowserWindow } = require("electron");
     const { setTimeout: wait } = require("node:timers/promises");
-    const { execFileSync } = require("node:child_process");
     const { writeFileSync } = require("node:fs");
     const capture = ${JSON.stringify(capture ?? "")};
     app.whenReady().then(async () => {
@@ -268,24 +264,24 @@ test("Settings keeps navigation light and opens search results and legacy links"
       const purged = await read(() => ({ focus: document.activeElement?.className, status: document.querySelector('.omp-trash-status')?.textContent }));
       if (capture) {
         win.setContentSize(1440, 900);
-        for (const [design, mode] of [["lithic", "dark"], ["material", "light"]]) {
+        for (const [name, palette] of Object.entries({ "ryoku-dark": [true, "#161514", "#ce5e32"], "wallpaper-light": [false, "#f9f9ff", "#415f91"] })) {
           await win.loadFile(__dirname + '/index.html', { search: 'chat' });
-          const look = JSON.parse(execFileSync(__dirname + '/look', { env: { HOME: __dirname, LITHIC_DESIGN: design, LITHIC_MODE: mode } }));
-          await web.executeJavaScript('window.look=' + JSON.stringify(look));
+          await web.executeJavaScript('window.palette=' + JSON.stringify(palette));
           await read(() => {
-            const root = document.documentElement;
-            root.dataset.ryokuLook = look.design;
-            root.classList.toggle('dark', look.dark);
-            for (const [key, value] of Object.entries(look.variables)) root.style.setProperty(key, value);
+            const root = document.documentElement, [dark, surface, accent] = window.palette;
+            root.dataset.ryokuColours = "";
+            root.classList.toggle("dark", dark);
+            root.style.setProperty("--ryoku-surface", surface);
+            root.style.setProperty("--ryoku-accent", accent);
             document.querySelector('[data-setting="recently-deleted"] button').click();
           });
           await wait(400);
           if (!await read(() => document.querySelector('.omp-trash')?.innerText.includes('Needs attention'))) throw Error('Attention row is missing');
-          writeFileSync(capture + '/attention-' + design + '-' + mode + '.png', (await web.capturePage()).toPNG());
+          writeFileSync(capture + '/attention-' + name + '.png', (await web.capturePage()).toPNG());
           await read(() => [...document.querySelectorAll('.omp-trash li')].at(-1).querySelector('[data-variant=destructive-outline]').click());
           await wait(350);
           if (!await read(() => document.querySelector('[role=alertdialog]')?.innerText.includes('Recover this chat'))) throw Error('Purge confirm is missing');
-          writeFileSync(capture + '/purge-confirm-' + design + '-' + mode + '.png', (await web.capturePage()).toPNG());
+          writeFileSync(capture + '/purge-confirm-' + name + '.png', (await web.capturePage()).toPNG());
         }
       }
       console.log(JSON.stringify({ jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
