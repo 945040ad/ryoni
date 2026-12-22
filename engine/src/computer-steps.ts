@@ -55,7 +55,9 @@ export interface ComputerHands {
   words?(signal?: AbortSignal): Promise<Control[]>;
   tools(): Promise<HandTool[]>;
   /** Show the owner what is going on, outside Ryoni's own window. */
-  status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; updated: number }): Promise<unknown> | void;
+  status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; approve?: boolean; updated: number }): Promise<unknown> | void;
+  /** Point the owner at a control they are asked about, touching nothing. */
+  point?(target: Target): Promise<unknown>;
   /** The owner said carry on: lift a stop they put on the mouse and keyboard. */
   resume?(): Promise<unknown>;
 }

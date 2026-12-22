@@ -6,7 +6,7 @@ import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
-import { ryokuStamp } from "./src/integrations/ryoku/computer";
+import { ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { ownerSaidGo, riskWord, risk, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
@@ -144,7 +144,9 @@ test("an update waits for a desktop action and a saved pause, then can hand off 
   assert.equal(await computerBusy(), false);
   const saved = JSON.parse(readFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-task.json"), "utf8"));
   assert.equal(saved.task.state, "paused");
-  computerControl("resume", { ...options, hands });
+  let lifted = 0;
+  computerControl("resume", { ...options, hands: { ...hands, resume: async () => { lifted++; } } });
+  assert.equal(lifted, 1, "a stop on the mouse is lifted from Ryoni's own Resume as well");
   await computerSettled();
   assert.equal(computerStatus()?.state, "done");
   assert.equal(await computerBusy(), false);
@@ -515,8 +517,10 @@ test("sending waits for the owner's yes to that very step, whatever the model wr
   const ran: string[] = [];
   let turns = 0;
   const options = setup([turn(act("set e1 Hello\nclick e2\nkey ctrl+w")), () => { turns++; return done("Sent."); }]);
-  const hands = fakeHands(ran, {}, [mail]);
+  const shown: unknown[] = [];
+  const hands = { ...fakeHands(ran, {}, [mail]), point: async (target: unknown) => { shown.push(target); } };
   const asked = await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
+  assert.deepEqual(shown, [{ ref: "e2" }], "the owner sees which button they are asked about");
   assert.equal(asked.state, "paused");
   assert.equal(asked.question, "Press “Send” in New message?");
   assert.equal(asked.approve, true);
@@ -674,4 +678,29 @@ test("a click on a picture is judged by the words under it", async () => {
   assert.deepEqual(ran, []);
   computerControl("cancel");
   await computerSettled();
+});
+
+test("two readings at once share one desktop server", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ryoni-one-server-")), path = process.env.PATH;
+  writeFileSync(join(dir, "ryoku"), `#!${process.execPath}
+require("node:fs").appendFileSync(${JSON.stringify(join(dir, "starts"))}, "x");
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
+    : { content: [{ type: "text", text: JSON.stringify({ windows: [], controls: [], width: 1, height: 1 }) }] };
+  console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+});
+`, { mode: 0o755 });
+  try {
+    process.env.PATH = dir;
+    const looks = await Promise.all([ryokuHands().look({}), ryokuHands().look({})]);
+    assert.equal(looks.length, 2);
+    assert.equal(readFileSync(join(dir, "starts"), "utf8"), "x");
+  } finally {
+    // no ryoku here: the next call closes the pretend server and opens none, never the real one
+    process.env.PATH = join(dir, "none");
+    await ryokuHands().look({}).catch(() => undefined);
+    process.env.PATH = path;
+  }
 });

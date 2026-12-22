@@ -1,4 +1,4 @@
-import { CheckCircleIcon, CircleIcon, DesktopIcon, PauseIcon, PlayIcon, SquareIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, CircleIcon, CursorClickIcon, DesktopIcon, HandIcon, HandPointingIcon, PlayIcon, SquareIcon } from "@phosphor-icons/react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ComputerResult, ComputerTarget, EngineRequest, EngineResponse } from "../engine-api";
 import { modelLabel } from "../harness/pool-api";
@@ -77,6 +77,19 @@ export function DesktopTaskAction() {
   </>;
 }
 
+/** The last few steps, newest at the bottom, so the owner can follow what just happened. */
+function Trail({ steps, live }: { steps: string[]; live: boolean }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? steps : steps.slice(-5);
+  const first = steps.length - shown.length;
+  return <div className="desktop-trail">
+    {(first > 0 || all && steps.length > 5) && <button type="button" onClick={() => setAll(value => !value)}>
+      {all ? "Show fewer steps" : `${first} earlier ${first === 1 ? "step" : "steps"}`}</button>}
+    <ol aria-label="Steps so far">{shown.map((step, i) =>
+      <li key={first + i} data-now={live && first + i === steps.length - 1 || undefined}>{step}</li>)}</ol>
+  </div>;
+}
+
 export function ComputerTask({ addResult }: { addResult?: (text: string) => void }) {
   const { task, disconnected, reconnect, finished, dismiss, instruction, setInstruction, steer, setSteer } = useContext(DesktopContext);
   const [settings, setSettings] = useState<Settings>();
@@ -84,6 +97,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
   const [pending, setPending] = useState(false);
   const [creating, setCreating] = useState(() => !!instruction && !isActive(task));
   const [review, setReview] = useState(false);
+  const [showMe, setShowMe] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [reload, setReload] = useState(0);
   const lock = useRef(false);
@@ -134,7 +148,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
     if (task !== undefined && steer && steer.key !== key) setSteer(undefined);
   }, [active, key, task, steer, setSteer]);
   const allowed = !!settings?.enabled;
-  const control = (action: "pause" | "resume" | "cancel") => expected && void run({ op: "computer-control", action, expected });
+  const control = (action: "pause" | "resume" | "cancel" | "yes" | "no") => expected && void run({ op: "computer-control", action, expected });
   const route = settings?.route?.length ? settings.route : ["ember/ember"];
   const model = (key: string) => /^(pool|ember)\//.test(key) ? modelName(key)
     : providerName(key.split("/")[0]) + " · " + modelName(key);
@@ -144,10 +158,10 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
       <DesktopIcon size={15} /><strong>Desktop task</strong>
       {task?.state && !creating && <span role="status" data-state={task.state}>{task.question && active ? "Needs you" : labels[task.state]}</span>}
       {active ? <div>
-        {active.state === "working" ? <Button size="xs" variant="outline" aria-label="Pause desktop task" disabled={pending}
-          onClick={() => control("pause")}><PauseIcon /> Pause</Button>
-          : !active.question && allowed && <Button size="xs" variant="outline" aria-label="Resume desktop task" disabled={pending}
-            onClick={() => control("resume")}><PlayIcon /> Resume</Button>}
+        {active.state === "working" ? <Button size="xs" variant="outline" aria-label="Take over the desktop task" disabled={pending}
+          onClick={() => control("pause")}><HandIcon /> Take over</Button>
+          : !active.question && allowed && <Button size="xs" aria-label="Hand back the desktop task" disabled={pending}
+            onClick={() => control("resume")}><PlayIcon weight="fill" /> Hand back</Button>}
         <Button size="xs" variant="outline" aria-label="Stop desktop task" disabled={pending} onClick={() => control("cancel")}><SquareIcon /> Stop</Button>
       </div> : !creating && allowed && settings?.route && <Button size="xs" variant="outline" disabled={task === undefined || pending}
         aria-label="New desktop task" onClick={() => setCreating(true)}>{instruction ? "Resume draft" : "New task"}</Button>}
@@ -157,17 +171,24 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
       <Button size="xs" variant="ghost-muted" onClick={() => setReload(n => n + 1)}>Refresh</Button></p>}
     {active && expected ? <>
       <p className="desktop-goal">{active.goal || active.title}</p>
-      <small>{modelName(active.model || settings?.model, settings?.automatic)} · {active.steps} {active.steps === 1 ? "step" : "steps"} · Runs across chats</small>
+      <small>{modelName(active.model || settings?.model, settings?.automatic)} · {active.steps} {active.steps === 1 ? "step" : "steps"}{active.mode === "show" ? " · Showing you how" : ""} · Runs across chats</small>
       {!!active.plan?.length && <ol>{active.plan.map((step, i) => <li key={i} data-done={step.done || undefined}>
         {step.done ? <CheckCircleIcon aria-label="Done" /> : <CircleIcon aria-label="Pending" />} {step.text}
       </li>)}</ol>}
-      {active.question ? <strong role="status">{active.question}</strong> : active.detail && <p>{active.detail}</p>}
+      {!!active.trail?.length && <Trail steps={active.trail} live={active.state === "working"} />}
+      {active.question ? <div className="desktop-ask">
+        <strong role="status">{active.question}</strong>
+        {active.approve && <div role="group" aria-label="Answer yes or no">
+          <Button size="xs" variant="outline" disabled={pending} onClick={() => control("no")}>No</Button>
+          <Button size="xs" disabled={pending} onClick={() => control("yes")}>Yes</Button>
+        </div>}
+      </div> : active.detail && active.detail !== active.trail?.at(-1) && <p>{active.detail}</p>}
       {allowed && <form className="desktop-steer" onSubmit={event => {
         event.preventDefault();
         if (steering.trim()) void run({ op: "computer-task", expected, text: steering.trim(), wait: 0 });
       }}>
         <input aria-label={active.question ? "Answer desktop question" : "Steer desktop task"} maxLength={2000} value={steering} disabled={pending}
-          placeholder={active.question ? "Your answer" : "Add an instruction…"} onChange={event => setSteer({ key, text: event.target.value })} />
+          placeholder={active.approve ? "Or say what to do instead" : active.question ? "Your answer" : "Add an instruction…"} onChange={event => setSteer({ key, text: event.target.value })} />
         <Button type="submit" size="xs" disabled={pending || !steering.trim()} aria-label={active.state === "paused" ? "Send answer and resume" : "Send instruction"}>
           {active.state === "paused" ? "Send & resume" : "Send"}
         </Button>
@@ -175,9 +196,17 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
     </> : creating && allowed ? <>
       <small>Runs on this computer using <b>{model(route[0])}</b>{settings?.route?.length ? "" : " if signed in"}. Closing the panel leaves the task running.</small>
       {review ? <p className="desktop-goal">{instruction}</p> : <textarea rows={2} aria-label="Desktop instruction" maxLength={2000}
-        placeholder="What should Ryoni do on this computer?" value={instruction} onChange={event => setInstruction(event.target.value)} />}
+        placeholder={showMe ? "What should Ryoni show you?" : "What should Ryoni do on this computer?"} value={instruction} onChange={event => setInstruction(event.target.value)} />}
+      <div className="desktop-mode" role="radiogroup" aria-label="How Ryoni helps">
+        {([[false, CursorClickIcon, "Do it for me", "Ryoni works, you watch"], [true, HandPointingIcon, "Show me how", "Ryoni points, you click"]] as const).map(([value, Icon, name, about]) =>
+          <label key={name}>
+            <input type="radio" name="desktop-mode" checked={showMe === value} disabled={pending} onChange={() => setShowMe(value)} />
+            <Icon weight={showMe === value ? "duotone" : "regular"} aria-hidden="true" /><span><b>{name}</b><small>{about}</small></span>
+          </label>)}
+      </div>
       {review && <>
-        <p>The model can see and control your whole screen, including other windows. Close sensitive content first.</p>
+        <p>The model can see {showMe ? "" : "and control "}your whole screen, including other windows. Close sensitive content first.{!showMe
+          && " It asks before it sends, buys, posts or deletes. Take over at any time."}</p>
         {route.some((key, index) => (index === 0 || fallback) && key.startsWith("pool/")) &&
           <p>Ryoni Auto can use more than one provider you set up.</p>}
         {route.length > 1 && <label className="desktop-fallback">
@@ -191,7 +220,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
           <Button size="xs" variant="outline" disabled={pending} onClick={() => setReview(false)}>Edit</Button>
           <Button size="xs" aria-label="Start desktop task" disabled={pending || task === undefined || !settings?.route}
             onClick={() => void run({ op: "computer-task", text: instruction.trim(), expected: null,
-              reviewedModels: fallback ? route : route.slice(0, 1), wait: 0 })}>Start desktop task</Button>
+              mode: showMe ? "show" : undefined, reviewedModels: fallback ? route : route.slice(0, 1), wait: 0 })}>Start desktop task</Button>
         </> : <Button size="xs" aria-label="Review desktop task" disabled={!instruction.trim()} onClick={() => { setFallback(false); setReview(true); }}>Review task</Button>}
       </footer>
     </> : task?.reply && <details className="desktop-result" key={task.id} open={!addResult || !!finished || task.state === "failed"}

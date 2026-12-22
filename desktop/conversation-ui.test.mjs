@@ -1269,13 +1269,15 @@ async function check(capture) {
     assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), false, "a refresh requires fresh consent");
     await click('[aria-label="Start desktop task"]');
     assert.deepEqual(await read(() => window.actions.find(a => a.op === "computer-task").reviewedModels), ["pool/auto"]);
-    await click('[aria-label="Pause desktop task"]');
-    await click('[aria-label="Resume desktop task"]');
+    assert.equal(await read(() => window.actions.find(a => a.op === "computer-task").mode), undefined, "doing it is the default");
+    await click('[aria-label="Take over the desktop task"]');
+    await click('[aria-label="Hand back the desktop task"]');
     await read(() => window.computer({ id: "desk1", state: "paused", question: "Which tab?", goal: "Read the form",
       plan: [{ text: "Read the form", done: true }, { text: "Choose tab" }], model: "pool/auto", steps: 2 }));
     await find('[aria-label="Answer desktop question"]');
+    assert.ok(await read(() => !document.querySelector('[aria-label="Answer yes or no"]')), "an open question has no yes button");
     await picture("desktop-question");
-    assert.ok(await read(() => !document.querySelector('[aria-label="Resume desktop task"]')));
+    assert.ok(await read(() => !document.querySelector('[aria-label="Hand back the desktop task"]')));
     await fill('[aria-label="Answer desktop question"]', "The first tab");
     await click('[aria-label="Close side panel"]');
     await until(() => !document.querySelector(".right-panel"));
@@ -1302,6 +1304,17 @@ async function check(capture) {
       [["Read the form", null, 0], ["The first tab", { id: "desk1", state: "paused", question: "Which tab?" }, 0]]);
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "computer-control").map(a => [a.action, a.expected.id])),
       [["pause", "desk1"], ["resume", "desk1"], ["cancel", "desk1"]]);
+    await read(() => window.computer({ id: "desk3", state: "working", goal: "Write to Ana that Thursday works, and send it", steps: 7, model: "pool/auto",
+      trail: ["Opening Mail", "Clicking “New message”", "Filling in “To”", "Filling in “Subject”", "Filling in “Message”", "Checking the text", "Clicking “Send”"] }));
+    await find(".desktop-trail li[data-now]");
+    assert.equal(await read(() => document.querySelectorAll(".desktop-trail li").length), 5);
+    await picture("desktop-steps");
+    await read(() => window.computer({ id: "desk3", state: "paused", goal: "Write to Ana that Thursday works, and send it", steps: 7, model: "pool/auto",
+      trail: ["Filling in “Subject”", "Filling in “Message”"], question: "Press “Send” in New message?", approve: true }));
+    await find('[aria-label="Answer yes or no"]');
+    await picture("desktop-approve");
+    await read(() => [...document.querySelectorAll('[aria-label="Answer yes or no"] button')].find(el => el.textContent === "Yes").click());
+    await until(() => window.actions.some(a => a.op === "computer-control" && a.action === "yes" && a.expected.question === "Press “Send” in New message?"));
     await read(() => window.computer({ id: "desk2", state: "working", goal: "Check the form", steps: 1 }));
     await find('.activity-rail [aria-label="Desktop task · Working"]');
     await read(() => window.computer({ id: "desk2", state: "done", title: "Checked the form", reply: "Code 482", steps: 2 }));

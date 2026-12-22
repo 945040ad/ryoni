@@ -28,19 +28,22 @@ type Content = { type: string; text?: string; data?: string; mimeType?: string }
 let hands: ComputerHands | undefined;
 export function ryokuHands(): ComputerHands {
   if (hands) return hands;
-  let client: McpClient | undefined;
+  let client: Promise<McpClient> | undefined;
   let opened = "";
-  const open = async (): Promise<McpClient> => {
+  // the promise is kept, not the client: two calls at once must share one server
+  const open = (): Promise<McpClient> => {
     if (client && ryokuStamp() === opened) return client;
-    void client?.close().catch(() => undefined);
-    client = undefined;
+    void client?.then(old => old.close()).catch(() => undefined);
     opened = ryokuStamp();
-    const { McpClient, StdioTransport } = await sdkModule("pi-mcp");
-    const next = new McpClient({ name: "ryoni-computer", version: "1.0.0" });
-    await next.connect(new StdioTransport({ command: "ryoku", args: ["agent", "mcp"] }));
-    next.onClose?.(() => { client = undefined; });
-    client = next;
-    return next;
+    const mine: Promise<McpClient> = (async () => {
+      const { McpClient, StdioTransport } = await sdkModule("pi-mcp");
+      const next = new McpClient({ name: "ryoni-computer", version: "1.0.0" });
+      await next.connect(new StdioTransport({ command: "ryoku", args: ["agent", "mcp"] }));
+      next.onClose?.(() => { if (client === mine) client = undefined; });
+      return next;
+    })();
+    mine.catch(() => { if (client === mine) client = undefined; });
+    return client = mine;
   };
   const call = async (name: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Content> => {
     const { toLlmContent } = await sdkModule("pi-mcp");
@@ -106,15 +109,16 @@ export function ryokuHands(): ComputerHands {
     })),
     // The pill and the shared task file follow every change; neither is needed
     // for the task to work, so a missing shell is quiet.
-    async status({ id, state, pill, title, goal, detail, say, updated }) {
-      presence.status(JSON.stringify({ state: pill, title, detail, say }));
+    async status({ id, state, pill, title, goal, detail, say, approve, updated }) {
+      presence.status(JSON.stringify({ state: pill, title, detail, say, approve }));
       const runtime = process.env.XDG_RUNTIME_DIR;
       if (!runtime) return;
       const path = join(runtime, "ryoku-agent", "task.json"), temp = `${path}.${process.pid}.tmp`;
       await mkdir(join(runtime, "ryoku-agent"), { recursive: true });
-      await writeFile(temp, JSON.stringify({ id, state, goal, title, updated }), { mode: 0o600 });
+      await writeFile(temp, JSON.stringify({ id, state, goal, title, updated, question: approve ? detail : undefined }), { mode: 0o600 });
       await rename(temp, path);
     },
+    point: async target => "ref" in target ? call("ui_act", { ref: target.ref, do: "show" }) : undefined,
     resume: () => new Promise(resolve => { execFile("ryoku", ["agent", "resume"], () => resolve(undefined)); }),
   };
   return hands;
