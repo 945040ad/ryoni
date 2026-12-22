@@ -1,6 +1,8 @@
 /* The same editor moves to the bottom once there is a transcript. */
 .omp-conversation[data-welcome] {
   overflow-y: auto;
+  /* the block sits in the upper middle, not the dead centre */
+  padding-block-end: 18vh;
   background: radial-gradient(ellipse 490px 290px at 50% 45%, color-mix(in srgb, var(--signal) 6%, transparent), transparent);
 }
 .omp-conversation[data-welcome] .omp-transcript-viewport { display: none; }
@@ -9,7 +11,7 @@
   margin-block: auto clamp(14px, 2vh, 24px); padding-block-start: 12px;
 }
 .new-chat-intro img {
-  width: min(78cqw, 52vh, 500px); height: auto; user-select: none;
+  width: min(78cqw, 40vh, 420px); height: auto; user-select: none;
   filter: drop-shadow(0 12px 14px color-mix(in srgb, var(--scrim) 25%, transparent));
 }
 .new-chat-welcome { list-style: decimal; padding-inline-start: 24px; color: var(--muted); max-width: fit-content; }
@@ -50,6 +52,7 @@
   .omp-conversation[data-welcome] .composer-group .ProseMirror { font-size: 14px; padding: 13px 12px; }
 }
 @media (max-height: 560px) {
+  .omp-conversation[data-welcome] { padding-block-end: 0; }
   .new-chat-intro { gap: 7px; margin-block-end: 7px; }
   .new-chat-intro img { width: min(60cqw, 38vh); }
   .new-chat-intro h2 { font-size: 19px; }

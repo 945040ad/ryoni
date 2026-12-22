@@ -1940,6 +1940,23 @@ async function check(capture) {
     }
   }
 
+  // The welcome art gives the question and the composer the upper middle of the window, tall or short.
+  async function welcomeRoom() {
+    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+      win.setContentSize(width, height);
+      await load("empty-goal,lithic-dark");
+      await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
+      const box = await read(() => {
+        const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+        return { art: rect(".new-chat-intro img"), question: rect(".new-chat-intro h2"), composer: rect(".composer-group"), height: innerHeight };
+      });
+      const note = width + "x" + height + " " + JSON.stringify(box);
+      assert.ok(box.art.bottom - box.art.top <= box.height * 0.3, "the art leaves room: " + note);
+      assert.ok((box.question.top + box.question.bottom) / 2 <= box.height * 0.46, "the question sits in the upper middle: " + note);
+      assert.ok(box.composer.bottom <= box.height * 0.66, "the composer sits in the upper middle: " + note);
+    }
+  }
+
   // Who answered and when stays on the page under a reply; only its buttons wait for the pointer.
   async function replyAttribution() {
     win.setContentSize(1260, 840);
@@ -2256,6 +2273,7 @@ async function check(capture) {
   await discussReply();
   await helperSettings();
   await longCode();
+  await welcomeRoom();
   await chosenRow();
   await replyAttribution();
   await nativeStyles();
