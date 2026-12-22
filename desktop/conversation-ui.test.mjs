@@ -2018,16 +2018,20 @@ async function check(capture) {
 
   // The welcome art gives the question and the composer the upper middle of the window, tall or short.
   async function welcomeRoom() {
-    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+    for (const [width, height] of [[1440, 900], [1280, 720], [1100, 660], [1100, 620], [1100, 580]]) {
       win.setContentSize(width, height);
       await load("empty-goal,lithic-dark");
       await until(() => document.querySelector(".new-chat-intro img")?.complete && document.querySelector(".ProseMirror")?.clientWidth > 0);
       const box = await read(() => {
         const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
-        return { art: rect(".new-chat-intro img"), question: rect(".new-chat-intro h2"), composer: rect(".composer-group"), height: innerHeight };
+        return { art: rect(".new-chat-intro img"), question: rect(".new-chat-intro h2"), composer: rect(".composer-group"), height: innerHeight,
+          scrolls: document.querySelector(".omp-conversation[data-welcome]").scrollHeight - document.querySelector(".omp-conversation[data-welcome]").clientHeight };
       });
       const note = width + "x" + height + " " + JSON.stringify(box);
       assert.ok(box.art.bottom - box.art.top <= box.height * 0.3, "the art leaves room: " + note);
+      assert.ok(box.scrolls <= 1, "the welcome fits without scrolling: " + note);
+      assert.ok(box.composer.bottom <= box.height, "the composer is above the fold: " + note);
+      if (height < 700) continue;
       assert.ok((box.question.top + box.question.bottom) / 2 <= box.height * 0.46, "the question sits in the upper middle: " + note);
       assert.ok(box.composer.bottom <= box.height * 0.66, "the composer sits in the upper middle: " + note);
     }
@@ -2094,10 +2098,16 @@ async function check(capture) {
         const alpha = color => color.startsWith("rgba") ? Number(color.split(",")[3].replace(")", "")) : 1;
         const rail = getComputedStyle(document.querySelector('.activity-sections [aria-current="page"]'));
         const row = document.querySelector(".omp-thread-row[data-current]");
-        return { rail: rail.backgroundColor, row: row && getComputedStyle(row).backgroundColor, selection: paint("var(--selection)"),
+        const box = document.querySelector('.activity-sections [aria-current="page"]').getBoundingClientRect();
+        return { rail: rail.backgroundColor, railImage: rail.backgroundImage, railSize: rail.backgroundSize, railWidth: box.width, row: row && getComputedStyle(row).backgroundColor, selection: paint("var(--selection)"),
           accent: paint("var(--lithic-paint-nav-on)"), railAlpha: alpha(rail.backgroundColor), ink: rail.color, pageInk: paint("var(--ink)") };
       });
-      assert.equal(seen.rail, seen.selection, name + " rail tile takes the style's selection " + JSON.stringify(seen));
+      if (name.startsWith("material")) {
+        // Material's rail marks the chosen item with a 56 x 32 pill behind the icon, not a tile.
+        assert.equal(seen.railSize, "56px 32px", name + " rail indicator is a pill " + JSON.stringify(seen));
+        assert.ok(seen.railImage.includes(seen.selection), name + " pill is painted with the selection " + JSON.stringify(seen));
+        assert.equal(seen.rail, "rgba(0, 0, 0, 0)", name + " tile itself stays clear");
+      } else assert.equal(seen.rail, seen.selection, name + " rail tile takes the style's selection " + JSON.stringify(seen));
       if (seen.row) assert.equal(seen.row, seen.selection, name + " chat row takes the same selection");
       if (name.startsWith("lithic")) {
         assert.notEqual(seen.rail, seen.accent, name + " is a wash, not the solid accent slab");
