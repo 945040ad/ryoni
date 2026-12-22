@@ -44,6 +44,8 @@ export interface OmpPick {
   readAt?: string;
   /** The date the price's page states for itself. */
   pageDate?: string;
+  /** Drawn from an article that names the pick. The card says so and shows no price. */
+  article?: boolean;
   currency?: string;
   rating?: number;
   badge?: string;

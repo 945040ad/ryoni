@@ -441,13 +441,21 @@ test("derived cards keep only products whose own page listed a price, and need t
   assert.deepEqual((pricedOnly({ title: "x", picks: [shop(1), article, shop(2)] })?.picks as unknown[]).length, 2, "the article is left out");
   assert.equal(pricedOnly({ title: "x", picks: [shop(1), article] }), undefined, "one product is not a list");
   assert.equal(pricedOnly({ title: "x", picks: [shop(1), { ...shop(2), priceSource: "model" }] }), undefined, "a price nobody checked does not count");
-  assert.equal(pricedOnly({ title: "x", picks: [article, { ...article, url: "https://93.184.216.38/b" }] }), undefined, "articles only: no cards");
+  assert.equal(pricedOnly({ title: "x", picks: [article, { ...article, url: "https://93.184.216.38/b" }] }), undefined, "articles only: no priced cards");
+  const { articlePicks } = await import("./src/harness/ryoni/derived-picks");
+  const four = [1, 2, 3, 4].map(n => ({ ...article, url: `https://93.184.216.3${n}/b`, price: 50, priceSource: "model" }));
+  const drawn = articlePicks({ title: "x", picks: four })?.picks as { article?: boolean; price?: number }[];
+  assert.equal(drawn.length, 3, "three at most");
+  assert.ok(drawn.every(card => card.article && card.price === undefined), "marked, and a remembered price is dropped");
+  assert.equal(articlePicks({ title: "x", picks: [article] }), undefined, "one page is not a list");
 });
 
-test("a shopping turn that read only articles draws no pick cards", { timeout: 30_000 }, async t => {
-  shopSearch(t, ["https://93.184.216.34/a", "https://93.184.216.35/b", "https://93.184.216.36/c"]);
+test("a shopping turn that read only articles draws up to three marked article cards", { timeout: 30_000 }, async t => {
+  shopSearch(t, ["https://93.184.216.34/a", "https://93.184.216.35/b", "https://93.184.216.36/c", "https://93.184.216.37/d"]);
   const ended = await ask(t, "article-picks", "Best headphones under 200 euros in Germany");
-  assert.ok(!ended.some(row => row.name === "show_picks"), "review articles stay sources, not picks");
+  const cards = ended.find(row => row.name === "show_picks")?.picks as { article?: boolean; price?: number }[] | undefined;
+  assert.ok(cards && cards.length >= 2 && cards.length <= 3, `article cards drawn: ${cards?.length}`);
+  assert.ok(cards.every(card => card.article === true && card.price === undefined), "each is marked and carries no price");
 });
 
 test("a turn where the model drew its own cards owes none, and one result alone is not a list", async () => {

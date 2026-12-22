@@ -16,7 +16,8 @@ function PickCard({ pick, well, modelNote }: { pick: OmpPick; well: boolean; mod
   const host = pick.url ? hostOf(pick.url) : "";
   const badge = pick.badge && <b className="omp-pick-badge">{pick.badge}</b>;
   const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
-  const dated = pageDated(pick.pageDate), since = dated ? `Page updated ${dated}` : readWhen(pick.readAt);
+  const dated = pageDated(pick.pageDate);
+  const since = pick.article ? `Price from article${dated ? `, updated ${dated}` : ""}` : dated ? `Page updated ${dated}` : readWhen(pick.readAt);
   const listed = [checked, since].filter(Boolean).join(" · ");
   const describedBy = [`${id}-facts`, remembered && modelNote, listed && `${id}-listed`, `${id}-why`].filter(Boolean).join(" ");
   const site = host && <><SourceMark image={pick.favicon} letter={sourceLetter(host)} /><small>{host}</small></>;
@@ -32,7 +33,7 @@ function PickCard({ pick, well, modelNote }: { pick: OmpPick; well: boolean; mod
       <span className="omp-pick-name">{pick.name}</span>
       <span className="omp-pick-facts" id={`${id}-facts`}>
         {cost ? <strong className={remembered ? "omp-pick-guess" : undefined}>{remembered ? `about ${cost}` : cost}</strong>
-          : pick.product && <span className="omp-pick-note">Price not listed</span>}
+          : pick.product && !pick.article && <span className="omp-pick-note">Price not listed</span>}
         {remembered && !modelNote && <span className="omp-pick-note">not checked</span>}
         {pick.rating !== undefined && <span className="omp-pick-rating"><Star size={11} aria-hidden="true" />{pick.rating.toFixed(1)}</span>}
       </span>

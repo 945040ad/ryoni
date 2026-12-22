@@ -90,3 +90,11 @@ test("pick names and reasons wrap without moving the site mark", () => {
   assert.match(pickStyles, /\.omp-pick-top small\s*\{[^}]*margin-inline-start:\s*0/u);
   for (const part of ["name", "why"]) assert.match(pickStyles, new RegExp(`\\.omp-pick\\b[^{}]*\\.omp-pick-${part}\\s*\\{[^}]*white-space:\\s*normal`));
 });
+
+test("an article pick says its price comes from an article and when that was written", () => {
+  const html = markup([{ name: "Best keyboards", why: "Named in the list.", url: "https://93.184.216.34/a", article: true, pageDate: "2024-12" },
+    { name: "Other list", why: "Also named.", url: "https://93.184.216.35/b", article: true }]);
+  assert.match(html, /Price from article, updated Dec 2024/u);
+  assert.match(html, /Price from article</u, "an undated one still says what it is");
+  assert.doesNotMatch(html, /Price not listed|just now|Just read/u);
+});

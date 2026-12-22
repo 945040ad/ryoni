@@ -18,6 +18,16 @@ export function pricedOnly(details: Record<string, unknown>) {
   return picks.length < 2 ? undefined : { ...details, picks };
 }
 
+/**
+ * An answer that rests on articles has no priced product page to draw. Up to three of the pages it read
+ * still make cards, marked as article picks so a card never passes for a shop listing.
+ */
+export function articlePicks(details: Record<string, unknown>) {
+  const picks = (Array.isArray(details.picks) ? details.picks : []).map(record).slice(0, 3)
+    .map(({ price: _price, priceSource: _from, currency: _money, product: _product, ...rest }) => ({ ...rest, article: true }));
+  return picks.length < 2 ? undefined : { ...details, picks };
+}
+
 export function pickWatch() {
   let seen = new Map<string, { name: string; why: string }>(), reads = new Map<string, { name: string; why: string }>(), called = false;
   const keep = (into: Map<string, { name: string; why: string }>, url: unknown, name: unknown, why: unknown) => {

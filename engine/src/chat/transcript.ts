@@ -113,6 +113,7 @@ function picks(value: unknown) {
     if (icon) pick.favicon = icon;
     if (badge) pick.badge = badge;
     if (row.product === true) pick.product = true;
+    if (row.article === true) pick.article = true;
     if (cost !== undefined) { pick.price = cost; if (money) pick.currency = money; if (from) pick.priceSource = from; }
     // The same provenance a page card carries: when the engine read the price it shows.
     if (seen) pick.readAt = seen;

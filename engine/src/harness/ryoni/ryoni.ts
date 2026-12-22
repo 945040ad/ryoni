@@ -18,7 +18,7 @@ import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, load
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
-import { pickWatch, pricedOnly } from "./derived-picks";
+import { articlePicks, pickWatch, pricedOnly } from "./derived-picks";
 import { showPicksTool } from "./picks";
 import { showImageTool, webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
@@ -301,8 +301,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const id = "ryoni-derived-picks", args = { title: "From the pages I read", items };
     const signal = AbortSignal.any([AbortSignal.timeout(writeRun), stopWrites.signal]);
     const result = await tool.execute(id, args as never, signal, undefined, undefined as never).catch(() => undefined);
-    // Cards only for products whose page listed a price. A turn that read articles shows its sources instead.
-    const details = pricedOnly(record(result?.details));
+    // Product cards need a page-listed price. A turn that read only articles gets up to three marked article cards.
+    const details = pricedOnly(record(result?.details)) ?? articlePicks(record(result?.details));
     if (!result || !details || stopWrites.signal.aborted) return;
     events.toolStart({ id, name: "show_picks", args });
     events.toolEnd(id, { content: result.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],

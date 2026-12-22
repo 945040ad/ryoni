@@ -24,6 +24,8 @@ export interface ListedPick {
   readAt?: string;
   /** The date the price's page states for itself, YYYY-MM or YYYY-MM-DD. Not when we looked. */
   pageDate?: string;
+  /** Drawn from an article that names the pick, not from a shop listing. */
+  article?: boolean;
   currency?: string;
   rating?: number;
   /** The page behind this card prices a product, so a missing price is worth saying. */
@@ -128,6 +130,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         if (usePage(pick, known)) {
           if (isProduct(known)) pick.product = true;
           nameFromPage(pick, known);
+          if (known.pageDate) pick.pageDate = known.pageDate;
           if (known.image) {
             pick.image = known.image;
             if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
@@ -150,6 +153,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           if (usePage(pick, known)) {
             if (isProduct(known)) pick.product = true;
             nameFromPage(pick, known);
+            if (known.pageDate) pick.pageDate = known.pageDate;
             const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
             if (image) {
               pick.image = image;
