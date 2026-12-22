@@ -117,13 +117,17 @@ test("a snippet drops markdown heading marks from the page it quotes", () => {
   assert.equal(plainText("Costs C# 12 and #1 pick"), "Costs C# 12 and #1 pick", "a hash inside a word or number stays");
 });
 
-test("a page picture counts only for a product page and not when it is a stock or placeholder file", () => {
+test("a page picture is dropped when it is a stock or placeholder file", () => {
   const og = (src: string) => `<meta property="og:image" content="${src}">`;
-  assert.equal(pageFacts(`<title>Die besten Kopfhoerer</title>${og("https://93.184.216.34/dice.jpg")}`).image, undefined, "an article's lead picture is not the product");
   const product = '<script type="application/ld+json">{"@type":"Product","name":"X","offers":{"@type":"Offer","price":9}}</script>';
   assert.equal(pageFacts(product + og("https://93.184.216.34/img/placeholder.png")).image, undefined);
   assert.equal(pageFacts(product + og("https://93.184.216.34/default-og.jpg")).image, undefined);
   assert.equal(pageFacts(product + og("https://93.184.216.34/x/headphone.jpg")).image, "https://93.184.216.34/x/headphone.jpg");
+});
+
+test("a shop page keeps its picture when it has no structured price", () => {
+  assert.equal(pageFacts('<title>Shop</title><meta property="og:image" content="https://93.184.216.34/x/headphone.jpg">').image,
+    "https://93.184.216.34/x/headphone.jpg");
 });
 
 test("a result page gives its site name, product price, rating and icon", () => {

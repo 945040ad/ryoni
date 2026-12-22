@@ -49,7 +49,7 @@ export function pickWatch() {
     items(ownerText: string) {
       if (called || !shopping.test(ownerText)) return [];
       const rows = new Map([...reads, ...seen]);
-      return [...rows].slice(0, most).map(([url, row]) => ({ url, name: row.name, why: row.why }));
+      return [...rows].slice(0, most).map(([url, row]) => ({ url, name: row.name, why: row.why, fromPage: true }));
     },
   };
 }

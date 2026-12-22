@@ -484,3 +484,15 @@ test("the transcript keeps what a pick card needs, up to eight picks", () => {
   assert.deepEqual(marks[0].favicon, { id: "b".repeat(64), mimeType: "image/png", name: "Site icon" });
   assert.equal(marks[1].favicon, undefined, "a reference that is not a cached chat image is dropped");
 });
+
+test("derived picks take the product's own name and survive the priced filter", async () => {
+  const { pricedOnly } = await import("./src/harness/ryoni/derived-picks");
+  const titled = (name: string, url: string) => ({ name, url, why: "Noise cancelling for the money.", fromPage: true });
+  const result = await run({ title: "From the pages I read", items: [
+    titled("Buy Keychron | Shop - Free delivery", "https://93.184.216.34/board"),
+    titled("Buy again | Shop", "https://93.184.216.35/board"),
+  ] }, showPicksTool(shop, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board")));
+  const kept = pricedOnly(shown(result) as unknown as Record<string, unknown>);
+  assert.deepEqual((kept?.picks as unknown as ListedPick[]).map(card => card.name), ["Keychron C2 Pro", "Keychron C2 Pro"],
+    "product pages that price one product name the card, and the cards pass the filter");
+});

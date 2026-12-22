@@ -69,6 +69,13 @@ function takePrice(pick: ListedPick, facts: PageFact) {
 const score = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 5 ? Math.round(value * 10) / 10 : undefined;
 
+/** Picks the harness drew from search results, whose name is only a result title. */
+const titled = new WeakSet<ListedPick>();
+const nameFromPage = (pick: ListedPick, facts: PageFact) => {
+  const name = titled.has(pick) && facts.products === 1 && facts.product ? words(facts.product, 120) : "";
+  if (name) pick.name = name;
+};
+
 export function showPicksTool(request: PageRequest = requestPage, seen: ReadFacts = new Map(),
   pages = new PageRegistry()): ToolDefinition {
   return {
@@ -98,10 +105,12 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         const link = typeof row.url === "string" ? publicUrl(row.url.trim()) : undefined;
         const cost = amount(row.price), rating = score(row.rating);
         if (!name || !why || !link || !readTarget(link.href) || credentialInLink(link)) return [];
-        return [{ name, url: link.href, why,
+        const made: ListedPick = { name, url: link.href, why,
           ...(badge && { badge }),
           ...(cost !== undefined && { price: cost, priceSource: "model", ...(currencyCode(row.currency) && { currency: currencyCode(row.currency) }) }),
-          ...(rating !== undefined && { rating }) }];
+          ...(rating !== undefined && { rating }) };
+        if (row.fromPage === true) titled.add(made);
+        return [made];
       });
       if (found.length < fewestPicks) throw new Error("Give 2 to 8 picks, each with a name, a public http or https link and one reason.");
       const rows = found.map(pick => ({ pick, at: listingKey(pick.url) }));
@@ -115,6 +124,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         if ((cited.get(at) ?? 0) > 1) return;
         if (usePage(pick, known)) {
           if (isProduct(known)) pick.product = true;
+          nameFromPage(pick, known);
           if (known.image) {
             pick.image = known.image;
             if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
@@ -136,6 +146,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           if (usePage(pick, known)) {
             if (isProduct(known)) pick.product = true;
+            nameFromPage(pick, known);
             const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
             if (image) {
               pick.image = image;

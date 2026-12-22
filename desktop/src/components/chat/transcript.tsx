@@ -531,8 +531,8 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
         : <MessageLink {...props} />;
     },
   }) };
-  // A link to a page this turn never read or searched is shown as plain text, not as a source.
-  if (sources?.length) {
+  // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
+  if (sources) {
     const Link = components.a as ElementType;
     components.a = props => props.href && !isTurnPage(props.href, sources) ? <>{props.children}</> : <Link {...props} />;
   }

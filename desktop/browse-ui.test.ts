@@ -199,6 +199,12 @@ test("a link to a page this turn never read or searched is plain text", () => {
   assert.match(html, /the rumour/u, "but the words stay");
 });
 
+test("a turn that read nothing shows every web link as plain text", () => {
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: [], text: "Buy [it](https://invented.example/x) now." }));
+  assert.doesNotMatch(html, /invented\.example/u);
+  assert.match(html, /it/u);
+});
+
 test("an answer that already links its facts is left alone", () => {
   assert.equal(linksOwnAnswer("Firefox [145 shipped](https://mozilla.org/releases)."), true, "a markdown link is the model's own");
   assert.equal(linksOwnAnswer("Firefox 145 shipped on December 8, 2026."), false, "plain prose has none");

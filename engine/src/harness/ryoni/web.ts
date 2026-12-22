@@ -382,9 +382,8 @@ export function pageFacts(html: string) {
   const image = metaContent(html, ["og:image:secure_url", "og:image", "twitter:image"]);
   const icon = iconLink(html);
   if (site) facts.site = site;
-  // An article's lead picture is often a stock photo. Only a page that prices a product, with a
-  // picture that is not a placeholder or logo, speaks for what a card shows.
-  if (image && (facts.price !== undefined || (facts.products ?? 0) > 0) && !genericImage.test(image)) facts.image = image;
+  // A stock or placeholder file never says what a card is about. Cards come only from priced product pages.
+  if (image && !genericImage.test(image)) facts.image = image;
   if (icon) facts.icon = icon;
   return facts;
 }
