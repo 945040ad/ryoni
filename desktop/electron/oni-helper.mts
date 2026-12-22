@@ -389,7 +389,14 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
         : left.length ? `Oni Helper is off this account. ${left.map(id => `${systemBrowsers[id]} may still hold the Ryoku extension.`).join(" ")}`
           : "Oni Helper removed. Settings and saved excerpts stayed here." };
     }
-    const reply = await oniHelper("preferences");
+    let reply = await oniHelper("preferences");
+    // enable --now returns before the service opens its socket, and a service that
+    // crashes on start leaves no error here, so look a few times and then say so.
+    for (let tries = 0; action === "start" && reply.stopped && tries < 3; tries++) {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      reply = await oniHelper("preferences");
+    }
+    if (action === "start" && reply.stopped) return { ...reply, error: oniFailures.start };
     return done.notice ? { ...reply, notice: done.notice, noticeRole: done.noticeRole } : reply;
   }
   if (typeof action !== "string" || !["preferences", "configure", "summon"].includes(action) ||

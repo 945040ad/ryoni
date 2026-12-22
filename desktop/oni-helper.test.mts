@@ -617,3 +617,16 @@ test("two browsers to connect and none marked default get a hint", () => {
   assert.equal(oniDefaultHint([two[0]]), undefined);
   assert.equal(oniDefaultHint([{ ...two[0], registered: true, installed: true }, two[1]]), undefined);
 });
+
+test("Start Oni Helper says plainly when the service does not come up", async () => {
+  // systemctl exits 0 but the helper never answers: the page used to say nothing
+  await writeFile(helper, "#!/bin/sh\necho 'oni-helper: start oni-helper.service first' >&2; exit 1\n", { mode: 0o700 });
+  await writeFile(join(home, "systemctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  try {
+    const reply = await oniHelper("start");
+    assert.equal(reply.stopped, true);
+    assert.equal(reply.error, "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
+    await writeFile(join(home, "systemctl"), "#!/bin/sh\necho 'Failed to enable unit: boom' >&2\nexit 1\n", { mode: 0o755 });
+    assert.equal((await oniHelper("start")).error, "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
+  } finally { await rm(join(home, "systemctl")); await rm(helper); }
+});
