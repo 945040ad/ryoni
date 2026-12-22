@@ -8,7 +8,8 @@ import { useHarnesses } from "../../harness/use-harnesses";
 import { environmentStorageKey } from "../../ssh-environment-api";
 import { Button } from "../../ui/button";
 import { HarnessMark } from "../../ui/harness-mark";
-import garden from "../../assets/team/ryoni-garden.webp";
+import type { BotCharacter } from "../../bot-characters";
+import { BotPortrait } from "../../ui/bot-portrait";
 import "./new-chat.css";
 
 type Choice = { harness: HarnessId; model?: OmpModelRow; effort?: string };
@@ -83,9 +84,10 @@ export function useNewChat(call: EngineCall, active: boolean) {
   };
 }
 
+const crew: BotCharacter[] = ["star", "sprout", "crown", "book", "chat"];
 export function NewChatArt({ draft }: { draft?: (text: string) => void }) {
   return <div className="new-chat-intro">
-    <img src={garden} alt="" width={1152} height={576} draggable={false} />
+    <div className="new-chat-crew">{crew.map(character => <BotPortrait key={character} character={character} animate />)}</div>
     <h2>{draft ? "Welcome to Ryoni" : "What are we working on?"}</h2>
     {draft && <ol className="new-chat-welcome" aria-label="Try a question">
       {["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "How can you help me with a project?"].map(text =>

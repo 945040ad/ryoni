@@ -68,9 +68,9 @@ test("Both worker creation paths can draw from a complete set of distinct portra
 
 test("Each pet has unique art and a name that maps back to its saved Kit character", () => {
   assert.equal(characterIds.length, 24);
-  assert.equal(botCharacters[characterOf({ id: controllerBotId })].name, "Aka Oni");
-  assert.equal(readCharacter("Nekomata"), "cat");
-  assert.equal(readCharacter("Yūrei"), "ghost");
+  assert.equal(botCharacters[characterOf({ id: controllerBotId })].name, "Drop");
+  assert.equal(readCharacter("Burr"), "cat");
+  assert.equal(readCharacter("Moon"), "ghost");
   const portraits = new Set<string>();
   for (const id of characterIds) {
     assert.equal(readCharacter(id), id);

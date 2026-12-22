@@ -10,10 +10,11 @@
   display: grid; justify-items: center; gap: clamp(12px, 2.4vh, 24px);
   margin-block: auto clamp(14px, 2vh, 24px); padding-block-start: 12px;
 }
-.new-chat-intro img {
-  width: min(78cqw, 40vh, 420px); height: auto; user-select: none;
-  filter: drop-shadow(0 12px 14px color-mix(in srgb, var(--scrim) 25%, transparent));
-}
+/* Everyone stands on one line, Controller's oni in front. */
+.new-chat-crew { --crew: min(17cqw, 10vh, 96px); display: flex; align-items: flex-end; justify-content: center; padding-block-start: calc(var(--crew) * .5); }
+.new-chat-crew .bot-portrait { --portrait-size: var(--crew); margin-inline: calc(var(--crew) * -.03); }
+.new-chat-crew :is(:nth-child(2), :nth-child(4)) { --portrait-size: calc(var(--crew) * 1.18); }
+.new-chat-crew :nth-child(3) { --portrait-size: calc(var(--crew) * 1.7); z-index: 1; }
 .new-chat-welcome { list-style: decimal; padding-inline-start: 24px; color: var(--muted); max-width: fit-content; }
 .new-chat-welcome button { height: auto; min-height: 28px; white-space: normal; text-align: start; }
 .new-chat-intro h2 { font-size: clamp(21px, 4.5cqw, 28px); line-height: 1.25; font-weight: 570; letter-spacing: -.035em; }
@@ -54,7 +55,7 @@
 @media (max-height: 560px) {
   .omp-conversation[data-welcome] { padding-block-end: 0; }
   .new-chat-intro { gap: 7px; margin-block-end: 7px; }
-  .new-chat-intro img { width: min(60cqw, 38vh); }
+  .new-chat-crew { --crew: min(14cqw, 9vh); }
   .new-chat-intro h2 { font-size: 19px; }
 }
 @media (prefers-reduced-motion: no-preference) {

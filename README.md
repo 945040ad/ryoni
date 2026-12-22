@@ -2,11 +2,11 @@
 
 A Linux desktop for conversations, coding and personal assistants. Ask a question, review a code change, or give a bot a recurring job. Ryoni includes its own harness and OMP, and also runs Claude Code, Codex, OpenCode, Pi and little-coder.
 
-![A code review in a bot chat with a project link, a code sample and Scout’s workspace](docs/bot-chat.png)
+![A bot chat about a fix and its test, with Orbit’s workspace beside it](docs/bot-chat.png)
 
 **[Start with a conversation](docs/CONVERSATIONS.md)** · Choose a role for a bot, set what it can do, and review its first message. Each bot has its own notes and a searchable library of replies and outputs. Open the chat browser to follow work, take control or attach an annotated screenshot.
 
-**Pets** · Pick one of [24 Japanese spirits and companions](docs/pets.webp) when creating a worker or in **Bot settings → Appearance**. Controller starts as Aka Oni, the red demon from the chat screen. You can also ask Controller to give a worker a pet by name.
+**Pets** · Pick one of [24 jelly onis](docs/pets.webp) when creating a worker or in **Bot settings → Appearance**. They move while a bot works. Controller starts as Drop, the blue one from the chat screen. You can also ask Controller to give a worker a pet by name.
 
 ## Install
 

@@ -28,7 +28,7 @@ import "./bot-editor.css";
 
 const sections: SettingsDestination[] = [
   { id: "profile", label: "Profile", icon: BotIcon, heading: "Bot profile", keywords: "name purpose icon duplicate delete" },
-  { id: "appearance", label: "Appearance", icon: PaletteIcon, keywords: "pet yokai ghost portrait character icon" },
+  { id: "appearance", label: "Appearance", icon: PaletteIcon, keywords: "pet oni jelly portrait character icon" },
   { id: "voice", label: "Voice", icon: SpeakerHighIcon, keywords: "speech audio read aloud speaker language speed headphones" },
   { id: "instructions", label: "Instructions", icon: FileText, group: "Context", keywords: "soul effective prompt role" },
   { id: "system", label: "System prompt", icon: TerminalWindowIcon, group: "Context", keywords: "system runtime prompt" },

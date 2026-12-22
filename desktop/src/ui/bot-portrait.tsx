@@ -1,20 +1,27 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import { botCharacters, characterIds, type BotCharacter } from "../bot-characters";
 import type { IconName } from "../model";
 import { Tooltip } from "./tooltip";
 import { Avatar } from "./avatar";
+import { play } from "./jelly/live";
 import "./bot-portrait.css";
 
 export { characterOf } from "../bot-characters";
 
 const portraits = import.meta.glob<string>("../assets/team/portraits/*.webp", { eager: true, query: "?url", import: "default" });
 
+function LivePortrait({ character, working }: { character: BotCharacter; working: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => play(canvas.current!, character, working), [character, working]);
+  return <canvas ref={canvas} />;
+}
+
 export const BotPortrait = memo(function BotPortrait({ character, icon, animate = false, working = false }: {
   character: BotCharacter; icon?: IconName; animate?: boolean; working?: boolean;
 }) {
-  return <span className="bot-portrait" data-character={character} data-animate={animate || undefined}
-    data-working={working || undefined} aria-hidden="true">
+  return <span className="bot-portrait" data-character={character} aria-hidden="true">
     <img src={portraits[`../assets/team/portraits/${character}.webp`]} alt="" draggable={false} />
+    {(animate || working) && <LivePortrait character={character} working={working} />}
     {icon && <Avatar icon={icon} size="small" />}
   </span>;
 });
