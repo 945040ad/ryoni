@@ -13,6 +13,12 @@
   transition-duration: .01ms !important;
   scroll-behavior: auto !important;
 }
+/* Each style sets its own face: Geologica in Lithic, Material and Fluent (lithic/design.md Type,
+   material/design.md "Geologica instead of Roboto", fluent/design.md "Ryoku's face"), the system
+   sans in Adwaita, which is Adwaita Sans (adwaita/design.md Type). A machine without them falls back
+   to the face Ryoni ships. Static weights only, no variable axes. */
+:root[data-ryoku-look] { font-family: Geologica, "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif; }
+:root[data-ryoku-look="adwaita"] { font-family: "Adwaita Sans", Cantarell, "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif; }
 /* Ryoni's own parts in the desktop's style: each takes the corner, colour and size of the
    part it is like from that style's file. */
 :root[data-ryoku-look] {
