@@ -147,6 +147,21 @@ test("A row shows one muted line with a relative time, and the amber dot only wh
   assert.ok(quiet.bots.every(row => row.line.trim().length > 0));
 });
 
+test("A bot row leads with what its chat is about and the latest reply comes second", () => {
+  const ws = initialWorkspace();
+  const now = Date.now();
+  const reply = "I now have a clear picture. Let me check the bar config next.";
+  ws.threads.push({ ...thread("doctor-bar", "demo:disk", "My bar disappeared after an update."),
+    messages: [{ id: "q", role: "user", text: "My bar disappeared after an update.", at: now - 60_000 }, { id: "a", role: "bot", text: reply, at: now - 30_000 }] });
+  ws.selectedThreads["demo:disk"] = "doctor-bar";
+  const row = botSections(ws, { now }).bots.find(item => item.bot.id === "demo:disk")!;
+  assert.ok(row.line.startsWith("My bar disappeared after an update."), row.line);
+  assert.ok(row.line.endsWith(reply), "the reply is still there, second: " + row.line);
+  // A chat that has no name of its own yet reads as the reply alone, as before.
+  ws.threads.find(item => item.id === "doctor-bar")!.title = "New conversation";
+  assert.equal(botSections(ws, { now }).bots.find(item => item.bot.id === "demo:disk")!.line, reply);
+});
+
 test("A routine run says so on the row, a chat does not", () => {
   const ws = initialWorkspace();
   ws.tasks[0] = { ...ws.tasks[0], status: "working" };

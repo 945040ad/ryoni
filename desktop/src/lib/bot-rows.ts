@@ -37,6 +37,10 @@ export function ago(at: number | undefined, now = Date.now()) {
 const lastAt = (thread?: Thread) => thread?.messages.at(-1)?.at ?? 0;
 const snippet = (text: string) => plain(text.replace(/!?\[([^\]]*)\]\(https?:\/\/[^)]*(?:\)|$)/g, "$1").split(/^(?:`{3,}|~{3,})/m)[0].slice(0, 300));
 
+/** The chat's own name first, as the header and the chat list show it, then the latest reply. */
+const named = (title: string | undefined, reply: string) =>
+  !title || title === "New conversation" || title === "Home Chat" ? reply : `${title} · ${reply}`;
+
 /** A task that a routine owns is a routine run: it gets a smaller tool set than a chat. */
 const isRoutine = (ws: Workspace, task?: Task) => !!task && ws.routines.some(routine => routine.taskId === task.id);
 
@@ -74,7 +78,7 @@ function botRow(ws: Workspace, bot: Bot, working: string[], approvals: Conversat
       : busy ? `Working: ${snippet(recent?.text ?? "") || "on your message"}`
         : bot.paused ? pauseLine
           : draft ? `Draft: ${snippet(draft) || "code"}`
-            : recent ? snippet(recent.text) || `Last: ${bot.name} replied`
+            : recent ? named(open?.title, snippet(recent.text) || `Last: ${bot.name} replied`)
               : next ? `Next: ${next.title}`
                 : bot.id === controllerBotId ? "Hands out the work and checks it"
                   : bot.jobTitle && bot.jobTitle !== bot.name ? bot.jobTitle : bot.purpose || "New bot";
