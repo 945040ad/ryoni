@@ -34,6 +34,8 @@ export interface WebSource {
   rating?: number;
   /** When this page was last read, ISO 8601. Prices go stale, so the card says when it was checked. */
   readAt?: string;
+  /** The page prices a product, so its card may talk about a price. Release notes do not. */
+  listing?: boolean;
   /** The page a price was read off, which is not always the address the search returned. */
   priceUrl?: string;
   /** Cached in the engine. The renderer shows these, never the remote URL. */
@@ -500,6 +502,8 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (!page || !("html" in page)) return;
       const host = page.url.hostname, facts = pageFacts(page.html);
       source.readAt = new Date().toISOString();
+      // Only a page that offers something to buy has any business showing a price line.
+      if ((facts.products ?? 0) > 0 || facts.price !== undefined) source.listing = true;
       if (facts.site) source.site = facts.site;
       if (facts.price !== undefined) { source.price = facts.price; source.priceUrl = page.url.href; }
       if (facts.currency) source.currency = facts.currency;

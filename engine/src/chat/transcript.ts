@@ -85,6 +85,7 @@ function sources(response: Record<string, unknown>) {
     if (cost !== undefined && costFrom) source.priceUrl = costFrom;
     if (seen) source.readAt = seen;
     if (score !== undefined) source.rating = score;
+    if (row.listing === true) source.listing = true;
     unique.set(url, source);
   }
   return unique.size ? [...unique.values()].slice(0, 12) : undefined;

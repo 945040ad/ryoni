@@ -26,12 +26,12 @@ import { PromptActions, PromptText } from "../prompt-actions";
 import { ProviderMark } from "../../ui/provider-mark";
 import { SentChatImages } from "../chat-images";
 import { SentReferences } from "../composer-mentions";
-import { SourceSeen } from "./source-facts";
+import { SourceSeen, SourceSnippet } from "./source-facts";
 import { AnswerMedia, ShownContext, ShownView } from "../shown-media";
 import { PickCards } from "./picks";
 import { ImageGallery } from "./image-gallery";
 import { PageCard, PageCards } from "./page-card";
-import { pageGroup } from "../../lib/page-cards";
+import { pageGroup, uniqueShots } from "../../lib/page-cards";
 import { FileResultActions } from "./file-result-actions";
 import "./transcript.css";
 
@@ -226,7 +226,7 @@ function SourceRow({ source }: { source: OmpSource }) {
       <span className="omp-source-text">
         <span className="omp-source-title">{source.title}</span>
         <small>{site}{host}</small>
-        {source.snippet && <span className="omp-source-snippet">{source.snippet}</span>}
+        {source.snippet && <span className="omp-source-snippet"><SourceSnippet text={source.snippet} /></span>}
         <SourceFacts source={source} />
       </span>
     </SourceLink>
@@ -255,7 +255,7 @@ function SourceCard({ source }: { source: OmpSource }) {
 /** Two or more results with a picture or a price read better as cards than as a link list. */
 const listingSources = (sources?: readonly OmpSource[]) => {
   const rich = (sources ?? []).filter(source => source.image || source.price !== undefined);
-  return rich.length > 1 ? rich.slice(0, 6) : [];
+  return rich.length > 1 ? uniqueShots(rich.slice(0, 6)) : [];
 };
 
 function SourceList({ sources, cards, label }: { sources: readonly OmpSource[]; cards: readonly OmpSource[]; label: string }) {

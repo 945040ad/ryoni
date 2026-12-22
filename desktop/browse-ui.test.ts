@@ -7,6 +7,8 @@ import { WorkedFor } from "./src/components/chat/transcript";
 import { readWhen } from "./src/lib/relative-time";
 import { pageGroup, pageLabel } from "./src/lib/page-cards";
 import { citedSources, citesIn, linksOwnAnswer } from "./src/lib/answer-sources";
+import { uniqueShots } from "./src/lib/page-cards";
+import { SourceSeen, SourceSnippet } from "./src/components/chat/source-facts";
 import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
 import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
 import { actionPhrase } from "./src/lib/tool-phrase";
@@ -209,4 +211,46 @@ test("a model that linked its own facts keeps its answer untouched", () => {
   const answer = "Firefox [145 shipped](https://mozilla.org/releases/firefox-145/) on December 8.";
   const html = renderToStaticMarkup(createElement(OmpAnswerBody, { text: answer, sources: citedSources(found) }));
   assert.doesNotMatch(html, /omp-citation/u, "no chip next to a link the model wrote itself");
+});
+
+const shot = (id: string) => ({ id, mimeType: "image/png" as const, name: "Page image" });
+const ago = new Date(Date.now() - 13 * 60_000).toISOString();
+
+test("a card shows a price line only when its page sells something", () => {
+  const notes = renderToStaticMarkup(createElement(SourceSeen, {
+    source: { url: "https://www.mozilla.org/firefox/releases/145", title: "Firefox 145 release notes", image: shot("f".repeat(64)), readAt: ago },
+  }));
+  assert.doesNotMatch(notes, /No price listed/u, "a release note is not a listing, so it gets no price line");
+  assert.match(notes, /Read 13m ago/u, "what it has instead is the day it was read");
+
+  const shop = renderToStaticMarkup(createElement(SourceSeen, {
+    source: { url: "https://www.billiger.de/baseproducts/80037-sony", title: "Sennheiser Momentum 4", image: shot("a".repeat(64)), listing: true, readAt: ago },
+  }));
+  assert.match(shop, /No price listed/u, "a shop page with no price says so, that is the useful line");
+
+  const priced = renderToStaticMarkup(createElement(SourceSeen, {
+    source: { url: "https://www.billiger.de/baseproducts/80037-sony", title: "Sennheiser Momentum 4", listing: true, price: 169.9, currency: "EUR", priceUrl: "https://www.billiger.de/baseproducts/80037-sony", readAt: ago },
+  }));
+  assert.match(priced, /Price seen on billiger\.de/u, "and a price names where it was seen");
+  assert.doesNotMatch(renderToStaticMarkup(createElement(SourceSeen, { source: { url: "https://example.com/x", title: "x" } })), /omp-source-seen/u,
+    "a page with nothing to say about it carries no line at all");
+});
+
+test("a snippet renders the markup the site wrote, not the asterisks", () => {
+  const html = renderToStaticMarkup(createElement(SourceSnippet, { text: "we recommend the **Sony WH-CH720N** for `under 120 EUR`" }));
+  assert.equal(html, "we recommend the <strong>Sony WH-CH720N</strong> for <code>under 120 EUR</code>");
+  assert.equal(renderToStaticMarkup(createElement(SourceSnippet, { text: "A *quiet* clamp and 2*3 tiles" })),
+    "A <em>quiet</em> clamp and 2*3 tiles", "a lone asterisk between digits stays a plain one");
+});
+
+test("two cards from one site with one banner show the picture once", () => {
+  const banner = shot("c".repeat(64));
+  const [first, second, third] = uniqueShots([
+    { url: "https://www.mozilla.org/firefox/145", title: "Release notes", image: banner },
+    { url: "https://www.mozilla.org/firefox/144", title: "Older notes", image: banner },
+    { url: "https://www.mozilla.org/security", title: "Advisories", image: shot("d".repeat(64)) },
+  ]);
+  assert.equal(first.image?.id, banner.id, "the first card keeps the banner");
+  assert.equal(second.image, undefined, "the second shows the same picture once, so it drops it");
+  assert.equal(third.image?.id, "d".repeat(64), "a different picture is still its own");
 });

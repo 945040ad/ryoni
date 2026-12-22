@@ -20,6 +20,8 @@ export interface OmpSource {
   readAt?: string;
   /** The page a price was read off, when it is not the address the search returned. */
   priceUrl?: string;
+  /** The page prices a product, so its card may talk about a price at all. */
+  listing?: boolean;
 }
 
 /** One card of the answer itself, not a source behind it. */

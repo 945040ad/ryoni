@@ -5,7 +5,7 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import type { OmpSource } from "../desktop/src/chat/transcript-api";
+import type { OmpActivity, OmpSource } from "../desktop/src/chat/transcript-api";
 import type { WebSource } from "./src/harness/ryoni/web";
 import { webTestHome } from "./web-test-home";
 
@@ -14,7 +14,7 @@ const { ompSourceUrl } = await import("../desktop/src/chat/transcript-api");
 const { applyTranscriptEvent } = await import("./src/chat/transcript");
 const { trimImageCache } = await import("./src/chat-images");
 const { engineHome } = await import("./src/paths");
-const { locale, pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool } = await import("./src/harness/ryoni/web");
+const { locale, pageFacts, parseDuckDuckGo, parseExa, privateAddress, publicUrl, webSearchTool, PageRegistry } = await import("./src/harness/ryoni/web");
 assert.equal(engineHome, home, "engine modules resolve their home after the test sets it");
 
 // A real DuckDuckGo HTML answer: one ad, one direct link and one wrapped in the uddg redirect.
@@ -429,4 +429,30 @@ test("a search sends the region to DuckDuckGo and the market to Exa", async t =>
   route(() => new Response(ddgPage, { status: 200, headers: { "content-type": "text/html" } }));
   await run({ query: "best headphones" }, new AbortController().signal);
   assert.ok(!bodies[0].body.includes("kl="), `a plain search sends no region: ${bodies[0].body}`);
+});
+
+test("a result page says whether it sells anything", async t => {
+  const pages: Record<string, string> = {
+    "https://93.184.216.34/board": '<html><head><script type="application/ld+json">'
+      + JSON.stringify({ "@type": "Product", name: "Keychron C2 Pro", offers: { "@type": "Offer", price: "74.50", priceCurrency: "USD" } })
+      + "</script></head><body>A keyboard.</body></html>",
+    "https://93.184.216.35/notes": "<html><body><h1>Firefox 145</h1><p>Fixed a crash on exit.</p></body></html>",
+  };
+  const request = async (url: URL) => new Response(pages[url.href] ?? "<html></html>", { status: 200, headers: { "content-type": "text/html" } });
+  serve(t, url => new Response(url.startsWith("https://html.duckduckgo.com/")
+    ? '<div class="result"><a class="result__a" href="https://93.184.216.34/board">Board</a></div>'
+      + '<div class="result"><a class="result__a" href="https://93.184.216.35/notes">Firefox 145 release notes</a>'
+      + '<div class="result__snippet">We recommend the **Keychron C2 Pro**.</div></div>'
+    : "", { status: 200, headers: { "content-type": "text/html" } }));
+  const listed = answer(await run({ query: "board review", max: 2 }, new AbortController().signal, webSearchTool(request as never, new Map(), new PageRegistry())));
+  const [board, notes] = listed.response.sources;
+  assert.equal(board.listing, true, "a page that prices a product is a listing");
+  assert.equal(notes.listing, undefined, "a release note is not one, so its card says nothing about a price");
+  assert.match(String(notes.snippet), /\*\*Keychron C2 Pro\*\*/u, "the snippet keeps the site's own markup for the renderer");
+  const { applyTranscriptEvent: apply } = await import("./src/chat/transcript");
+  const detail: { streamActivity?: OmpActivity[] } = { streamActivity: [] };
+  apply(detail as never, { type: "tool_execution_end", toolCallId: "s", toolName: "web_search", result: { content: [], details: { response: listed.response } } } as never);
+  const kept = detail.streamActivity?.[0]?.sources ?? [];
+  assert.equal(kept[0].listing, true, "the listing flag survives the transcript projection");
+  assert.equal(kept[1].listing, undefined, "and a plain page stays unflagged");
 });
