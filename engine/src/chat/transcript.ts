@@ -417,9 +417,12 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
   if (row.role === "toolResult") {
     const id = toolId(row.toolCallId), name = identifier(row.toolName);
     if (id && name) {
-      const failed = resultState(row, "complete") === "error";
-      const value = projection(id, name, resultState(row, "complete"), row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined,
-        failed ? failureReason(row) : undefined);
+      // The same rule as the live row: a command with an exit code ran, so a reload does not turn it red.
+      const exit = name === "bash" ? exitCode(row) : undefined;
+      const state = exit !== undefined && exit !== 0 ? "complete" : resultState(row, "complete");
+      const value = projection(id, name, state, row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined,
+        state === "error" ? failureReason(row) : undefined);
+      if (exit !== undefined) value.exit = exit;
       value.images = toolImages(row.content, value.visual);
       return { type: "result", value };
     }

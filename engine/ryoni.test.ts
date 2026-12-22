@@ -1932,6 +1932,8 @@ test("the same command or read twice in a turn comes back as the first answer, a
   const { model, requests } = await localModel(t, [same, same, { name: "bash", args: { command: ": > flag" } }, same, "answer"]);
   const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Check.", access: "full",
     chat: { id: "repeat", cwd: root, path: join(root, "repeat.jsonl") }, models: () => [model], remember() {} });
+  const ends: OmpFrame[] = [];
+  client.subscribe(frame => { if (frame.type === "tool_execution_end" && frame.toolName === "bash") ends.push(frame); });
   try {
     await rm(join(root, "flag"), { force: true });
     await client.prompt("Is it there?");
@@ -1941,6 +1943,8 @@ test("the same command or read twice in a turn comes back as the first answer, a
     assert.doesNotMatch(seen[3], /Nothing ran again/, "after a change the check runs for real");
     assert.match(seen[3], /Command exited|\(no output\)|^"?$/, "and answers fresh");
     assert.equal((await stat(join(root, "flag"))).isFile(), true);
+    // The row needs the exit code to show it quietly, so it must reach the frame the chat reads.
+    assert.equal((ends[0].result as { details?: { exitCode?: number } }).details?.exitCode, 1);
   } finally { await client.close(); }
 });
 

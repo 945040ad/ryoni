@@ -11,7 +11,7 @@ import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { recoveryAction } from "./src/harness/omp/recovery";
 import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
-import { applyTranscriptEvent, nativeTranscript } from "./src/chat/transcript";
+import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
 
 test("a command that ran reports its exit code instead of a red failure", () => {
@@ -41,6 +41,15 @@ test("a command that ran reports its exit code instead of a red failure", () => 
     result: { content: [{ type: "text", text: "1 hit" }], details: { exitCode: 0 } } });
   const kept = turn.streamActivity.at(-1)!.summary!;
   assert.ok(kept.startsWith("grep -rn \"needle") && kept.length <= 400, `kept ${kept.length} chars`);
+});
+
+test("a saved command that exited non-zero reads as a finished step after a reload", () => {
+  const saved = (details?: object) => transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "c1", toolName: "bash",
+    isError: true, content: [{ type: "text", text: "total 8\n\nCommand exited with code 2" }], details } }, "t", 0);
+  const ran = saved({ exitCode: 2 })?.value as OmpActivity;
+  assert.deepEqual([ran.state, ran.exit, ran.error], ["complete", 2, undefined]);
+  // Without an exit code the tool never ran, so it stays a failure with its reason.
+  assert.equal((saved()?.value as OmpActivity).state, "error");
 });
 
 test("conversation titles keep the first question intact and truncate gracefully", () => {
