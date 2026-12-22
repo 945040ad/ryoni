@@ -32,12 +32,12 @@ type ToolResult = Awaited<ReturnType<ToolDefinition["execute"]>>;
 // every time, and clears what was remembered, because it may have changed the answer.
 const looks = /^(?:cat|ls|grep|rg|head|tail|wc|stat|file|which|pwd|df|du|uname|id|whoami|find|journalctl|readlink|realpath|basename|dirname|test|\[)$/;
 const looksAt = /^(?:ryoku(?:-shell|-hub)?|systemctl|pacman|hyprctl|niri)$/;
-const readWord = /^(?:list|status|get|show|info|is-active|is-enabled|is-failed|cat|version|monitors|workspaces|clients|activewindow|devices|-Q\w*|--version|--json)$/;
+const readWord = /^(?:list|status|get|show|info|is-active|is-enabled|is-failed|cat|version|monitors|workspaces|clients|activewindow|devices|-Q\w*|--version)$/;
 export function readOnlyCommand(command: string) {
-  if (/[>`]|\$\(|<\(|(?:^|\s)-(?:delete|exec|execdir|ok)\b/.test(command)) return false;
+  if (/[>`]|\$\(|<\(|(?:^|\s)-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b|(?:^|\s)--pre\b/.test(command)) return false;
   return command.split(/&&|\|\||[;|]/).every(part => {
     const [first = "", ...rest] = part.trim().split(/\s+/);
-    return looks.test(first) || (looksAt.test(first) && rest.some(word => readWord.test(word)) && !rest.some(word => /^(?:set|apply|restart|start|stop|enable|disable|reload|dispatch|keyword|-S\w*|-R\w*|-U)$/.test(word)));
+    return looks.test(first) || (looksAt.test(first) && rest.some(word => readWord.test(word)) && !rest.some(word => /^(?:set|apply|restart|start|stop|enable|disable|reload|dispatch|keyword|next|prev|previous|remove|delete|rm|add|install|uninstall|toggle|cycle|switch|kill|mask|unmask|edit|exec|import|clear|reset|update|upgrade|sync|create|new|run|--now|-S\w*|-R\w*|-U)$/.test(word)));
   });
 }
 
