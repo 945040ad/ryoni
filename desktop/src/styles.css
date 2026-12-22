@@ -136,9 +136,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 [role="tabpanel"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 ::selection { background: color-mix(in srgb, var(--action) 40%, transparent); }
 
-.app-shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
-.conversation { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.conversation-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
 /* The first Tab stop: a keyboard reader gets to the message box without walking the rail and every chat. */
 .skip-link { position: fixed; z-index: 200; inset: 8px auto auto 8px; translate: 0 -200%; padding: 6px 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--control-radius); font-size: 13px; }
 .skip-link:focus-visible { translate: none; }
